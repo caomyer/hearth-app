@@ -205,17 +205,23 @@ The older connected account that gives way to a newer one is succeeded by it onl
 
 It declines, and nothing comes back, when the bank is connected again by another member, filed into another account, has no row in common with what was given way, or sends again half its old rows or fewer.
 
-Within an account so recognised, a row sent again is the row sent before only when all of this holds, one to one, whatever order they are read in (`booking._one_to_one`):
+Within an account so recognised, rows are told apart by four things: their day, their amount, their currency and how the bank describes them, which is their merchant by `hearth.merchants` where the bank names one, or else their words once tidied, so a row with words is never told for one without (`booking._one_to_one`).
+Whatever order they are read in, the rule is:
 
-- they are dated the same day, for the same amount in the same currency;
-- the bank describes them alike: the same merchant by `hearth.merchants`, or the same words once each is tidied the same way, so another company's charge of that amount that day is never taken for it, and a row with words is never taken for one without;
-- neither has any other row of the other side of that amount and currency within seven days of it.
+- a row sent again is the row sent before when the two agree on all four, and each side holds as many rows that agree with it as the other;
+- rows that agree on all four are interchangeable, as which is which is nothing anyone could tell: where each side holds two or more of them, each is held as one of the other side's (`review-interchangeable`), and keeps what was decided only where those rows were all decided alike, as two rides on one day both booked to transit are; where they were decided differently, none keeps any decision;
+- where the two sides hold different numbers of rows that agree on all four, none is held;
+- a row of the same amount on another day, or described otherwise, is another transaction, and no rival: a coffee of one amount four mornings a week is four rows, each its own, and a car wash and a lunch of one amount on one day are two.
 
-Anything less inherits nothing, which is the side hearth errs on: a row that could be one sent before but is not certainly it, as two kiosk charges of one amount two days apart, a charge the bank now dates a day later, or another company's of the same amount on the same day, waits in Review saying "Its bank was connected again, and this could not be told for sure from what was decided before, so it is asked afresh", told only to whoever reviews it, as every reason is, and only when one of those rows was decided.
-Rows are found by amount, currency and day, so telling them apart takes time in proportion to the rows: 20,000 a side in about 0.15 s, where holding every row against every other took 37 s.
-A row sent again with no row sent before like it is a new row, asked as any is.
+Anything less inherits nothing, which is the side hearth errs on, and a row that could be one decided before waits in Review saying "Its bank was connected again, and this could not be told for sure from what was decided before, so it is asked afresh", told only to whoever reviews it, as every reason is, and only when one of those rows was decided.
+A row sent again with no row sent before like it is a new row, asked as any is, as another company's charge of the same amount on the same day is.
 
-A row sent again carries the review ids it was sent under before (`review-formerly`), or those it could be (`review-alike`), so every reader of the books' review rows, the desk and the recompute alike, reads its decisions through them (`RulingStore.covering`): rulings, splits and words, a group's rulings among them, through any number of reconnects.
+A known limit: a row the bank sends again on another day, as a charge it now dates a day later, is not certainly the one decided before, so it inherits nothing and is asked afresh, with the row it could be.
+
+Measured on an invented household's year, about 900 rows of recurring merchants, a coffee of one amount most weekdays, two transit fares of one amount most weekdays, groceries, subscriptions, rent, a utility and fortnightly pay, connected again to send back the same rows under new ids: every row is held, nearly half of them as one of rows nothing tells apart, and every decided row keeps its decision where each merchant's rows were decided alike; with one row in twenty decided otherwise at random, 96 rows in a hundred keep theirs.
+Rows are found by their description, amount, currency and day, so telling them apart takes time in proportion to the rows: 20,000 a side in about 0.15 s, where holding every row against every other took 37 s.
+
+A row sent again carries the review ids it was sent under before (`review-formerly`), those it is told apart from by nothing (`review-interchangeable`), or those it could be (`review-alike`), so every reader of the books' review rows, the desk and the recompute alike, reads its decisions through them (`RulingStore.covering`): rulings, splits and words, a group's rulings among them, through any number of reconnects.
 Each is still bound to what the row says now (`ids.says`) and an accept to the bank's own category, so a decision about the row as it was sent before is no decision about it once the bank revises it, as for any revision.
 An inherited decision is laid like any other, so it never lands a row on a carried account (`decision.guarded`), and Undo takes it back on the row sent again.
 Nothing about this is stored: it is derived afresh on every recompute from what Plaid sent, as the books are.

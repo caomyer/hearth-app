@@ -186,7 +186,7 @@ An amendment names its entry by an id that holds on every recompute:
 - **A bank removed and connected again** sends every row under new transaction ids, so its rows have new review ids, and a decision on an old one decides nothing on the new one.
   The household has decided that review decisions come back after such a reconnect, to the same member on the same account, and ask when the account or the row cannot be recognised with confidence.
   Built in plan item 4 (`docs/review.md`, "A bank connected again"): rulings and amendments come back alike, read through the review ids a row was sent under before (`RulingStore.covering`).
-  Two things differ from the design as first written: the succession is derived afresh on every recompute and kept on the row itself (`review-formerly`), never stored in a table, as nothing hearth derives is; and a row is held only by a partner that is its only one both ways, never by the most pairs `carrying.most_pairs` finds, so two rows alike inherit nothing.
+  Two things differ from the design as first written: the succession is derived afresh on every recompute and kept on the row itself (`review-formerly`), never stored in a table, as nothing hearth derives is; and a row is held only by a row of the same day, amount, currency and description, never by the most pairs `carrying.most_pairs` finds, rows nothing tells apart keeping a decision only where they were all decided alike.
   It is a PR of this milestone, before the app's, since retiring the outside ledger would otherwise lose every edit at a reconnect.
 
 ## Entries made by hand, and accounts kept by hand

@@ -80,6 +80,7 @@ from hearth.review.pile import (
     ALIKE,
     BANK,
     FORMERLY,
+    INTERCHANGEABLE,
     PLAIN,
     TRANSFER_PENDING,
     UNRESOLVED,
@@ -151,11 +152,15 @@ class Succession:
 
     `formerly` is each row's review id with the review ids it was sent under before, oldest
     first, so the decisions on those decide it, bound to what it says now, as any decision
-    is. `alike` is each row of a recognised account that could be more than one of the rows
-    sent before, with those rows: it keeps none of their decisions, and is asked afresh."""
+    is. `alike` is each row of a recognised account that could be one of the rows sent before
+    but is not certainly it, with those rows: it keeps none of their decisions, and is asked
+    afresh. `interchangeable` is each row held as one of several rows sent before that nothing
+    tells apart, the same day, amount, currency and description, with all of them: it keeps
+    what was decided only where those rows were all decided alike (``review.desk.resolve``)."""
 
     formerly: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     alike: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    interchangeable: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 ONE_ROW_APART = timedelta(days=7)
@@ -187,10 +192,12 @@ def succession(
       same amount in the same currency at most `ONE_ROW_APART` apart, are a strict majority
       (`RECOGNISED`): the history itself agrees, never the mask or the name alone.
 
-    Then each of those rows `_one_to_one` holds is the newer row's former self; a row that
+    Then each of those rows `_one_to_one` holds is the newer row's former self, a row held
+    as one of several told apart by nothing is `interchangeable` with them, and a row that
     could be one sent before but is not certainly it is `alike`, and inherits nothing."""
     found: dict[str, list[str]] = {}
     alike: dict[str, tuple[str, ...]] = {}
+    interchangeable: dict[str, tuple[str, ...]] = {}
     for group in registry.connected_twice():
         items = {a.item_id: registry.item(a.item_id) for a in group}
         for older in group:
@@ -205,7 +212,7 @@ def succession(
                 r for r in feed.transactions(older.account_id) if not r.pending and r.day >= since
             ]
             sent = [r for r in feed.transactions(newer.account_id) if not r.pending]
-            held, unsure = _one_to_one(gone, sent)
+            held, unsure, groups = _one_to_one(gone, sent)
             # The history agrees where a row sent before is sent again, whether or not it can
             # be told from another just like it: only the rows told apart inherit.
             agreeing = len(held) + len({b.transaction_id for c in unsure.values() for b in c})
@@ -219,6 +226,10 @@ def succession(
                 alike[plaid_review_id(row.transaction_id)] = tuple(
                     plaid_review_id(b.transaction_id) for b in could
                 )
+            for row, rivals in groups.items():
+                interchangeable[plaid_review_id(row.transaction_id)] = tuple(
+                    plaid_review_id(b.transaction_id) for b in rivals
+                )
     # A bank connected again more than once: a row's former self may have had one before it.
     formerly: dict[str, tuple[str, ...]] = {}
     for now in found:
@@ -231,7 +242,7 @@ def succession(
             chain.append(before)
             waiting += found.get(before, [])
         formerly[now] = tuple(sorted(chain))
-    return Succession(formerly, alike)
+    return Succession(formerly, alike, interchangeable)
 
 
 def _next(
@@ -263,70 +274,76 @@ def _next(
 
 def _one_to_one(
     gone: Collection[Transaction], sent: Collection[Transaction]
-) -> tuple[list[tuple[Transaction, Transaction]], dict[Transaction, list[Transaction]]]:
-    """The rows of `gone` and `sent` that are one transaction sent twice, and the rows of
-    `sent` that could be one of `gone` but are not told apart.
+) -> tuple[
+    list[tuple[Transaction, Transaction]],
+    dict[Transaction, list[Transaction]],
+    dict[Transaction, list[Transaction]],
+]:
+    """The rows of `sent` that are rows of `gone` sent again, those that could be but are not
+    certainly, and those held as one of several rows nothing tells apart.
 
-    A row of `sent` is a row of `gone` only when all of this holds, else it is none:
+    A row of `sent` is a row of `gone` only when they are dated the same day, for the same
+    amount in the same currency, and the bank describes them alike (`_described`). Rows of one
+    such day, amount, currency and description are interchangeable: where `gone` and `sent`
+    hold as many of them, each is held as one of the other side's in order of their ids, and
+    returned with all of them, as which is which is nothing anyone could tell, and they keep
+    what was decided only where all of them were decided alike; where the two sides hold
+    different numbers of them, none is held. A row of the same amount on another day, or
+    described otherwise, is another transaction, and no rival.
 
-    - they are dated the same day, for the same amount in the same currency;
-    - the bank describes them alike (`_described_alike`), so one company's charge is never
-      taken for another's of the same amount on the same day;
-    - neither has any other row of the other side of that amount and currency at most
-      `ONE_ROW_APART` from it, so two of one amount close in time are never told apart by a
-      guess.
-
-    Every row of `sent` with a row of `gone` of its amount and currency that close, but not
-    paired so, is returned apart with those rows. Rows are found by amount, currency and day,
-    so this takes time in proportion to the rows, however many there are."""
-    by_money: dict[tuple[str | None, Decimal], list[Transaction]] = defaultdict(list)
+    A row of `sent` that is held by none, but has a row of `gone` described alike of its
+    amount and currency at most `ONE_ROW_APART` from it, as a charge the bank now dates a day
+    later, is returned apart with those rows, to be asked afresh. Rows are found by their
+    description, amount, currency and day, so this takes time in proportion to the rows."""
+    by_key: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
     for row in gone:
-        by_money[(row.currency, row.amount)].append(row)
-    sent_by_money: dict[tuple[str | None, Decimal], list[Transaction]] = defaultdict(list)
+        by_key[_key(row)].append(row)
+    sent_by_key: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
     for row in sent:
-        sent_by_money[(row.currency, row.amount)].append(row)
-
-    for rows in (*by_money.values(), *sent_by_money.values()):
+        sent_by_key[_key(row)].append(row)
+    by_kind: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
+    for row in gone:
+        by_kind[_key(row)[:3]].append(row)
+    for rows in (*by_key.values(), *sent_by_key.values(), *by_kind.values()):
         rows.sort(key=lambda r: (r.day, r.transaction_id))
+    kind_days = {kind: [r.day for r in rows] for kind, rows in by_kind.items()}
 
-    def near(day: date, rows: list[Transaction], sorted_days: list[date]) -> list[Transaction]:
-        """The rows of `rows`, sorted by day as `sorted_days` are, at most `ONE_ROW_APART`
-        from `day`."""
-        low = bisect_left(sorted_days, day - ONE_ROW_APART)
-        return rows[low : bisect_right(sorted_days, day + ONE_ROW_APART)]
-
-    days = {key: [r.day for r in rows] for key, rows in by_money.items()}
-    sent_days = {key: [r.day for r in rows] for key, rows in sent_by_money.items()}
     held: list[tuple[Transaction, Transaction]] = []
     unsure: dict[Transaction, list[Transaction]] = {}
-    for now in sorted(sent, key=lambda r: (r.day, r.transaction_id)):
-        key = (now.currency, now.amount)
-        could = near(now.day, by_money.get(key, []), days.get(key, []))
-        if not could:
+    groups: dict[Transaction, list[Transaction]] = {}
+    for key, now_rows in sent_by_key.items():
+        was_rows = by_key.get(key, [])
+        if was_rows and len(was_rows) == len(now_rows):
+            held += zip(was_rows, now_rows, strict=True)
+            if len(was_rows) > 1:
+                groups.update(dict.fromkeys(now_rows, was_rows))
             continue
-        (was,) = could if len(could) == 1 else (None,)
-        if (
-            was is not None
-            and was.day == now.day
-            and near(was.day, sent_by_money[key], sent_days[key]) == [now]
-            and _described_alike(was, now)
-        ):
-            held.append((was, now))
-        else:
-            unsure[now] = could
-    return held, unsure
+        if was_rows:
+            unsure.update(dict.fromkeys(now_rows, was_rows))
+            continue
+        kind, days = key[:3], kind_days.get(key[:3], [])
+        for now in now_rows:
+            low = bisect_left(days, now.day - ONE_ROW_APART)
+            high = bisect_right(days, now.day + ONE_ROW_APART)
+            if low < high:
+                unsure[now] = by_kind[kind][low:high]
+    held.sort(key=lambda pair: (pair[1].day, pair[1].transaction_id))
+    return held, unsure, groups
 
 
-def _described_alike(was: Transaction, now: Transaction) -> bool:
-    """Whether the bank describes two rows as the one transaction: the same merchant by
-    ``hearth.merchants``, or the same words once each is tidied the same way. A row it gives
-    no words at all is described alike only by another with none, as nothing then says the two
-    differ; a row with words and one without are not alike."""
-    mine, theirs = _merchant(was), _merchant(now)
-    if mine is not None and mine == theirs:
-        return True
-    said = [_words_of(r) for r in (was, now)]
-    return said[0] == said[1]
+def _key(row: Transaction) -> tuple[object, ...]:
+    """What tells a row from another: its description (`_described`), currency and amount,
+    and its day, in that order, so that a row's first three are what any day's rows of its
+    kind share."""
+    return (_described(row), row.currency, row.amount, row.day)
+
+
+def _described(row: Transaction) -> str:
+    """How the bank describes a row, as rows sent twice are told by: its merchant by
+    ``hearth.merchants``, or else its words tidied (`_words_of`), so a row with words is never
+    told for one without."""
+    found = _merchant(row)
+    return f"merchant:{found}" if found is not None else f"words:{_words_of(row)}"
 
 
 def _words_of(row: Transaction) -> str:
@@ -458,6 +475,8 @@ def _succeeding(entry: Entry, succeeded: Succession) -> Entry:
         meta[FORMERLY] = " ".join(succeeded.formerly[review_id])
     if review_id in succeeded.alike:
         meta[ALIKE] = " ".join(succeeded.alike[review_id])
+    if review_id in succeeded.interchangeable:
+        meta[INTERCHANGEABLE] = " ".join(succeeded.interchangeable[review_id])
     return entry._replace(meta=meta) if meta != entry.meta else entry
 
 

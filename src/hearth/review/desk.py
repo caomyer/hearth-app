@@ -83,6 +83,7 @@ from hearth.review.rulings import (
     TakenBack,
     Words,
     check_account,
+    standing,
 )
 from hearth.review.rulings import WORDS as WORD_FIELDS
 
@@ -335,7 +336,9 @@ def resolve(
     by_id = {item.review_id: item for item in pile}
     formerly = rulings.formerly()
     set_aside: set[str] = set()
-    for covered in rulings.covering(by_id, lineage(pile)):
+    undecided = _told_apart_by_nothing(pile, rulings)
+    trusted = {k: v for k, v in lineage(pile).items() if k not in undecided}
+    for covered in rulings.covering(by_id, trusted):
         item, author = by_id[covered.review_id], covered.ruling.member_id
         if not may_review(author, owners(item)):
             continue
@@ -370,7 +373,7 @@ def resolve(
     # none of their decisions, and says why, to whoever reviews it.
     alike: defaultdict[str, list[PileItem]] = defaultdict(list)
     for item in pile:
-        for before in item.alike:
+        for before in (*item.alike, *(item.interchangeable if item.review_id in undecided else ())):
             alike[before].append(item)
     told: set[str] = set()
     for covered in rulings.covering(alike):
@@ -381,6 +384,41 @@ def resolve(
         if decided[review_id] is UNRULED:
             decided[review_id] = UNMATCHED_DECISION
     return decided
+
+
+def _told_apart_by_nothing(pile: Sequence[PileItem], rulings: RulingStore) -> set[str]:
+    """The rows held as one of several rows sent before that nothing tells apart whose rows
+    were not all decided alike: which of them is which is nothing anyone could tell, so none
+    keeps any decision, and each is asked afresh."""
+    groups = {item.review_id: item.interchangeable for item in pile if item.interchangeable}
+    if not groups:
+        return set()
+    decided: defaultdict[str, list[Covered]] = defaultdict(list)
+    for covered in rulings.covering({before for group in groups.values() for before in group}):
+        decided[covered.review_id].append(covered)
+    return {
+        review_id
+        for review_id, group in groups.items()
+        if len({_decided_as(decided[before]) for before in group}) > 1
+    }
+
+
+def _decided_as(covering: Iterable[Covered]) -> tuple[object, ...]:
+    """What the rulings still standing on a row decide it as, whoever made them and whenever:
+    two rows decided alike give the same."""
+    return tuple(
+        sorted(
+            (
+                str(c.ruling.scope),
+                str(c.ruling.action),
+                c.ruling.account or "",
+                c.accepted or "",
+                str(c.parts),
+                str(sorted((c.words or {}).items())),
+            )
+            for c in standing(covering)[0]
+        )
+    )
 
 
 def lineage(pile: Iterable[PileItem]) -> dict[str, tuple[str, ...]]:

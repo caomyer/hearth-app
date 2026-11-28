@@ -41,7 +41,7 @@ def row(
 
 
 def pairs(gone: list[Transaction], sent: list[Transaction]) -> list[tuple[str, str]]:
-    held, _ = booking._one_to_one(gone, sent)
+    held, _, _ = booking._one_to_one(gone, sent)
     return sorted((was.transaction_id, now.transaction_id) for was, now in held)
 
 
@@ -52,16 +52,14 @@ def test_the_same_transaction_sent_again_is_the_row_it_was() -> None:
 def test_another_companys_charge_of_the_same_amount_on_the_same_day_is_not_it() -> None:
     """The grocer's row is gone from the new connection, which has a bookshop's of the same
     amount that day: they are two transactions, so the bookshop inherits nothing of the
-    grocer's, and is asked afresh."""
+    grocer's, and is asked as any new row is."""
     gone = [row("grocer", "40.00", name="ZQ GROCER")]
     sent = [row("bookshop", "40.00", name="ZQ BOOKSHOP")]
 
-    held, unsure = booking._one_to_one(gone, sent)
+    held, unsure, _ = booking._one_to_one(gone, sent)
 
     assert held == []
-    assert [(n.transaction_id, [b.transaction_id for b in c]) for n, c in unsure.items()] == [
-        ("bookshop", ["grocer"])
-    ]
+    assert unsure == {}
 
 
 def test_a_row_with_words_and_one_without_are_not_told_to_be_one() -> None:
@@ -92,16 +90,51 @@ def test_another_day_or_amount_or_currency_is_another_transaction() -> None:
         assert pairs(gone, [sent]) == []
 
 
-def test_two_alike_on_either_side_within_a_week_are_told_apart_by_nothing() -> None:
-    """Two of one amount close in time, on the old side or the new: no guess pairs either."""
-    old_two = [row("o1", "4.50"), row("o2", "4.50", day=DAY + timedelta(days=2))]
-    assert pairs(old_two, [row("n1", "4.50")]) == []
-    new_two = [row("n1", "4.50"), row("n2", "4.50", day=DAY + timedelta(days=2))]
-    assert pairs([row("o1", "4.50")], new_two) == []
-    # A month apart they are two rows, each its own.
-    far = [row("o1", "4.50"), row("o2", "4.50", day=DAY + timedelta(days=30))]
-    again = [row("n1", "4.50"), row("n2", "4.50", day=DAY + timedelta(days=30))]
-    assert pairs(far, again) == [("o1", "n1"), ("o2", "n2")]
+def test_rows_nothing_tells_apart_are_held_together_and_only_as_many_as_each_side_has() -> None:
+    """Two kiosk charges of one amount on one day, sent again as two: each is held as one of
+    the other's, returned with both, as which is which nobody could tell. Sent again as one,
+    or three, none is held, and each waits to be asked afresh."""
+    two = [row("o1", "4.50"), row("o2", "4.50")]
+    held, unsure, groups = booking._one_to_one(two, [row("n1", "4.50"), row("n2", "4.50")])
+    assert sorted((w.transaction_id, n.transaction_id) for w, n in held) == [
+        ("o1", "n1"),
+        ("o2", "n2"),
+    ]
+    assert {n.transaction_id: [w.transaction_id for w in g] for n, g in groups.items()} == {
+        "n1": ["o1", "o2"],
+        "n2": ["o1", "o2"],
+    }
+    assert unsure == {}
+    for sent in ([row("n1", "4.50")], [row(f"n{n}", "4.50") for n in range(3)]):
+        held, unsure, _ = booking._one_to_one(two, sent)
+        assert held == []
+        assert len(unsure) == len(sent)
+
+
+def test_a_row_of_the_same_amount_on_another_day_or_from_another_company_is_no_rival() -> None:
+    """A coffee of one amount four mornings a week, and a car wash and a lunch of one amount
+    on one day: each is its own transaction, held as itself."""
+    gone = [row(f"o{n}", "4.50", DAY + timedelta(days=n), "ZQ COFFEE") for n in range(4)]
+    gone += [row("wash", "12.00", name="ZQ CAR WASH"), row("lunch", "12.00", name="ZQ LUNCH")]
+    sent = [row(f"n{n}", "4.50", DAY + timedelta(days=n), "ZQ COFFEE") for n in range(4)]
+    sent += [row("wash2", "12.00", name="ZQ CAR WASH"), row("lunch2", "12.00", name="ZQ LUNCH")]
+
+    assert pairs(gone, sent) == [
+        ("lunch", "lunch2"),
+        *[(f"o{n}", f"n{n}") for n in range(4)],
+        ("wash", "wash2"),
+    ]
+
+
+def test_a_row_the_bank_dates_a_day_later_is_asked_afresh() -> None:
+    """A known limit: sent again a day later, a row is not certainly the one decided before,
+    so it inherits nothing and is asked afresh, with the row it could be."""
+    held, unsure, _ = booking._one_to_one(
+        [row("old", "40.00")], [row("new", "40.00", day=DAY + timedelta(days=1))]
+    )
+
+    assert held == []
+    assert [[w.transaction_id for w in c] for c in unsure.values()] == [["old"]]
 
 
 NAMES = ["ZQ GROCER", "ZQ BOOKSHOP", "ZQ KIOSK", "ZQ TRANSIT", None]
@@ -136,7 +169,7 @@ def test_no_row_sent_again_inherits_from_a_row_the_bank_describes_otherwise(
 ) -> None:
     gone, sent = feed
 
-    held, _ = booking._one_to_one(gone, sent)
+    held, _, _ = booking._one_to_one(gone, sent)
 
     used_old = [was.transaction_id for was, _ in held]
     used_new = [now.transaction_id for _, now in held]
@@ -166,7 +199,7 @@ def test_twenty_thousand_rows_a_side_are_told_apart_in_time_in_proportion_to_the
     ]
 
     started = time.perf_counter()
-    held, _ = booking._one_to_one(gone, sent)
+    held, _, _ = booking._one_to_one(gone, sent)
     took = time.perf_counter() - started
 
     assert len(held) > 10_000

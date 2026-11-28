@@ -14,6 +14,7 @@ from html import unescape
 from pathlib import Path
 
 import pytest
+from beancount.core.amount import Amount
 from beancount.core.data import Transaction
 from fastapi.testclient import TestClient
 
@@ -26,7 +27,7 @@ from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
 from hearth.plaid.registry import Registry
 from hearth.review.decision import UNMATCHED, State
 from hearth.review.desk import ReviewDesk
-from hearth.review.pile import ALIKE, FORMERLY, PileItem
+from hearth.review.pile import FORMERLY, INTERCHANGEABLE, PileItem
 from hearth.review.queue import Confidence
 from hearth.review.rulings import Part, RulingStore
 from tests import household
@@ -56,8 +57,8 @@ BANK = FakeInstitution(
             transactions=(
                 FakeTransaction("Zq Larder", Decimal("54.20"), day(25), "FOOD_AND_DRINK_GROCERIES"),
                 FakeTransaction("Zq Payroll", Decimal("-2000.00"), day(20), "INCOME_WAGES"),
-                # Two of one amount two days apart: alike, so neither is told from the other.
-                FakeTransaction("Zq Kiosk", Decimal("4.50"), day(14)),
+                # Two of one amount on one day from one kiosk: nothing tells them apart.
+                FakeTransaction("Zq Kiosk", Decimal("4.50"), day(12)),
                 FakeTransaction("Zq Kiosk", Decimal("4.50"), day(12)),
                 FakeTransaction("Zq Bookshop", Decimal("31.00"), day(9)),
                 # One amount a month apart: two rows, each the other's only one within a week.
@@ -83,7 +84,7 @@ def rows(fresh: FirstDay) -> dict[str, PileItem]:
     """The rows on Avery's desk by the bank's name and amount, the kiosk's by their day."""
     found = fresh.books()
     return {
-        f"{i.payee or i.narration} {i.amount} {i.date}": i
+        f"{i.payee or i.narration} {i.amount} {i.date} {i.review_id}": i
         for i in found.pile
         if i.account == CHECKING
     }
@@ -206,7 +207,8 @@ def decide_before(fresh: FirstDay) -> dict[str, int]:
                 words={"note": "Zq salary and a bonus"},
             ),
             "kiosk": desk.set_account(kiosks[0].review_id, "Expenses:Zq:Snacks"),
-            "kiosk2": desk.set_account(kiosks[1].review_id, "Expenses:Zq:Snacks"),
+            # The two kiosk charges decided differently: which is which, nobody can tell.
+            "kiosk2": desk.set_account(kiosks[1].review_id, "Expenses:Zq:Treats"),
             "shop": desk.set_account(shop.review_id, "Expenses:Zq:Books"),
             **{
                 f"stream {i.date}": desk.set_account(i.review_id, "Expenses:Zq:Streaming")
@@ -256,15 +258,18 @@ def test_the_same_transactions_sent_again_are_decided_as_before(again: FirstDay)
 
 def test_each_transaction_is_booked_once_and_from_the_working_connection(again: FirstDay) -> None:
     counted = Counter((e.date, e.postings[0].units) for e in booked(again))
+    sent = Counter((t.day, Amount(-t.amount, "USD")) for t in BANK.accounts[0].transactions or ())
 
-    assert set(counted.values()) == {1}
-    assert len(counted) == len(BANK.accounts[0].transactions or ())
+    assert counted == sent
     assert {item_of(e.meta["source"]) for e in booked(again)} == {active_item(again)}
 
 
-def test_two_rows_alike_inherit_nothing_and_say_why_to_their_owner_alone(
+def test_two_rows_nothing_tells_apart_decided_differently_inherit_nothing_and_say_why(
     again: FirstDay,
 ) -> None:
+    """Two kiosk charges of one amount on one day, booked one to snacks and one to treats:
+    sent again, which is which is nothing anyone can tell, so neither keeps either decision,
+    and their owner, alone, is told why."""
     desk, conn = desk_of(again)
     try:
         kiosks = [v for v in desk.items() if (v.item.payee or "").startswith("Zq Kiosk")]
@@ -273,13 +278,12 @@ def test_two_rows_alike_inherit_nothing_and_say_why_to_their_owner_alone(
 
     assert len(kiosks) == 2
     for view in kiosks:
-        assert view.item.alike
-        assert not view.item.formerly
+        assert len(view.item.interchangeable) == 2
         assert (view.decision.state, view.decision.reason) == (State.UNREVIEWED, UNMATCHED)
     entries = [
         e for e in booked(again) if e.meta["review-id"] in {k.item.review_id for k in kiosks}
     ]
-    assert all(e.flag == "!" and ALIKE in e.meta for e in entries)
+    assert all(e.flag == "!" and INTERCHANGEABLE in e.meta for e in entries)
     # Review says so in words, to Avery, and nobody else is shown Avery's queue at all.
     page = again.signed_in("avery").get("/review", params={"view": "rows"}).text
     assert Confidence.UNMATCHED.value in page
@@ -625,3 +629,34 @@ def test_a_joint_account_connected_again_by_its_other_owner_inherits_nothing(
         assert all(desk.item(i.review_id).decision.ruling is None for i in found)
     finally:
         conn.close()
+
+
+def test_rows_nothing_tells_apart_decided_alike_keep_their_decision(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The two kiosk charges, both booked to snacks: whichever is which, the decision is the
+    same, so both keep it."""
+    fresh = first_day(tmp_path, clock, institutions=(BANK,))
+    connect(fresh, clock)
+    desk, conn = desk_of(fresh)
+    try:
+        for view in desk.items():
+            if view.item.payee == "Zq Kiosk":
+                desk.set_account(view.item.review_id, "Expenses:Zq:Snacks")
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    remove_and_connect_again(fresh, clock)
+
+    desk, conn = desk_of(fresh)
+    try:
+        kiosks = [v for v in desk.items() if v.item.payee == "Zq Kiosk"]
+    finally:
+        conn.close()
+    assert len(kiosks) == 2
+    for view in kiosks:
+        assert view.item.interchangeable
+        assert (view.decision.state, view.decision.account) == (
+            State.REVIEWED,
+            "Expenses:Zq:Snacks",
+        )

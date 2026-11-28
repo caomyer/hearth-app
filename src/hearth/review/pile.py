@@ -89,6 +89,10 @@ class PileItem:
     alike: tuple[str, ...] = ()
     """For a row of a bank connected again that could be any of several rows sent before, and
     so is none of them, those rows' review ids."""
+    interchangeable: tuple[str, ...] = ()
+    """For a row held as one of several rows sent before that nothing tells apart, the same
+    day, amount, currency and description, all of their review ids: it keeps what was decided
+    only where they were all decided alike (``desk.resolve``)."""
 
     @property
     def says(self) -> str:
@@ -118,6 +122,8 @@ FORMERLY = "review-formerly"
 """Where a row of a bank connected again keeps the review ids it was sent under before."""
 ALIKE = "review-alike"
 """Where it keeps those it could be, but is not told apart from."""
+INTERCHANGEABLE = "review-interchangeable"
+"""Where a row held as one of several rows nothing tells apart keeps all of them."""
 PLAIN = "review-plain"
 """Where it keeps the account the bank's category alone names, "" for none."""
 
@@ -175,6 +181,7 @@ def read_pile(entries: Iterable[Directive]) -> list[PileItem]:
                 plain=_text(entry.meta.get(PLAIN)) or None,
                 formerly=tuple((_text(entry.meta.get(FORMERLY)) or "").split()),
                 alike=tuple((_text(entry.meta.get(ALIKE)) or "").split()),
+                interchangeable=tuple((_text(entry.meta.get(INTERCHANGEABLE)) or "").split()),
             )
         )
     return items
