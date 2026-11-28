@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from beancount import loader
-from beancount.core.data import Custom, Directive, Document, Price
+from beancount.core.data import Custom, Directive, Document, Note, Price, Transaction
 from beancount.parser import printer
 
 from hearth import base, books, cli, db, ledger_import, members
@@ -25,6 +25,7 @@ from hearth.ledger_import import _priced, describe, import_ledger
 from hearth.plaid import feed
 from hearth.review.rulings import Action, RulingStore, Scope
 from tests import ledgers
+from tests.books_file import balances, holds_the_books, kinds
 from tests.conftest import FakeClock, World
 
 NOW = datetime(2026, 11, 22, 18, 0, tzinfo=UTC)
@@ -331,22 +332,131 @@ def test_a_ledger_of_every_shape_computes_the_same_books_imported_or_inherited(
     assert ours.today.known_total == ledgers.NET_WORTH - 10 * 110  # no stored price for ZQX
 
 
-def test_the_books_file_includes_the_base_and_says_it_is_the_imported_one(
+def test_the_books_file_holds_the_bases_entries_as_the_books_do_and_says_which_base(
     settings: Settings, source: Path
 ) -> None:
+    """Lots at cost, a pad and the entry it made, prices a plugin made, a document: the file
+    reads back as exactly the books, and never includes the base, nor names the original."""
     import_ledger(settings, source, now=NOW)
 
-    books.from_household(settings, rulings=rulings_in, learns=may_learn)(NOW)
+    found = books.from_household(settings, rulings=rulings_in, learns=may_learn)(NOW)
 
     written = settings.books_file.read_text()
+    imported = _imported(settings).base
     assert "; Imported: the household's ledger as it was imported, frozen" in written
-    root = _imported(settings).base.root_path.resolve()
-    assert f'include "{root}"' in written
+    assert f"(digest {imported.digest})" in written
+    assert "include " not in written
     assert str(source) not in written
-    entries, errors, _ = loader._load([(str(settings.books_file), True)], None, None, None)
-    # Beancount opens it: the document's file is not in the base, the one complaint.
-    assert entries
-    assert [type(e).__name__ for e in errors] == ["DocumentError"]
+    entries = holds_the_books(settings.books_file, found)
+    assert {"Pad", "Price", "Document"} <= set(kinds(entries))
+    assert any(isinstance(e, Transaction) and e.flag == "P" for e in entries)
+    assert "Assets:Zq:Brokerage" in balances(entries)
+    assert "{100.00 USD" in balances(entries)["Assets:Zq:Brokerage"]
+
+
+ODD_TEXT = r"""option "operating_currency" "USD"
+2015-01-01 commodity ZQX
+  name: "Zq \"Index\" Fund"
+  isin: "ZQ0000000001"
+2015-01-01 open Assets:Zq:Cash USD
+  note-u: "Ünïcödé, 寿司, a\ttab"
+2015-01-01 open Expenses:Zq:Food
+2015-01-01 open Equity:Zq:Opening
+2015-01-02 pad Assets:Zq:Cash Equity:Zq:Opening
+2015-01-03 balance Assets:Zq:Cash  1000.00 USD
+
+2015-02-01 * "Zq Café \"Quoted\"" "Line one\nline two" #tag-one ^link-1
+  str: "a \"quoted\" value, then a backslash \\"
+  num: 42
+  day: 2015-02-01
+  yes: TRUE
+  amt: 12.50 USD
+  Assets:Zq:Cash   -12.50 USD
+    leg: "a\\b"
+  Expenses:Zq:Food
+
+2015-02-02 * "ends in a backslash\\" ""
+  Assets:Zq:Cash   -1.00 USD
+  Expenses:Zq:Food
+
+2015-02-03 * "" "an empty payee"
+  Assets:Zq:Cash   -1.00 USD
+  Expenses:Zq:Food
+
+2015-07-01 note Assets:Zq:Cash "A note with \"quotes\", a \\ and\na second line"
+2015-07-01 event "location \"home\"" "Zq \"Town\""
+2015-07-01 query "cash \"now\"" "SELECT account WHERE narration ~ \"Café\""
+2015-07-01 document Assets:Zq:Cash "statements/zq \"march\".pdf"
+2015-07-01 custom "budget \"food\"" Expenses:Zq:Food "monthly \"cap\"" 100.00 USD
+"""
+"""A ledger whose strings hold everything a printer can get wrong: quotes in a note, an
+event, a query and a document's name, a payee ending in a backslash, a newline and a tab, an
+empty payee, metadata on a commodity, an account and a posting."""
+
+
+@pytest.mark.parametrize("inherited", [False, True], ids=["imported", "inherited"])
+def test_the_books_file_holds_every_string_of_the_ledger_exactly(
+    tmp_path: Path, inherited: bool
+) -> None:
+    folder = tmp_path / "odd"
+    folder.mkdir()
+    (folder / "main.beancount").write_text(ODD_TEXT, encoding="utf-8")
+    ledger = folder / "main.beancount"
+    settings = Settings.in_directory(tmp_path / "data", ledger=ledger if inherited else None)
+    db.initialise(settings.database)
+    feed.initialise(settings.feed_database)
+    if not inherited:
+        import_ledger(settings, ledger, now=NOW)
+
+    found = books.from_household(settings, rulings=rulings_in, learns=may_learn)(NOW)
+
+    entries = holds_the_books(settings.books_file, found)
+    notes = [e.comment for e in entries if isinstance(e, Note)]
+    assert notes == ['A note with "quotes", a \\ and\na second line']
+    assert {"Note", "Event", "Query", "Document"} <= set(kinds(entries))
+    payees = {e.payee for e in entries if isinstance(e, Transaction)}
+    assert {'Zq Café "Quoted"', "ends in a backslash\\", ""} <= payees
+
+
+def test_the_books_file_keeps_what_the_ledgers_options_say_its_entries_mean(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """How lots are booked and how far an amount may round decide what a ledger's entries
+    mean when they are read again, so the file says them; a plugin is never run again."""
+    folder = tmp_path / "options"
+    folder.mkdir()
+    (folder / "main.beancount").write_text(
+        'option "operating_currency" "EUR"\n'
+        'option "booking_method" "FIFO"\n'
+        'option "inferred_tolerance_default" "USD:0.01"\n'
+        'plugin "beancount.plugins.implicit_prices"\n'
+        "2026-01-01 open Assets:Zq:Broker\n"
+        "2026-01-01 open Assets:Zq:Cash USD\n"
+        "2026-01-01 open Income:Zq:Gains USD\n"
+        '2026-02-01 * "Zq" "Buy"\n'
+        "  Assets:Zq:Broker  2 ZQX {10.00 USD}\n"
+        "  Assets:Zq:Cash\n"
+        '2026-03-01 * "Zq" "Buy"\n'
+        "  Assets:Zq:Broker  2 ZQX {12.00 USD}\n"
+        "  Assets:Zq:Cash\n"
+        '2026-04-01 * "Zq" "Sell, the oldest first"\n'
+        "  Assets:Zq:Broker  -3 ZQX {}\n"
+        "  Assets:Zq:Cash  33.00 USD\n"
+        "  Income:Zq:Gains\n"
+        "2026-04-02 balance Assets:Zq:Cash  -11.00 USD\n"
+    )
+    import_ledger(settings, folder / "main.beancount", now=NOW)
+
+    found = books.from_household(settings, rulings=rulings_in, learns=may_learn)(NOW)
+
+    written = settings.books_file.read_text()
+    assert 'option "operating_currency" "USD"\noption "operating_currency" "EUR"\n' in written
+    assert 'option "booking_method" "FIFO"\n' in written
+    assert 'option "inferred_tolerance_default" "USD:0.01"\n' in written
+    assert 'option "plugin_processing_mode" "raw"\nplugin "beancount.ops.balance"\n' in written
+    assert "implicit_prices" not in written
+    entries = holds_the_books(settings.books_file, found)
+    assert balances(entries)["Assets:Zq:Broker"] == "(1 ZQX {12.00 USD, 2026-03-01})"
 
 
 def test_books_given_both_a_base_and_hearth_ledger_are_refused_saying_why(
