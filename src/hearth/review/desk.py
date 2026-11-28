@@ -68,8 +68,8 @@ from hearth.review.decision import (
     split,
 )
 from hearth.review.pile import Moved, PileItem
-from hearth.review.rulings import WORDS as WORD_FIELDS
 from hearth.review.rulings import (
+    BOOKING,
     Action,
     Covered,
     Part,
@@ -81,6 +81,7 @@ from hearth.review.rulings import (
     Words,
     check_account,
 )
+from hearth.review.rulings import WORDS as WORD_FIELDS
 
 __all__ = [
     "Acceptance",
@@ -329,14 +330,22 @@ def resolve(
     of = owners_of(accounts)
     applicable: defaultdict[str, list[Covered]] = defaultdict(list)
     by_id = {item.review_id: item for item in pile}
+    formerly = rulings.formerly()
     for covered in rulings.covering(by_id):
         item, author = by_id[covered.review_id], covered.ruling.member_id
         if not may_review(author, owners(item)):
             continue
         if _changes(covered) and not may_change(author, item, _targets(covered), of, may_amend):
             continue
+        if _replaces(covered):
+            # Nobody replaces how a row is booked now unless they own where it is booked:
+            # a split that put part of a joint row on one owner's own account stays until
+            # that owner changes it, whatever the other owner records. Read in the order the
+            # rulings were made, so the same rulings always decide the same way.
+            now = decide(item, applicable[covered.review_id], formerly.get(item.account, ()))
+            if not may_change(author, item, posted(now), of, may_amend):
+                continue
         applicable[covered.review_id].append(covered)
-    formerly = rulings.formerly()
     return {
         item.review_id: decide(item, applicable[item.review_id], formerly.get(item.account, ()))
         for item in pile
@@ -396,6 +405,22 @@ def _changes(covered: Covered) -> bool:
     if action is Action.ACCEPT or covered.ruling.withdraws is not None:
         return False
     return action is not Action.REOPEN
+
+
+def posted(decision: Decision) -> list[str]:
+    """Every account a decision books its row to beyond its bank's side: its one account, or
+    each of a split's parts."""
+    return [
+        *([decision.account] if decision.account is not None else []),
+        *(account for account, _ in decision.parts),
+    ]
+
+
+def _replaces(covered: Covered) -> bool:
+    """Whether a ruling would replace how its row is booked now: any ruling on how a row is
+    booked but an undo, which takes back only its author's own and so moves nothing of anyone
+    else's."""
+    return covered.ruling.action in BOOKING and covered.ruling.withdraws is None
 
 
 def _targets(covered: Covered) -> list[str]:
@@ -650,10 +675,17 @@ class ReviewDesk:
             found[view.item.review_id] = Learned(targets[account], like)
         return found
 
-    def _changeable(self, item: PileItem, targets: Iterable[str] = ()) -> None:
+    def _changeable(
+        self, item: PileItem, targets: Iterable[str] = (), *, booking: bool = True
+    ) -> None:
         """Refuse a change to `item` the member may not make (`may_change`), as a target that
-        is not theirs is refused, naming nobody."""
-        if not may_change(self._member, item, targets, self._owners_of, self._may_amend):
+        is not theirs is refused, naming nobody: for a change to how it is `booking`, the
+        accounts its standing decision books it to count too (`posted`), so a member never
+        moves a part off an account that is not theirs."""
+        standing = posted(self.item(item.review_id).decision) if booking else []
+        if not may_change(
+            self._member, item, [*targets, *standing], self._owners_of, self._may_amend
+        ):
             raise NotTheirs
 
     def _check_target(self, account: str, rows: Sequence[PileItem]) -> None:
@@ -706,7 +738,8 @@ class ReviewDesk:
             raise Fixed
         if item.says != says or self.version(review_id) != version:
             raise Changed
-        self._changeable(item)
+        # Words alone move nothing; a row nobody has decided books to nobody's account yet.
+        self._changeable(item, booking=category is not None or parts is not None)
         if category is not None and parts is not None:
             raise ValueError("a row is booked against one category or split, not both")
         words = _words(words)

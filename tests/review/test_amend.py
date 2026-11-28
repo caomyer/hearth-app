@@ -546,3 +546,154 @@ def test_a_share_is_written_to_the_cent_however_the_bank_wrote_its_row() -> None
     )
     assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") is None
     assert split(Decimal("-0.003"), parts((GIFTS, "-0.001"), (SHOPPING, None)), "USD") is not None
+
+
+JOINT_ROW = "p2p0000002"
+"""-60.00 on the joint checking Alex and Blair own together."""
+
+
+def split_onto_alexs_own(desk_for: DeskFactory) -> None:
+    version, says = shown(desk_for, ALEX, JOINT_ROW)
+    desk_for(ALEX).amend(
+        JOINT_ROW,
+        version=version,
+        says=says,
+        parts=parts((GIFTS, "-20.00"), ("Assets:Alex:Checking", None)),
+    )
+
+
+def test_a_part_on_one_owners_own_account_is_moved_by_nobody_but_that_owner(
+    desk_for: DeskFactory,
+) -> None:
+    """Alex splits the joint row, part of it to Alex's own checking. Blair owns the joint
+    account, not Alex's: booking it elsewhere, splitting it again, ruling it out or putting
+    it back would take the part off Alex's account, so each is refused as an account not
+    Blair's is. Blair may still give it words, which move nothing."""
+    split_onto_alexs_own(desk_for)
+    version, says = shown(desk_for, BLAIR, JOINT_ROW)
+    blair = desk_for(BLAIR)
+    for change in ({"category": SHOPPING}, {"parts": parts((GIFTS, "-1.00"), (SHOPPING, None))}):
+        with pytest.raises(NotTheirs):
+            blair.amend(JOINT_ROW, version=version, says=says, **change)
+    with pytest.raises(NotTheirs):
+        blair.set_account(JOINT_ROW, SHOPPING)
+    with pytest.raises(NotTheirs):
+        blair.reject(JOINT_ROW)
+    with pytest.raises(NotTheirs):
+        blair.put_back(JOINT_ROW, version=version, says=says)
+    blair.amend(JOINT_ROW, version=version, says=says, words={"note": "Blair's note"})
+    decision = desk_for(BLAIR).item(JOINT_ROW).decision
+    assert [a for a, _ in decision.parts] == [GIFTS, "Assets:Alex:Checking"]
+    # Alex, whose part it is, may always change it; then Blair may again.
+    version, says = shown(desk_for, ALEX, JOINT_ROW)
+    desk_for(ALEX).amend(JOINT_ROW, version=version, says=says, category=GIFTS)
+    desk_for(BLAIR).set_account(JOINT_ROW, SHOPPING)
+    assert desk_for(ALEX).item(JOINT_ROW).decision.account == SHOPPING
+
+
+def test_a_part_put_on_ones_own_account_after_the_other_owner_decided_holds_too(
+    desk_for: DeskFactory,
+) -> None:
+    """The other order: Blair books the joint row first, then Alex splits part of it onto
+    Alex's own account, which Alex may, owning every account it touches. Then Blair may not
+    book it away again."""
+    desk_for(BLAIR).set_account(JOINT_ROW, SHOPPING)
+    split_onto_alexs_own(desk_for)
+
+    with pytest.raises(NotTheirs):
+        desk_for(BLAIR).set_account(JOINT_ROW, GIFTS)
+    assert [a for a, _ in desk_for(BLAIR).item(JOINT_ROW).decision.parts] == [
+        GIFTS,
+        "Assets:Alex:Checking",
+    ]
+
+
+@pytest.mark.parametrize("later", ["account", "reject", "split", "put back", "group accept"])
+def test_a_later_ruling_that_would_move_another_owners_part_decides_nothing(
+    desk_for: DeskFactory, rulings: RulingStore, later: str
+) -> None:
+    """Recorded round the desk, or before this rule: the recompute reads the rulings in the
+    order they were made, and one that would replace a decision booking part of the row onto
+    an account its author does not own decides nothing; the earlier one stands."""
+    from datetime import UTC, datetime
+
+    from hearth.review.rulings import Scope
+
+    split_onto_alexs_own(desk_for)
+    item = desk_for(BLAIR).item(JOINT_ROW).item
+    kinds = {
+        "account": (Scope.ROW, None, Action.ACCOUNT, SHOPPING, (), None, None),
+        "reject": (Scope.ROW, None, Action.REJECT, None, (), None, None),
+        "split": (
+            Scope.ROW,
+            None,
+            Action.SPLIT,
+            None,
+            tuple(parts((GIFTS, "-1.00"), (SHOPPING, None))),
+            None,
+            None,
+        ),
+        "put back": (
+            Scope.ROW,
+            None,
+            Action.REOPEN,
+            None,
+            (),
+            dict.fromkeys(("payee", "narration", "note")),
+            None,
+        ),
+        "group accept": (Scope.GROUP, item.group, Action.ACCEPT, None, (), None, item.proposed),
+    }
+    scope, group, action, account, split_parts, words, accepted = kinds[later]
+    rulings.record(
+        member_id=BLAIR,
+        scope=scope,
+        group=group,
+        action=action,
+        account=account,
+        note=None,
+        rows={JOINT_ROW: accepted},
+        says={JOINT_ROW: item.says},
+        at=datetime(2026, 3, 1, tzinfo=UTC),
+        parts=split_parts,
+        words=words,
+    )
+
+    for member in (ALEX, BLAIR):
+        decision = desk_for(member).item(JOINT_ROW).decision
+        assert decision.state is State.REVIEWED
+        assert [a for a, _ in decision.parts] == [GIFTS, "Assets:Alex:Checking"]
+
+
+def test_a_row_moved_whole_onto_one_owners_own_account_is_moved_back_by_that_owner_alone(
+    desk_for: DeskFactory,
+) -> None:
+    desk_for(ALEX).set_account(JOINT_ROW, "Assets:Alex:Checking")
+
+    with pytest.raises(NotTheirs):
+        desk_for(BLAIR).set_account(JOINT_ROW, SHOPPING)
+    desk_for(ALEX).set_account(JOINT_ROW, SHOPPING)
+    desk_for(BLAIR).set_account(JOINT_ROW, GIFTS)
+    assert desk_for(ALEX).item(JOINT_ROW).decision.account == GIFTS
+
+
+def test_each_owner_takes_back_their_own_and_nobody_is_left_stuck(
+    desk_for: DeskFactory,
+) -> None:
+    """Blair books the joint row, Alex splits part onto Alex's own, Blair takes back Blair's
+    booking and Alex takes back the split: each undo is its author's own, needs nothing of
+    anyone else's, and the row ends waiting, decided by neither. No admin has any say."""
+    blairs = desk_for(BLAIR).set_account(JOINT_ROW, SHOPPING)
+    split_onto_alexs_own(desk_for)
+    alexs = desk_for(ALEX).item(JOINT_ROW).decision.ruling
+    assert alexs is not None
+
+    desk_for(BLAIR).undo(blairs.id)
+    assert [a for a, _ in desk_for(BLAIR).item(JOINT_ROW).decision.parts] == [
+        GIFTS,
+        "Assets:Alex:Checking",
+    ]
+    desk_for(ALEX).undo(alexs.id)
+
+    decision = desk_for(BLAIR).item(JOINT_ROW).decision
+    assert (decision.state, decision.parts) == (State.UNREVIEWED, ())

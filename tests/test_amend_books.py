@@ -278,3 +278,159 @@ def test_a_save_whose_showing_moved_on_while_it_was_asked_is_refused_inside_the_
         second.put_back(ROW, version=version, says=says)
     one.close()
     two.close()
+
+
+JOINT_LEDGER = """option "operating_currency" "USD"
+2026-01-01 open Assets:Zq:AverySolo USD
+2026-01-01 open Assets:Zq:Joint USD
+2026-01-01 open Expenses:Zq:Food USD
+2026-01-01 open Equity:Zq:Opening USD
+2026-01-01 open Equity:Review:Unresolved USD
+2026-01-02 * "Opening"
+  Assets:Zq:AverySolo  1000.00 USD
+  Assets:Zq:Joint      1000.00 USD
+  Equity:Zq:Opening
+2026-02-02 ! "Joint grocer" ""
+  review-id: "joint-1"
+  review-group: "Groceries"
+  Assets:Zq:Joint  -30.00 USD
+  Equity:Review:Unresolved
+"""
+"""A household ledger holding a row of the joint account it set aside."""
+
+
+@pytest.mark.parametrize("blake_first", [False, True], ids=["avery first", "blake first"])
+def test_a_part_on_one_owners_own_account_stays_and_the_other_owner_sees_only_where_it_is_not(
+    tmp_path: Path, clock: FakeClock, blake_first: bool
+) -> None:
+    """Avery splits the joint row, part of it onto Avery's own account, before or after
+    Blake booked it. Blake cannot book it away, at the desk or by a ruling recorded anyway;
+    the books keep Avery's part; and Blake's journal shows the row, Blake's own sides of it,
+    and that the rest went to another account, never which."""
+    from beancount.core.data import Transaction as Entry
+
+    from hearth import accounts, auth, books, db
+    from hearth.config import Settings
+    from hearth.disclosure import may_learn, rulings_in
+    from hearth.disclosure.journal import Filter
+    from hearth.review.desk import NotTheirs
+    from hearth.review.rulings import Action, Scope
+    from tests.conftest import password_of
+
+    clock.now = household.noon(date(2026, 3, 1))
+    (tmp_path / "led").mkdir()
+    ledger = tmp_path / "led" / "main.beancount"
+    ledger.write_text(JOINT_LEDGER)
+    settings = Settings.in_directory(tmp_path / "data", ledger=ledger)
+    db.initialise(settings.database)
+    conn = db.connect(settings.database)
+    ids = {}
+    try:
+        for username in ("avery", "blake"):
+            member, _ = auth.create_member(
+                conn,
+                actor=None,
+                username=username,
+                display_name=username.title(),
+                is_admin=username == "avery",
+                password=password_of(username),
+                now=clock(),
+            )
+            ids[username] = member.id
+        accounts.claim(
+            conn,
+            ledger_account="Assets:Zq:AverySolo",
+            name="Avery Tarsier Own",
+            owners=[ids["avery"]],
+            now=clock(),
+        )
+        accounts.claim(
+            conn,
+            ledger_account="Assets:Zq:Joint",
+            name="Shared Joint",
+            owners=[ids["avery"], ids["blake"]],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    establish = books.from_household(settings, rulings=rulings_in, learns=may_learn)
+    keeper = books.Bookkeeper(establish, clock)
+    keeper.recompute(wait=True)
+
+    def desk(username: str) -> tuple[ReviewDesk, sqlite3.Connection]:
+        conn = db.connect(settings.database)
+        viewer = find(conn, username)
+        assert viewer is not None
+        return Disclosure.load(conn, viewer, keeper.status).review_desk(
+            RulingStore(conn), clock
+        ), conn
+
+    def book_as_blake() -> None:
+        blakes, conn = desk("blake")
+        try:
+            blakes.set_account("joint-1", "Expenses:Zq:Food")
+        finally:
+            conn.close()
+        keeper.recompute(wait=True)
+
+    if blake_first:
+        book_as_blake()
+    averys, conn = desk("avery")
+    try:
+        averys.amend(
+            "joint-1",
+            version=averys.version("joint-1"),
+            says=averys.item("joint-1").item.says,
+            parts=[
+                Part("Expenses:Zq:Food", Decimal("-20.00"), "USD"),
+                Part("Assets:Zq:AverySolo", None, "USD"),
+            ],
+        )
+    finally:
+        conn.close()
+    keeper.recompute(wait=True)
+
+    blakes, conn = desk("blake")
+    try:
+        with pytest.raises(NotTheirs):
+            blakes.set_account("joint-1", "Expenses:Zq:Food")
+        item = blakes.item("joint-1").item
+        RulingStore(conn).record(
+            member_id=ids["blake"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ACCOUNT,
+            account="Expenses:Zq:Food",
+            note=None,
+            rows={"joint-1": None},
+            says={"joint-1": item.says},
+            at=clock(),
+        )
+    finally:
+        conn.close()
+    keeper.recompute(wait=True)
+    assert keeper.status.failure is None, keeper.status.failure
+
+    found = keeper.status.books
+    assert found is not None
+    (entry,) = [
+        e for e in found.entries if isinstance(e, Entry) and e.meta.get("review-id") == "joint-1"
+    ]
+    assert [p.account for p in entry.postings] == [
+        "Assets:Zq:Joint",
+        "Expenses:Zq:Food",
+        "Assets:Zq:AverySolo",
+    ]
+    conn = db.connect(settings.database)
+    try:
+        blake = find(conn, "blake")
+        assert blake is not None
+        journal = Disclosure.load(conn, blake, keeper.status).journal(Filter(), offset=0, limit=100)
+    finally:
+        conn.close()
+    (shown,) = [e for e in journal.window if e.amount == Decimal("-30.00")]
+    named = {side.account.name for side in shown.sides if side.account is not None}
+    assert named == {"Shared Joint"}
+    assert [side.elsewhere for side in shown.sides if side.elsewhere] == [True]
+    assert "Avery Tarsier Own" not in repr(journal)
+    assert "AverySolo" not in repr(journal)
