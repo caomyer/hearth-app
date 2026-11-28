@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from beancount import loader
-from beancount.core.data import Custom, Directive, Document, Price, Transaction
+from beancount.core.data import Custom, Directive, Document, Note, Price, Transaction
 from beancount.parser import printer
 
 from hearth import base, books, cli, db, ledger_import, members
@@ -352,6 +352,70 @@ def test_the_books_file_holds_the_bases_entries_as_the_books_do_and_says_which_b
     assert any(isinstance(e, Transaction) and e.flag == "P" for e in entries)
     assert "Assets:Zq:Brokerage" in balances(entries)
     assert "{100.00 USD" in balances(entries)["Assets:Zq:Brokerage"]
+
+
+ODD_TEXT = r"""option "operating_currency" "USD"
+2015-01-01 commodity ZQX
+  name: "Zq \"Index\" Fund"
+  isin: "ZQ0000000001"
+2015-01-01 open Assets:Zq:Cash USD
+  note-u: "Ünïcödé, 寿司, a\ttab"
+2015-01-01 open Expenses:Zq:Food
+2015-01-01 open Equity:Zq:Opening
+2015-01-02 pad Assets:Zq:Cash Equity:Zq:Opening
+2015-01-03 balance Assets:Zq:Cash  1000.00 USD
+
+2015-02-01 * "Zq Café \"Quoted\"" "Line one\nline two" #tag-one ^link-1
+  str: "a \"quoted\" value, then a backslash \\"
+  num: 42
+  day: 2015-02-01
+  yes: TRUE
+  amt: 12.50 USD
+  Assets:Zq:Cash   -12.50 USD
+    leg: "a\\b"
+  Expenses:Zq:Food
+
+2015-02-02 * "ends in a backslash\\" ""
+  Assets:Zq:Cash   -1.00 USD
+  Expenses:Zq:Food
+
+2015-02-03 * "" "an empty payee"
+  Assets:Zq:Cash   -1.00 USD
+  Expenses:Zq:Food
+
+2015-07-01 note Assets:Zq:Cash "A note with \"quotes\", a \\ and\na second line"
+2015-07-01 event "location \"home\"" "Zq \"Town\""
+2015-07-01 query "cash \"now\"" "SELECT account WHERE narration ~ \"Café\""
+2015-07-01 document Assets:Zq:Cash "statements/zq \"march\".pdf"
+2015-07-01 custom "budget \"food\"" Expenses:Zq:Food "monthly \"cap\"" 100.00 USD
+"""
+"""A ledger whose strings hold everything a printer can get wrong: quotes in a note, an
+event, a query and a document's name, a payee ending in a backslash, a newline and a tab, an
+empty payee, metadata on a commodity, an account and a posting."""
+
+
+@pytest.mark.parametrize("inherited", [False, True], ids=["imported", "inherited"])
+def test_the_books_file_holds_every_string_of_the_ledger_exactly(
+    tmp_path: Path, inherited: bool
+) -> None:
+    folder = tmp_path / "odd"
+    folder.mkdir()
+    (folder / "main.beancount").write_text(ODD_TEXT, encoding="utf-8")
+    ledger = folder / "main.beancount"
+    settings = Settings.in_directory(tmp_path / "data", ledger=ledger if inherited else None)
+    db.initialise(settings.database)
+    feed.initialise(settings.feed_database)
+    if not inherited:
+        import_ledger(settings, ledger, now=NOW)
+
+    found = books.from_household(settings, rulings=rulings_in, learns=may_learn)(NOW)
+
+    entries = holds_the_books(settings.books_file, found)
+    notes = [e.comment for e in entries if isinstance(e, Note)]
+    assert notes == ['A note with "quotes", a \\ and\na second line']
+    assert {"Note", "Event", "Query", "Document"} <= set(kinds(entries))
+    payees = {e.payee for e in entries if isinstance(e, Transaction)}
+    assert {'Zq Café "Quoted"', "ends in a backslash\\", ""} <= payees
 
 
 def test_the_books_file_keeps_what_the_ledgers_options_say_its_entries_mean(

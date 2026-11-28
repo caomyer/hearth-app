@@ -45,6 +45,8 @@ Before this change the file included the ledger by its path and held only hearth
 It keeps the ledger's options that decide what its entries mean when read again: its operating currencies, how lots are booked, how far an amount may round, and what each root is called (`ownbooks.CARRIED_OPTIONS`).
 It runs no plugin again: every entry a plugin made, as `pad` and `implicit_prices` make them, is written as the books hold it, and the file says `plugin_processing_mode "raw"` and names beancount's own balance check alone, so a reader checks every assertion again and reads exactly the entries hearth computed.
 Run again, `pad` would fill its gap afresh from entries rulings have changed, and the file would no longer be the books.
+Every string in it is written by one rule of hearth's own (`hearth.printed`), the one beancount reads back: beancount's own printer writes a note, an event, a query and a document's name between quotes as they are, so a quote inside one breaks the file, and drops an empty payee.
+Every entry of the file reads back exactly as the books hold it, which `tests/test_printed.py` holds to for any text, and every fixture household's file is held to entry by entry.
 The file names the base it was made from by its digest; the base itself stays in `ledger-base/`, as it was imported.
 On an invented base of 20,006 transactions, 1.8 MB, the file is 2.25 MB and takes 0.22 s to print and write on an Apple M4, written only when the books change; before, it held only hearth's own entries and an include.
 An edit made to it changes nothing hearth shows and would be lost at the next recompute, so before writing it again hearth checks whether the file is still exactly as it wrote it.

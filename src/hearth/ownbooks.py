@@ -48,8 +48,9 @@ from datetime import date, datetime
 from pathlib import Path
 
 from beancount.core.data import Booking, Commodity, Directive, Open, Transaction, new_metadata
-from beancount.parser import options, printer
+from beancount.parser import options
 
+from hearth import printed
 from hearth.accounts import Account, all_accounts
 from hearth.base import Base
 from hearth.carrying import Carry, Held
@@ -395,7 +396,7 @@ def render(
             f"\n; Inherited: the household's own ledger at {inherits.resolve()}, which hearth"
             "\n; reads and never writes, with every review ruling laid over it.\n"
         )
-    parts.extend(f"\n{printer.format_entry(entry)}" for entry in theirs)
+    parts.extend(f"\n{printed.entry(entry)}" for entry in theirs)
     anchors = [entry for entry in hearths if opening.anchors(entry)]
     opens = [e for e in hearths if not isinstance(e, Transaction) and not opening.anchors(e)]
     booked = [e for e in hearths if isinstance(e, Transaction) and not opening.anchors(e)]
@@ -406,7 +407,7 @@ def render(
             '\n; (seen: "moves-only": what it holds is not known, only what moved in and out),'
             "\n; each category the transactions below name, and each security a brokerage holds.\n"
         )
-        parts.extend(f"\n{printer.format_entry(entry)}" for entry in opens)
+        parts.extend(f"\n{printed.entry(entry)}" for entry in opens)
     if anchors:
         parts.append(
             "\n; What each account held before the first transaction below, worked out from the"
@@ -419,14 +420,14 @@ def render(
             '\n; disagree, one entry marked ! (balance: "difference") says by how much, on the'
             "\n; day carrying it on begins, until a member confirms it in Review.\n"
         )
-        parts.extend(f"\n{printer.format_entry(entry)}" for entry in anchors)
+        parts.extend(f"\n{printed.entry(entry)}" for entry in anchors)
     if booked:
         parts.append(
             "\n; Every transaction the banks sent. One marked ! is as hearth proposed it, and"
             "\n; nobody has reviewed it yet; one marked * a member reviewed, or is a payment"
             "\n; from a bank account to a card, which both of them sent.\n"
         )
-        parts.extend(f"\n{printer.format_entry(entry)}" for entry in booked)
+        parts.extend(f"\n{printed.entry(entry)}" for entry in booked)
     return "".join(parts)
 
 
