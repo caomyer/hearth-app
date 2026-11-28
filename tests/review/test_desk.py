@@ -272,6 +272,31 @@ def test_a_decision_is_taken_back_once_and_a_withdrawal_never(desk_for: DeskFact
     assert state(desk_for, ALEX, "p2p0000001") is State.UNREVIEWED
 
 
+def test_two_undos_of_one_decision_at_once_record_one_and_conceal_the_other(
+    desk_for: DeskFactory, rulings: RulingStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app and a page, or two windows, each ask whether the decision was taken back
+    before either records the undo: the database lets the first through, and the second is
+    answered as a decision that cannot be taken back, never an error."""
+    ruling = desk_for(ALEX).set_account("p2p0000001", "Expenses:Gifts")
+    first, second = desk_for(ALEX), desk_for(ALEX)
+    monkeypatch.setattr(rulings, "withdrawn", lambda _ruling_id: False)
+
+    first.undo(ruling.id)
+    with pytest.raises(Concealed):
+        second.undo(ruling.id)
+
+    monkeypatch.undo()
+    withdrawals = [
+        row[0]
+        for row in rulings._db.execute(
+            "SELECT id FROM review_rulings WHERE withdraws = ?", (ruling.id,)
+        )
+    ]
+    assert len(withdrawals) == 1
+    assert state(desk_for, ALEX, "p2p0000001") is State.UNREVIEWED
+
+
 def test_only_its_author_takes_a_decision_back_even_on_a_joint_account(
     desk_for: DeskFactory,
 ) -> None:

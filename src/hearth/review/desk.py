@@ -57,7 +57,15 @@ from hearth.disclosure import Concealed
 from hearth.members import MemberId
 from hearth.review.decision import NOT_OPEN, Decision, State, decide, guarded, postable
 from hearth.review.pile import Moved, PileItem
-from hearth.review.rulings import Action, Covered, Ruling, RulingStore, Scope, check_account
+from hearth.review.rulings import (
+    Action,
+    Covered,
+    Ruling,
+    RulingStore,
+    Scope,
+    TakenBack,
+    check_account,
+)
 
 __all__ = [
     "Acceptance",
@@ -385,15 +393,19 @@ class ReviewDesk:
             or self._rulings.withdrawn(ruling_id)
         ):
             raise Concealed
-        return self._record(
-            ruling.scope,
-            ruling.group,
-            Action.REOPEN,
-            None,
-            None,
-            dict.fromkeys(rows),
-            withdraws=ruling.id,
-        )
+        try:
+            return self._record(
+                ruling.scope,
+                ruling.group,
+                Action.REOPEN,
+                None,
+                None,
+                dict.fromkeys(rows),
+                withdraws=ruling.id,
+            )
+        except TakenBack:
+            # Another undo of it was recorded since it was asked about: as taken back already.
+            raise Concealed from None
 
     def set_account(self, review_id: str, account: str, note: str | None = None) -> Ruling:
         """Review one row against `account`, whatever its group was given: a category, or one

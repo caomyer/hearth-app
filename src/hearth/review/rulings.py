@@ -77,6 +77,15 @@ class Covered(NamedTuple):
     that was kept."""
 
 
+WITHDRAWN_ONCE = "review_rulings.withdraws"
+"""The column SQLite names when its unique index refuses a second withdrawal of one ruling."""
+
+
+class TakenBack(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """The ruling an undo would withdraw has been withdrawn already, by an undo recorded since
+    it was asked whether it had been: a ruling is withdrawn once at most."""
+
+
 def standing(covering: Iterable[Covered]) -> tuple[list[Covered], list[Covered]]:
     """`covering`, the rulings on one row oldest first, split into those that still stand and
     the withdrawals among them: a withdrawal (`Ruling.withdraws`) takes exactly the ruling it
@@ -139,6 +148,32 @@ class RulingStore:
             raise ValueError("a ruling's time must be timezone-aware")
         if withdraws is not None and action is not Action.REOPEN:
             raise ValueError("only a ruling that takes a decision back withdraws one")
+        try:
+            ruling_id = self._insert(
+                member_id, scope, group, action, account, note, rows, says, at, banks, withdraws
+            )
+        except sqlite3.IntegrityError as error:
+            # Two undos of one ruling at once, each having found it not withdrawn yet: the
+            # database's unique index lets the first through and refuses the second whole.
+            if withdraws is not None and WITHDRAWN_ONCE in str(error):
+                raise TakenBack from error
+            raise
+        return Ruling(ruling_id, member_id, scope, group, action, account, note, at, withdraws)
+
+    def _insert(
+        self,
+        member_id: MemberId,
+        scope: Scope,
+        group: str | None,
+        action: Action,
+        account: str | None,
+        note: str | None,
+        rows: Mapping[str, str | None],
+        says: Mapping[str, str],
+        at: datetime,
+        banks: Mapping[str, str | None] | None,
+        withdraws: int | None,
+    ) -> int:
         with transaction(self._db):
             ruling_id = self._db.execute(
                 "INSERT INTO review_rulings"
@@ -162,7 +197,7 @@ class RulingStore:
             )
         if ruling_id is None:
             raise RuntimeError("the ruling was not recorded")
-        return Ruling(ruling_id, member_id, scope, group, action, account, note, at, withdraws)
+        return ruling_id
 
     def covering(self, review_ids: Collection[str]) -> Iterator[Covered]:
         """Every ruling that covers one of `review_ids`, oldest first, row by row."""
