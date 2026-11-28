@@ -13,6 +13,7 @@ from hearth.review.desk import ReviewDesk
 from hearth.review.overlay import AMENDED, NOTE, WAS_PAYEE
 from hearth.review.rulings import Part, RulingStore
 from tests import household
+from tests.books_file import holds_the_books
 from tests.conftest import World
 
 ROW = "casey-row-1"
@@ -67,6 +68,9 @@ def test_a_split_and_its_words_are_in_the_books_and_put_back_leaves_them(world: 
     assert entry.meta[WAS_PAYEE] == household.PILE[0][1]
     assert entry.meta[NOTE] == "Two things at once"
     assert AMENDED in entry.meta
+    found = world.bookkeeper.status.books
+    assert found is not None
+    holds_the_books(world.settings.books_file, found)
 
     desk, conn = desk_of(world, "casey")
     try:
