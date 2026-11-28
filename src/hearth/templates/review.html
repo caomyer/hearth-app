@@ -292,7 +292,7 @@
         <tbody>
           {% for row in q.decided[:20] %}
           <tr>
-            <td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span><span class="second">{% if row.decision.account %}{{ "Saved under" if row.decision.account.split(":")[0] in free else "Moved to" }} {{ category_label(row.decision.account) }}{% else %}Excluded: not a transaction{% endif %}</span></td>
+            <td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span><span class="second">{% if row.decision.account %}{{ "Saved under" if row.decision.account.split(":")[0] in free else "Moved to" }} {{ category_label(row.decision.account) }}{% elif row.decision.parts %}Split across {{ row.decision.parts | length }} parts{% else %}Excluded: not a transaction{% endif %}</span></td>
             <td class="col-hide-sm muted">{{ when(row.decision.ruling.at, today) }}</td>
             <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
           </tr>

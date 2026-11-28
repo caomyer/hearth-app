@@ -37,6 +37,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from hearth import runlog
+from hearth.db import storable
 from hearth.native.bridge import Acted, Bridge
 
 _log = logging.getLogger(__name__)
@@ -63,6 +64,19 @@ def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return found
 
 
+def _storable(value: object) -> bool:
+    """Whether every text in `value`, keys included, is text UTF-8 can hold: a lone
+    surrogate, which JSON can spell, is no text hearth keeps or writes, so a line holding one
+    anywhere is not a request."""
+    if isinstance(value, str):
+        return storable(value)
+    if isinstance(value, dict):
+        return all(_storable(k) and _storable(v) for k, v in value.items())
+    if isinstance(value, list):
+        return all(_storable(v) for v in value)
+    return True
+
+
 def serve(bridge: Bridge, lines: Iterable[str], write: Callable[[str], object]) -> None:
     """Answer each line of `lines` with one line to `write`, until `lines` ends."""
     for line in lines:
@@ -77,7 +91,7 @@ def reply(bridge: Bridge, line: str) -> dict[str, object]:
     except ValueError:
         # Not JSON (`JSONDecodeError` is a `ValueError`), or a key named twice.
         return dict(BAD_REQUEST)
-    if not isinstance(request, dict):
+    if not isinstance(request, dict) or not _storable(request):
         return dict(BAD_REQUEST)
     identity = request.get("id")
     # bool is an int in Python, and no request is numbered true.

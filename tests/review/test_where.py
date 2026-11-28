@@ -15,7 +15,7 @@ from hearth.review.pile import PileItem, read_pile
 from hearth.review.rulings import Action, RulingStore, Scope
 from hearth.review.where import CARD_GROUP, Question, alike, mask, where
 from tests.conftest import FakeClock
-from tests.review.conftest import ALEX, BLAIR, owners_only
+from tests.review.conftest import ALEX, BLAIR, owners_of_all, owners_only
 
 NAMED_AT = datetime(2026, 1, 2, tzinfo=UTC)
 
@@ -120,6 +120,7 @@ def desk(
         may_move_to=lambda owners: member in owners,
         clock=clock,
         moves=moved,
+        may_amend=owners_of_all,
     )  # fmt: skip
 
 

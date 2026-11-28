@@ -99,6 +99,11 @@ def owners_only(member: MemberId, owners: Collection[MemberId]) -> bool:
     return member in owners
 
 
+def owners_of_all(member: MemberId, owners: Collection[Collection[MemberId]]) -> bool:
+    """hearth.access.may_amend, restated: an owner of every account an entry touches."""
+    return bool(owners) and all(member in each for each in owners)
+
+
 @pytest.fixture
 def pile() -> list[PileItem]:
     entries, errors, _ = loader.load_string(PILE)
@@ -148,6 +153,7 @@ def desk_for(pile: list[PileItem], rulings: RulingStore, clock: FakeClock) -> De
             opened=OPENED,
             may_move_to=lambda owners: member in owners,
             clock=clock,
+            may_amend=owners_of_all,
         )
 
     return make

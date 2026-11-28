@@ -319,11 +319,82 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE UNIQUE INDEX review_rulings_withdrawn ON review_rulings (withdraws)
         WHERE withdraws IS NOT NULL;
     """,
+    """
+    -- A member changes an entry (docs/editing.md): a ruling may split a row across parts, or
+    -- set its words, a payee, a description and a note, beside how it is booked. SQLite
+    -- cannot change a CHECK, so both ruling tables are rebuilt, child first, ids kept.
+    CREATE TABLE review_rulings_v3 (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members (id),
+        scope TEXT NOT NULL CHECK (scope IN ('row', 'group')),
+        group_name TEXT,
+        action TEXT NOT NULL
+            CHECK (action IN ('accept', 'account', 'reject', 'reopen', 'split', 'words')),
+        account TEXT,
+        note TEXT,
+        at TEXT NOT NULL,
+        withdraws INTEGER REFERENCES review_rulings_v3 (id),
+        CHECK ((scope = 'group') = (group_name IS NOT NULL)),
+        CHECK ((action = 'account') = (account IS NOT NULL))
+    ) STRICT;
+    CREATE TABLE review_ruling_rows_v3 (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings_v3 (id),
+        review_id TEXT NOT NULL,
+        account TEXT,
+        says TEXT,
+        bank TEXT,
+        PRIMARY KEY (ruling_id, review_id)
+    ) STRICT;
+    INSERT INTO review_rulings_v3
+        (id, member_id, scope, group_name, action, account, note, at, withdraws)
+        SELECT id, member_id, scope, group_name, action, account, note, at, withdraws
+        FROM review_rulings;
+    INSERT INTO review_ruling_rows_v3 (ruling_id, review_id, account, says, bank)
+        SELECT ruling_id, review_id, account, says, bank FROM review_ruling_rows;
+    DROP TABLE review_ruling_rows;
+    DROP TABLE review_rulings;
+    ALTER TABLE review_rulings_v3 RENAME TO review_rulings;
+    ALTER TABLE review_ruling_rows_v3 RENAME TO review_ruling_rows;
+    CREATE INDEX review_ruling_rows_by_row ON review_ruling_rows (review_id);
+    CREATE UNIQUE INDEX review_rulings_withdrawn ON review_rulings (withdraws)
+        WHERE withdraws IS NOT NULL;
+
+    -- What a ruling sets a row's words to: its payee, its description and a note, each a
+    -- whole snapshot of that word, null for the bank's or the ledger's own (hearth.review).
+    CREATE TABLE amendment_words (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings (id),
+        field TEXT NOT NULL CHECK (field IN ('payee', 'narration', 'note')),
+        text TEXT,
+        PRIMARY KEY (ruling_id, field)
+    ) STRICT;
+
+    -- The parts a split books a row across, in order, each an account and an amount in the
+    -- row's own sign, but the one that takes the rest, whose amount the books work out.
+    CREATE TABLE amendment_parts (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings (id),
+        n INTEGER NOT NULL,
+        account TEXT NOT NULL,
+        number TEXT,
+        currency TEXT NOT NULL,
+        PRIMARY KEY (ruling_id, n)
+    ) STRICT;
+    """,
 )
 
 
 BUSY_FOR = 5.0
 """How long a statement waits for another connection to let go, as `busy_timeout` says."""
+
+
+def storable(text: str) -> bool:
+    """Whether `text` can be kept as SQLite keeps text, in UTF-8: not a lone surrogate, which
+    a JSON request may spell (``"\\ud800"``) and nothing can encode, so it is refused as any
+    malformed request is rather than fail on its way in."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def connect(path: Path) -> sqlite3.Connection:

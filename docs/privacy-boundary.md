@@ -87,6 +87,8 @@ The dashboards and review add five more decisions, each in `hearth.access` and a
   An account the viewer does not co-own is never offered, so nothing about it is shown at all.
 - Only someone who holds a security in an account they own may enter its price by hand, and it is stored as theirs, never as the source's.
 - Only an owner may review an account's rows; sharing transactions shares what is in the books, not the right to decide how it is booked.
+- A row whose other side is another member's account is changed by nobody who does not own that side too: accepting it as proposed is its bank side's owner's, and booking it elsewhere, splitting it, giving it words, excluding it or putting it back needs every balance-sheet account it touches and every one the change posts to (`access.may_amend`, `docs/review.md`, "Changing a row"); a ruling on record that breaks this decides nothing.
+  A row's words, its payee, description and note, are the entry's own, given by any owner of the row's account: on a joint row whose part one owner split onto their own account, the other owner's words are on that entry, so the part's owner sees them there, and a note stays with the row's owners alone.
 - How much of a total rests on unreviewed rows is shown only for parts the viewer may review or whose transactions they may see; for anyone else the page says their share may include unchecked rows, the same way whether it does or not, so no pile can be counted by subtraction (`docs/review.md`).
 
 Connecting institutions adds three more (`docs/connections.md`):

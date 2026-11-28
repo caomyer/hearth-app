@@ -40,6 +40,7 @@ from hearth.disclosure.gate import (
     Gate,
     Withheld,
     may_administer,
+    may_amend,
     may_learn,
     may_review,
 )
@@ -458,7 +459,8 @@ class Disclosure:
                 ruling = decision.ruling
                 if (
                     ruling is not None
-                    and decision.account == account.ledger_account
+                    and account.ledger_account
+                    in {decision.account, *(onto for onto, _ in decision.parts)}
                     and ruling.member_id == self._viewer.id
                 ):
                     said[review_id] = ruling.at
@@ -578,6 +580,7 @@ class Disclosure:
             accounts=self._accounts,
             rulings=rulings,
             may_review=may_review,
+            may_amend=may_amend,
             opened={
                 e.account: (e.date, closes.get(e.account)) for e in entries if isinstance(e, Open)
             },
@@ -745,7 +748,7 @@ def review_decisions(
     """
     from hearth.review.desk import resolve
 
-    return resolve(pile, accounts, rulings, may_review)
+    return resolve(pile, accounts, rulings, may_review, may_amend)
 
 
 def _carried_rows(books: Books | None) -> dict[str, frozenset[str]]:

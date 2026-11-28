@@ -60,6 +60,19 @@ def may_review(member: MemberId, owners: Collection[MemberId]) -> bool:
     return member in owners
 
 
+def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> bool:
+    """Whether ``member`` may change an entry whose accounts are owned by each of ``owners``:
+    how it is booked, how it is split and what it says (``docs/editing.md``).
+
+    Only an owner of every one of them, its accounts being those it had before anyone changed
+    it: a bank's row has one, its own. Changing an entry is deciding how the books hold it, as
+    reviewing is (`may_review`), so sharing grants nothing here, and neither does being an
+    admin; and an entry that touches an account the member does not own is that account's
+    owners' too, so it is theirs to change as much as the member's. What nobody owns, nobody
+    changes."""
+    return bool(owners) and all(member in each for each in owners)
+
+
 def may_learn(
     author: MemberId | None, owners: Collection[MemberId], source: Collection[MemberId]
 ) -> bool:

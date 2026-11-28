@@ -41,7 +41,8 @@ class Settings:
 
     @property
     def feed_database(self) -> Path:
-        """What Plaid sent, kept apart from the app database, which holds no money."""
+        """What Plaid sent, kept apart from the app database, which holds none of the bank's
+        money (``hearth.plaid.feed``)."""
         return self.data_dir / "feed.sqlite3"
 
     @classmethod

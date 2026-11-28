@@ -94,6 +94,9 @@ class Gate:
     def may_review(self, owners: Collection[MemberId]) -> bool:
         return access.may_review(self.viewer.id, owners)
 
+    def may_amend(self, owners: Collection[Collection[MemberId]]) -> bool:
+        return access.may_amend(self.viewer.id, owners)
+
 
 def may_administer(member: Member) -> bool:
     """Whether `member` may manage members and passwords; it shows them nobody's money."""
@@ -103,6 +106,11 @@ def may_administer(member: Member) -> bool:
 def may_review(member: MemberId, owners: Collection[MemberId]) -> bool:
     """Whether `member` may rule on set-aside rows of an account `owners` own."""
     return access.may_review(member, owners)
+
+
+def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> bool:
+    """Whether `member` may change an entry whose accounts are owned by each of `owners`."""
+    return access.may_amend(member, owners)
 
 
 def may_learn(

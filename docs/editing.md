@@ -1,7 +1,7 @@
 # Editing the books
 
 Status: approved on 2026-11-28, with every technical decision below.
-Plan item 1, the books file holding the whole books, is built; the rest is not.
+Plan items 1 (the books file holds the whole books), 2 (undo withdraws) and 3 (changing a row on the review desk: booking, splits and words) are built; the rest is not.
 
 A household brings its old beancount ledger in once, and from then on hearth's books are the truth (`docs/real-ledger.md`).
 The ledger kept outside hearth, and the fava workflow around it, can be retired only once a member can do in the Mac app what they did to their books there.
@@ -52,10 +52,11 @@ The direction for this milestone holds, with six corrections the code makes.
    A ruling on one of the base's own `!` rows, which `review.overlay` lays over it, was in the figures but already missing from the file.
    An amended base entry would have been missing too, so the file now renders the whole books as laid over, base entries included, rather than include the base.
    A throwaway experiment on an invented base of 20,006 transactions printed the whole books in 0.23 s, 2.2 MB, and beancount loaded the printed file back with no errors and exactly as many entries (20,473).
-2. **The app database will hold money.**
-   `review.rulings` says no amount is ever stored, as "the ledger is the only place money is recorded".
+2. **The app database now holds money a member gives.**
+   `review.rulings` said no amount is ever stored, as "the ledger is the only place money is recorded".
    A split names how much goes where, and an entry made by hand is nothing but what the member said, so amendments store amounts.
-   The rule becomes: a bank's amounts are only ever the feed's, every part of a split adds up to its bank's amount exactly, and an amount a member gives is stored only for an entry no bank vouches for.
+   The rule is now: a bank's amounts are only ever the feed's; the app database keeps a split's shares (`amendment_parts.number`, since plan item 3), which always add up to their row's own amount exactly, and will keep an entry made by hand's, on an account no bank vouches for (plan item 6).
+   `tests/test_tampering.py` holds it to that: no column is named like money, and `amendment_parts.number` is the one that holds an amount.
 3. **"Changed more freely" stops at the base's own checks, its pads and its matches.**
    An account the base keeps without a bank still carries the statement balances the ledger asserts, and a `pad` the base filled is fixed when the base is loaded (`books.load_ledger` runs beancount's `pad` before anything is laid over), so an edit inside a padded stretch moves the next check rather than the pad.
    An amount, day or account changed on such an entry must keep every check on the accounts it touches, or it is refused.
@@ -140,7 +141,8 @@ One act is one ruling, whatever layers it sets, so one Undo takes it back whole.
 
 ### Bound to what was shown
 
-Every amendment is bound, as every ruling is, to what its entry said (`ids.says`, or for a base entry the hash of its day and every balance-sheet posting), and to `version`, the newest ruling deciding any of its layers when it was shown.
+Every amendment is bound, as every ruling is, to what its entry said (`ids.says`, or for a base entry the hash of its day and every balance-sheet posting), and to `version`, the newest ruling of any kind recorded on it when it was shown, an undo's included (`ReviewDesk.version`).
+So any change recorded since refuses the save, even one to another layer: stricter than it needs to be, and never wrong.
 A bank revising the row unbinds it: the amendment decides nothing, the row waits again and says the bank changed it, and the amendment stays on record, so its history can offer it back.
 A version that moved on since, as when the other owner of a joint account saved first, refuses the act as `changed`, and the app shows the entry as it now is.
 
@@ -266,7 +268,9 @@ def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> boo
     return bool(owners) and all(member in each for each in owners)
 ```
 
-- An entry's accounts are the balance-sheet accounts it had before anyone changed it: a bank's row has one, a pair two, a base entry each it posts to, an entry made by hand the account it was made on.
+- An entry's accounts are the balance-sheet accounts it touches as imported: a bank's row its own and a proposal on such an account, a pair both, a base entry each it posts to, an entry made by hand the account it was made on; and to them are added every balance-sheet account the change would post to.
+  Built so for review rows in plan item 3 (`desk.may_change`): accepting a row exactly as proposed is its bank side's owner's, as it moves nothing off anyone's account, and every other change needs all of them, at the desk and again at the recompute, where a ruling that breaks it decides nothing.
+  And replacing how a row is booked now needs every account its standing decision books it to as well, so one joint owner never takes the part the other split onto their own account off it; its author may always change or take it back (`docs/review.md`, "Changing a row").
   Where a part was split off to an account of the member's own, that does not take the entry from the other owners of a joint account: either may book it again, and the later holds for both, as a ruling does today (`docs/review.md`, "Who reviews what").
 - Every target of a booking or a part is checked against the member doing it, never the entry's other owners, so a joint account's row is never booked onto one owner's account by the other (`access.may_feed`, as the desk checks today).
 - Anyone else gets exactly `missing`, for the `entry` screen and every act, whether the entry is another member's, nobody's or none.
@@ -294,7 +298,9 @@ def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> boo
   A ledger kept outside hearth that still reads it sees none of the household's edits, which is one more reason to retire it, never to change its shape.
 - **The record of who did what** is the ruling store itself: every amendment with its member, its moment and what it set, never edited and never deleted.
   It is deliberately not the audit log: admins read the whole log (`access.may_read_event`), so an event per edit would tell an admin when each member works on their books, as `docs/privacy-boundary.md` already decides for naming an account.
-- **Undo** withdraws exactly one of the member's own rulings, after which whatever decided before decides again; an amendment may be withdrawn while no later ruling sets the same layer, and is refused as `superseded` otherwise.
+- **Undo** withdraws exactly one of the member's own rulings, after which whatever decided before decides again; any of them may be withdrawn, at any time, once.
+  Withdrawing one a later ruling has superseded changes nothing that shows until that later one is withdrawn too, so there is nothing to refuse.
+  This is a change from the design as first written, which refused such an undo as `superseded`.
   **Put back** returns an entry to what the bank sent and hearth suggested, or what the base holds, as one ruling that sets every layer to its original; an entry made by hand has no original and is removed instead.
   The original is never lost, as the feed and the base are never written.
 
@@ -387,7 +393,6 @@ Four new actions in `hearth.native.bridge.ACTIONS`, each made through the member
 | `too_many_parts` | "A transaction splits into at most 20 parts." |
 | `not_kept` | "Hearth keeps this account's balance from its bank, so there is nothing to count." |
 | `before_checks` | "Your ledger checks this account up to Mar 1, 2026, so a count goes after that day." |
-| `superseded` | "That change was changed again since, so it can no longer be taken back on its own." |
 | `not_ready` | "Hearth is still working out your books, so that was not saved. Try again in a moment." |
 
 ### What the crawls must learn
@@ -444,15 +449,16 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    Tests: `test_accept_holds.py` and every review test unchanged; undoing a second booking restores the first; only the author withdraws, and only while it is the latest.
    Mutants: honour a withdrawal by someone else; withdraw a withdrawal; let a withdrawn group accept still decide.
 3. **Amendments on review rows: words and splits.**
-   `access.may_amend` through the gate; `amendment_words` and `amendment_parts`; the layers in `review.decision`; the overlay lays words and parts, guarded and postable per part; `ReviewDesk.amend` and `put_back` for bank rows, pairs and the base's `!` rows; proposals read a split as no one category.
+   `access.may_amend` through the gate; `amendment_words` and `amendment_parts`; the layers in `review.decision`; the overlay lays words and parts, guarded and postable per part; `ReviewDesk.amend` and `put_back` for bank rows and the base's `!` rows; proposals read a split as no one category.
+   Built so; a card payment pairing booked once, which has no review id, comes with base entries in plan item 5.
    Tests: parts add up exactly or are refused; a part onto a bank's or carried account is refused at the desk and set aside at the recompute; a bank's revision unbinds; joint owners' later save holds and a stale version is `changed`; another member's entry is concealed; `tests/test_learning.py` holds that a split and words teach nothing; the privacy crawl's household gains its amendments.
    Mutants: drop the parts' sum check; skip `guarded` for a part; let sharing grant `may_amend`; lay words on a side `may_name_other_side` keeps to its mover.
 4. **Reconnected banks keep their decisions.**
    The succession table and its one lookup in `RulingStore.covering`, used by rulings and amendments alike, recorded by the carrying rule's one-to-one hold on the same ledger account with the same owners.
    Tests: remove and connect again in `hearth.plaid.fake`, and every ruling and amendment decides the new row; two rows of one amount a day apart, ambiguous, ask again; another member's connection never inherits.
    Mutants: match across ledger accounts; match by amount alone without the week; take the first of two candidates.
-5. **Base entries.**
-   Base entry ids from the digest, path and line; free facts on accounts no bank feeds or is matched to, proved against the base's checks given every earlier amendment, and set aside at the recompute where they no longer hold; matching refused for an account with amended facts; amended categories teach as the base does.
+5. **Base entries, and card payments pairing booked.**
+   Base entry ids from the digest, path and line, and a pair's from both rows' transaction ids; free facts on accounts no bank feeds or is matched to, proved against the base's checks given every earlier amendment, and set aside at the recompute where they no longer hold; matching refused for an account with amended facts; amended categories teach as the base does.
    Tests: an edit inside a padded stretch is refused as `checked`; undoing an earlier amendment that a later one leaned on sets the later aside, saying why, and the recompute passes; a matched, postponed or brokerage account's entries keep their facts; an inherited ledger's entries are not editable; importing again is refused once an amendment rests on the base.
    Mutants: leave the digest out of the id; turn the recompute's guard off, which must fail a test by failing a recompute; allow facts on a postponed account.
 6. **Entries made by hand and counts.**

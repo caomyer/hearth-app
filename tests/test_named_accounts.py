@@ -652,3 +652,34 @@ def test_a_row_named_one_by_one_after_it_was_answered_is_spoken_of_alone(world: 
     landed = text(casey.get(named.headers["location"]).text)
     assert "Account added. That transaction changed since the page showed it" in landed
     assert rulings_recorded(world) == before
+
+
+def test_an_account_named_in_text_no_file_can_hold_is_refused(world: World) -> None:
+    from hearth import accounts
+
+    conn = world.connect()
+    try:
+        for field in ("name", "institution", "mask"):
+            given = {"name": "Zq Savings", "institution": "Zq Bank", "mask": "1234"}
+            given[field] = "Zq \ud800"
+            with pytest.raises(accounts.AccountRejectedError, match="text a file can hold"):
+                accounts.name_account(
+                    conn,
+                    ledger_account="Assets:Zq:Surrogate",
+                    kind=accounts.Kind.BANK,
+                    owners=[world.member_ids["avery"]],
+                    by=world.member_ids["avery"],
+                    now=world.clock(),
+                    **given,
+                )
+        with pytest.raises(accounts.AccountRejectedError, match="text a file can hold"):
+            accounts.claim(
+                conn,
+                ledger_account="Assets:Zq:NobodysYet",
+                name="\udfff",
+                owners=[world.member_ids["avery"]],
+                now=world.clock(),
+            )
+        assert not [a for a in accounts.all_accounts(conn) if "Surrogate" in a.ledger_account]
+    finally:
+        conn.close()

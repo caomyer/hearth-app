@@ -48,7 +48,7 @@ from hearth.carrying import BaseEntry
 from hearth.members import MemberId
 from hearth.names import readable
 from hearth.review.reasons import Reason, Why
-from hearth.review.rulings import ACCOUNT, Action, Covered, Scope, standing
+from hearth.review.rulings import ACCOUNT, BOOKING, Action, Covered, Scope, standing
 
 LATEST = 5
 """How many of a merchant's latest decisions, or of the ledger's latest entries for it, must
@@ -327,9 +327,12 @@ def decided_as(covering: Iterable[Covered]) -> tuple[int, str | NoCategory] | No
     An accept decided what its author was shown, whatever the row suggests now, and a ruling
     decided its merchant's category even if the bank has since revised the row's amount."""
     latest: dict[Scope, Covered] = {}
-    # A ruling an undo withdrew decided nothing, and teaches nothing.
+    # A ruling an undo withdrew decided nothing, and teaches nothing; nor do a row's words,
+    # which say nothing of how it is booked. A split books no one category, as a ledger's
+    # split entry does not (`NO_CATEGORY`), so it agrees with no other decision.
     for covered in standing(covering)[0]:
-        latest[covered.ruling.scope] = covered
+        if covered.ruling.action in BOOKING:
+            latest[covered.ruling.scope] = covered
     row, group = latest.get(Scope.ROW), latest.get(Scope.GROUP)
     chosen = row
     if row is None or (

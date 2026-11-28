@@ -50,22 +50,40 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 
 from hearth.accounts import Account
 from hearth.clock import Clock
+from hearth.db import storable
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, Decision, State, decide, guarded, postable
+from hearth.review.decision import (
+    NOT_OPEN,
+    SET_ASIDE_DECISION,
+    UNRULED,
+    Decision,
+    State,
+    decide,
+    finest,
+    guarded,
+    postable,
+    split,
+)
 from hearth.review.pile import Moved, PileItem
 from hearth.review.rulings import (
+    BOOKING,
     Action,
     Covered,
+    Part,
     Ruling,
     RulingStore,
     Scope,
+    Stale,
     TakenBack,
+    Words,
     check_account,
 )
+from hearth.review.rulings import WORDS as WORD_FIELDS
 
 __all__ = [
     "Acceptance",
@@ -87,6 +105,10 @@ __all__ = [
 
 type MayReview = Callable[[MemberId, Collection[MemberId]], bool]
 """The access policy's answer to: may this member review rows on an account these own?"""
+
+type MayAmend = Callable[[MemberId, Collection[Collection[MemberId]]], bool]
+"""The access policy's answer to: may this member change an entry whose accounts are owned by
+each of these (``access.may_amend``)?"""
 
 type MayMoveTo = Callable[[Collection[MemberId]], bool]
 """The access policy's answer to: may the member at the desk move a row into an account these
@@ -204,6 +226,57 @@ class NotOpen(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
         super().__init__(NOT_OPEN)
 
 
+class Changed(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """The row says something else now than when it was shown, or someone has decided it
+    since, its other owner on a joint account included: nothing is saved, and it is shown
+    again as it is."""
+
+    def __init__(self) -> None:
+        super().__init__("the row changed since it was shown")
+
+
+class TooMuch(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A split whose parts come to the row's amount or more, or include one of nothing or of
+    the other sign, so the part that takes the rest would take nothing, or the wrong way."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the parts come to more than the transaction, leaving nothing for the rest"
+        )
+
+
+class TooManyParts(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A split of more parts than `MOST_PARTS`."""
+
+    def __init__(self) -> None:
+        super().__init__(f"a transaction splits into at most {MOST_PARTS} parts")
+
+
+class Fixed(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A row nothing may change but its own decision: a carried account's difference with its
+    bank, which is confirmed in Review and nowhere else."""
+
+    def __init__(self) -> None:
+        super().__init__("this row is confirmed in Review, and changed nowhere else")
+
+
+MOST_PARTS = 20
+"""The most parts a row splits into: enough for any household's split, and a bound on what one
+act may carry (``docs/editing.md``, technical decision 10)."""
+
+LONGEST_WORDS = {"payee": 200, "narration": 200, "note": 1000}
+"""The longest each of a row's words may be."""
+
+SAVING_REVIEWS = True
+"""Whether saving a row's words alone, on a row nobody has reviewed yet, also accepts what it
+suggests, so the row is reviewed as it was shown.
+
+This is the owner's open question 1 (``docs/editing.md``, "Open questions"), decided here as
+its recommendation until the owner answers: saving the editor books the row as shown and marks
+it reviewed. Flipping it to False makes words alone review nothing; a booking or a split
+always reviews its row either way. It is read in one place, `ReviewDesk.amend`."""
+
+
 class NotOneDecision(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     """A group that is no one kind of transaction, so no single accept may settle it."""
 
@@ -248,19 +321,51 @@ def resolve(
     accounts: Sequence[Account],
     rulings: RulingStore,
     may_review: MayReview,
+    may_amend: MayAmend,
 ) -> dict[str, Decision]:
-    """Every row's decision, for the books to lay over the ledger. Not for display to anyone."""
+    """Every row's decision, for the books to lay over the ledger. Not for display to anyone.
+
+    A ruling counts only while its author may review the row, and, for one that does more
+    than accept it as proposed, only while they may change it (`may_change`): one recorded
+    before that rule, or since its accounts changed hands, decides nothing."""
     owners = _owners(accounts)
+    of = owners_of(accounts)
     applicable: defaultdict[str, list[Covered]] = defaultdict(list)
     by_id = {item.review_id: item for item in pile}
-    for covered in rulings.covering(by_id):
-        if may_review(covered.ruling.member_id, owners(by_id[covered.review_id])):
-            applicable[covered.review_id].append(covered)
     formerly = rulings.formerly()
-    return {
+    set_aside: set[str] = set()
+    for covered in rulings.covering(by_id):
+        item, author = by_id[covered.review_id], covered.ruling.member_id
+        if not may_review(author, owners(item)):
+            continue
+        if _changes(covered) and not may_change(author, item, _targets(covered), of, may_amend):
+            set_aside.add(covered.review_id)
+            continue
+        if _replaces(covered):
+            # Nobody replaces how a row is booked now unless they own where it is booked:
+            # a split that put part of a joint row on one owner's own account stays until
+            # that owner changes it, whatever the other owner records. Read in the order the
+            # rulings were made, so the same rulings always decide the same way.
+            now = decide(item, applicable[covered.review_id], formerly.get(item.account, ()))
+            standing = posted(now)
+            if _accepts(covered):
+                allowed = may_accept(author, item, standing, of, may_amend)
+            else:
+                allowed = may_change(author, item, standing, of, may_amend)
+            if not allowed:
+                set_aside.add(covered.review_id)
+                continue
+        applicable[covered.review_id].append(covered)
+    decided = {
         item.review_id: decide(item, applicable[item.review_id], formerly.get(item.account, ()))
         for item in pile
     }
+    # A row a ruling on record would have decided, but for the rule, says so to whoever
+    # reviews it, rather than that nobody has ruled on it.
+    for review_id in set_aside:
+        if decided[review_id] is UNRULED:
+            decided[review_id] = SET_ASIDE_DECISION
+    return decided
 
 
 def _open_for(item: PileItem, opens: tuple[date, date | None, frozenset[str] | None]) -> bool:
@@ -268,6 +373,102 @@ def _open_for(item: PileItem, opens: tuple[date, date | None, frozenset[str] | N
     return opened <= item.date <= (closed or date.max) and (
         currencies is None or item.currency in currencies
     )
+
+
+type OwnersOf = Callable[[str], frozenset[MemberId]]
+"""Who owns a ledger account, nobody for one nobody claimed."""
+
+
+def owners_of(accounts: Sequence[Account]) -> OwnersOf:
+    by_ledger_account = {account.ledger_account: account.owners for account in accounts}
+    return lambda ledger_account: frozenset(by_ledger_account.get(ledger_account, frozenset()))
+
+
+def touched(
+    item: PileItem, owners: OwnersOf, targets: Iterable[str] = ()
+) -> list[frozenset[MemberId]]:
+    """The owners of every balance-sheet account a change to `item` touches: those the row
+    posts to as it was imported, its bank's side and a proposal on such an account, and
+    every one of `targets`, where the change would post it."""
+    accounts = [item.account]
+    if item.proposed is not None and item.proposed.split(":")[0] in HELD:
+        accounts.append(item.proposed)
+    accounts += [t for t in targets if t is not None and t.split(":")[0] in HELD]
+    return [owners(account) for account in dict.fromkeys(accounts)]
+
+
+def may_change(
+    member: MemberId,
+    item: PileItem,
+    targets: Iterable[str],
+    owners: OwnersOf,
+    may_amend: MayAmend,
+) -> bool:
+    """Whether `member` may book `item` otherwise than as proposed, split it, give it words,
+    rule it not a transaction or put it back: only an owner of every balance-sheet account it
+    touches as imported and every one the change would post to (``access.may_amend``), so no
+    member moves a posting off, or onto, another member's account, nor gives words to a row
+    of theirs. Accepting a row exactly as proposed moves nothing off anyone's account, and is
+    its bank side's owner's to do."""
+    return may_amend(member, touched(item, owners, targets))
+
+
+def may_accept(
+    member: MemberId,
+    item: PileItem,
+    standing: Iterable[str],
+    owners: OwnersOf,
+    may_amend: MayAmend,
+) -> bool:
+    """Whether `member` may accept `item` as proposed, leaving it posted exactly as its own
+    proposal: its bank side's owner may, whoever owns the proposal's account, as nothing moves
+    off anyone's account; unless the decision standing now books it elsewhere, onto an account
+    `member` does not own, which accepting would take its part off (`posted`)."""
+    accounts = [item.account, *(a for a in standing if a != item.proposed)]
+    found = [
+        owners(a) for a in dict.fromkeys(accounts) if a == item.account or a.split(":")[0] in HELD
+    ]
+    return may_amend(member, found)
+
+
+def _accepts(covered: Covered) -> bool:
+    """Whether a ruling leaves its row posted exactly as its own proposal, and no more."""
+    return (
+        covered.ruling.action is Action.ACCEPT
+        and covered.words is None
+        and covered.ruling.withdraws is None
+    )
+
+
+def _changes(covered: Covered) -> bool:
+    """Whether a ruling does more than accept a row as proposed or take a decision back."""
+    action = covered.ruling.action
+    if covered.words is not None:
+        return True
+    if action is Action.ACCEPT or covered.ruling.withdraws is not None:
+        return False
+    return action is not Action.REOPEN
+
+
+def posted(decision: Decision) -> list[str]:
+    """Every account a decision books its row to beyond its bank's side: its one account, or
+    each of a split's parts."""
+    return [
+        *([decision.account] if decision.account is not None else []),
+        *(account for account, _ in decision.parts),
+    ]
+
+
+def _replaces(covered: Covered) -> bool:
+    """Whether a ruling would replace how its row is booked now: any ruling on how a row is
+    booked but an undo, which takes back only its author's own and so moves nothing of anyone
+    else's."""
+    return covered.ruling.action in BOOKING and covered.ruling.withdraws is None
+
+
+def _targets(covered: Covered) -> list[str]:
+    account = covered.ruling.account
+    return [*([account] if account is not None else []), *(p.account for p in covered.parts)]
 
 
 def _owners(accounts: Sequence[Account]) -> Callable[[PileItem], frozenset[MemberId]]:
@@ -296,8 +497,10 @@ class ReviewDesk:
         moves: Moves = _nothing_moves,
         carried: Collection[str] = (),
         currencies: Mapping[str, frozenset[str]] | None = None,
+        may_amend: MayAmend,
     ) -> None:
         self._member = member
+        self._may_amend = may_amend
         self._banks = frozenset(banks)
         self._carried = frozenset(carried)
         self._moves = moves
@@ -313,6 +516,7 @@ class ReviewDesk:
             and may_move_to(account.owners)
         }
         self._owners = _owners(accounts)
+        self._owners_of = owners_of(accounts)
         taken = currencies or {}
         self._opens = {a: (o, c, taken.get(a)) for a, (o, c) in {**opened, **self._movable}.items()}
         self._accounts = list(accounts)
@@ -388,7 +592,10 @@ class ReviewDesk:
         rows = [review_id for review_id in covered if review_id in self._mine]
         if (
             ruling.member_id != self._member
-            or ruling.action is Action.REOPEN
+            or ruling.withdraws is not None
+            # A reopen recorded before undo withdrew was itself an undo; putting a row back
+            # is a reopen that also gives it its own words again, and is taken back as any.
+            or (ruling.action is Action.REOPEN and self._rulings.words(ruling_id) is None)
             or not rows
             or self._rulings.withdrawn(ruling_id)
         ):
@@ -511,8 +718,23 @@ class ReviewDesk:
             found[view.item.review_id] = Learned(targets[account], like)
         return found
 
+    def _changeable(
+        self, item: PileItem, targets: Iterable[str] = (), *, booking: bool = True
+    ) -> None:
+        """Refuse a change to `item` the member may not make (`may_change`), as a target that
+        is not theirs is refused, naming nobody: for a change to how it is `booking`, the
+        accounts its standing decision books it to count too (`posted`), so a member never
+        moves a part off an account that is not theirs."""
+        standing = posted(self.item(item.review_id).decision) if booking else []
+        if not may_change(
+            self._member, item, [*targets, *standing], self._owners_of, self._may_amend
+        ):
+            raise NotTheirs
+
     def _check_target(self, account: str, rows: Sequence[PileItem]) -> None:
         check_account(account)
+        for item in rows:
+            self._changeable(item, [account])
         if account.split(":")[0] in FREE:
             # A category the books do not open yet opens with the ruling; one they hold must be
             # open on every row's day, in its currency, as the books would refuse it otherwise.
@@ -526,11 +748,123 @@ class ReviewDesk:
         if account in self._banks:
             raise BanksAccount
 
+    def version(self, review_id: str) -> int:
+        """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
+        none: what an amendment is bound to, so a save made from a row as it was shown never
+        overwrites what anyone recorded on it since."""
+        found = self._row(review_id)
+        return max((c.ruling.id for c in self._rulings.covering([found.review_id])), default=0)
+
+    def amend(
+        self,
+        review_id: str,
+        *,
+        version: int,
+        says: str,
+        category: str | None = None,
+        parts: Sequence[Part] | None = None,
+        words: Words | None = None,
+    ) -> Ruling:
+        """Change one row on the member's desk, as it was shown (`version`, `says`): book it
+        against a category or one of the member's own accounts, split it across `parts`, or
+        give it `words`, any of them in one ruling, which one Undo takes back whole.
+
+        A booking or a split reviews the row. Words alone review nothing, unless
+        `SAVING_REVIEWS`, when saving them on a row waiting at a suggestion accepts it as
+        shown. Every account is checked as `set_account` checks one; a part is in the row's
+        own sign, and exactly one part takes the rest (`decision.split`). Raises `Concealed`
+        for a row not on the desk or one the member may not change, `Changed` for one that
+        changed since it was shown, and the refusals `set_account` raises, `TooMuch` and
+        `TooManyParts`."""
+        item = self._row(review_id)
+        if item.reconciling:
+            raise Fixed
+        if item.says != says or self.version(review_id) != version:
+            raise Changed
+        # Words alone move nothing; a row nobody has decided books to nobody's account yet.
+        self._changeable(item, booking=category is not None or parts is not None)
+        if category is not None and parts is not None:
+            raise ValueError("a row is booked against one category or split, not both")
+        words = _words(words)
+        if parts is not None:
+            if len(parts) > MOST_PARTS:
+                raise TooManyParts
+            if len(parts) < 2 or any(part.currency != item.currency for part in parts):
+                raise ValueError("a split is of two parts or more, in the row's currency")
+            for part in parts:
+                self._check_target(part.account, [item])
+            if any(_finer(part.number, item.amount) for part in parts):
+                raise ValueError("a share is written to more decimal places than its row")
+            if split(item.amount, parts, item.currency) is None:
+                raise TooMuch
+            return self._record(
+                Scope.ROW,
+                None,
+                Action.SPLIT,
+                None,
+                None,
+                {review_id: None},
+                parts=parts,
+                words=words,
+                shown=version,
+            )
+        if category is not None:
+            self._check_target(category, [item])
+            return self._record(
+                Scope.ROW,
+                None,
+                Action.ACCOUNT,
+                category,
+                None,
+                {review_id: None},
+                words=words,
+                shown=version,
+            )
+        if not words:
+            raise ValueError("an amendment changes something")
+        view = self.item(review_id)
+        if SAVING_REVIEWS and view.actionable and item.proposed is not None:
+            return self._record(
+                Scope.ROW,
+                None,
+                Action.ACCEPT,
+                None,
+                None,
+                {review_id: item.proposed},
+                words=words,
+                shown=version,
+            )
+        return self._record(
+            Scope.ROW, None, Action.WORDS, None, None, {review_id: None}, words=words, shown=version
+        )
+
+    def put_back(self, review_id: str, *, version: int, says: str) -> Ruling:
+        """Put one row back as its bank sent it and hearth suggested it, or as the ledger holds
+        it: unreviewed at its suggestion, with the words its bank or ledger gave it, in one
+        ruling, which Undo takes back. Raises as `amend` does."""
+        item = self._row(review_id)
+        if item.reconciling:
+            raise Fixed
+        if item.says != says or self.version(review_id) != version:
+            raise Changed
+        self._changeable(item)
+        return self._record(
+            Scope.ROW,
+            None,
+            Action.REOPEN,
+            None,
+            None,
+            {review_id: None},
+            words=dict.fromkeys(WORD_FIELDS),
+            shown=version,
+        )
+
     def reject(self, review_id: str, note: str | None = None) -> Ruling:
         """One row is not a transaction: book nothing for it; never a row its bank counts in
         the balance it reports (`BanksRow`)."""
         if self._row(review_id).account in self._banks:
             raise BanksRow
+        self._changeable(self._row(review_id))
         return self._record(Scope.ROW, None, Action.REJECT, None, note, {review_id: None})
 
     def _accept(
@@ -569,6 +903,34 @@ class ReviewDesk:
         rows: Mapping[str, str | None],
         *,
         withdraws: int | None = None,
+        parts: Sequence[Part] = (),
+        words: Words | None = None,
+        shown: int | None = None,
+    ) -> Ruling:
+        bound = None
+        if shown is not None:
+            bound = (shown, list(rows))
+        try:
+            return self._store(
+                scope, group, action, account, note, rows, withdraws, parts, words, bound
+            )
+        except Stale:
+            # Another save was recorded on the row since it was shown, in the very moment
+            # between asking and recording: as any save of a row changed since.
+            raise Changed from None
+
+    def _store(
+        self,
+        scope: Scope,
+        group: str | None,
+        action: Action,
+        account: str | None,
+        note: str | None,
+        rows: Mapping[str, str | None],
+        withdraws: int | None,
+        parts: Sequence[Part],
+        words: Words | None,
+        shown: tuple[int, Collection[str]] | None,
     ) -> Ruling:
         return self._rulings.record(
             member_id=self._member,
@@ -582,11 +944,14 @@ class ReviewDesk:
             banks={review_id: self._mine[review_id].bank for review_id in rows},
             at=self._clock(),
             withdraws=withdraws,
+            parts=parts,
+            words=words,
+            shown=shown,
         )
 
     def _views(self, items: Iterable[PileItem]) -> list[ItemView]:
         rows = list(items)
-        decisions = resolve(rows, self._accounts, self._rulings, self._may_review)
+        decisions = resolve(rows, self._accounts, self._rulings, self._may_review, self._may_amend)
         account = _account(self._accounts)
         return [
             ItemView(
@@ -604,3 +969,29 @@ class ReviewDesk:
             )
             for item in rows
         ]
+
+
+def _words(words: Words | None) -> Words | None:
+    """`words` as a ruling keeps them: each of the row's words named, its text, or None for
+    the bank's or the ledger's own, an empty text being none; None when none is named."""
+    if not words:
+        return None
+    if set(words) - set(WORD_FIELDS):
+        raise ValueError(f"a row's words are {', '.join(WORD_FIELDS)}")
+    kept: dict[str, str | None] = {}
+    for field, text in words.items():
+        if text is not None and (len(text) > LONGEST_WORDS[field] or "\x00" in text):
+            raise ValueError(f"a {field} is text of at most {LONGEST_WORDS[field]} characters")
+        if text is not None and not storable(text):
+            raise ValueError(f"a {field} is text UTF-8 can hold")
+        kept[field] = text or None
+    return kept
+
+
+def _finer(number: Decimal | None, amount: Decimal) -> bool:
+    """Whether `number` is written more finely than a share of `amount` may be
+    (`decision.finest`), or is no number."""
+    if number is None:
+        return False
+    exponent = number.as_tuple().exponent
+    return not isinstance(exponent, int) or exponent < finest(amount)

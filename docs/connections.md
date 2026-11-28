@@ -283,7 +283,7 @@ The file holds one member's accounts, is readable only by its owner, and names t
 
 ## Where it is kept
 
-- The app database holds connections, never money: Items, their accounts and mappings, credential sets' allowances, and uploaded statements' names (`hearth.db`).
+- The app database holds connections, never a bank's money: Items, their accounts and mappings, credential sets' allowances, and uploaded statements' names (`hearth.db`); the one amount it keeps is a member's split's share of a row, which always adds up with the others to the bank's own amount (`docs/editing.md`).
 - The feed store, `feed.sqlite3` beside it, holds what Plaid sent: transactions, balances, every answer of what each brokerage account holds, and the record of every sync (`hearth.plaid.feed`).
   It is a staging store for the import, not a second store of record.
 - A brokerage's price for each holding is in the app database's `price` table with its provenance, beside every other price: a price is a fact about the market, not about the household (`docs/valuation.md`).
