@@ -83,6 +83,12 @@ class PileItem:
     plain: str | None = None
     """For a row hearth booked from a bank, the account the bank's category alone names
     (``booking.proposal``), which an accept recorded before `bank` was kept is bound to."""
+    formerly: tuple[str, ...] = ()
+    """For a row of a bank connected again, the review ids the same transaction was sent
+    under before (``booking.succession``): the rulings on them decide it too."""
+    alike: tuple[str, ...] = ()
+    """For a row of a bank connected again that could be any of several rows sent before, and
+    so is none of them, those rows' review ids."""
 
     @property
     def says(self) -> str:
@@ -108,6 +114,10 @@ class PileItem:
 
 BANK = "review-bank"
 """Where a row hearth booked from a bank keeps the bank's category, "" for none."""
+FORMERLY = "review-formerly"
+"""Where a row of a bank connected again keeps the review ids it was sent under before."""
+ALIKE = "review-alike"
+"""Where it keeps those it could be, but is not told apart from."""
 PLAIN = "review-plain"
 """Where it keeps the account the bank's category alone names, "" for none."""
 
@@ -163,6 +173,8 @@ def read_pile(entries: Iterable[Directive]) -> list[PileItem]:
                 reason=reasons.read(entry.meta),
                 bank=_text(entry.meta.get(BANK)),
                 plain=_text(entry.meta.get(PLAIN)) or None,
+                formerly=tuple((_text(entry.meta.get(FORMERLY)) or "").split()),
+                alike=tuple((_text(entry.meta.get(ALIKE)) or "").split()),
             )
         )
     return items

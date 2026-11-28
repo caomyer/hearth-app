@@ -191,6 +191,29 @@ A member can only take back their own decisions.
 
 There is deliberately no auto-accept, after a delay or otherwise: it would mark as checked transactions nobody looked at, which is exactly what the flag exists to prevent.
 
+### A bank connected again
+
+A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).
+What its member decided on those rows comes back, on the same member's same account, and only where the account and the row are recognised with confidence; anywhere else nothing is inherited, and the row is asked afresh (`booking.succession`).
+
+The older connected account that gives way to a newer one is succeeded by it only when all of these hold:
+
+- both connections are the same member's, and the member filed both accounts into the same ledger account: recognition never crosses members or ledger accounts;
+- the newer is in the same group `Registry.connected_twice` makes, the same last digits at the same institution, and is the one connection of that member's linked next after the older, two linked at the same moment being none;
+- of the older's rows from the day it gives way, a strict majority (`booking.RECOGNISED`, more than half) are sent again: the same amount in the same currency at most seven days apart (`booking.ONE_ROW_APART`).
+  The history has to agree, so the last digits and the institution's name are never enough.
+
+It declines, and nothing comes back, when the bank is connected again by another member, filed into another account, has no row in common with what was given way, or sends again half its old rows or fewer.
+
+Within an account so recognised, a row sent again is the row sent before when each is the other's only such row: the same amount and currency at most seven days apart, one to one, whatever order they are read in.
+A row that could be any of several rows sent before, as two kiosk charges of one amount two days apart, inherits nothing: it waits in Review, saying "Its bank was connected again beside one just like it, so it is asked afresh", told only to whoever reviews it, as every reason is, and only when one of those rows was decided.
+A row sent again with no row sent before like it is a new row, asked as any is.
+
+A row sent again carries the review ids it was sent under before (`review-formerly`), or those it could be (`review-alike`), so every reader of the books' review rows, the desk and the recompute alike, reads its decisions through them (`RulingStore.covering`): rulings, splits and words, a group's rulings among them, through any number of reconnects.
+Each is still bound to what the row says now (`ids.says`) and an accept to the bank's own category, so a decision about the row as it was sent before is no decision about it once the bank sends it on another day or for another amount, as for any revision.
+An inherited decision is laid like any other, so it never lands a row on a carried account (`decision.guarded`), and Undo takes it back on the row sent again.
+Nothing about this is stored: it is derived afresh on every recompute from what Plaid sent, as the books are.
+
 ## The queue at a thousand rows
 
 A first import can be over a thousand rows in thirty-odd groups, most of them a few kinds of transaction.

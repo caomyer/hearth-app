@@ -60,6 +60,7 @@ from hearth.members import MemberId
 from hearth.review.decision import (
     NOT_OPEN,
     SET_ASIDE_DECISION,
+    UNMATCHED_DECISION,
     UNRULED,
     Decision,
     State,
@@ -334,7 +335,7 @@ def resolve(
     by_id = {item.review_id: item for item in pile}
     formerly = rulings.formerly()
     set_aside: set[str] = set()
-    for covered in rulings.covering(by_id):
+    for covered in rulings.covering(by_id, lineage(pile)):
         item, author = by_id[covered.review_id], covered.ruling.member_id
         if not may_review(author, owners(item)):
             continue
@@ -365,7 +366,26 @@ def resolve(
     for review_id in set_aside:
         if decided[review_id] is UNRULED:
             decided[review_id] = SET_ASIDE_DECISION
+    # A row of a bank connected again that could be any of several rows decided before keeps
+    # none of their decisions, and says why, to whoever reviews it.
+    alike: defaultdict[str, list[PileItem]] = defaultdict(list)
+    for item in pile:
+        for before in item.alike:
+            alike[before].append(item)
+    told: set[str] = set()
+    for covered in rulings.covering(alike):
+        for item in alike[covered.review_id]:
+            if may_review(covered.ruling.member_id, owners(item)):
+                told.add(item.review_id)
+    for review_id in told:
+        if decided[review_id] is UNRULED:
+            decided[review_id] = UNMATCHED_DECISION
     return decided
+
+
+def lineage(pile: Iterable[PileItem]) -> dict[str, tuple[str, ...]]:
+    """Each row of a bank connected again with the review ids it was sent under before."""
+    return {item.review_id: item.formerly for item in pile if item.formerly}
 
 
 def _open_for(item: PileItem, opens: tuple[date, date | None, frozenset[str] | None]) -> bool:
@@ -577,7 +597,14 @@ class ReviewDesk:
         if found[0].withdraws is None and self._rulings.withdrawn(ruling_id):
             return None
         ruling, covered = found
-        return ruling, sum(1 for review_id in covered if review_id in self._mine)
+        return ruling, len(self._on_desk(covered))
+
+    def _on_desk(self, review_ids: Iterable[str]) -> list[str]:
+        """The rows on the member's desk that `review_ids` name, a row of a bank connected
+        again named by any id it was sent under before."""
+        now = {before: item.review_id for item in self._mine.values() for before in item.formerly}
+        found = {now.get(review_id, review_id) for review_id in review_ids}
+        return sorted(review_id for review_id in found if review_id in self._mine)
 
     def undo(self, ruling_id: int) -> Ruling:
         """Take back one of the member's own rulings by withdrawing it: the rows it covered on
@@ -589,7 +616,7 @@ class ReviewDesk:
         if found is None:
             raise Concealed
         ruling, covered = found
-        rows = [review_id for review_id in covered if review_id in self._mine]
+        rows = self._on_desk(covered)
         if (
             ruling.member_id != self._member
             or ruling.withdraws is not None
@@ -753,7 +780,8 @@ class ReviewDesk:
         none: what an amendment is bound to, so a save made from a row as it was shown never
         overwrites what anyone recorded on it since."""
         found = self._row(review_id)
-        return max((c.ruling.id for c in self._rulings.covering([found.review_id])), default=0)
+        covering = self._rulings.covering([found.review_id], lineage([found]))
+        return max((c.ruling.id for c in covering), default=0)
 
     def amend(
         self,
@@ -909,7 +937,7 @@ class ReviewDesk:
     ) -> Ruling:
         bound = None
         if shown is not None:
-            bound = (shown, list(rows))
+            bound = (shown, [i for r in rows for i in (r, *self._mine[r].formerly)])
         try:
             return self._store(
                 scope, group, action, account, note, rows, withdraws, parts, words, bound

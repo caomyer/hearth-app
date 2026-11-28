@@ -59,7 +59,7 @@ from hearth.plaid.feed import Feed
 from hearth.plaid.registry import Registry
 from hearth.proposals import MayLearn, Opens, learn_nothing
 from hearth.reports.common import is_balance_sheet
-from hearth.review.pile import LEDGER_BANK, WAITING
+from hearth.review.pile import FORMERLY, LEDGER_BANK, WAITING
 from hearth.review.rulings import RulingStore
 
 _log = logging.getLogger(__name__)
@@ -261,6 +261,13 @@ def _unseen(
         str(entry.meta["review-id"]): entry.date
         for entry in booked.entries
         if isinstance(entry.meta, dict) and "review-id" in entry.meta
+    }
+    # A row of a bank connected again is moved by what moved the row it was before.
+    days |= {
+        before: entry.date
+        for entry in booked.entries
+        if isinstance(entry.meta, dict)
+        for before in str(entry.meta.get(FORMERLY, "")).split()
     }
     found: dict[str, Unseen] = {}
     for account in accounts:
