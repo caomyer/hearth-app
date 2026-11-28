@@ -70,7 +70,7 @@
     <div class="alert-body">
       <p style="color: var(--ink)">{{ message }}</p>
       {% if undo %}
-      <p>Undo takes back exactly this decision: {{ plural(undo.rows, "transaction") }}{% if undo.ruling.group %} in {{ undo.ruling.group }}{% endif %}, which will wait for review again. It is offered until your next decision; after that, change a transaction from the queue or from Decided recently.</p>
+      <p>Undo takes back exactly this decision: {{ plural(undo.rows, "transaction") }}{% if undo.ruling.group %} in {{ undo.ruling.group }}{% endif %}, which will be as they were before it. It is offered until your next decision; after that, change a transaction from the queue or from Decided recently.</p>
       <form class="alert-actions" method="post" action="/review/undo" data-undo>
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <input type="hidden" name="back" value="{{ where.query() }}">

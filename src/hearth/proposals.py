@@ -48,7 +48,7 @@ from hearth.carrying import BaseEntry
 from hearth.members import MemberId
 from hearth.names import readable
 from hearth.review.reasons import Reason, Why
-from hearth.review.rulings import ACCOUNT, Action, Covered, Scope
+from hearth.review.rulings import ACCOUNT, Action, Covered, Scope, standing
 
 LATEST = 5
 """How many of a merchant's latest decisions, or of the ledger's latest entries for it, must
@@ -327,7 +327,8 @@ def decided_as(covering: Iterable[Covered]) -> tuple[int, str | NoCategory] | No
     An accept decided what its author was shown, whatever the row suggests now, and a ruling
     decided its merchant's category even if the bank has since revised the row's amount."""
     latest: dict[Scope, Covered] = {}
-    for covered in covering:
+    # A ruling an undo withdrew decided nothing, and teaches nothing.
+    for covered in standing(covering)[0]:
         latest[covered.ruling.scope] = covered
     row, group = latest.get(Scope.ROW), latest.get(Scope.GROUP)
     chosen = row

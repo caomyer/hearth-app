@@ -114,7 +114,7 @@ A decision that recorded or took back a ruling starts a recompute in the backgro
 | `exclude` | `row`, `says` | Rules one row not a transaction (`ReviewDesk.reject_shown`). |
 | `move_group` | `title`, `rows`, and `category` or `account` | Answers one group of "Where did it go?": every row shown onto one of the viewer's own accounts hearth does not see, or a category (`ReviewDesk.move_group`). |
 | `move_row` | `row`, `says`, and `category` or `account` | Answers one such row on its own (`ReviewDesk.answer_shown`). |
-| `undo` | `ruling` | Takes back one of the viewer's own decisions (`ReviewDesk.undo`). |
+| `undo` | `ruling` | Takes back one of the viewer's own decisions, withdrawing exactly it (`ReviewDesk.undo`). |
 
 `rows` is an object of review ids to what each showed, `ruling` a whole number, and everything else text.
 What a decision says:
@@ -125,7 +125,7 @@ What a decision says:
 | `booked` | Saved under the category chosen. |
 | `moved` | Moved to the account of the viewer's own they chose. |
 | `excluded` | Not a transaction: it books nothing. |
-| `undone` | Taken back; its rows wait again. |
+| `undone` | Taken back; its rows are as they were before it, waiting again unless an earlier decision still holds. |
 | `changed` | Some of what was shown changed since, and was left waiting; the rest, if any, was decided. |
 | `not_one_decision` | The group is not one kind of transaction, so it is not accepted all at once. |
 | `not_an_account` | The name given is not a full account name. |

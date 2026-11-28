@@ -27,7 +27,7 @@ from datetime import date
 from enum import StrEnum
 
 from hearth.review.pile import PileItem
-from hearth.review.rulings import Action, Covered, Ruling, Scope
+from hearth.review.rulings import Action, Covered, Ruling, Scope, standing
 
 
 class State(StrEnum):
@@ -89,8 +89,22 @@ def decide(item: PileItem, rulings: Iterable[Covered], formerly: Iterable[str] =
     `formerly` are the accounts the row's account was called before hearth carried it on from
     the base (``RulingStore.formerly``): a ruling made on the row as it was booked there is
     bound to the same row of the same bank account, so it holds as long as nothing else it
-    said has changed."""
+    said has changed.
+
+    A ruling an undo withdrew decides nothing, and nor does the withdrawal itself
+    (``rulings.standing``): whatever decided before the withdrawn ruling decides again, and a
+    row no ruling decides any more waits, saying a decision on it was taken back."""
     said = item.said(formerly)
+    kept, withdrawals = standing(rulings)
+    decision = _decided(item, kept, said)
+    if decision is UNRULED and withdrawals:
+        # Every decision on it was taken back: it waits, and says so.
+        return Decision(State.UNREVIEWED, None, withdrawals[-1].ruling, REOPENED)
+    return decision
+
+
+def _decided(item: PileItem, rulings: Iterable[Covered], said: frozenset[str]) -> Decision:
+    """What the rulings that still stand on `item` decide, by the precedence above."""
     latest: dict[Scope, Covered] = {}
     for covered in rulings:
         latest[covered.ruling.scope] = covered

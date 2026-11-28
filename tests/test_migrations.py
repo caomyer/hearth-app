@@ -80,7 +80,7 @@ def test_rulings_keep_what_the_bank_said_in_a_database_one_migration_behind(
     path = tmp_path / "behind.sqlite3"
     conn = db.connect(path)
     try:
-        db.migrate(conn, db.MIGRATIONS[:-1])
+        db.migrate(conn, db.MIGRATIONS[: _adding("ADD COLUMN bank")])
         columns = {row[1] for row in conn.execute("PRAGMA table_info(review_ruling_rows)")}
         assert "bank" not in columns
         db.migrate(conn)
@@ -88,6 +88,28 @@ def test_rulings_keep_what_the_bank_said_in_a_database_one_migration_behind(
     finally:
         conn.close()
     assert "bank" in columns
+
+
+def test_a_database_one_migration_behind_learns_which_ruling_an_undo_withdraws(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "behind.sqlite3"
+    conn = db.connect(path)
+    try:
+        db.migrate(conn, db.MIGRATIONS[: _adding("ADD COLUMN withdraws")])
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(review_rulings)")}
+        assert "withdraws" not in columns
+        db.migrate(conn)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(review_rulings)")}
+    finally:
+        conn.close()
+    assert "withdraws" in columns
+
+
+def _adding(change: str) -> int:
+    """How many migrations come before the one that makes `change`."""
+    (index,) = [n for n, migration in enumerate(db.MIGRATIONS) if change in migration]
+    return index
 
 
 def _schema(path: Path) -> dict[str, list[tuple[object, ...]]]:
