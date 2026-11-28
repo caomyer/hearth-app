@@ -21,13 +21,14 @@ This module knows nothing of who may rule, so the books can apply decisions with
 the access policy; ``hearth.review.desk`` and ``hearth.disclosure`` decide whose rulings count.
 """
 
-from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 
 from hearth.review.pile import PileItem
-from hearth.review.rulings import Action, Covered, Ruling, Scope, standing
+from hearth.review.rulings import BOOKING, Action, Covered, Part, Ruling, Scope, Words, standing
 
 
 class State(StrEnum):
@@ -47,6 +48,20 @@ class Decision:
     ruling: Ruling | None
     reason: str | None
     """Why an unreviewed row is unreviewed, in a sentence."""
+    parts: tuple[tuple[str, Decimal], ...] = ()
+    """For a row reviewed as a split, each part's account and its share of the row's amount,
+    in the row's own sign, the rest worked out: they add up to the row's amount exactly."""
+    words: Words | None = None
+    """The words a member gave the row, its payee, description and note, each its text or
+    None for the bank's or the ledger's own; None when nobody gave it any. Words are their own
+    decision beside how the row is booked, and stand whether it is reviewed or not."""
+    worded: Ruling | None = None
+    """The ruling whose words those are."""
+
+    def set_aside(self, reason: str) -> Decision:
+        """This decision, with how it books the row set aside and the row unreviewed at its
+        proposal, saying why; its words stand."""
+        return replace(self, state=State.UNREVIEWED, account=None, parts=(), reason=reason)
 
 
 UNRULED = Decision(State.UNREVIEWED, None, None, "nobody has ruled on it")
@@ -75,11 +90,12 @@ def guarded(item: PileItem, decision: Decision, carried: Collection[str]) -> Dec
     own. Review refuses both as they are asked for; this keeps it so for every ruling on
     record however it comes to decide, as one superseded that decides again once its bank
     revises the row, so no recompute fails because of carrying (``docs/books.md``)."""
-    moved = decision.account in carried and decision.account != item.account
+    onto = {decision.account, *(account for account, _ in decision.parts)}
+    moved = any(a in carried and a != item.account for a in onto if a is not None)
     if decision.state is State.REVIEWED and moved:
-        return Decision(State.UNREVIEWED, None, decision.ruling, KEPT_OFF)
+        return decision.set_aside(KEPT_OFF)
     if decision.state is State.REJECTED and item.account in carried:
-        return Decision(State.UNREVIEWED, None, decision.ruling, KEPT_IN)
+        return decision.set_aside(KEPT_IN)
     return decision
 
 
@@ -96,11 +112,25 @@ def decide(item: PileItem, rulings: Iterable[Covered], formerly: Iterable[str] =
     row no ruling decides any more waits, saying a decision on it was taken back."""
     said = item.said(formerly)
     kept, withdrawals = standing(rulings)
-    decision = _decided(item, kept, said)
+    decision = _decided(item, [c for c in kept if c.ruling.action in BOOKING], said)
     if decision is UNRULED and withdrawals:
         # Every decision on it was taken back: it waits, and says so.
-        return Decision(State.UNREVIEWED, None, withdrawals[-1].ruling, REOPENED)
-    return decision
+        decision = Decision(State.UNREVIEWED, None, withdrawals[-1].ruling, REOPENED)
+    worded = _worded(kept, said)
+    if worded is None:
+        return decision
+    return replace(decision, words=worded.words, worded=worded.ruling)
+
+
+def _worded(kept: Iterable[Covered], said: frozenset[str]) -> Covered | None:
+    """The latest ruling still standing that sets the row's words, while the row says what it
+    said when they were set: words about a row its bank has since revised are not words about
+    it as it is, as no ruling is (rule 3)."""
+    found = [c for c in kept if c.words is not None and c.ruling.scope is Scope.ROW]
+    if not found:
+        return None
+    latest = found[-1]
+    return latest if latest.says is None or latest.says in said else None
 
 
 def _decided(item: PileItem, rulings: Iterable[Covered], said: frozenset[str]) -> Decision:
@@ -132,6 +162,11 @@ def _apply(item: PileItem, covered: Covered, said: frozenset[str]) -> Decision:
         return Decision(State.REJECTED, None, ruling, None)
     if ruling.action is Action.ACCOUNT:
         return Decision(State.REVIEWED, ruling.account, ruling, None)
+    if ruling.action is Action.SPLIT:
+        parts = split(item.amount, covered.parts)
+        if parts is None:
+            return Decision(State.UNREVIEWED, None, ruling, NOT_SPLIT)
+        return Decision(State.REVIEWED, None, ruling, None, parts=parts)
     if not _holds(item, covered):
         redescribed = item.bank is not None and covered.bank is not None
         return Decision(
@@ -157,6 +192,24 @@ def _holds(item: PileItem, covered: Covered) -> bool:
     return item.proposed == covered.accepted
 
 
+NOT_SPLIT = "its parts no longer add up to its amount"
+"""Why a split that cannot be laid as recorded is unreviewed (`split`)."""
+
+
+def split(amount: Decimal, parts: Sequence[Part]) -> tuple[tuple[str, Decimal], ...] | None:
+    """Each of `parts` with its share of `amount`, the one that takes the rest worked out as
+    what the others leave; None unless there is exactly one such part, every share is of the
+    same sign as `amount` and none is zero, so the shares add up to `amount` exactly and each
+    is part of it."""
+    if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
+        return None
+    rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
+    shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)
+    if any(share == 0 or (share > 0) != (amount > 0) for _, share in shares):
+        return None
+    return shares
+
+
 NOT_OPEN = "the account it was booked to is not open on its day in the books"
 """Why a row decided onto an account the books cannot post it to is unreviewed (`postable`)."""
 
@@ -174,21 +227,23 @@ def postable(
     is asked again instead (``docs/books.md``). With `unknown_is_open`, an account `opens` does
     not name is taken to be open, as for a desk whose books have not yet opened a category a
     member has just named."""
-    account = decision.account
-    if decision.state is not State.REVIEWED or account is None or account == item.proposed:
+    if decision.state is not State.REVIEWED:
         return decision
-    found = opens.get(account)
-    if found is None:
-        return (
-            decision
-            if unknown_is_open
-            else Decision(State.UNREVIEWED, None, decision.ruling, NOT_OPEN)
-        )
-    opened, closed, currencies = found
-    if (
-        opened <= item.date
-        and (closed is None or item.date <= closed)
-        and (currencies is None or item.currency in currencies)
-    ):
-        return decision
-    return Decision(State.UNREVIEWED, None, decision.ruling, NOT_OPEN)
+    booked = [decision.account] if decision.account is not None else []
+    booked += [account for account, _ in decision.parts]
+    for account in booked:
+        if account == item.proposed:
+            continue
+        found = opens.get(account)
+        if found is None:
+            if unknown_is_open:
+                continue
+            return decision.set_aside(NOT_OPEN)
+        opened, closed, currencies = found
+        if not (
+            opened <= item.date
+            and (closed is None or item.date <= closed)
+            and (currencies is None or item.currency in currencies)
+        ):
+            return decision.set_aside(NOT_OPEN)
+    return decision

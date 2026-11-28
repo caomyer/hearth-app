@@ -33,6 +33,8 @@ from starlette.routing import Mount
 
 from hearth.plaid import cli as plaid_cli
 from hearth.plaid.fake import FakeAccount, FakeInstitution
+from hearth.review.ids import says
+from hearth.review.rulings import Action, Part, RulingStore, Scope
 from hearth.sharing import DEFAULT_SHARED, Facet
 from hearth.web.routes import ROUTERS
 from tests import household
@@ -331,6 +333,82 @@ def test_a_members_tax_is_its_own_figure_only_to_whoever_may_see_their_categorie
     if viewer == "blake":
         # Blake is told it on their own pages: the crawl reaches it.
         assert not missing, missing
+
+
+def amend_rows(world: World) -> None:
+    """Casey splits Casey's own row across a new category and Casey's loan, and gives it a
+    payee and a note; Avery gives the row Avery moved into the joint account a payee and a
+    note. Recorded as each member's desk records them."""
+    conn = world.connect()
+    try:
+        rulings = RulingStore(conn)
+        for by, review_id, on, day, amount, action, parts, words in (
+            (
+                "casey",
+                "casey-row-1",
+                "Assets:Zq:CaseyChecking",
+                household.OCT,
+                "-23.45",
+                Action.SPLIT,
+                (
+                    Part(household.AMENDED_PART, Decimal("-20.00"), "USD"),
+                    Part("Liabilities:Zq:CaseyLoan", None, "USD"),
+                ),
+                {"payee": household.AMENDED_PAYEE, "note": household.AMENDED_NOTE},
+            ),
+            (
+                "avery",
+                "avery-moved-1",
+                "Assets:Zq:AverySolo",
+                household.OCT,
+                "-777.31",
+                Action.WORDS,
+                (),
+                {"payee": household.AMENDED_MOVED_PAYEE, "note": household.AMENDED_MOVED_NOTE},
+            ),
+        ):
+            rulings.record(
+                member_id=world.member_ids[by],
+                scope=Scope.ROW,
+                group=None,
+                action=action,
+                account=None,
+                note=None,
+                rows={review_id: None},
+                says={review_id: says(on, day, Decimal(amount), "USD")},
+                at=household.NOW,
+                parts=parts,
+                words=words,
+            )
+    finally:
+        conn.close()
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_what_a_member_changed_on_a_row_is_seen_exactly_as_the_row_is(
+    world: World, scenario: str, viewer: str
+) -> None:
+    """A row's words and a split's parts are its transaction detail: told to whoever may see
+    its account's transactions, a part's category as spending detail, and a row moved into a
+    joint account hearth does not see keeps its words to its mover's side. A note is shown
+    nowhere yet."""
+    amend_rows(world)
+    choices = share(world, scenario)
+
+    seen = everything_seen(world, world.signed_in(viewer))
+
+    leaked, missing = [], []
+    for secret in household.amendment_secrets():
+        present = [text for text in secret.texts if text in seen]
+        if not secret.visible(viewer, choices) and present:
+            leaked.append(f"{secret.what}: {present!r}")
+        if secret.visible(viewer, choices) and not present:
+            missing.append(f"{secret.what}: {secret.texts!r}")
+    assert not leaked, f"{viewer} could see: {leaked}"
+    assert not missing, f"{viewer} was never shown: {missing}"
 
 
 class SaysYes:

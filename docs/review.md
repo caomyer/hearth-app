@@ -115,7 +115,25 @@ A member can:
 - **exclude** one row: it is not a transaction, and books nothing; never a row on an account whose balance its bank reports, or will once a sync clears what keeps it unknown, as the bank counts it.
 
 Rulings live in the app database (`review_rulings`, `review_ruling_rows`), append-only and keyed by review id, never by position in a file.
-They store who ruled, when, and why (an optional note), and never an amount: the ledger is the only place money is recorded.
+They store who ruled, when, and why (an optional note).
+A bank's amounts are only ever the feed's; the one amount a ruling stores is a split's share of a row, and the shares always add up to the row's own amount exactly (below).
+
+### Changing a row
+
+A member changes a row on their desk with one ruling, which one Undo takes back whole (`ReviewDesk.amend`, `docs/editing.md`):
+
+- **booking** it against a category, or one of their own accounts a row may be moved to, as `set_account` books it, whether it was reviewed before or not;
+- **splitting** it across two to twenty parts, each a category or such an account and its share in the row's own sign, one part taking whatever the others leave (`decision.split`), every share of the row's sign and none of nothing; a split reviews the row, and lays its parts in place of the proposal;
+- **its words**: a payee, a description and a note, each a whole snapshot of that word, none being the bank's or the ledger's own; the books keep the bank's words beside them (`was-payee`, `was-narration`), the note as `note`, and the ruling that gave them as `amended`, which names no member.
+  Words alone review nothing, except that saving them on a row waiting at a suggestion accepts it as shown, while `desk.SAVING_REVIEWS` says so: that is the owner's open question, decided as its recommendation until answered.
+
+Every change is bound to what the row said when it was shown and to the newest ruling on it then (`ReviewDesk.version`), so a save made from a row the other owner of a joint account changed since is refused, `Changed`, and nothing of it is kept.
+A bank revising the row unbinds a split and words as it unbinds any ruling.
+A split's part onto an account carried on from the imported ledger, or one the books do not hold open on the row's day, is set aside at the recompute as a single account would be (`decision.guarded`, `postable`); the row's words still stand.
+Putting a row back (`ReviewDesk.put_back`) is one ruling that leaves it unreviewed at its suggestion with its own words, and Undo takes that back too.
+A carried account's difference with its bank is never changed, only confirmed.
+Only an owner of the row's account changes it (`access.may_amend`); anyone else is told the row is not there.
+A split teaches nothing, and counts as booking its merchant to no one category, as a ledger's split entry does; words teach nothing, and the merchant is always the bank's.
 
 The ledger file stays as the import wrote it.
 Each recompute of the books (`hearth.books`) lays the rulings over it (`review.overlay`): a reviewed row becomes `*` against the account it was reviewed as, an excluded row is dropped, and an unreviewed row stays exactly as imported.

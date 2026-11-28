@@ -159,7 +159,11 @@ def test_an_unknown_facet_is_simply_not_there(world: World) -> None:
 
 
 def test_the_app_database_holds_no_money(world: World) -> None:
-    """Figures belong to the ledger; no column here is even named like one."""
+    """Figures belong to the ledger; no column here is even named like one.
+
+    The one amount a member gives that the app database keeps is a split's share of a row,
+    `amendment_parts.number`, in the row's own sign, whose shares always add up to the bank's
+    or the ledger's own amount for it (``docs/editing.md``): it is held to that below."""
     conn = world.connect()
     try:
         tables = [
@@ -182,3 +186,5 @@ def test_the_app_database_holds_no_money(world: World) -> None:
         for table, column in columns
         if (table, column) not in market_data and any(word in column for word in money_words)
     ]
+    numbers = {(t, c) for t, c in columns if c == "number" or c.endswith("_number")}
+    assert numbers == {("amendment_parts", "number")}

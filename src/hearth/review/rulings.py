@@ -14,9 +14,10 @@ amount is stored: the ledger is the only place money is recorded.
 import json
 import re
 import sqlite3
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -39,6 +40,33 @@ class Action(StrEnum):
     """Take a decision back. Recorded since as a withdrawal of exactly one ruling (`withdraws`),
     after which whatever decided before it decides again; one on record from before that leaves
     its rows unreviewed, as if nobody had ruled."""
+    SPLIT = "split"
+    """The row belongs across several parts, each an account and its share of the row's
+    amount (`Part`), which add up to it exactly: one of them takes whatever the others leave."""
+    WORDS = "words"
+    """The row's words, its payee, its description and a note, are as the member says
+    (`Words`); how it is booked is not changed, so it reviews nothing."""
+
+
+BOOKING = frozenset({Action.ACCEPT, Action.ACCOUNT, Action.REJECT, Action.REOPEN, Action.SPLIT})
+"""The actions that say how a row is booked; `Action.WORDS` says only what it says."""
+
+WORDS = ("payee", "narration", "note")
+"""The words a member may give a row, each a snapshot of that word, or None for the one the
+bank or the ledger gave it."""
+
+type Words = Mapping[str, str | None]
+"""A row's words as a ruling sets them: each of `WORDS` it names, its text or None."""
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+    """One part of a split: the account it books to, and its share of the row's amount, in the
+    row's own sign, or None for the one part that takes the rest."""
+
+    account: str
+    number: Decimal | None
+    currency: str
 
 
 class Scope(StrEnum):
@@ -75,6 +103,10 @@ class Covered(NamedTuple):
     """What the bank said the row's category was when the ruling was made, for a row hearth
     booked from a bank (`PileItem.bank`); None for any other row, or a ruling recorded before
     that was kept."""
+    parts: tuple[Part, ...] = ()
+    """A split's parts, in order; none for any other ruling."""
+    words: Words | None = None
+    """The words the ruling sets, or None for a ruling that sets none."""
 
 
 WITHDRAWN_ONCE = "review_rulings.withdraws"
@@ -125,10 +157,13 @@ class RulingStore:
         at: datetime,
         banks: Mapping[str, str | None] | None = None,
         withdraws: int | None = None,
+        parts: Sequence[Part] = (),
+        words: Words | None = None,
     ) -> Ruling:
         """Record a ruling covering `rows`: each review id, with the account it was accepted as
         and what it said (`says`), and, for a row hearth booked from a bank, what the bank said
-        its category was (`banks`)."""
+        its category was (`banks`). A split names its `parts`; any ruling on one row may set
+        its `words` beside how it books it."""
         if (scope is Scope.GROUP) != (group is not None):
             raise ValueError("a group is named exactly when the ruling is on a group")
         if (action is Action.ACCOUNT) != (account is not None):
@@ -148,9 +183,35 @@ class RulingStore:
             raise ValueError("a ruling's time must be timezone-aware")
         if withdraws is not None and action is not Action.REOPEN:
             raise ValueError("only a ruling that takes a decision back withdraws one")
+        if (action is Action.SPLIT) != bool(parts):
+            raise ValueError("parts are named exactly when the ruling splits a row")
+        if parts:
+            for part in parts:
+                check_account(part.account)
+            if sum(1 for part in parts if part.number is None) != 1:
+                raise ValueError("exactly one part of a split takes the rest")
+        if (action is Action.WORDS) and not words:
+            raise ValueError("a ruling on a row's words names at least one of them")
+        if words is not None:
+            if set(words) - set(WORDS):
+                raise ValueError(f"a row's words are {', '.join(WORDS)}")
+            if scope is not Scope.ROW or len(rows) != 1:
+                raise ValueError("words are set on one row at a time")
         try:
             ruling_id = self._insert(
-                member_id, scope, group, action, account, note, rows, says, at, banks, withdraws
+                member_id,
+                scope,
+                group,
+                action,
+                account,
+                note,
+                rows,
+                says,
+                at,
+                banks,
+                withdraws,
+                parts,
+                words,
             )
         except sqlite3.IntegrityError as error:
             # Two undos of one ruling at once, each having found it not withdrawn yet: the
@@ -159,6 +220,28 @@ class RulingStore:
                 raise TakenBack from error
             raise
         return Ruling(ruling_id, member_id, scope, group, action, account, note, at, withdraws)
+
+    def _amended(self, ruling_id: int, parts: Sequence[Part], words: Words | None) -> None:
+        """Keep what ruling `ruling_id` splits a row into and sets its words to, in the
+        transaction that records the ruling, so no recompute reads one without the other."""
+        self._db.executemany(
+            "INSERT INTO amendment_parts (ruling_id, n, account, number, currency)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    ruling_id,
+                    n,
+                    part.account,
+                    None if part.number is None else str(part.number),
+                    part.currency,
+                )
+                for n, part in enumerate(parts)
+            ],
+        )
+        self._db.executemany(
+            "INSERT INTO amendment_words (ruling_id, field, text) VALUES (?, ?, ?)",
+            [(ruling_id, field, text) for field, text in (words or {}).items()],
+        )
 
     def _insert(
         self,
@@ -173,6 +256,8 @@ class RulingStore:
         at: datetime,
         banks: Mapping[str, str | None] | None,
         withdraws: int | None,
+        parts: Sequence[Part],
+        words: Words | None,
     ) -> int:
         with transaction(self._db):
             ruling_id = self._db.execute(
@@ -195,6 +280,8 @@ class RulingStore:
                     for review_id in sorted(rows)
                 ],
             )
+            if ruling_id is not None:
+                self._amended(ruling_id, parts, words)
         if ruling_id is None:
             raise RuntimeError("the ruling was not recorded")
         return ruling_id
@@ -209,7 +296,8 @@ class RulingStore:
             " WHERE r.review_id IN (SELECT value FROM json_each(?))"
             " ORDER BY s.id, r.review_id",
             (json.dumps(sorted(set(review_ids))),),
-        )
+        ).fetchall()
+        parts, words = self._amendments({row[4] for row in rows})
         for (
             review_id,
             accepted,
@@ -241,7 +329,33 @@ class RulingStore:
                 accepted,
                 said,
                 bank,
+                parts.get(ruling_id, ()),
+                words.get(ruling_id),
             )
+
+    def _amendments(
+        self, ruling_ids: Collection[int]
+    ) -> tuple[dict[int, tuple[Part, ...]], dict[int, Words]]:
+        """The parts and words each of `ruling_ids` recorded, for those that recorded any."""
+        chosen = json.dumps(sorted(ruling_ids))
+        parts: dict[int, list[Part]] = {}
+        for row in self._db.execute(
+            "SELECT ruling_id, account, number, currency FROM amendment_parts"
+            " WHERE ruling_id IN (SELECT value FROM json_each(?)) ORDER BY ruling_id, n",
+            (chosen,),
+        ):
+            number = None if row["number"] is None else Decimal(row["number"])
+            parts.setdefault(row["ruling_id"], []).append(
+                Part(row["account"], number, row["currency"])
+            )
+        words: dict[int, dict[str, str | None]] = {}
+        for row in self._db.execute(
+            "SELECT ruling_id, field, text FROM amendment_words"
+            " WHERE ruling_id IN (SELECT value FROM json_each(?))",
+            (chosen,),
+        ):
+            words.setdefault(row["ruling_id"], {})[row["field"]] = row["text"]
+        return {k: tuple(v) for k, v in parts.items()}, dict(words)
 
     def get(self, ruling_id: int) -> tuple[Ruling, list[str]] | None:
         """A ruling and the review ids it covers, or `None` when there is no such ruling."""
@@ -270,6 +384,10 @@ class RulingStore:
         )
         return ruling, [row["review_id"] for row in rows]
 
+    def words(self, ruling_id: int) -> Words | None:
+        """The words ruling `ruling_id` set, or None for a ruling that set none."""
+        return self._amendments([ruling_id])[1].get(ruling_id)
+
     def withdrawn(self, ruling_id: int) -> bool:
         """Whether an undo has withdrawn the ruling `ruling_id` already."""
         row = self._db.execute(
@@ -283,6 +401,7 @@ class RulingStore:
         rows = self._db.execute(
             "SELECT account FROM review_rulings WHERE account IS NOT NULL"
             " UNION SELECT account FROM review_ruling_rows WHERE account IS NOT NULL"
+            " UNION SELECT account FROM amendment_parts"
         )
         return {row["account"] for row in rows}
 
@@ -293,7 +412,9 @@ class RulingStore:
         rows = self._db.execute(
             "SELECT s.account, r.review_id FROM review_ruling_rows AS r"
             " JOIN review_rulings AS s ON s.id = r.ruling_id"
-            " WHERE s.action = ? AND s.account IS NOT NULL",
+            " WHERE s.action = ? AND s.account IS NOT NULL"
+            " UNION SELECT p.account, r.review_id FROM amendment_parts AS p"
+            " JOIN review_ruling_rows AS r ON r.ruling_id = p.ruling_id",
             (Action.ACCOUNT,),
         )
         found: dict[str, set[str]] = {}
@@ -347,8 +468,8 @@ class RulingStore:
         """When `member_id` last ruled, or `None` if they never have; taking a
         decision back is not reviewing."""
         row = self._db.execute(
-            "SELECT at FROM review_rulings WHERE member_id = ? AND action != ? "
+            "SELECT at FROM review_rulings WHERE member_id = ? AND action NOT IN (?, ?) "
             "ORDER BY id DESC LIMIT 1",
-            (member_id, Action.REOPEN),
+            (member_id, Action.REOPEN, Action.WORDS),
         ).fetchone()
         return None if row is None else datetime.fromisoformat(row["at"])

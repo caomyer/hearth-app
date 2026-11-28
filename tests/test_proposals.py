@@ -487,6 +487,19 @@ def test_a_withdrawn_decision_teaches_nothing_and_what_it_replaced_teaches_again
     assert decided_as([covered("x", group, beans), covered("x", undo_group)]) is None
 
 
+def test_a_split_books_no_one_category_and_words_decide_nothing() -> None:
+    """A split agrees with no other decision, as a ledger's split entry does not; a row's
+    words say nothing of how it is booked, so they neither teach nor hide what did."""
+    beans = "Expenses:Zq:Beans"
+    booked = ruling(1, Action.ACCOUNT, account=beans)
+    split_it = ruling(2, Action.SPLIT)
+    worded = ruling(3, Action.WORDS)
+
+    assert decided_as([covered("x", booked), covered("x", worded)]) == (1, beans)
+    assert decided_as([covered("x", worded)]) is None
+    assert decided_as([covered("x", booked), covered("x", split_it)]) == (2, NO_CATEGORY)
+
+
 def test_a_merchant_only_ever_booked_to_no_category_says_so() -> None:
     """Moved onto an account each time, or ruled not a transaction: that is not booking it
     more than one way, and the row is told what is true."""

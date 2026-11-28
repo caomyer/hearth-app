@@ -671,3 +671,33 @@ def tax_secrets() -> Iterator[Secret]:
         "blake tax waiting in review",
         shared(Facet.TRANSACTIONS, owners_of("blake_solo")),
     )
+
+
+# Changes members made to rows (docs/editing.md), each word a private datum of its own.
+AMENDED_PAYEE = "Payee Tidied Tayra"
+"""Casey's own row, the one nothing was suggested for, given a payee and split."""
+AMENDED_NOTE = "Note Quetzal Private"
+"""Casey's note on it, which no page shows yet."""
+AMENDED_PART = "Expenses:Tapestries"
+"""The category one part of Casey's split goes to: spending detail."""
+AMENDED_MOVED_PAYEE = "Payee Renamed Rhea"
+"""Avery's row moved into the joint account hearth does not see, given a payee: words of
+Avery's own account, which Blake, on the joint account's side, is never told."""
+AMENDED_MOVED_NOTE = "Note Mudskipper Moved"
+
+
+def amendment_secrets() -> Iterator[Secret]:
+    """What members' changes to rows say, each with the rule that governs it."""
+    yield secret(
+        AMENDED_PAYEE,
+        "casey's changed payee",
+        shared(Facet.TRANSACTIONS, owners_of("casey_checking")),
+    )
+    yield secret("Tapestries", "casey's split part's category", _detail("casey_checking"))
+    yield secret(
+        AMENDED_MOVED_PAYEE,
+        "avery's changed payee of a row moved into the joint account",
+        shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
+    )
+    for note in (AMENDED_NOTE, AMENDED_MOVED_NOTE):
+        yield secret(note, "a member's note", never)
