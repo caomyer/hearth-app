@@ -7,8 +7,9 @@ names the rows it covers by review id, a group ruling included, so it covers exa
 its author saw and nothing that arrives afterwards. An accept also records, row by row, the
 account each row proposed when it was accepted, so it books nothing the import proposes later.
 Every ruling records, row by row, what the row said when it was made
-(``hearth.review.ids.says``), so it decides nothing about a row its bank has since revised. No
-amount is stored: the ledger is the only place money is recorded.
+(``hearth.review.ids.says``), so it decides nothing about a row its bank has since revised. The
+one amount a ruling stores is a split's share of its row (`Part`), and a split's shares always
+add up to the row's own amount: a bank's amounts are only ever the feed's.
 """
 
 import json

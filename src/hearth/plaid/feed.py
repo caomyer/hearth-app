@@ -5,8 +5,9 @@ This is a staging store, deliberately apart from both the ledger and the app dat
 books stay the one record: nothing here is booked as it sits, and every recompute turns these
 rows into entries for the review queue (``hearth.plaid.booking``), so a row Plaid revises or
 withdraws here is booked as it now stands, or not at all.
-The app database holds no money at all, so the amounts and payees Plaid sends are kept in
-this file of their own, ``feed.sqlite3`` beside it.
+The app database holds none of the bank's money, so the amounts and payees Plaid sends are
+kept in this file of their own, ``feed.sqlite3`` beside it; the one amount the app database
+keeps is a member's split's share of a row (``hearth.review.rulings.Part``).
 
 Every write a sync makes for one page of Plaid's answer, including the cursor that page moves
 to, is one transaction. A sync that stops part way therefore leaves the store exactly at the
