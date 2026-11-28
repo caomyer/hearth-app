@@ -101,7 +101,7 @@ class Acted(StrEnum):
     EXCLUDED = "excluded"
     """Not a transaction: it books nothing."""
     UNDONE = "undone"
-    """The decision was taken back, and its rows wait again."""
+    """The decision was taken back: its rows are as they were before it."""
     CHANGED = "changed"
     """Some of what was shown changed since, so it was left waiting; the rest, if any, was
     decided."""

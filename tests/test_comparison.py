@@ -738,8 +738,8 @@ def test_the_command_changes_nothing_of_the_households(
 ) -> None:
     """Not even a database an older hearth left, which serving would bring up to date: the
     one before rulings recorded what each row said, members named accounts, an account was
-    carried over onto the imported ledger's, or a person set a category's kind or a ruling kept
-    what the bank said. Nor the books
+    carried over onto the imported ledger's, a person set a category's kind, a ruling kept
+    what the bank said, or an undo named the ruling it withdraws. Nor the books
     file: hearth leaves one it would write unchanged untouched, so it is taken away first, and
     must stay away."""
     conn = sqlite3.connect(household.settings.database)
@@ -749,7 +749,9 @@ def test_the_command_changes_nothing_of_the_households(
         conn.execute("DROP TABLE carried_over")
         conn.execute("DROP TABLE named_accounts")
         conn.execute("ALTER TABLE review_ruling_rows DROP COLUMN says")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 5}")
+        conn.execute("DROP INDEX review_rulings_withdrawn")
+        conn.execute("ALTER TABLE review_rulings DROP COLUMN withdraws")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 6}")
     finally:
         conn.close()
     household.settings.books_file.unlink()

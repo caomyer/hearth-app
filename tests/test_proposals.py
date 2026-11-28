@@ -470,6 +470,23 @@ def test_what_decides_a_row_is_what_decides_it_in_review() -> None:
     assert decided_as([covered("x", moved)]) == (6, NO_CATEGORY)
 
 
+def test_a_withdrawn_decision_teaches_nothing_and_what_it_replaced_teaches_again() -> None:
+    """Undo withdraws exactly one ruling: what decided the row before it is what it teaches,
+    and a row whose every decision was taken back teaches nothing."""
+    beans, gifts = "Expenses:Zq:Beans", "Expenses:Zq:Gifts"
+    first = ruling(1, Action.ACCOUNT, account=beans)
+    second = ruling(2, Action.ACCOUNT, account=gifts)
+    undo_second = replace(ruling(3, Action.REOPEN), withdraws=2)
+    undo_first = replace(ruling(4, Action.REOPEN), withdraws=1)
+
+    found = [covered("x", first), covered("x", second), covered("x", undo_second)]
+    assert decided_as(found) == (1, beans)
+    assert decided_as([*found, covered("x", undo_first)]) is None
+    group = ruling(5, Action.ACCEPT, scope=Scope.GROUP)
+    undo_group = replace(ruling(6, Action.REOPEN, scope=Scope.GROUP), withdraws=5)
+    assert decided_as([covered("x", group, beans), covered("x", undo_group)]) is None
+
+
 def test_a_merchant_only_ever_booked_to_no_category_says_so() -> None:
     """Moved onto an account each time, or ruled not a transaction: that is not booking it
     more than one way, and the row is told what is true."""

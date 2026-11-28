@@ -343,6 +343,36 @@ def test_undo_takes_back_exactly_the_last_decision_and_says_what_it_covers(world
     assert 'name="ruling"' not in casey.get("/review").text  # offered only right after one
 
 
+def test_undoing_a_second_booking_puts_the_row_back_where_the_first_booked_it(
+    world: World,
+) -> None:
+    """A row booked once, then changed from the queue: Undo takes back the change alone, so
+    the books hold the row where the first decision put it, checked, and the page says it is
+    as it was before that decision, not that it waits."""
+    add_rows(world, ("casey-row-9", "Kites", "-40.00", KITES))
+    casey = world.signed_in("casey")
+    post(world, casey, "/review/rows/book", review_id="casey-row-9", account=KITES, shown=KITES)
+    location = post(
+        world, casey, "/review/rows/book", review_id="casey-row-9", account="Expenses:Gifts"
+    )
+    ruling = re.search(r"undo=(\d+)", location)
+    assert ruling is not None
+    world.recompute()
+    (row,) = shrikes(world, "Payee Shrike casey-row-9")
+    assert row.postings[1].account == "Expenses:Gifts"
+
+    landed = post(world, casey, "/review/undo", ruling=ruling[1])
+    world.recompute()
+
+    (row,) = shrikes(world, "Payee Shrike casey-row-9")
+    assert (row.flag, row.postings[1].account) == ("*", KITES)
+    assert "Taken back. Those transactions are as they were before that decision." in (
+        casey.get(landed).text
+    )
+    form = {"csrf": world.csrf(casey), "ruling": ruling[1]}
+    assert casey.post("/review/undo", data=form).status_code == 404
+
+
 def test_nobody_can_undo_or_be_offered_to_undo_someone_elses_decision(world: World) -> None:
     casey = world.signed_in("casey")
     location = post(world, casey, "/review/rows/reject", review_id="casey-row-1")

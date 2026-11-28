@@ -6,6 +6,7 @@ from beancount import loader
 from hearth.accounts import Account
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
+from hearth.review.decision import REOPENED
 from hearth.review.desk import GroupView, NotOneDecision, NotTheirs, ReviewDesk, State, resolve
 from hearth.review.pile import PileItem, read_pile
 from hearth.review.rulings import Action, RulingStore, Scope
@@ -209,16 +210,107 @@ def test_a_group_accept_reviews_a_row_whose_accepted_proposal_changed(
     assert (decision.state, decision.account) == (State.REVIEWED, "Expenses:Shopping")
 
 
-def test_a_row_undone_after_its_group_was_accepted_stays_unreviewed(
+def test_a_row_undone_after_its_group_was_accepted_goes_back_to_the_groups_accept(
     desk_for: DeskFactory,
 ) -> None:
+    """Undo withdraws exactly the one decision: what decided the row before it decides
+    again, here the group's accept, never an unreviewed row nobody asked for."""
     accept_shown(desk_for(ALEX), "payroll")
     ruling = desk_for(ALEX).set_account("pay0000001", "Expenses:Shopping")
 
     desk_for(ALEX).undo(ruling.id)
 
-    assert state(desk_for, ALEX, "pay0000001") is State.UNREVIEWED
+    decision = desk_for(ALEX).item("pay0000001").decision
+    assert (decision.state, decision.account) == (State.REVIEWED, "Income:Salary")
     assert state(desk_for, ALEX, "pay0000002") is State.REVIEWED
+
+
+def test_undoing_a_second_booking_restores_the_first(desk_for: DeskFactory) -> None:
+    desk = desk_for(ALEX)
+    desk.set_account("p2p0000001", "Expenses:Gifts")
+    second = desk.set_account("p2p0000001", "Expenses:Shopping")
+
+    desk_for(ALEX).undo(second.id)
+
+    decision = desk_for(ALEX).item("p2p0000001").decision
+    assert (decision.state, decision.account) == (State.REVIEWED, "Expenses:Gifts")
+
+
+def test_undoing_the_only_decision_leaves_the_row_waiting_and_saying_why(
+    desk_for: DeskFactory,
+) -> None:
+    ruling = desk_for(ALEX).set_account("p2p0000001", "Expenses:Gifts")
+
+    undo = desk_for(ALEX).undo(ruling.id)
+
+    decision = desk_for(ALEX).item("p2p0000001").decision
+    assert (decision.state, decision.reason) == (State.UNREVIEWED, REOPENED)
+    assert decision.ruling == undo
+    assert undo.withdraws == ruling.id
+
+
+def test_undoing_an_earlier_decision_leaves_the_later_one_deciding(
+    desk_for: DeskFactory,
+) -> None:
+    desk = desk_for(ALEX)
+    first = desk.set_account("p2p0000001", "Expenses:Gifts")
+    desk.reject("p2p0000001")
+
+    desk_for(ALEX).undo(first.id)
+
+    assert state(desk_for, ALEX, "p2p0000001") is State.REJECTED
+
+
+def test_a_decision_is_taken_back_once_and_a_withdrawal_never(desk_for: DeskFactory) -> None:
+    ruling = desk_for(ALEX).set_account("p2p0000001", "Expenses:Gifts")
+    undo = desk_for(ALEX).undo(ruling.id)
+
+    for again in (ruling.id, undo.id):
+        with pytest.raises(Concealed):
+            desk_for(ALEX).undo(again)
+    assert desk_for(ALEX).ruling(ruling.id) is None
+    assert state(desk_for, ALEX, "p2p0000001") is State.UNREVIEWED
+
+
+def test_two_undos_of_one_decision_at_once_record_one_and_conceal_the_other(
+    desk_for: DeskFactory, rulings: RulingStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app and a page, or two windows, each ask whether the decision was taken back
+    before either records the undo: the database lets the first through, and the second is
+    answered as a decision that cannot be taken back, never an error."""
+    ruling = desk_for(ALEX).set_account("p2p0000001", "Expenses:Gifts")
+    first, second = desk_for(ALEX), desk_for(ALEX)
+    monkeypatch.setattr(rulings, "withdrawn", lambda _ruling_id: False)
+
+    first.undo(ruling.id)
+    with pytest.raises(Concealed):
+        second.undo(ruling.id)
+
+    monkeypatch.undo()
+    withdrawals = [
+        row[0]
+        for row in rulings._db.execute(
+            "SELECT id FROM review_rulings WHERE withdraws = ?", (ruling.id,)
+        )
+    ]
+    assert len(withdrawals) == 1
+    assert state(desk_for, ALEX, "p2p0000001") is State.UNREVIEWED
+
+
+def test_only_its_author_takes_a_decision_back_even_on_a_joint_account(
+    desk_for: DeskFactory,
+) -> None:
+    first = desk_for(ALEX).set_account("p2p0000002", "Expenses:Gifts")
+    second = desk_for(BLAIR).set_account("p2p0000002", "Expenses:Shopping")
+
+    with pytest.raises(Concealed):
+        desk_for(ALEX).undo(second.id)
+    desk_for(BLAIR).undo(second.id)
+
+    for member in (ALEX, BLAIR):
+        decision = desk_for(member).item("p2p0000002").decision
+        assert decision.account == "Expenses:Gifts"
+        assert decision.ruling == first
 
 
 def test_a_later_ruling_supersedes_an_earlier_one(desk_for: DeskFactory) -> None:

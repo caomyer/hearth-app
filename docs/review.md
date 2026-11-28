@@ -139,8 +139,11 @@ Which ruling decides a row (`review.decision`):
    For a row an imported ledger set aside, it holds while the ledger still proposes that account.
    When it stops holding, the row is unreviewed again, and the queue says why: that the bank changed how it describes the transaction since it was accepted, when the bank's category changed, or that its suggestion changed, for an accept recorded before then or a ledger's row.
 5. An accept never covers a row the import proposed nothing for.
-6. A reopen takes a decision back: the rows it covers are unreviewed again.
-   Taking a decision back is not reviewing, so it does not move when the member last reviewed.
+6. Undo withdraws exactly one decision (`Ruling.withdraws`): it decides nothing from then on, and nor does the withdrawal, so whatever decided the rows before it decides them again, and a row nothing decides any more is unreviewed, saying a decision on it was taken back.
+   So undoing a second booking of a row restores the first, and undoing a row's own decision after its group was accepted leaves the group's accept deciding it.
+   A decision is taken back once, and only by its author.
+   This is a change: an undo used to record a reopen, which left every row it covered unreviewed whatever had decided it before; a reopen on record from then keeps that meaning.
+   Taking a decision back is not reviewing, so it does not move when the member last reviewed, and a withdrawn decision teaches no suggestion.
 
 Binding starts at the page.
 Every form sends back the rows it showed with the account each proposed then, and the desk accepts a row only if it is still waiting and still proposes that account.
@@ -151,7 +154,7 @@ A group can be accepted in one go only when that is one decision about one kind 
 A group of guesses, of mixed suggestions, or with a row nothing was suggested for, is reviewed row by row.
 The desk enforces this, so neither the keyboard nor a forged request can bulk-accept such a group; the page simply offers no button for it.
 
-**Undo** takes back exactly the last decision, whether one row or a whole group, and the page says how many transactions it covers.
+**Undo** takes back exactly the last decision, whether one row or a whole group, and the page says how many transactions it covers; they are then as they were before it.
 It is offered right after the decision and until the next one; after that, any transaction can still be changed from the queue.
 A member can only take back their own decisions.
 

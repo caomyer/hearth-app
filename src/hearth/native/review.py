@@ -448,7 +448,8 @@ def _read_undo(given: Given) -> int:
 
 
 def _undo(desk: ReviewDesk, asked: object) -> Decided:
-    """Take back one of the viewer's own decisions: its rows on their desk wait again."""
+    """Take back one of the viewer's own decisions: its rows on their desk are as they were
+    before it."""
     assert isinstance(asked, int)  # noqa: S101 - read by `_read_undo`
     reopened = desk.undo(asked)
     found = desk.ruling(reopened.id)

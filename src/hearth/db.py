@@ -311,6 +311,14 @@ MIGRATIONS: tuple[str, ...] = (
     -- and its accept holds while the bank's category still names the account it accepted.
     ALTER TABLE review_ruling_rows ADD COLUMN bank TEXT;
     """,
+    """
+    -- An undo withdraws exactly one ruling (hearth.review.decision): the ruling that records
+    -- it names the one it withdraws, after which whatever decided before decides again. A
+    -- ruling is withdrawn once at most.
+    ALTER TABLE review_rulings ADD COLUMN withdraws INTEGER REFERENCES review_rulings (id);
+    CREATE UNIQUE INDEX review_rulings_withdrawn ON review_rulings (withdraws)
+        WHERE withdraws IS NOT NULL;
+    """,
 )
 
 
