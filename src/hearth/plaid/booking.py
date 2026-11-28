@@ -40,6 +40,8 @@ of it is the base's (`book`).
 
 import re
 import sqlite3
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -185,9 +187,8 @@ def succession(
       same amount in the same currency at most `ONE_ROW_APART` apart, are a strict majority
       (`RECOGNISED`): the history itself agrees, never the mask or the name alone.
 
-    Then each of those rows held one to one is the newer row's former self; a row of either
-    that could be one of several of the other's, the same amount and currency at most
-    `ONE_ROW_APART` apart, is `alike`, and inherits nothing."""
+    Then each of those rows `_one_to_one` holds is the newer row's former self; a row that
+    could be one sent before but is not certainly it is `alike`, and inherits nothing."""
     found: dict[str, list[str]] = {}
     alike: dict[str, tuple[str, ...]] = {}
     for group in registry.connected_twice():
@@ -263,29 +264,75 @@ def _next(
 def _one_to_one(
     gone: Collection[Transaction], sent: Collection[Transaction]
 ) -> tuple[list[tuple[Transaction, Transaction]], dict[Transaction, list[Transaction]]]:
-    """The rows of `gone` and `sent` that are one transaction sent twice: the same amount in
-    the same currency at most `ONE_ROW_APART` apart, each the other's only such row. Every row
-    of `sent` that has such a row in `gone` but not only one, or whose one has more than one
-    in `sent`, is returned apart, with the rows of `gone` it could be."""
+    """The rows of `gone` and `sent` that are one transaction sent twice, and the rows of
+    `sent` that could be one of `gone` but are not told apart.
 
-    def alike(a: Transaction, b: Transaction) -> bool:
-        return (
-            a.amount == b.amount
-            and a.currency == b.currency
-            and abs(a.day - b.day) <= ONE_ROW_APART
-        )
+    A row of `sent` is a row of `gone` only when all of this holds, else it is none:
 
+    - they are dated the same day, for the same amount in the same currency;
+    - the bank describes them alike (`_described_alike`), so one company's charge is never
+      taken for another's of the same amount on the same day;
+    - neither has any other row of the other side of that amount and currency at most
+      `ONE_ROW_APART` from it, so two of one amount close in time are never told apart by a
+      guess.
+
+    Every row of `sent` with a row of `gone` of its amount and currency that close, but not
+    paired so, is returned apart with those rows. Rows are found by amount, currency and day,
+    so this takes time in proportion to the rows, however many there are."""
+    by_money: dict[tuple[str | None, Decimal], list[Transaction]] = defaultdict(list)
+    for row in gone:
+        by_money[(row.currency, row.amount)].append(row)
+    sent_by_money: dict[tuple[str | None, Decimal], list[Transaction]] = defaultdict(list)
+    for row in sent:
+        sent_by_money[(row.currency, row.amount)].append(row)
+
+    for rows in (*by_money.values(), *sent_by_money.values()):
+        rows.sort(key=lambda r: (r.day, r.transaction_id))
+
+    def near(day: date, rows: list[Transaction], sorted_days: list[date]) -> list[Transaction]:
+        """The rows of `rows`, sorted by day as `sorted_days` are, at most `ONE_ROW_APART`
+        from `day`."""
+        low = bisect_left(sorted_days, day - ONE_ROW_APART)
+        return rows[low : bisect_right(sorted_days, day + ONE_ROW_APART)]
+
+    days = {key: [r.day for r in rows] for key, rows in by_money.items()}
+    sent_days = {key: [r.day for r in rows] for key, rows in sent_by_money.items()}
     held: list[tuple[Transaction, Transaction]] = []
     unsure: dict[Transaction, list[Transaction]] = {}
     for now in sorted(sent, key=lambda r: (r.day, r.transaction_id)):
-        could = [b for b in gone if alike(b, now)]
+        key = (now.currency, now.amount)
+        could = near(now.day, by_money.get(key, []), days.get(key, []))
         if not could:
             continue
-        if len(could) == 1 and [n for n in sent if alike(could[0], n)] == [now]:
-            held.append((could[0], now))
+        (was,) = could if len(could) == 1 else (None,)
+        if (
+            was is not None
+            and was.day == now.day
+            and near(was.day, sent_by_money[key], sent_days[key]) == [now]
+            and _described_alike(was, now)
+        ):
+            held.append((was, now))
         else:
-            unsure[now] = sorted(could, key=lambda r: (r.day, r.transaction_id))
+            unsure[now] = could
     return held, unsure
+
+
+def _described_alike(was: Transaction, now: Transaction) -> bool:
+    """Whether the bank describes two rows as the one transaction: the same merchant by
+    ``hearth.merchants``, or the same words once each is tidied the same way. A row it gives
+    no words at all is described alike only by another with none, as nothing then says the two
+    differ; a row with words and one without are not alike."""
+    mine, theirs = _merchant(was), _merchant(now)
+    if mine is not None and mine == theirs:
+        return True
+    said = [_words_of(r) for r in (was, now)]
+    return said[0] == said[1]
+
+
+def _words_of(row: Transaction) -> str:
+    """The bank's words for a row, tidied: each it gives, casefolded, spaces run together."""
+    said = [t for t in (row.merchant_name, row.name, row.original_description) if t]
+    return " ".join(" ".join(said).casefold().split())
 
 
 @dataclass(frozen=True, slots=True)

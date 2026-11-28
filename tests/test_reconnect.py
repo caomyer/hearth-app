@@ -24,9 +24,10 @@ from hearth.members import find
 from hearth.plaid.connector import NEW
 from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
 from hearth.plaid.registry import Registry
-from hearth.review.decision import REVISED, UNMATCHED, State
+from hearth.review.decision import UNMATCHED, State
 from hearth.review.desk import ReviewDesk
 from hearth.review.pile import ALIKE, FORMERLY, PileItem
+from hearth.review.queue import Confidence
 from hearth.review.rulings import Part, RulingStore
 from tests import household
 from tests.conftest import FakeClock
@@ -281,7 +282,7 @@ def test_two_rows_alike_inherit_nothing_and_say_why_to_their_owner_alone(
     assert all(e.flag == "!" and ALIKE in e.meta for e in entries)
     # Review says so in words, to Avery, and nobody else is shown Avery's queue at all.
     page = again.signed_in("avery").get("/review", params={"view": "rows"}).text
-    assert "Its bank was connected again beside one just like it, so it is asked afresh" in page
+    assert Confidence.UNMATCHED.value in page
     for other in ("blake",):
         text = again.signed_in(other).get("/review", params={"view": "rows"}).text
         assert "connected again" not in text
@@ -315,7 +316,8 @@ def test_an_inherited_decision_holds_only_while_the_bank_says_what_it_said(
         larder = desk.item(named(again, "Zq Larder").review_id).decision
     finally:
         conn.close()
-    assert (decision.state, decision.reason) == (State.UNREVIEWED, REVISED)
+    # Sent again a day later, it is no longer certainly the row decided before: asked afresh.
+    assert (decision.state, decision.reason) == (State.UNREVIEWED, UNMATCHED)
     assert larder.state is State.REVIEWED
 
 

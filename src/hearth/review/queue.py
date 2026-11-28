@@ -84,7 +84,10 @@ class Confidence(StrEnum):
     KEPT_IN = "Excluded, but its bank now counts it in the balance it reports"
     RECONCILING = "A difference to confirm"
     SET_ASIDE = "A decision on it was set aside: it moves money on an account that is not yours"
-    UNMATCHED = "Its bank was connected again beside one just like it, so it is asked afresh"
+    UNMATCHED = (
+        "Its bank was connected again, and this could not be told for sure from what was"
+        " decided before, so it is asked afresh"
+    )
 
 
 _CAME_BACK = {

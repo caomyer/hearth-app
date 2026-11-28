@@ -70,8 +70,8 @@ SET_ASIDE = "a decision on it was set aside: it moves money on an account that i
 (``desk.may_change``): one recorded before that rule, or round the desk."""
 SET_ASIDE_DECISION = Decision(State.UNREVIEWED, None, None, SET_ASIDE)
 UNMATCHED = (
-    "its bank was connected again, and sent it beside another transaction just like it, so"
-    " what was decided before is not carried over"
+    "its bank was connected again, and it could not be told for sure from what was decided"
+    " before, so it is asked afresh"
 )
 """Why a row of a bank connected again waits that could be any of several rows decided
 before (``booking.succession``): it keeps none of their decisions, rather than a guess."""
