@@ -1,19 +1,20 @@
 """Rulings on unreviewed rows, kept for good in the app database.
 
 The store is append-only: a ruling is never edited or deleted, and a later ruling supersedes an
-earlier one on the same row by being later. Every ruling names the rows it covers by review id,
-a group ruling included, so it covers exactly the rows its author saw and nothing that arrives
-afterwards. An accept also records, row by row, the account each row proposed when it was
-accepted, so it books nothing the import proposes later. Every ruling records, row by row, what
-the row said when it was made (``hearth.review.ids.says``), so it decides nothing about a row
-its bank has since revised. No amount is stored: the ledger is the only place money is
-recorded.
+earlier one on the same row by being later, and an undo withdraws exactly one ruling by naming
+it (`Ruling.withdraws`), so whatever decided before that ruling decides again. Every ruling
+names the rows it covers by review id, a group ruling included, so it covers exactly the rows
+its author saw and nothing that arrives afterwards. An accept also records, row by row, the
+account each row proposed when it was accepted, so it books nothing the import proposes later.
+Every ruling records, row by row, what the row said when it was made
+(``hearth.review.ids.says``), so it decides nothing about a row its bank has since revised. No
+amount is stored: the ledger is the only place money is recorded.
 """
 
 import json
 import re
 import sqlite3
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -35,7 +36,9 @@ class Action(StrEnum):
     REJECT = "reject"
     """The row is not a transaction; book nothing."""
     REOPEN = "reopen"
-    """Take a decision back: the rows are unreviewed again, as if nobody had ruled."""
+    """Take a decision back. Recorded since as a withdrawal of exactly one ruling (`withdraws`),
+    after which whatever decided before it decides again; one on record from before that leaves
+    its rows unreviewed, as if nobody had ruled."""
 
 
 class Scope(StrEnum):
@@ -53,6 +56,9 @@ class Ruling:
     account: str | None
     note: str | None
     at: datetime
+    withdraws: int | None = None
+    """The ruling this one withdraws, for an undo (`RulingStore.withdraw`); None for every
+    other ruling."""
 
 
 class Covered(NamedTuple):
@@ -69,6 +75,27 @@ class Covered(NamedTuple):
     """What the bank said the row's category was when the ruling was made, for a row hearth
     booked from a bank (`PileItem.bank`); None for any other row, or a ruling recorded before
     that was kept."""
+
+
+WITHDRAWN_ONCE = "review_rulings.withdraws"
+"""The column SQLite names when its unique index refuses a second withdrawal of one ruling."""
+
+
+class TakenBack(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """The ruling an undo would withdraw has been withdrawn already, by an undo recorded since
+    it was asked whether it had been: a ruling is withdrawn once at most."""
+
+
+def standing(covering: Iterable[Covered]) -> tuple[list[Covered], list[Covered]]:
+    """`covering`, the rulings on one row oldest first, split into those that still stand and
+    the withdrawals among them: a withdrawal (`Ruling.withdraws`) takes exactly the ruling it
+    names out, and decides nothing itself, so whatever decided before that ruling decides
+    again."""
+    found = list(covering)
+    withdrawals = [c for c in found if c.ruling.withdraws is not None]
+    withdrawn = {c.ruling.withdraws for c in withdrawals}
+    kept = [c for c in found if c.ruling.withdraws is None and c.ruling.id not in withdrawn]
+    return kept, withdrawals
 
 
 def check_account(account: str) -> None:
@@ -97,6 +124,7 @@ class RulingStore:
         says: Mapping[str, str],
         at: datetime,
         banks: Mapping[str, str | None] | None = None,
+        withdraws: int | None = None,
     ) -> Ruling:
         """Record a ruling covering `rows`: each review id, with the account it was accepted as
         and what it said (`says`), and, for a row hearth booked from a bank, what the bank said
@@ -118,12 +146,40 @@ class RulingStore:
                 check_account(accepted)
         if at.utcoffset() is None:
             raise ValueError("a ruling's time must be timezone-aware")
+        if withdraws is not None and action is not Action.REOPEN:
+            raise ValueError("only a ruling that takes a decision back withdraws one")
+        try:
+            ruling_id = self._insert(
+                member_id, scope, group, action, account, note, rows, says, at, banks, withdraws
+            )
+        except sqlite3.IntegrityError as error:
+            # Two undos of one ruling at once, each having found it not withdrawn yet: the
+            # database's unique index lets the first through and refuses the second whole.
+            if withdraws is not None and WITHDRAWN_ONCE in str(error):
+                raise TakenBack from error
+            raise
+        return Ruling(ruling_id, member_id, scope, group, action, account, note, at, withdraws)
+
+    def _insert(
+        self,
+        member_id: MemberId,
+        scope: Scope,
+        group: str | None,
+        action: Action,
+        account: str | None,
+        note: str | None,
+        rows: Mapping[str, str | None],
+        says: Mapping[str, str],
+        at: datetime,
+        banks: Mapping[str, str | None] | None,
+        withdraws: int | None,
+    ) -> int:
         with transaction(self._db):
             ruling_id = self._db.execute(
                 "INSERT INTO review_rulings"
-                " (member_id, scope, group_name, action, account, note, at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (member_id, scope, group, action, account, note, at.isoformat()),
+                " (member_id, scope, group_name, action, account, note, at, withdraws)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (member_id, scope, group, action, account, note, at.isoformat(), withdraws),
             ).lastrowid
             self._db.executemany(
                 "INSERT INTO review_ruling_rows (ruling_id, review_id, account, says, bank)"
@@ -141,14 +197,14 @@ class RulingStore:
             )
         if ruling_id is None:
             raise RuntimeError("the ruling was not recorded")
-        return Ruling(ruling_id, member_id, scope, group, action, account, note, at)
+        return ruling_id
 
     def covering(self, review_ids: Collection[str]) -> Iterator[Covered]:
         """Every ruling that covers one of `review_ids`, oldest first, row by row."""
         rows = self._db.execute(
             "SELECT r.review_id, r.account, r.says, r.bank, s.id, s.member_id, s.scope,"
             " s.group_name,"
-            " s.action, s.account, s.note, s.at"
+            " s.action, s.account, s.note, s.at, s.withdraws"
             " FROM review_ruling_rows AS r JOIN review_rulings AS s ON s.id = r.ruling_id"
             " WHERE r.review_id IN (SELECT value FROM json_each(?))"
             " ORDER BY s.id, r.review_id",
@@ -167,6 +223,7 @@ class RulingStore:
             account,
             note,
             at,
+            withdraws,
         ) in rows:
             yield Covered(
                 review_id,
@@ -179,6 +236,7 @@ class RulingStore:
                     account,
                     note,
                     datetime.fromisoformat(at),
+                    withdraws,
                 ),
                 accepted,
                 said,
@@ -188,7 +246,7 @@ class RulingStore:
     def get(self, ruling_id: int) -> tuple[Ruling, list[str]] | None:
         """A ruling and the review ids it covers, or `None` when there is no such ruling."""
         found = self._db.execute(
-            "SELECT id, member_id, scope, group_name, action, account, note, at"
+            "SELECT id, member_id, scope, group_name, action, account, note, at, withdraws"
             " FROM review_rulings WHERE id = ?",
             (ruling_id,),
         ).fetchone()
@@ -198,7 +256,7 @@ class RulingStore:
             "SELECT review_id FROM review_ruling_rows WHERE ruling_id = ? ORDER BY review_id",
             (ruling_id,),
         )
-        ruling_id, member, scope, group, action, account, note, at = found
+        ruling_id, member, scope, group, action, account, note, at, withdraws = found
         ruling = Ruling(
             ruling_id,
             MemberId(member),
@@ -208,8 +266,16 @@ class RulingStore:
             account,
             note,
             datetime.fromisoformat(at),
+            withdraws,
         )
         return ruling, [row["review_id"] for row in rows]
+
+    def withdrawn(self, ruling_id: int) -> bool:
+        """Whether an undo has withdrawn the ruling `ruling_id` already."""
+        row = self._db.execute(
+            "SELECT 1 FROM review_rulings WHERE withdraws = ?", (ruling_id,)
+        ).fetchone()
+        return row is not None
 
     def accounts(self) -> set[str]:
         """Every account a ruling has booked a row against, an accept's included, whether or

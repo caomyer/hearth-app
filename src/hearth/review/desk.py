@@ -57,7 +57,15 @@ from hearth.disclosure import Concealed
 from hearth.members import MemberId
 from hearth.review.decision import NOT_OPEN, Decision, State, decide, guarded, postable
 from hearth.review.pile import Moved, PileItem
-from hearth.review.rulings import Action, Covered, Ruling, RulingStore, Scope, check_account
+from hearth.review.rulings import (
+    Action,
+    Covered,
+    Ruling,
+    RulingStore,
+    Scope,
+    TakenBack,
+    check_account,
+)
 
 __all__ = [
     "Acceptance",
@@ -362,22 +370,42 @@ class ReviewDesk:
         found = self._rulings.get(ruling_id)
         if found is None or found[0].member_id != self._member:
             return None
+        if found[0].withdraws is None and self._rulings.withdrawn(ruling_id):
+            return None
         ruling, covered = found
         return ruling, sum(1 for review_id in covered if review_id in self._mine)
 
     def undo(self, ruling_id: int) -> Ruling:
-        """Take back one of the member's own rulings: the rows it covered on their pile are
-        unreviewed again. Anyone else's ruling, or none, is concealed like a missing one."""
+        """Take back one of the member's own rulings by withdrawing it: the rows it covered on
+        their pile are as they were before it, decided by whatever decided them then, or
+        unreviewed again if nothing did (``review.decision``). A ruling is taken back once;
+        anyone else's, one taken back already, a withdrawal itself, or none, is concealed like
+        a missing one."""
         found = self._rulings.get(ruling_id)
         if found is None:
             raise Concealed
         ruling, covered = found
         rows = [review_id for review_id in covered if review_id in self._mine]
-        if ruling.member_id != self._member or ruling.action is Action.REOPEN or not rows:
+        if (
+            ruling.member_id != self._member
+            or ruling.action is Action.REOPEN
+            or not rows
+            or self._rulings.withdrawn(ruling_id)
+        ):
             raise Concealed
-        return self._record(
-            ruling.scope, ruling.group, Action.REOPEN, None, None, dict.fromkeys(rows)
-        )
+        try:
+            return self._record(
+                ruling.scope,
+                ruling.group,
+                Action.REOPEN,
+                None,
+                None,
+                dict.fromkeys(rows),
+                withdraws=ruling.id,
+            )
+        except TakenBack:
+            # Another undo of it was recorded since it was asked about: as taken back already.
+            raise Concealed from None
 
     def set_account(self, review_id: str, account: str, note: str | None = None) -> Ruling:
         """Review one row against `account`, whatever its group was given: a category, or one
@@ -539,6 +567,8 @@ class ReviewDesk:
         account: str | None,
         note: str | None,
         rows: Mapping[str, str | None],
+        *,
+        withdraws: int | None = None,
     ) -> Ruling:
         return self._rulings.record(
             member_id=self._member,
@@ -551,6 +581,7 @@ class ReviewDesk:
             says={review_id: self._mine[review_id].says for review_id in rows},
             banks={review_id: self._mine[review_id].bank for review_id in rows},
             at=self._clock(),
+            withdraws=withdraws,
         )
 
     def _views(self, items: Iterable[PileItem]) -> list[ItemView]:

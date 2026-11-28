@@ -79,7 +79,7 @@ OUTCOMES = {
     "reminder-saved": "Reminder saved.",
     "not-one-decision": "That group is not one kind of transaction, so it cannot be accepted"
     " all at once. Its transactions are waiting for a look one by one.",
-    "undone": "Taken back. Those transactions are waiting for review again.",
+    "undone": "Taken back. Those transactions are as they were before that decision.",
 }
 """Fixed messages for what a review action did; the query names one, it never carries text."""
 
@@ -322,7 +322,7 @@ def undo(
     ruling: Annotated[int, Form()],
     back: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
-    """Take back one of the viewer's own decisions; its rows wait for review again."""
+    """Take back one of the viewer's own decisions; its rows are as they were before it."""
     reopened = _desk(app, conn, view).undo(ruling)
     _ruled(app)
     rows = RulingStore(conn).get(reopened.id)
