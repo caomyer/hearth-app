@@ -7,7 +7,7 @@ import pytest
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
 from hearth.review import desk as desk_module
-from hearth.review.decision import REVISED, split
+from hearth.review.decision import REVISED, SET_ASIDE, split
 from hearth.review.desk import (
     MOST_PARTS,
     BanksAccount,
@@ -19,6 +19,7 @@ from hearth.review.desk import (
 )
 from hearth.review.overlay import AMENDED, NOTE, WAS_NARRATION, WAS_PAYEE, reviewed
 from hearth.review.pile import PileItem, read_pile
+from hearth.review.queue import Confidence, explain
 from hearth.review.rulings import Action, Part, RulingStore
 from tests.review.conftest import ALEX, BLAIR, PILE, DeskFactory
 
@@ -484,6 +485,9 @@ def test_a_ruling_on_record_that_would_change_another_members_side_decides_nothi
         decision = cross.item("crs0000001").decision
         assert decision.state is State.UNREVIEWED
         assert decision.words is None
+        # Its reviewer is told why it waits, in Review's words, not that nobody ruled.
+        assert decision.reason == SET_ASIDE
+        assert explain(cross.item("crs0000001")) == Confidence.SET_ASIDE.value
 
 
 def test_a_carried_accounts_difference_with_its_bank_is_confirmed_and_changed_nowhere(
@@ -608,7 +612,9 @@ def test_a_part_put_on_ones_own_account_after_the_other_owner_decided_holds_too(
     ]
 
 
-@pytest.mark.parametrize("later", ["account", "reject", "split", "put back", "group accept"])
+@pytest.mark.parametrize(
+    "later", ["account", "reject", "split", "put back", "group accept", "row accept"]
+)
 def test_a_later_ruling_that_would_move_another_owners_part_decides_nothing(
     desk_for: DeskFactory, rulings: RulingStore, later: str
 ) -> None:
@@ -643,6 +649,7 @@ def test_a_later_ruling_that_would_move_another_owners_part_decides_nothing(
             None,
         ),
         "group accept": (Scope.GROUP, item.group, Action.ACCEPT, None, (), None, item.proposed),
+        "row accept": (Scope.ROW, None, Action.ACCEPT, None, (), None, item.proposed),
     }
     scope, group, action, account, split_parts, words, accepted = kinds[later]
     rulings.record(
@@ -697,3 +704,15 @@ def test_each_owner_takes_back_their_own_and_nobody_is_left_stuck(
 
     decision = desk_for(BLAIR).item(JOINT_ROW).decision
     assert (decision.state, decision.parts) == (State.UNREVIEWED, ())
+
+
+def test_accepting_a_row_as_proposed_needs_only_its_bank_sides_owner(
+    cross: desk_module.ReviewDesk,
+) -> None:
+    """Alex's row onto Blair's card, accepted as proposed: it moves nothing off Blair's
+    account, so it decides the row, at the desk and at the recompute alike."""
+    accepted = cross.accept("crs0000001", "Liabilities:Blair:Card")
+
+    assert accepted.ruling is not None
+    decision = cross.item("crs0000001").decision
+    assert (decision.state, decision.account) == (State.REVIEWED, "Liabilities:Blair:Card")

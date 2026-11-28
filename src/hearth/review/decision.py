@@ -65,6 +65,10 @@ class Decision:
 
 
 UNRULED = Decision(State.UNREVIEWED, None, None, "nobody has ruled on it")
+SET_ASIDE = "a decision on it was set aside: it moves money on an account that is not yours"
+"""Why a row waits whose every ruling on record would change it otherwise than its author may
+(``desk.may_change``): one recorded before that rule, or round the desk."""
+SET_ASIDE_DECISION = Decision(State.UNREVIEWED, None, None, SET_ASIDE)
 PROPOSAL_CHANGED = "the import's proposal has changed since it was accepted"
 REOPENED = "a decision on it was taken back"
 REVISED = "its bank has changed it since it was reviewed"

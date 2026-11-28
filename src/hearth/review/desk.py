@@ -59,6 +59,8 @@ from hearth.disclosure import Concealed
 from hearth.members import MemberId
 from hearth.review.decision import (
     NOT_OPEN,
+    SET_ASIDE_DECISION,
+    UNRULED,
     Decision,
     State,
     decide,
@@ -331,11 +333,13 @@ def resolve(
     applicable: defaultdict[str, list[Covered]] = defaultdict(list)
     by_id = {item.review_id: item for item in pile}
     formerly = rulings.formerly()
+    set_aside: set[str] = set()
     for covered in rulings.covering(by_id):
         item, author = by_id[covered.review_id], covered.ruling.member_id
         if not may_review(author, owners(item)):
             continue
         if _changes(covered) and not may_change(author, item, _targets(covered), of, may_amend):
+            set_aside.add(covered.review_id)
             continue
         if _replaces(covered):
             # Nobody replaces how a row is booked now unless they own where it is booked:
@@ -343,13 +347,25 @@ def resolve(
             # that owner changes it, whatever the other owner records. Read in the order the
             # rulings were made, so the same rulings always decide the same way.
             now = decide(item, applicable[covered.review_id], formerly.get(item.account, ()))
-            if not may_change(author, item, posted(now), of, may_amend):
+            standing = posted(now)
+            if _accepts(covered):
+                allowed = may_accept(author, item, standing, of, may_amend)
+            else:
+                allowed = may_change(author, item, standing, of, may_amend)
+            if not allowed:
+                set_aside.add(covered.review_id)
                 continue
         applicable[covered.review_id].append(covered)
-    return {
+    decided = {
         item.review_id: decide(item, applicable[item.review_id], formerly.get(item.account, ()))
         for item in pile
     }
+    # A row a ruling on record would have decided, but for the rule, says so to whoever
+    # reviews it, rather than that nobody has ruled on it.
+    for review_id in set_aside:
+        if decided[review_id] is UNRULED:
+            decided[review_id] = SET_ASIDE_DECISION
+    return decided
 
 
 def _open_for(item: PileItem, opens: tuple[date, date | None, frozenset[str] | None]) -> bool:
@@ -395,6 +411,33 @@ def may_change(
     of theirs. Accepting a row exactly as proposed moves nothing off anyone's account, and is
     its bank side's owner's to do."""
     return may_amend(member, touched(item, owners, targets))
+
+
+def may_accept(
+    member: MemberId,
+    item: PileItem,
+    standing: Iterable[str],
+    owners: OwnersOf,
+    may_amend: MayAmend,
+) -> bool:
+    """Whether `member` may accept `item` as proposed, leaving it posted exactly as its own
+    proposal: its bank side's owner may, whoever owns the proposal's account, as nothing moves
+    off anyone's account; unless the decision standing now books it elsewhere, onto an account
+    `member` does not own, which accepting would take its part off (`posted`)."""
+    accounts = [item.account, *(a for a in standing if a != item.proposed)]
+    found = [
+        owners(a) for a in dict.fromkeys(accounts) if a == item.account or a.split(":")[0] in HELD
+    ]
+    return may_amend(member, found)
+
+
+def _accepts(covered: Covered) -> bool:
+    """Whether a ruling leaves its row posted exactly as its own proposal, and no more."""
+    return (
+        covered.ruling.action is Action.ACCEPT
+        and covered.words is None
+        and covered.ruling.withdraws is None
+    )
 
 
 def _changes(covered: Covered) -> bool:

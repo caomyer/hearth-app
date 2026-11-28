@@ -434,3 +434,76 @@ def test_a_part_on_one_owners_own_account_stays_and_the_other_owner_sees_only_wh
     assert [side.elsewhere for side in shown.sides if side.elsewhere] == [True]
     assert "Avery Tarsier Own" not in repr(journal)
     assert "AverySolo" not in repr(journal)
+
+
+@pytest.mark.parametrize("claimed", [True, False], ids=["another member's", "nobody's"])
+def test_a_row_onto_an_account_not_ones_own_is_reviewed_by_accepting_it_as_proposed(
+    tmp_path: Path, clock: FakeClock, claimed: bool
+) -> None:
+    """The household's ledger set aside a row from Avery's account to Blake's, or to one
+    nobody has claimed. Avery accepts it as proposed, which moves nothing off the other
+    account: the books hold it reviewed, posted exactly as proposed."""
+    from beancount.core.data import Transaction as Entry
+
+    from hearth import accounts, auth, books, db
+    from hearth.config import Settings
+    from hearth.disclosure import may_learn, rulings_in
+    from tests.conftest import password_of
+
+    clock.now = household.noon(date(2026, 3, 1))
+    (tmp_path / "led").mkdir()
+    ledger = tmp_path / "led" / "main.beancount"
+    ledger.write_text(CROSS_LEDGER)
+    settings = Settings.in_directory(tmp_path / "data", ledger=ledger)
+    db.initialise(settings.database)
+    conn = db.connect(settings.database)
+    ids = {}
+    try:
+        for username in ("avery", "blake"):
+            member, _ = auth.create_member(
+                conn,
+                actor=None,
+                username=username,
+                display_name=username.title(),
+                is_admin=username == "avery",
+                password=password_of(username),
+                now=clock(),
+            )
+            ids[username] = member.id
+        accounts.claim(
+            conn, ledger_account="Assets:Zq:AverySolo", name="A", owners=[ids["avery"]], now=clock()
+        )
+        if claimed:
+            accounts.claim(
+                conn,
+                ledger_account="Assets:Zq:BlakeSolo",
+                name="B",
+                owners=[ids["blake"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    keeper = books.Bookkeeper(
+        books.from_household(settings, rulings=rulings_in, learns=may_learn), clock
+    )
+    keeper.recompute(wait=True)
+
+    conn = db.connect(settings.database)
+    try:
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        desk = Disclosure.load(conn, viewer, keeper.status).review_desk(RulingStore(conn), clock)
+        accepted = desk.accept("cross-1", "Assets:Zq:BlakeSolo")
+        assert accepted.ruling is not None
+    finally:
+        conn.close()
+    keeper.recompute(wait=True)
+    assert keeper.status.failure is None, keeper.status.failure
+
+    found = keeper.status.books
+    assert found is not None
+    (entry,) = [
+        e for e in found.entries if isinstance(e, Entry) and e.meta.get("review-id") == "cross-1"
+    ]
+    assert entry.flag == "*"
+    assert [p.account for p in entry.postings] == ["Assets:Zq:AverySolo", "Assets:Zq:BlakeSolo"]
