@@ -18,11 +18,11 @@ import sqlite3
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import NamedTuple
 
-from hearth.db import transaction
+from hearth.db import storable, transaction
 from hearth.members import MemberId
 from hearth.review.pile import WAITING
 
@@ -108,10 +108,19 @@ class Covered(NamedTuple):
     """A split's parts, in order; none for any other ruling."""
     words: Words | None = None
     """The words the ruling sets, or None for a ruling that sets none."""
+    damaged: bool = False
+    """Whether what the app database holds of the split's parts cannot be read as parts, as a
+    number that is no number or an account that is no account's name: the split decides
+    nothing (``decision.split``), and nothing of it reaches the books."""
 
 
 WITHDRAWN_ONCE = "review_rulings.withdraws"
 """The column SQLite names when its unique index refuses a second withdrawal of one ruling."""
+
+
+class Stale(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """A ruling bound to the newest ruling on its rows when they were shown, recorded after
+    another was recorded on them since: nothing of it is kept (`RulingStore.record`)."""
 
 
 class TakenBack(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
@@ -129,6 +138,34 @@ def standing(covering: Iterable[Covered]) -> tuple[list[Covered], list[Covered]]
     withdrawn = {c.ruling.withdraws for c in withdrawals}
     kept = [c for c in found if c.ruling.withdraws is None and c.ruling.id not in withdrawn]
     return kept, withdrawals
+
+
+CURRENCY = re.compile(r"[A-Z][A-Z0-9'._-]{0,22}[A-Z0-9]")
+"""beancount's rule for a currency's name."""
+
+
+def _named(account: str) -> bool:
+    """Whether `account` is an account's name a ruling may book to."""
+    return ACCOUNT.fullmatch(account) is not None and account not in WAITING
+
+
+def _part(account: object, number: object, currency: object) -> Part | None:
+    """A part of a split as the app database holds it, or None when it cannot be one: an
+    account that is no account's name, a number that is no finite number, a currency that
+    is no currency's name."""
+    if not isinstance(account, str) or not _named(account):
+        return None
+    if not isinstance(currency, str) or CURRENCY.fullmatch(currency) is None:
+        return None
+    if number is None:
+        return Part(account, None, currency)
+    if not isinstance(number, str):
+        return None
+    try:
+        found = Decimal(number)
+    except InvalidOperation:
+        return None
+    return Part(account, found, currency) if found.is_finite() else None
 
 
 def check_account(account: str) -> None:
@@ -160,13 +197,22 @@ class RulingStore:
         withdraws: int | None = None,
         parts: Sequence[Part] = (),
         words: Words | None = None,
+        shown: tuple[int, Collection[str]] | None = None,
     ) -> Ruling:
         """Record a ruling covering `rows`: each review id, with the account it was accepted as
         and what it said (`says`), and, for a row hearth booked from a bank, what the bank said
         its category was (`banks`). A split names its `parts`; any ruling on one row may set
-        its `words` beside how it books it."""
+        its `words` beside how it books it.
+
+        With `shown`, the newest ruling on the review ids it names when the ruling's rows
+        were shown, it is recorded only while that is still the newest, checked inside the
+        transaction that records it, so of two saves from one showing only one is kept and the
+        other raises `Stale`."""
         if (scope is Scope.GROUP) != (group is not None):
             raise ValueError("a group is named exactly when the ruling is on a group")
+        texts = [group, account, note, *rows, *(words or {}).values(), *(p.account for p in parts)]
+        if not all(storable(t) for t in texts if t is not None):
+            raise ValueError("a ruling's text is text UTF-8 can hold")
         if (action is Action.ACCOUNT) != (account is not None):
             raise ValueError("an account is named exactly when the ruling books against one")
         if account is not None:
@@ -213,6 +259,7 @@ class RulingStore:
                 withdraws,
                 parts,
                 words,
+                shown,
             )
         except sqlite3.IntegrityError as error:
             # Two undos of one ruling at once, each having found it not withdrawn yet: the
@@ -259,8 +306,11 @@ class RulingStore:
         withdraws: int | None,
         parts: Sequence[Part],
         words: Words | None,
+        shown: tuple[int, Collection[str]] | None,
     ) -> int:
         with transaction(self._db):
+            if shown is not None and self._newest_on(shown[1]) != shown[0]:
+                raise Stale
             ruling_id = self._db.execute(
                 "INSERT INTO review_rulings"
                 " (member_id, scope, group_name, action, account, note, at, withdraws)"
@@ -298,7 +348,7 @@ class RulingStore:
             " ORDER BY s.id, r.review_id",
             (json.dumps(sorted(set(review_ids))),),
         ).fetchall()
-        parts, words = self._amendments({row[4] for row in rows})
+        parts, words, damaged = self._amendments({row[4] for row in rows})
         for (
             review_id,
             accepted,
@@ -332,23 +382,28 @@ class RulingStore:
                 bank,
                 parts.get(ruling_id, ()),
                 words.get(ruling_id),
+                ruling_id in damaged,
             )
 
     def _amendments(
         self, ruling_ids: Collection[int]
-    ) -> tuple[dict[int, tuple[Part, ...]], dict[int, Words]]:
-        """The parts and words each of `ruling_ids` recorded, for those that recorded any."""
+    ) -> tuple[dict[int, tuple[Part, ...]], dict[int, Words], set[int]]:
+        """The parts and words each of `ruling_ids` recorded, for those that recorded any, and
+        the rulings whose parts cannot be read as parts (`Covered.damaged`): whatever the
+        database holds, reading it never fails, and nothing unreadable is ever laid."""
         chosen = json.dumps(sorted(ruling_ids))
         parts: dict[int, list[Part]] = {}
+        damaged: set[int] = set()
         for row in self._db.execute(
             "SELECT ruling_id, account, number, currency FROM amendment_parts"
             " WHERE ruling_id IN (SELECT value FROM json_each(?)) ORDER BY ruling_id, n",
             (chosen,),
         ):
-            number = None if row["number"] is None else Decimal(row["number"])
-            parts.setdefault(row["ruling_id"], []).append(
-                Part(row["account"], number, row["currency"])
-            )
+            part = _part(row["account"], row["number"], row["currency"])
+            if part is None:
+                damaged.add(row["ruling_id"])
+                continue
+            parts.setdefault(row["ruling_id"], []).append(part)
         words: dict[int, dict[str, str | None]] = {}
         for row in self._db.execute(
             "SELECT ruling_id, field, text FROM amendment_words"
@@ -356,7 +411,11 @@ class RulingStore:
             (chosen,),
         ):
             words.setdefault(row["ruling_id"], {})[row["field"]] = row["text"]
-        return {k: tuple(v) for k, v in parts.items()}, dict(words)
+        return (
+            {k: tuple(v) for k, v in parts.items() if k not in damaged},
+            dict(words),
+            damaged,
+        )
 
     def get(self, ruling_id: int) -> tuple[Ruling, list[str]] | None:
         """A ruling and the review ids it covers, or `None` when there is no such ruling."""
@@ -385,9 +444,21 @@ class RulingStore:
         )
         return ruling, [row["review_id"] for row in rows]
 
+    def _newest_on(self, review_ids: Collection[str]) -> int:
+        """The newest ruling recorded on any of `review_ids`, or 0 for none."""
+        row = self._db.execute(
+            "SELECT coalesce(max(ruling_id), 0) FROM review_ruling_rows"
+            " WHERE review_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(set(review_ids))),),
+        ).fetchone()
+        return int(row[0])
+
     def words(self, ruling_id: int) -> Words | None:
         """The words ruling `ruling_id` set, or None for a ruling that set none."""
         return self._amendments([ruling_id])[1].get(ruling_id)
+
+    def _readable(self, account: object) -> bool:
+        return isinstance(account, str) and _named(account)
 
     def withdrawn(self, ruling_id: int) -> bool:
         """Whether an undo has withdrawn the ruling `ruling_id` already."""
@@ -404,7 +475,8 @@ class RulingStore:
             " UNION SELECT account FROM review_ruling_rows WHERE account IS NOT NULL"
             " UNION SELECT account FROM amendment_parts"
         )
-        return {row["account"] for row in rows}
+        # Whatever the database holds, only an account's name is ever opened in the books.
+        return {row["account"] for row in rows if self._readable(row["account"])}
 
     def ruled_onto(self) -> dict[str, set[str]]:
         """Every account a ruling has moved a row onto, with the review ids of the rows it
@@ -420,7 +492,8 @@ class RulingStore:
         )
         found: dict[str, set[str]] = {}
         for row in rows:
-            found.setdefault(row["account"], set()).add(row["review_id"])
+            if self._readable(row["account"]):
+                found.setdefault(row["account"], set()).add(row["review_id"])
         return found
 
     def formerly(self) -> dict[str, tuple[str, ...]]:

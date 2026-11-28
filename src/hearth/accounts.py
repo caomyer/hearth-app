@@ -20,7 +20,7 @@ from enum import StrEnum
 
 from hearth import audit
 from hearth.audit import EventKind
-from hearth.db import transaction
+from hearth.db import storable, transaction
 from hearth.members import MemberId
 
 
@@ -85,6 +85,8 @@ class Account:
 def register(
     conn: sqlite3.Connection, *, ledger_account: str, name: str, owners: Collection[MemberId]
 ) -> Account:
+    if not (storable(ledger_account) and storable(name)):
+        raise AccountRejectedError("An account's names are text a file can hold.")
     # Opaque and unguessable, so an id in a URL says nothing about other accounts.
     account_id = secrets.token_urlsafe(12)
     conn.execute(
@@ -213,6 +215,8 @@ def name_account(
     owners = sorted(set(owners))
     if not owners:
         raise AccountRejectedError("An account needs at least one owner.")
+    if not all(storable(t) for t in (ledger_account, name, institution, mask) if t is not None):
+        raise AccountRejectedError("An account's names are text a file can hold.")
     if not name.strip():
         raise AccountRejectedError("An account needs a name the household will recognise.")
     if not ledger_account.startswith(f"{kind.root}:"):

@@ -386,6 +386,17 @@ BUSY_FOR = 5.0
 """How long a statement waits for another connection to let go, as `busy_timeout` says."""
 
 
+def storable(text: str) -> bool:
+    """Whether `text` can be kept as SQLite keeps text, in UTF-8: not a lone surrogate, which
+    a JSON request may spell (``"\\ud800"``) and nothing can encode, so it is refused as any
+    malformed request is rather than fail on its way in."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, autocommit=True, check_same_thread=False)
     conn.row_factory = sqlite3.Row

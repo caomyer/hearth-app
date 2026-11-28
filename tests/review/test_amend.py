@@ -108,9 +108,9 @@ def test_parts_that_do_not_leave_a_share_for_the_rest_are_refused(
 
 
 def test_a_split_has_one_part_that_takes_the_rest_and_at_most_twenty() -> None:
-    assert split(Decimal("-40"), parts((GIFTS, "-10"), (SHOPPING, "-30"))) is None
-    assert split(Decimal("-40"), parts((GIFTS, None), (SHOPPING, None))) is None
-    assert split(Decimal("-40"), parts((GIFTS, "-10"), (SHOPPING, None))) == (
+    assert split(Decimal("-40"), parts((GIFTS, "-10"), (SHOPPING, "-30")), "USD") is None
+    assert split(Decimal("-40"), parts((GIFTS, None), (SHOPPING, None)), "USD") is None
+    assert split(Decimal("-40"), parts((GIFTS, "-10"), (SHOPPING, None)), "USD") == (
         (GIFTS, Decimal("-10")),
         (SHOPPING, Decimal("-30")),
     )
@@ -403,3 +403,135 @@ def test_words_on_a_row_nobody_reviewed_are_in_the_books_and_it_stays_flagged(
 
     assert (row.flag, row.narration, row.meta[WAS_NARRATION]) == ("!", "Zq present", "P2P TRANSFER")
     assert [p.account for p in row.postings] == ["Assets:Alex:Checking", GIFTS]
+
+
+CROSS = """
+2026-01-01 open Assets:Alex:Checking
+2026-01-01 open Liabilities:Blair:Card
+2026-01-01 open Expenses:Gifts
+2026-01-25 ! "ALEX PAYS BLAIR'S CARD"
+  review-id: "crs0000001"
+  review-group: "transfers"
+  Assets:Alex:Checking  -50.00 USD
+  Liabilities:Blair:Card
+"""
+"""A row the ledger set aside whose other side is another member's account: Alex's checking
+paying Blair's card."""
+
+
+@pytest.fixture
+def cross(desk_for: DeskFactory) -> desk_module.ReviewDesk:
+    from beancount import loader
+
+    entries, errors, _ = loader.load_string(CROSS)
+    assert errors == []
+    return desk_for(ALEX, read_pile(entries))
+
+
+def test_a_row_whose_other_side_is_another_members_is_changed_by_nobody_but_both(
+    cross: desk_module.ReviewDesk,
+) -> None:
+    """Alex owns the checking side alone: booking the row elsewhere, splitting it, giving it
+    words, ruling it out or putting it back would move a posting off Blair's card, or put
+    Alex's words on Blair's row, so each is refused as an account not Alex's is."""
+    view = cross.item("crs0000001")
+    version, says = cross.version("crs0000001"), view.item.says
+    for change in (
+        {"category": GIFTS},
+        {"parts": parts((GIFTS, "-10.00"), (SHOPPING, None))},
+        {"words": {"payee": "Zq renamed", "note": "mine"}},
+    ):
+        with pytest.raises(NotTheirs):
+            cross.amend("crs0000001", version=version, says=says, **change)
+    with pytest.raises(NotTheirs):
+        cross.set_account("crs0000001", GIFTS)
+    with pytest.raises(NotTheirs):
+        cross.reject("crs0000001")
+    with pytest.raises(NotTheirs):
+        cross.put_back("crs0000001", version=version, says=says)
+    assert cross.version("crs0000001") == version
+    # Accepting it exactly as proposed moves nothing off anyone's account.
+    accepted = cross.accept("crs0000001", "Liabilities:Blair:Card")
+    assert accepted.ruling is not None
+
+
+def test_a_ruling_on_record_that_would_change_another_members_side_decides_nothing(
+    cross: desk_module.ReviewDesk, rulings: RulingStore, clock: object
+) -> None:
+    """Recorded before the rule, or by any way round the desk: the books never lay it."""
+    from datetime import UTC, datetime
+
+    from hearth.review.rulings import Scope
+
+    item = cross.item("crs0000001").item
+    for action, account, words in (
+        (Action.ACCOUNT, GIFTS, None),
+        (Action.WORDS, None, {"note": "Alex's words on Blair's row"}),
+        (Action.REJECT, None, None),
+    ):
+        rulings.record(
+            member_id=ALEX,
+            scope=Scope.ROW,
+            group=None,
+            action=action,
+            account=account,
+            note=None,
+            rows={item.review_id: None},
+            says={item.review_id: item.says},
+            at=datetime(2026, 2, 1, tzinfo=UTC),
+            words=words,
+        )
+        decision = cross.item("crs0000001").decision
+        assert decision.state is State.UNREVIEWED
+        assert decision.words is None
+
+
+def test_a_carried_accounts_difference_with_its_bank_is_confirmed_and_changed_nowhere(
+    desk_for: DeskFactory,
+) -> None:
+    """The reconciling entry is the bank's balance less what the books hold: no booking,
+    split, words or putting back changes it, only a confirmation of it in Review."""
+    from beancount import loader
+
+    from hearth.review.desk import Fixed
+
+    entries, errors, _ = loader.load_string(
+        """
+2026-01-01 open Assets:Alex:Checking
+2026-01-01 open Equity:Ledger-Bank-Difference
+2026-01-10 ! "The imported ledger and Zq Bank disagree"
+  review-id: "rec0000001"
+  review-group: "Where the imported ledger and the bank disagree"
+  Assets:Alex:Checking  -8.00 USD
+  Equity:Ledger-Bank-Difference
+"""
+    )
+    assert errors == []
+    desk = desk_for(ALEX, read_pile(entries))
+    version, says = desk.version("rec0000001"), desk.item("rec0000001").item.says
+    for change in (
+        {"category": GIFTS},
+        {"parts": parts((GIFTS, "-1.00"), (SHOPPING, None))},
+        {"words": {"note": "why"}},
+    ):
+        with pytest.raises(Fixed):
+            desk.amend("rec0000001", version=version, says=says, **change)
+    with pytest.raises(Fixed):
+        desk.put_back("rec0000001", version=version, says=says)
+    assert desk.version("rec0000001") == version
+
+
+def test_words_no_file_can_hold_are_refused_and_nothing_is_recorded(
+    desk_for: DeskFactory, rulings: RulingStore
+) -> None:
+    version, says = shown(desk_for, ALEX, "p2p0000001")
+    for words in ({"payee": "Zq \ud800"}, {"note": "\udfff"}):
+        with pytest.raises(ValueError, match="UTF-8"):
+            desk_for(ALEX).amend("p2p0000001", version=version, says=says, words=words)
+    with pytest.raises(ValueError, match="at most"):
+        desk_for(ALEX).amend(
+            "p2p0000001", version=version, says=says, words={"narration": "a\x00b"}
+        )
+    with pytest.raises(ValueError, match="UTF-8"):
+        desk_for(ALEX).set_account("p2p0000001", GIFTS, note="\ud800")
+    assert desk_for(ALEX).version("p2p0000001") == version

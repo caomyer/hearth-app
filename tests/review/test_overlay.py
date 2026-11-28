@@ -11,13 +11,21 @@ from hearth.review.desk import resolve
 from hearth.review.overlay import reviewed
 from hearth.review.pile import PileItem, read_pile
 from hearth.review.rulings import Action, RulingStore, Scope
-from tests.review.conftest import ACCOUNTS, ALEX, BLAIR, PILE, DeskFactory, owners_only
+from tests.review.conftest import (
+    ACCOUNTS,
+    ALEX,
+    BLAIR,
+    PILE,
+    DeskFactory,
+    owners_of_all,
+    owners_only,
+)
 
 
 def by_id(pile: list[PileItem], rulings: RulingStore) -> dict[str, Transaction]:
     entries, errors, _ = loader.load_string(PILE)
     assert errors == []
-    decisions = resolve(read_pile(entries), ACCOUNTS, rulings, owners_only)
+    decisions = resolve(read_pile(entries), ACCOUNTS, rulings, owners_only, owners_of_all)
     return {
         e.meta["review-id"]: e for e in reviewed(entries, decisions) if isinstance(e, Transaction)
     }

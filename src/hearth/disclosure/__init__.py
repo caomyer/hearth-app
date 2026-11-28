@@ -748,7 +748,7 @@ def review_decisions(
     """
     from hearth.review.desk import resolve
 
-    return resolve(pile, accounts, rulings, may_review)
+    return resolve(pile, accounts, rulings, may_review, may_amend)
 
 
 def _carried_rows(books: Books | None) -> dict[str, frozenset[str]]:

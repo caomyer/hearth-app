@@ -170,3 +170,19 @@ def test_an_error_nobody_expected_is_answered_failed_and_the_bridge_carries_on(
     assert "Zq secret" not in logged
     assert "1234.56" not in logged
     assert all(r.exc_info is None for r in caplog.records)
+
+
+def test_a_line_spelling_text_no_file_can_hold_is_not_a_request(world: World) -> None:
+    """JSON can spell a lone surrogate, which nothing can write as UTF-8: anywhere in a line,
+    a key or a value, an act's or a sign-in's, it is refused before anything reads it."""
+    replies = answers(
+        world,
+        '{"id": 1, "sign_in": {"username": "avery", "password": "x\\ud800"}}\n',
+        '{"id": 1, "act": "assign_owners", "with": {"owners": {"Assets:Zq:\\udfff": ["a"]}}}\n',
+        '{"id": 1, "ask": "transactions", "with": {"text": "\\ud83d"}}\n',
+        '{"id": 1, "act": "amend", "with": {"words": ["\\udc00"]}}\n',
+        '{"id": 2, "ask": "overview"}\n',
+    )
+
+    assert replies[:-1] == [{"id": None, "error": "bad request"}] * 4
+    assert replies[-1] == {"id": 2, "answer": {"state": "signed_out"}}

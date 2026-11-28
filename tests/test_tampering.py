@@ -4,6 +4,7 @@ import pytest
 
 from hearth import sharing
 from hearth.sharing import DEFAULT_SHARED, Facet
+from tests import household
 from tests.conftest import World
 
 
@@ -188,3 +189,92 @@ def test_the_app_database_holds_no_money(world: World) -> None:
     ]
     numbers = {(t, c) for t, c in columns if c == "number" or c.endswith("_number")}
     assert numbers == {("amendment_parts", "number")}
+
+
+TAMPERED_PARTS = {
+    "a number that is no number": "UPDATE amendment_parts SET number = 'zq' WHERE n = 0",
+    "a number that is not a number": "UPDATE amendment_parts SET number = 'NaN' WHERE n = 0",
+    "an infinite number": "UPDATE amendment_parts SET number = '-Infinity' WHERE n = 0",
+    "a share finer than its row": (
+        "UPDATE amendment_parts SET number = '-20.0000000000000000000000001' WHERE n = 0"
+    ),
+    "a share of the other sign": "UPDATE amendment_parts SET number = '5.00' WHERE n = 0",
+    "two parts taking the rest": "UPDATE amendment_parts SET number = NULL WHERE n = 0",
+    "another currency": "UPDATE amendment_parts SET currency = 'EUR' WHERE n = 0",
+    "a currency that is no currency": "UPDATE amendment_parts SET currency = 'u$d' WHERE n = 0",
+    "an account that is no account": "UPDATE amendment_parts SET account = 'not an account'",
+    "a place a row waits": (
+        "UPDATE amendment_parts SET account = 'Equity:Review:Unresolved' WHERE n = 0"
+    ),
+    "another member's account": (
+        "UPDATE amendment_parts SET account = 'Assets:Zq:AverySolo' WHERE n = 0"
+    ),
+    "no parts at all": "DELETE FROM amendment_parts",
+}
+"""Each way the app database's record of a split could be changed outside hearth."""
+
+
+@pytest.mark.parametrize("tamper", TAMPERED_PARTS)
+def test_nothing_the_app_database_holds_of_a_split_can_fail_the_recompute(
+    world: World, tamper: str
+) -> None:
+    """Casey splits Casey's row; then its parts are changed in the database by hand. The
+    recompute never fails: a split it cannot read, or that does not add up, or that would
+    post onto another member's account, decides nothing, and the row waits as imported."""
+    from decimal import Decimal
+
+    from beancount.core.data import Transaction
+
+    from hearth.review.ids import says
+    from hearth.review.rulings import Action, Part, RulingStore, Scope
+
+    conn = world.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=world.member_ids["casey"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.SPLIT,
+            account=None,
+            note=None,
+            rows={"casey-row-1": None},
+            says={
+                "casey-row-1": says(
+                    "Assets:Zq:CaseyChecking", household.OCT, Decimal("-23.45"), "USD"
+                )
+            },
+            at=household.NOW,
+            parts=(
+                Part("Expenses:Tapestries", Decimal("-20.00"), "USD"),
+                Part("Expenses:Kites", None, "USD"),
+            ),
+        )
+        world.recompute()
+        laid = world.bookkeeper.status.books
+        assert laid is not None
+        split_row = [
+            e
+            for e in laid.entries
+            if isinstance(e, Transaction) and e.meta.get("review-id") == "casey-row-1"
+        ]
+        assert [len(e.postings) for e in split_row] == [3]
+        conn.execute(TAMPERED_PARTS[tamper])
+    finally:
+        conn.close()
+
+    world.recompute()
+
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+    found = world.bookkeeper.status.books
+    assert found is not None
+    (entry,) = [
+        e
+        for e in found.entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == "casey-row-1"
+    ]
+    assert entry.flag == "!"
+    assert [p.account for p in entry.postings] == [
+        "Assets:Zq:CaseyChecking",
+        household.UNRESOLVED,
+    ]
+    assert "not an account" not in {getattr(e, "account", None) for e in found.entries}

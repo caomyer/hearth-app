@@ -268,7 +268,8 @@ def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> boo
     return bool(owners) and all(member in each for each in owners)
 ```
 
-- An entry's accounts are the balance-sheet accounts it had before anyone changed it: a bank's row has one, a pair two, a base entry each it posts to, an entry made by hand the account it was made on.
+- An entry's accounts are the balance-sheet accounts it touches as imported: a bank's row its own and a proposal on such an account, a pair both, a base entry each it posts to, an entry made by hand the account it was made on; and to them are added every balance-sheet account the change would post to.
+  Built so for review rows in plan item 3 (`desk.may_change`): accepting a row exactly as proposed is its bank side's owner's, as it moves nothing off anyone's account, and every other change needs all of them, at the desk and again at the recompute, where a ruling that breaks it decides nothing.
   Where a part was split off to an account of the member's own, that does not take the entry from the other owners of a joint account: either may book it again, and the later holds for both, as a ruling does today (`docs/review.md`, "Who reviews what").
 - Every target of a booking or a part is checked against the member doing it, never the entry's other owners, so a joint account's row is never booked onto one owner's account by the other (`access.may_feed`, as the desk checks today).
 - Anyone else gets exactly `missing`, for the `entry` screen and every act, whether the entry is another member's, nobody's or none.

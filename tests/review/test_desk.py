@@ -19,6 +19,7 @@ from tests.review.conftest import (
     PILE,
     DeskFactory,
     accept_shown,
+    owners_of_all,
     owners_only,
 )
 
@@ -410,6 +411,7 @@ def test_a_row_moves_to_an_own_account_only_while_the_books_hold_it_open(
         opened=OPENED | {"Assets:Alex:Checking": window},
         may_move_to=lambda owners: ALEX in owners,
         clock=clock,
+        may_amend=owners_of_all,
     )
 
     if moves:
@@ -519,7 +521,7 @@ def test_an_accept_never_books_a_row_that_gained_a_proposal_after_it(
     then = desk_for(BLAIR, reimport(PILE_P2P3_UNRESOLVED))
     then.accept("p2p0000002", "Expenses:Gifts")
 
-    decisions = resolve(pile, ACCOUNTS, rulings, owners_only)
+    decisions = resolve(pile, ACCOUNTS, rulings, owners_only, owners_of_all)
     assert (decisions["p2p0000003"].state, decisions["p2p0000003"].ruling) == (
         State.UNREVIEWED,
         None,
@@ -557,7 +559,7 @@ def test_rulings_survive_a_new_store_on_the_same_database(
     desk_for(ALEX).reject("p2p0000001")
 
     reopened = RulingStore(rulings._db)
-    decisions = resolve(pile, ACCOUNTS, reopened, owners_only)
+    decisions = resolve(pile, ACCOUNTS, reopened, owners_only, owners_of_all)
 
     assert decisions["p2p0000001"].state is State.REJECTED
 
@@ -582,7 +584,7 @@ def test_resolve_decides_every_row_for_the_import(
 ) -> None:
     accept_shown(desk_for(ALEX), "payroll")
 
-    decisions = resolve(pile, ACCOUNTS, rulings, owners_only)
+    decisions = resolve(pile, ACCOUNTS, rulings, owners_only, owners_of_all)
 
     assert set(decisions) == {item.review_id for item in pile}
     assert decisions["pay0000001"].state is State.REVIEWED
@@ -598,7 +600,7 @@ def test_a_ruling_stops_counting_once_its_author_no_longer_owns_the_account(
         for a in ACCOUNTS
     ]
 
-    decisions = resolve(pile, blair_alone, rulings, owners_only)
+    decisions = resolve(pile, blair_alone, rulings, owners_only, owners_of_all)
 
     assert decisions["p2p0000002"].state is State.UNREVIEWED
 

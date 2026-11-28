@@ -2,7 +2,9 @@
 a page or the app would make it (docs/editing.md)."""
 
 import sqlite3
+from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from beancount.core.data import Transaction
@@ -14,7 +16,7 @@ from hearth.review.overlay import AMENDED, NOTE, WAS_PAYEE
 from hearth.review.rulings import Part, RulingStore
 from tests import household
 from tests.books_file import holds_the_books
-from tests.conftest import World
+from tests.conftest import FakeClock, World
 
 ROW = "casey-row-1"
 """Casey's row nothing was suggested for, -23.45 on Casey's checking."""
@@ -105,3 +107,174 @@ def test_nobody_else_changes_a_members_row_whatever_is_shared(world: World, user
         assert RulingStore(conn).newest() == before
     finally:
         conn.close()
+
+
+CROSS_LEDGER = """option "operating_currency" "USD"
+2026-01-01 open Assets:Zq:AverySolo USD
+2026-01-01 open Assets:Zq:BlakeSolo USD
+2026-01-01 open Expenses:Zq:Fun USD
+2026-01-01 open Equity:Zq:Opening USD
+2026-01-02 * "Opening"
+  Assets:Zq:AverySolo  1000.00 USD
+  Assets:Zq:BlakeSolo  1000.00 USD
+  Equity:Zq:Opening
+2026-02-01 ! "Avery to Blake" "a transfer the ledger set aside"
+  review-id: "cross-1"
+  review-group: "Transfers"
+  Assets:Zq:AverySolo  -50.00 USD
+  Assets:Zq:BlakeSolo
+"""
+"""A household ledger holding a row it set aside from Avery's account to Blake's."""
+
+
+def test_no_member_changes_a_row_whose_other_side_is_another_members(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery may not book Blake's side of Avery's transfer elsewhere, nor give it words: the
+    desk refuses, and a ruling recorded anyway decides nothing at the recompute, so Blake's
+    account keeps its posting and none of Avery's words."""
+    from beancount.core.data import Transaction as Entry
+
+    from hearth import accounts, auth, books, db
+    from hearth.config import Settings
+    from hearth.disclosure import may_learn, rulings_in
+    from hearth.review.desk import NotTheirs
+    from hearth.review.rulings import Action, Scope
+    from tests.conftest import password_of
+
+    clock.now = household.noon(date(2026, 3, 1))
+    (tmp_path / "led").mkdir()
+    ledger = tmp_path / "led" / "main.beancount"
+    ledger.write_text(CROSS_LEDGER)
+    settings = Settings.in_directory(tmp_path / "data", ledger=ledger)
+    db.initialise(settings.database)
+    conn = db.connect(settings.database)
+    ids = {}
+    try:
+        for username in ("avery", "blake"):
+            member, _ = auth.create_member(
+                conn,
+                actor=None,
+                username=username,
+                display_name=username.title(),
+                is_admin=username == "avery",
+                password=password_of(username),
+                now=clock(),
+            )
+            ids[username] = member.id
+        for name, owner in (("AverySolo", "avery"), ("BlakeSolo", "blake")):
+            accounts.claim(
+                conn,
+                ledger_account=f"Assets:Zq:{name}",
+                name=name,
+                owners=[ids[owner]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    keeper = books.Bookkeeper(
+        books.from_household(settings, rulings=rulings_in, learns=may_learn), clock
+    )
+    keeper.recompute(wait=True)
+
+    conn = db.connect(settings.database)
+    try:
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        desk = Disclosure.load(conn, viewer, keeper.status).review_desk(RulingStore(conn), clock)
+        item = desk.item("cross-1").item
+        with pytest.raises(NotTheirs):
+            desk.amend(
+                "cross-1",
+                version=desk.version("cross-1"),
+                says=item.says,
+                category="Expenses:Zq:Fun",
+                words={"payee": "Renamed by Avery", "note": "note by Avery"},
+            )
+        RulingStore(conn).record(
+            member_id=ids["avery"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ACCOUNT,
+            account="Expenses:Zq:Fun",
+            note=None,
+            rows={"cross-1": None},
+            says={"cross-1": item.says},
+            at=clock(),
+            words={"payee": "Renamed by Avery"},
+        )
+    finally:
+        conn.close()
+    keeper.recompute(wait=True)
+    assert keeper.status.failure is None, keeper.status.failure
+
+    found = keeper.status.books
+    assert found is not None
+    (entry,) = [
+        e for e in found.entries if isinstance(e, Entry) and e.meta.get("review-id") == "cross-1"
+    ]
+    assert [p.account for p in entry.postings] == ["Assets:Zq:AverySolo", "Assets:Zq:BlakeSolo"]
+    assert entry.payee == "Avery to Blake"
+    assert entry.flag == "!"
+
+
+@pytest.mark.parametrize("trial", range(5))
+def test_two_saves_from_one_showing_at_the_same_moment_keep_one(world: World, trial: int) -> None:
+    """Two windows save the row from the one version, released together by a barrier: the
+    version is checked again inside the transaction that records a save, so one is kept and
+    the other is told the row changed since."""
+    import threading
+
+    from hearth.review.desk import Changed
+
+    desks = [desk_of(world, "casey") for _ in range(2)]
+    version = desks[0][0].version(ROW)
+    says = desks[0][0].item(ROW).item.says
+    before = RulingStore(desks[0][1]).newest()
+    barrier = threading.Barrier(2)
+    outcomes: list[str] = []
+
+    def save(desk: ReviewDesk, category: str) -> None:
+        barrier.wait()
+        try:
+            desk.amend(ROW, version=version, says=says, category=category)
+            outcomes.append("saved")
+        except Changed:
+            outcomes.append("changed")
+
+    threads = [
+        threading.Thread(target=save, args=(desk, category))
+        for (desk, _), category in zip(
+            desks, ("Expenses:Tapestries", "Expenses:Kites"), strict=True
+        )
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(outcomes) == ["changed", "saved"]
+    assert RulingStore(desks[0][1]).newest() == before + 1
+    for _, conn in desks:
+        conn.close()
+
+
+def test_a_save_whose_showing_moved_on_while_it_was_asked_is_refused_inside_the_transaction(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The moment between the desk asking which ruling is newest and recording the save: a
+    save another window recorded in it is found by the transaction itself."""
+    from hearth.review.desk import Changed
+
+    (first, one), (second, two) = desk_of(world, "casey"), desk_of(world, "casey")
+    version = first.version(ROW)
+    says = first.item(ROW).item.says
+    first.amend(ROW, version=version, says=says, category="Expenses:Tapestries")
+    monkeypatch.setattr(second, "version", lambda _review_id: version)
+
+    with pytest.raises(Changed):
+        second.amend(ROW, version=version, says=says, category="Expenses:Kites")
+    with pytest.raises(Changed):
+        second.put_back(ROW, version=version, says=says)
+    one.close()
+    two.close()

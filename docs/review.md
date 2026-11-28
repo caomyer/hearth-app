@@ -132,7 +132,15 @@ A bank revising the row unbinds a split and words as it unbinds any ruling.
 A split's part onto an account carried on from the imported ledger, or one the books do not hold open on the row's day, is set aside at the recompute as a single account would be (`decision.guarded`, `postable`); the row's words still stand.
 Putting a row back (`ReviewDesk.put_back`) is one ruling that leaves it unreviewed at its suggestion with its own words, and Undo takes that back too.
 A carried account's difference with its bank is never changed, only confirmed.
-Only an owner of the row's account changes it (`access.may_amend`); anyone else is told the row is not there.
+Only an owner of the row's account has it on their desk; anyone else is told the row is not there.
+Of those, a member may book a row otherwise than as it is proposed, split it, give it words, rule it not a transaction or put it back only if they own every balance-sheet account the row touches as imported, its bank's side and a proposal on such an account, and every one the change would post to (`desk.may_change`, `access.may_amend`).
+So a row the household's ledger set aside from Avery's account to Blake's is accepted as proposed by Avery, which moves nothing off Blake's account, and changed by nobody but a member who owns both; a change that would is refused as an account not one's own is, naming nobody (`NotTheirs`).
+The recompute holds every ruling on record to the same rule, so one that breaks it decides nothing and its row waits as imported, whichever way it was recorded.
+This is a change: before it, the owner of a row's bank side could book, exclude or move a row whose other side was another member's, moving that member's posting; such a ruling on record stops deciding at the first recompute after the upgrade.
+In the invented households the suites run, no ruling on record breaks the rule, so none of their figures changes.
+A save is bound to the newest ruling on its row when it was shown, and that is checked again inside the transaction that records it, so of two saves from one showing at the same moment one is kept and the other is told the row changed since (`RulingStore.record`, `Stale`).
+Whatever the app database holds of a split, a number that is no number, an account that is no account's name, another currency, a share written to more places than its row's amount, its parts no longer adding up or onto another member's account, it decides nothing and its row waits as imported: nothing in the app database can fail a recompute (`rulings._part`, `decision.split`).
+Text no file can hold, a lone surrogate a JSON request may spell, is refused wherever a member writes text, as any malformed request is (`db.storable`).
 A split teaches nothing, and counts as booking its merchant to no one category, as a ledger's split entry does; words teach nothing, and the merchant is always the bank's.
 
 The ledger file stays as the import wrote it.

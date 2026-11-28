@@ -163,7 +163,7 @@ def _apply(item: PileItem, covered: Covered, said: frozenset[str]) -> Decision:
     if ruling.action is Action.ACCOUNT:
         return Decision(State.REVIEWED, ruling.account, ruling, None)
     if ruling.action is Action.SPLIT:
-        parts = split(item.amount, covered.parts)
+        parts = None if covered.damaged else split(item.amount, covered.parts, item.currency)
         if parts is None:
             return Decision(State.UNREVIEWED, None, ruling, NOT_SPLIT)
         return Decision(State.REVIEWED, None, ruling, None, parts=parts)
@@ -196,13 +196,28 @@ NOT_SPLIT = "its parts no longer add up to its amount"
 """Why a split that cannot be laid as recorded is unreviewed (`split`)."""
 
 
-def split(amount: Decimal, parts: Sequence[Part]) -> tuple[tuple[str, Decimal], ...] | None:
-    """Each of `parts` with its share of `amount`, the one that takes the rest worked out as
-    what the others leave; None unless there is exactly one such part, every share is of the
-    same sign as `amount` and none is zero, so the shares add up to `amount` exactly and each
-    is part of it."""
+def split(
+    amount: Decimal, parts: Sequence[Part], currency: str
+) -> tuple[tuple[str, Decimal], ...] | None:
+    """Each of `parts` with its share of `amount`, in `currency`, the one that takes the rest
+    worked out as what the others leave; None unless there is exactly one such part, every
+    part is in `currency` with a finite share of no more decimal places than `amount` has,
+    every share is of the same sign as `amount` and none is zero, so the shares add up to
+    `amount` exactly and each is part of it, written as the row's own amount is."""
     if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
         return None
+    places = amount.as_tuple().exponent
+    for part in parts:
+        if part.currency != currency:
+            return None
+        number = part.number
+        if number is None:
+            continue
+        exponent = number.as_tuple().exponent
+        if not number.is_finite() or not isinstance(exponent, int):
+            return None
+        if isinstance(places, int) and exponent < places:
+            return None
     rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
     shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)
     if any(share == 0 or (share > 0) != (amount > 0) for _, share in shares):
