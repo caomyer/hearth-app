@@ -57,7 +57,16 @@ from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, Decision, State, decide, guarded, postable, split
+from hearth.review.decision import (
+    NOT_OPEN,
+    Decision,
+    State,
+    decide,
+    finest,
+    guarded,
+    postable,
+    split,
+)
 from hearth.review.pile import Moved, PileItem
 from hearth.review.rulings import WORDS as WORD_FIELDS
 from hearth.review.rulings import (
@@ -904,8 +913,9 @@ def _words(words: Words | None) -> Words | None:
 
 
 def _finer(number: Decimal | None, amount: Decimal) -> bool:
-    """Whether `number` is written to more decimal places than `amount`, or is no number."""
+    """Whether `number` is written more finely than a share of `amount` may be
+    (`decision.finest`), or is no number."""
     if number is None:
         return False
-    exponent, places = number.as_tuple().exponent, amount.as_tuple().exponent
-    return not isinstance(exponent, int) or (isinstance(places, int) and exponent < places)
+    exponent = number.as_tuple().exponent
+    return not isinstance(exponent, int) or exponent < finest(amount)

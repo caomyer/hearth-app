@@ -196,17 +196,30 @@ NOT_SPLIT = "its parts no longer add up to its amount"
 """Why a split that cannot be laid as recorded is unreviewed (`split`)."""
 
 
+CENTS = -2
+"""The finest a share may always be written: to the cent, however a bank writes the row's own
+amount, as a bank sends 2000 for 2000.00."""
+
+
+def finest(amount: Decimal) -> int:
+    """The exponent of the finest share a row of `amount` splits into: to the cent, or as
+    finely as the bank wrote the amount itself where that is finer, and never finer than
+    that, so no share is written to more places than the row could ever hold."""
+    exponent = amount.as_tuple().exponent
+    return min(exponent, CENTS) if isinstance(exponent, int) else CENTS
+
+
 def split(
     amount: Decimal, parts: Sequence[Part], currency: str
 ) -> tuple[tuple[str, Decimal], ...] | None:
     """Each of `parts` with its share of `amount`, in `currency`, the one that takes the rest
     worked out as what the others leave; None unless there is exactly one such part, every
-    part is in `currency` with a finite share of no more decimal places than `amount` has,
+    part is in `currency` with a finite share no finer than `finest` allows,
     every share is of the same sign as `amount` and none is zero, so the shares add up to
     `amount` exactly and each is part of it, written as the row's own amount is."""
     if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
         return None
-    places = amount.as_tuple().exponent
+    places = finest(amount)
     for part in parts:
         if part.currency != currency:
             return None
@@ -216,7 +229,7 @@ def split(
         exponent = number.as_tuple().exponent
         if not number.is_finite() or not isinstance(exponent, int):
             return None
-        if isinstance(places, int) and exponent < places:
+        if exponent < places:
             return None
     rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
     shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)

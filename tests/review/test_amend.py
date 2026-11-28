@@ -535,3 +535,14 @@ def test_words_no_file_can_hold_are_refused_and_nothing_is_recorded(
     with pytest.raises(ValueError, match="UTF-8"):
         desk_for(ALEX).set_account("p2p0000001", GIFTS, note="\ud800")
     assert desk_for(ALEX).version("p2p0000001") == version
+
+
+def test_a_share_is_written_to_the_cent_however_the_bank_wrote_its_row() -> None:
+    """A bank sends 40 for 40.00: a share of it is to the cent all the same, and never finer
+    than the row could be written, so no share's digits run past what a row may hold."""
+    assert split(Decimal("-40"), parts((GIFTS, "-15.50"), (SHOPPING, None)), "USD") == (
+        (GIFTS, Decimal("-15.50")),
+        (SHOPPING, Decimal("-24.50")),
+    )
+    assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") is None
+    assert split(Decimal("-0.003"), parts((GIFTS, "-0.001"), (SHOPPING, None)), "USD") is not None
