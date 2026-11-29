@@ -88,6 +88,7 @@ It holds the base's entries as the books hold them, every ruling laid over them,
 Importing again, the same ledger after a correction say, replaces the base until a member makes a review ruling after the import, or on a row carried on from it.
 The base it replaces stays in its own folder, never discarded, and the manifest names the new one.
 From the first ruling made after the import on, rulings rest on the base as it is, so importing again is refused with a sentence saying so.
+A change a member makes to one of the base's own entries is a ruling too (`docs/review.md`, "Changing an entry of the household's own ledger"), so once one rests on the base, importing again is refused as well: each entry is named by its place in the base, which another base would give another entry.
 So it is once a member has ruled on a row hearth carries on from the base, or on a reconciling entry (`books.begun`): that row begins at a cut-over the base decides, and another base would move it under the ruling.
 Where matched accounts are carried on from the base being imported, the check says from which day each is, and how many of the bank's transactions before then the base does not hold, which hearth never brings in.
 Importing a ledger exactly as the base already holds it writes nothing.
@@ -217,6 +218,10 @@ A move hands the account's whole history to the owners of the account hearth kep
 The command line holds to the same rule, and `--claim` is the operator's word that the account is that one anyway: `hearth match-accounts --claim --confirm <plaid account>=<ledger account>`.
 This is a change: before it, the command line moved onto any account nobody had claimed.
 It is refused for a brokerage, which is not carried yet, and for an account rows were moved into in Review.
+
+No connection is matched to, moved onto or filed into an account of the base on which a change of an entry's day, amount or account stands (`RulingStore.amended_facts`, `Refusal.AMENDED`): carried on, it would hold its bank's rows beside history a member changed, and its balance could never agree with its bank's.
+A change stands until its author takes it back or the entry is put back as the ledger has it; putting back an entry whose facts never changed rests nothing on the account.
+Once every change of facts on an account is taken back or put back, its entries are the ledger's again, so it may be matched: nothing then rests on a member's change, and should an undo bring a change of facts back after the match, the recompute sets it aside, the account being its bank's (`review.entries.KEPT`).
 The Connect page never makes this move; it sends the member to the command.
 
 ### What carrying it on meets

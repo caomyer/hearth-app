@@ -674,6 +674,7 @@ def _rejected_on_record(fresh: FirstDay) -> None:
 
 def test_books_that_leave_out_a_row_the_bank_counted_fail_the_balance_check(
     filed: FirstDay,
+    unproved: None,
 ) -> None:
     """They would no longer add up to what the bank says checking holds: the figures stay as
     they were, and its owner is told why."""
@@ -694,7 +695,7 @@ def test_books_that_leave_out_a_row_the_bank_counted_fail_the_balance_check(
     assert status.failure.reported_by == "Thornbury Bank"
 
 
-def test_only_its_owner_is_told_why_a_banks_balance_failed(filed: FirstDay) -> None:
+def test_only_its_owner_is_told_why_a_banks_balance_failed(filed: FirstDay, unproved: None) -> None:
     """Blake sees Avery's balances, not what Avery's connection or reviews did, nor the day
     the connection last synced: Blake reads only that the figures wait on one member."""
     conn = filed.connect()
@@ -755,3 +756,25 @@ def test_balances_are_reported_with_the_time_they_were(filed: FirstDay) -> None:
     assert reported == household.NOW
     assert reported.tzinfo is not None
     assert reported.astimezone(UTC) == household.NOW
+
+
+def test_a_ruling_on_record_that_would_leave_out_a_row_the_bank_counted_decides_nothing(
+    filed: FirstDay,
+) -> None:
+    """The rent ruled not a transaction round the desk: the books would no longer add up to
+    what the bank says checking holds, so the ruling decides nothing, the rent waits in
+    Review as the bank sent it, saying why, and the recompute passes."""
+    from hearth.books import CHECKED_ROW
+
+    _rejected_on_record(filed)
+
+    status = filed.bookkeeper.status
+    assert status.failure is None, status.failure
+    review_id = _rent(filed)
+    (row,) = [
+        e
+        for e in filed.books().entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == review_id
+    ]
+    assert row.flag == "!"
+    assert CHECKED_ROW.endswith("balance check your ledger holds")

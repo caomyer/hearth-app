@@ -701,3 +701,77 @@ def amendment_secrets() -> Iterator[Secret]:
     )
     for note in (AMENDED_NOTE, AMENDED_MOVED_NOTE):
         yield secret(note, "a member's note", never)
+
+
+# Changes members made to entries of the household's own ledger, imported as its base.
+BASE_MOVES = f"""
+{OCT} * "Payee Zq Moving Over" ""
+  Assets:Zq:Joint  -50.00 USD
+  Assets:Zq:AverySolo  50.00 USD
+
+{OCT} * "Payee Zq Moving Back" ""
+  Assets:Zq:AverySolo  -50.00 USD
+  Assets:Zq:Joint  50.00 USD
+
+2026-08-02 open Expenses:Zq:Gulls
+
+{OCT} * "Payee Zq Tern Out" ""
+  Assets:Zq:Joint  -7.00 USD
+  Expenses:Zq:Gulls
+
+{OCT} * "Payee Zq Tern Back" ""
+  Assets:Zq:Joint  7.00 USD
+  Expenses:Zq:Gulls
+"""
+"""Two entries of the ledger between Avery's own account and the joint one, which leave both
+as they were: each Avery's alone to change, as Blake owns only one side. And two of the joint
+account's own in October, a charge and its refund, which leave it as it was too: either owner's
+to change, the charge the one Avery moves onto Avery's own account."""
+BASE_JOINT_PAYEE = "Payee Shoebill Shared"
+"""Blake's payee for the joint account's September entry, which either owner may change."""
+BASE_JOINT_PART = "Expenses:Hornbills"
+"""The category part of that entry Blake split off: spending detail of the joint account."""
+BASE_MOVE_PAYEE = "Payee Frigatebird Moved"
+"""Avery's payee for the entry moving money from the joint account to Avery's own: words of
+both accounts' transactions, as the entry is on both."""
+BASE_CASEY_PAYEE = "Payee Skua Tidied"
+BASE_CASEY_CATEGORY = "Expenses:Petrels"
+"""Casey's payee and category for Casey's own September entry."""
+BASE_NOTES = (
+    "Note Albatross Joint",
+    "Note Booby Moved",
+    "Note Gannet Casey",
+    "Note Tern Moved Away",
+)
+BASE_MOVED_AWAY_PAYEE = "Payee Noddy Private"
+"""Avery's payee for the joint account's October charge once Avery moved it onto Avery's own
+account: words of Avery's account alone now."""
+
+
+def base_amendment_secrets() -> Iterator[Secret]:
+    """What members' changes to the ledger's own entries say, each with its rule."""
+    yield secret(
+        BASE_JOINT_PAYEE, "blake's payee on a joint entry", shared(Facet.TRANSACTIONS, JOINT)
+    )
+    yield secret("Hornbills", "blake's split part on a joint entry", _detail("joint"))
+    yield secret(
+        BASE_MOVE_PAYEE,
+        "avery's payee on an entry between avery's account and the joint one",
+        any_of(
+            shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
+            shared(Facet.TRANSACTIONS, JOINT),
+        ),
+    )
+    yield secret(
+        BASE_CASEY_PAYEE,
+        "casey's payee on casey's own entry",
+        shared(Facet.TRANSACTIONS, owners_of("casey_checking")),
+    )
+    yield secret("Petrels", "casey's category on casey's own entry", _detail("casey_checking"))
+    yield secret(
+        BASE_MOVED_AWAY_PAYEE,
+        "avery's payee on a joint entry avery moved onto avery's own account",
+        shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
+    )
+    for note in BASE_NOTES:
+        yield secret(note, "a member's note on a ledger entry", never)

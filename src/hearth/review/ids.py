@@ -65,3 +65,18 @@ def says(account: str, day: date, amount: Decimal, currency: str) -> str:
     """
     content = (account, day.isoformat(), f"{amount.normalize():f}", currency)
     return hashlib.sha256("\x1f".join(content).encode()).hexdigest()[:ID_LENGTH]
+
+
+def base_entry_id(digest: str, path: str, line: int) -> str:
+    """The id of the entry of the imported base at `line` of the file at `path` within it,
+    the base being `digest` (``hearth.base``): a place that lasts, as the base can no longer
+    change once anything rests on it, and two entries that say the same are still two."""
+    content = ("base", digest, path, str(line))
+    return hashlib.sha256("\x1f".join(content).encode()).hexdigest()[:ID_LENGTH]
+
+
+def pair_entry_id(bank: str, card: str) -> str:
+    """The id of the card payment hearth booked once from a bank's row and a card's
+    (``hearth.plaid.pairing``), named by both rows' review ids, each Plaid's transaction's."""
+    content = ("pair", bank, card)
+    return hashlib.sha256("\x1f".join(content).encode()).hexdigest()[:ID_LENGTH]

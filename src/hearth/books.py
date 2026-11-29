@@ -25,7 +25,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -64,9 +64,13 @@ from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
 from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.statements import Ledger
-from hearth.review.decision import Decision, guarded, postable
+from hearth.review import entries as editing
+from hearth.review import proof
+from hearth.review.decision import Decision, State, guarded, postable, written
+from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, PileItem, read_pile
+from hearth.review.proof import Checks
 from hearth.review.rulings import RulingStore
 from hearth.valuation import institution, pricetable
 from hearth.valuation.holdings import holdings_at
@@ -185,6 +189,25 @@ class Books:
     price_sources: tuple[str, ...] = PRICE_SOURCES
     """The sources the stored prices it was valued at were taken from (`stored_prices`), so
     that a price's history is read from exactly those."""
+    editable: Mapping[str, editing.Editable] = field(default_factory=dict, compare=False)
+    """Every entry members may change, as the books held it before any change to it, by its
+    id (``hearth.review.entries``): what a change is laid on, at the desk and here."""
+    resolved: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
+    """Each entry's layers as the rulings on record decide them, before they were laid and
+    proved: what a desk holds them against, so it shows what the books made of them while no
+    ruling has been recorded on the entry since (`amended`)."""
+    decisions: Mapping[str, Decision] = field(default_factory=dict, compare=False)
+    """Each review row's decision as the books laid it, every one proved (`_proved`): what
+    Review shows of a row while no ruling has been recorded on it since."""
+    amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
+    """What the changes members recorded came to on each entry they changed, and why any of
+    them decides nothing (``review.entries.lay``)."""
+    precision: Mapping[str, int] = field(default_factory=dict)
+    """How many places each currency is written to in the books (``entries.places_of``): an
+    amount a member gives an entry is written no more finely."""
+    fixed: frozenset[str] = frozenset()
+    """Every account whose balance a bank reports: connected, matched, carried on, postponed,
+    or a brokerage's. No entry on one has its facts changed (``review.entries``)."""
 
     def kind(self, account: str) -> Kind:
         """What kind of money an income or expense account is (``hearth.categories``)."""
@@ -320,8 +343,31 @@ def load_ledger(ledger: Path | Base) -> Loaded:
             if outside
             else "The imported ledger does not read the files it was imported with."
         )
-    kept = tuple(e for e in entries if not isinstance(e, Custom))
+    kept = tuple(_as_read(e) for e in entries if not isinstance(e, Custom))
     return Loaded(kept, options_map, files)
+
+
+HEARTHS_OWN = frozenset({editing.ENTRY_ID, editing.ENTRY_KIND, editing.ENTRY_FORMERLY})
+"""The metadata hearth writes to name an entry a member may change, say what kind it is, and
+which names it had before (``hearth.review.entries``). None of it is the ledger's to say, so
+it is taken off every entry of every ledger hearth reads (`load_ledger`): a books file fed
+back as a ledger, or a ledger that copied from one, names nothing a member may change by
+carrying it, and hearth names the base's entries afresh by their place.
+
+Everything else is kept as read, exactly as before these keys existed: `source` and
+`plaid-id`, which say which bank row a ledger's entry holds; `balance`, which keeps an
+opening or a check out of history (``opening.anchors``); and `review-id`, `review-group` and
+every other review key a row set aside for review carries, as a ledger made from an earlier
+books file holds them on its rows, whose decisions rest on them (``review.pile``)."""
+
+
+def _as_read(entry: Directive) -> Directive:
+    """`entry` without any of `HEARTHS_OWN`."""
+    if not isinstance(entry, Transaction) or not entry.meta:
+        return entry
+    if not HEARTHS_OWN & entry.meta.keys():
+        return entry
+    return entry._replace(meta={k: v for k, v in entry.meta.items() if k not in HEARTHS_OWN})
 
 
 BUILT_IN = "beancount."
@@ -377,12 +423,24 @@ type Decide = Callable[[Sequence[PileItem]], Mapping[str, Decision]]
 """Every review row's decision, as the rulings members may make on it decide it."""
 
 
+@dataclass(frozen=True, slots=True)
+class Ruled:
+    """How the rulings recorded in an app database decide the books: every review row
+    (`decide`) and every entry members may change (`amend`), each as the access policy lets
+    each ruling's author make it (``hearth.disclosure``)."""
+
+    decide: Decide
+    amend: editing.Amend = editing.keep_as_imported
+
+
 def compute(
     ledger: Sequence[Directive],
     lookup: PriceTable,
     *,
     now: datetime,
     decide: Decide,
+    amend: editing.Amend = editing.keep_as_imported,
+    fed: Collection[str] = (),
     synced: Mapping[str, tuple[str, date]] | None = None,
     unknown: Mapping[str, Unknown] | None = None,
     invested: frozenset[str] = frozenset(),
@@ -402,6 +460,11 @@ def compute(
     income or expense account a person said the kind of (``hearth.categories``); and
     `price_sources`, the sources `lookup` reads stored prices from.
 
+    `amend` decides how members changed each entry they may change (``hearth.review.entries``),
+    laid after the rulings; `fed`, each account a confirmed connection feeds, with `carried`,
+    `held_back` and `invested`, are the accounts whose balance a bank reports, on which no
+    entry's facts change.
+
     Raises `LedgerError` when a balance assertion disagrees with the postings, because every
     figure downstream would inherit the error.
     """
@@ -410,13 +473,38 @@ def compute(
     decisions = decide(pile)
     # No ruling on record may put a posting on a carried account its bank never sent.
     # Nor may one lay a row on an account the books do not hold open for it on its day.
-    opens = _opens(ledger)
+    opens = opens_of(ledger)
     decided = {
         item.review_id: postable(item, guarded(item, decisions[item.review_id], carried), opens)
         for item in pile
         if item.review_id in decisions
     }
+    # A split's shares written as the books write their currency, whatever the app
+    # database holds (``decision.written``).
+    places = editing.places_of(ledger)
+    by_id = {item.review_id: item for item in pile}
+    decided = {
+        review_id: replace(
+            decision,
+            parts=tuple(
+                (account, written(share, places.get(by_id[review_id].currency)))
+                for account, share in decision.parts
+            ),
+        )
+        if decision.parts
+        else decision
+        for review_id, decision in decided.items()
+    }
+    decided = _proved(ledger, decided)
     entries = tuple(reviewed(ledger, decided))
+    # Every entry a member may change, then every change laid over it, each change of facts
+    # proved against the ledger's own checks, so none of them can fail the checks below.
+    fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
+    found = editing.editable(entries)
+    precision = editing.places_of(entries)
+    resolved = dict(amend(found)) if found else {}
+    laid = editing.lay(entries, found, resolved, fixed, opens, precision)
+    entries = laid.entries
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -474,7 +562,60 @@ def compute(
         prices=lookup,
         price_sources=tuple(price_sources),
         ledger=statements.read(entries, lookup, CURRENCY),
+        editable=found,
+        amended=laid.amended,
+        resolved=resolved,
+        decisions=dict(decided),
+        fixed=fixed,
+        precision=precision,
     )
+
+
+CHECKED_ROW = (
+    "a decision on it was set aside: the books would no longer keep every balance check your"
+    " ledger holds"
+)
+"""Why a row waits whose decision would break a balance check the ledger holds, as one on a
+category the ledger checks the total of (`_proved`)."""
+
+
+def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dict[str, Decision]:
+    """`decided`, each decision that would break a balance check of the ledger's set aside,
+    its row waiting at its proposal and saying why: every check passes as imported.
+
+    The unit of proof is the act: every row one ruling decides, a group decision's rows
+    together, is one change. Acts are proved by the checked accounts they share, each group
+    on its own (``review.proof.standing``): all of a group's acts stand when together they
+    keep every check, as they did before decisions were proved, and otherwise each in the
+    order it was made that keeps them. A row whose bank has revised it is no longer decided
+    by its ruling, so what is left of that act is proved without it."""
+    acts: dict[object, list[tuple[str, Transaction, Transaction | None]]] = {}
+    order: dict[object, int] = {}
+    for entry in ledger:
+        if not isinstance(entry, Transaction) or entry.flag != "!":
+            continue
+        review_id = (entry.meta or {}).get("review-id")
+        if not isinstance(review_id, str):
+            continue
+        decision = decided.get(review_id)
+        if decision is None or decision.state is State.UNREVIEWED:
+            continue
+        ruling = decision.ruling
+        act: object = ruling.id if ruling is not None else ("row", review_id)
+        laid = list(reviewed([entry], {review_id: decision}))
+        after = laid[0] if laid and isinstance(laid[0], Transaction) else None
+        acts.setdefault(act, []).append((review_id, entry, after))
+        order[act] = ruling.id if ruling is not None else 0
+    ordered = sorted(acts, key=lambda act: (order[act], str(act)))
+    kept = proof.standing(
+        Checks(ledger), [(act, [(e, a) for _, e, a in acts[act]]) for act in ordered]
+    )
+    proved = dict(decided)
+    for act in ordered:
+        if act not in kept:
+            for review_id, _, _ in acts[act]:
+                proved[review_id] = decided[review_id].set_aside(CHECKED_ROW)
+    return proved
 
 
 def _categories(entries: Sequence[Directive]) -> set[str]:
@@ -1079,8 +1220,9 @@ _UNNOTED: Hashable = object()
 _UNKNOWN: Hashable = object()
 """Where things stand could not be read; never equal to anything but itself."""
 
-type Rulings = Callable[[sqlite3.Connection], Decide]
-"""How the rulings recorded in a database decide review rows (``hearth.disclosure``)."""
+type Rulings = Callable[[sqlite3.Connection], Ruled]
+"""How the rulings recorded in a database decide review rows and the entries members change
+(``hearth.disclosure``)."""
 
 
 def from_household(
@@ -1112,11 +1254,14 @@ def from_household(
         conn = db.connect(settings.database)
         try:
             prices = remembered_prices(PriceStore(conn), commodities(household.entries), sources)
+            ruled = rulings(conn)
             books = compute(
                 household.entries,
                 prices,
                 now=now,
-                decide=rulings(conn),
+                decide=ruled.decide,
+                amend=ruled.amend,
+                fed=household.fed,
                 synced=synced,
                 unknown=household.unknown,
                 unproved=household.unproved,
@@ -1210,9 +1355,12 @@ class Entries:
     """The beancount options of the ledger the entries go on top of, or beancount's defaults:
     what the books file needs to say its entries mean what they meant here
     (``ownbooks.render``)."""
+    fed: frozenset[str] = frozenset()
+    """Each ledger account a confirmed connection feeds, whether hearth books its rows or
+    leaves them to the ledger: its balance is its bank's (``ownbooks.Derived.fed``)."""
 
 
-def _opens(entries: Sequence[Directive]) -> Opens:
+def opens_of(entries: Sequence[Directive]) -> Opens:
     """Each account `entries` open: the day it opens, the day it closes, if it does, and the
     currencies it takes, if it names any."""
     found: dict[str, tuple[date, date | None, frozenset[str] | None]] = {}
@@ -1294,13 +1442,15 @@ def household_entries(
                 base=held,
                 today=today,
                 learns=learns,
-                opens=_opens(theirs),
+                opens=opens_of(theirs),
             )
     except booking.Refused as refused:
         raise LedgerError(str(refused)) from refused
     finally:
         conn.close()
     own = derived.entries
+    if isinstance(ledger, Base):
+        theirs = _named_entries(theirs, ledger)
     entries = tuple(sorted((*theirs, *own), key=entry_sortkey))
     if own:
         # Beancount checks a name's spelling only as it parses a file, which these never were.
@@ -1330,4 +1480,37 @@ def household_entries(
         derived.unproved,
         held_back,
         options_map,
+        derived.fed,
     )
+
+
+def _named_entries(entries: Sequence[Directive], frozen: Base) -> tuple[Directive, ...]:
+    """The base's entries, each a member may change named by its place in the base
+    (``ids.base_entry_id``): the base's digest, the file's path within it and the entry's
+    line. A row the base set aside for review is named by its review id already; an entry a
+    plugin made, as `pad`'s, and any two at one place, have no place of their own."""
+    directory = os.path.normpath(frozen.directory)
+    places: dict[tuple[str, int], list[int]] = {}
+    for n, entry in enumerate(entries):
+        if not isinstance(entry, Transaction) or not isinstance(entry.meta, dict):
+            continue
+        meta = entry.meta
+        if entry.flag == "P" or "review-id" in meta:
+            continue
+        filename, line = meta.get("filename"), meta.get("lineno")
+        if not isinstance(filename, str) or not isinstance(line, int):
+            continue
+        path = os.path.relpath(os.path.normpath(filename), directory)
+        if path.startswith(".."):
+            continue
+        places.setdefault((Path(path).as_posix(), line), []).append(n)
+    named = list(entries)
+    for (path, line), found in places.items():
+        if len(found) != 1:
+            continue
+        (n,) = found
+        entry = named[n]
+        assert isinstance(entry, Transaction)  # noqa: S101 - only transactions have places
+        meta = {**entry.meta, editing.ENTRY_ID: base_entry_id(frozen.digest, path, line)}
+        named[n] = entry._replace(meta=meta)
+    return tuple(named)
