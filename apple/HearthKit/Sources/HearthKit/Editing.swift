@@ -1,0 +1,473 @@
+import Foundation
+import Observation
+
+/// One row a person may change, as the engine tells it (`hearth.native.editing`): a bank's,
+/// an entry of the household's own ledger, a card payment or one made by hand, all in one
+/// shape, so the app never tells them apart.
+public struct EntryScreen: Screen {
+    public let computedAt: Date
+    public let asOf: Day
+    public let currency: String
+    public let recomputing: Bool
+    /// The row, or nil when a new entry was asked for.
+    public let entry: EditableEntry?
+    /// Where a part may go besides a category: the viewer's own accounts.
+    public let choices: Choices
+
+    public struct Choices: Decodable, Sendable, Equatable {
+        public let accounts: [OwnedAccount]
+    }
+}
+
+/// One of the viewer's own accounts, and who else owns it, by name.
+public struct OwnedAccount: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    /// Who else sees what is put on it.
+    public let sharedWith: [String]
+
+    public init(id: String, name: String, sharedWith: [String] = []) {
+        self.id = id
+        self.name = name
+        self.sharedWith = sharedWith
+    }
+
+    public var ref: AccountRef { AccountRef(id: id, name: name) }
+}
+
+public struct EditableEntry: Decodable, Sendable, Equatable {
+    public let id: String
+    public let from: From
+    public let date: Day
+    public let removed: Bool
+    public let payee: String?
+    public let narration: String?
+    public let note: String?
+    public let postings: [Posting]
+    public let original: Original
+    /// What an act on it is bound to: what it said, and the newest change on it, when shown.
+    public let says: String
+    public let version: Int
+    /// Whether it is reviewed: saving one that is not also reviews it.
+    public let reviewed: Bool
+    public let may: May
+    /// Why its date and amount stay as they are, when they do.
+    public let fixed: Fixed?
+    /// What of it the books set aside, in the engine's words.
+    public let setAside: [String]
+    public let history: [Change]
+
+    public enum From: String, Decodable, Sendable {
+        case bank, ledger, card, hand
+    }
+
+    public enum Fixed: String, Decodable, Sendable {
+        case bank, security
+    }
+
+    public struct Posting: Decodable, Sendable, Equatable {
+        public let account: OwnedAccount?
+        public let category: CategoryRef?
+        public let amount: Money?
+        public let currency: String?
+        /// How many places its amount is written to, as the books write its currency: what
+        /// `amount` alone forgets of "142.10".
+        public let places: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case account, category, amount, currency
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            account = try container.decodeIfPresent(OwnedAccount.self, forKey: .account)
+            category = try container.decodeIfPresent(CategoryRef.self, forKey: .category)
+            amount = try container.decodeIfPresent(Money.self, forKey: .amount)
+            currency = try container.decodeIfPresent(String.self, forKey: .currency)
+            let written = try container.decodeIfPresent(String.self, forKey: .amount) ?? ""
+            places = written.firstIndex(of: ".").map { written.distance(from: written.index(after: $0), to: written.endIndex) } ?? 0
+        }
+    }
+
+    public struct Original: Decodable, Sendable, Equatable {
+        public let date: Day
+        public let payee: String?
+        public let narration: String?
+        public let postings: [Posting]
+    }
+
+    public struct May: Decodable, Sendable, Equatable {
+        public let booking: Bool
+        public let payee: Bool
+        public let words: Bool
+        public let date: Bool
+        public let removed: Bool
+        public let amount: Bool
+        public let account: Bool
+        public let putBack: Bool
+    }
+
+    /// One change recorded on it: who made it, by name, "you" for the viewer, and what it set.
+    public struct Change: Decodable, Sendable, Equatable, Identifiable {
+        public let ruling: Int
+        public let by: String
+        public let at: Date
+        public let set: [String]
+        public let standing: Bool
+        public let undoable: Bool
+        public var id: Int { ruling }
+    }
+
+    /// The viewer's own account it is on: the first account among its postings.
+    public var account: OwnedAccount? { postings.first { $0.account != nil }?.account }
+
+    /// What it did to that account, in the ledger's signs.
+    public var amount: Money? { postings.first { $0.account != nil }?.amount }
+
+    /// Where its money went: every posting but the account's own.
+    public var booking: [Posting] {
+        guard let first = postings.firstIndex(where: { $0.account != nil }) else { return postings }
+        return postings.enumerated().filter { $0.offset != first }.map(\.element)
+    }
+}
+
+/// Where one part of a row's money goes: a category by its full name, or one of the viewer's
+/// own accounts.
+public enum PartTarget: Sendable, Hashable {
+    case category(CategoryRef)
+    case account(OwnedAccount)
+
+    public var label: String {
+        switch self {
+        case .category(let category): category.label
+        case .account(let account): account.name
+        }
+    }
+
+    var given: Given {
+        switch self {
+        case .category(let category): ["category": .text(category.name)]
+        case .account(let account): ["account": .text(account.id)]
+        }
+    }
+
+    /// Who else sees what is put here: nobody for a category.
+    var sharedWith: [String] {
+        if case .account(let account) = self { return account.sharedWith }
+        return []
+    }
+}
+
+/// One part of a split as the person is writing it: where it goes and its share, as typed.
+public struct DraftPart: Sendable, Hashable, Identifiable {
+    public let id: UUID
+    public var target: PartTarget?
+    /// As typed, in the row's own sign as a person reads it: what of the row's amount this
+    /// part takes.
+    public var share: String
+
+    public init(id: UUID = UUID(), target: PartTarget? = nil, share: String = "") {
+        self.id = id
+        self.target = target
+        self.share = share
+    }
+}
+
+/// An entry as the person is changing it, and everything the editor says of it: what is
+/// fixed and why, the split's live remainder, whether it may be saved, and what Save says.
+/// It computes nothing of the books: the engine checks every change and says why one is
+/// refused.
+public struct EntryDraft: Sendable, Equatable {
+    public let entry: EditableEntry
+    public var payee: String
+    public var narration: String
+    public var note: String
+    /// Its day and amount as typed, where its facts are its owner's to change: an entry of the
+    /// ledger's or one made by hand, never a bank's.
+    public var day: String
+    public var amountText: String
+    /// One category for the whole row, or a split across `parts`.
+    public var category: PartTarget?
+    public var parts: [DraftPart]
+    public var splitting: Bool
+
+    public init(_ entry: EditableEntry) {
+        self.entry = entry
+        payee = entry.payee ?? ""
+        narration = entry.narration ?? ""
+        note = entry.note ?? ""
+        day = Self.iso(entry.date)
+        let own = entry.postings.first { $0.account != nil }
+        amountText = own?.amount.map { Self.written($0.amount, places: own?.places ?? 2) } ?? ""
+        let booked = entry.booking
+        let targets = booked.map(Self.target)
+        if booked.count > 1 {
+            splitting = true
+            category = nil
+            parts = zip(booked, targets).map { posting, target in
+                DraftPart(
+                    target: target,
+                    share: posting.amount.map { Self.written($0.amount, places: posting.places) } ?? "")
+            }
+        } else {
+            splitting = false
+            category = targets.first ?? nil
+            parts = []
+        }
+    }
+
+    static func iso(_ day: Day) -> String {
+        String(format: "%04d-%02d-%02d", day.year, day.month, day.day)
+    }
+
+    private static func target(_ posting: EditableEntry.Posting) -> PartTarget? {
+        if let account = posting.account { return .account(account) }
+        if let category = posting.category { return .category(category) }
+        return nil
+    }
+
+    /// An amount written to `places`, as the books write its currency: "-12.50", "1200".
+    public static func written(_ amount: Decimal, places: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = places
+        formatter.maximumFractionDigits = places
+        return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "\(amount)"
+    }
+
+    /// How many places the row's own amount is written to: its currency's, as the books keep
+    /// it, which every share is written to as well.
+    public var places: Int {
+        entry.postings.first { $0.account != nil }?.places ?? 2
+    }
+
+    // MARK: Splitting
+
+    /// A share as typed, read in the row's own places; nil for one that is no amount, or is
+    /// written more finely than the row.
+    public func share(_ part: DraftPart) -> Decimal? {
+        let text = part.share.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+        guard !text.isEmpty, text.wholeMatch(of: /-?\d+(\.\d+)?/) != nil,
+            let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
+        else { return nil }
+        if let dot = text.firstIndex(of: "."), text.distance(from: text.index(after: dot), to: text.endIndex) > places {
+            return nil
+        }
+        return value
+    }
+
+    /// What the row's amount comes to, as a person reads it: what left the account, or came
+    /// into it, as one number, which the parts must add up to.
+    public var total: Decimal { -(entry.amount?.amount ?? 0) }
+
+    /// What the parts leave of the row, live: zero once they add up to it exactly.
+    public var remainder: Decimal {
+        total - parts.compactMap(share).reduce(Decimal(0), +)
+    }
+
+    /// Whether every part names where it goes and an amount in the row's own places, none of
+    /// them nothing, and together they come to the row exactly.
+    public var splitReady: Bool {
+        parts.count >= 2 && parts.count <= Self.mostParts
+            && parts.allSatisfy { $0.target != nil && share($0).map { $0 != 0 } == true }
+            && remainder == 0
+    }
+
+    public static let mostParts = 20
+
+    // MARK: What changes
+
+    private var bookingChanged: Bool {
+        if splitting { return parts.map(\.target) != Self(entry).parts.map(\.target) || sharesChanged }
+        return category != Self(entry).category
+    }
+
+    private var sharesChanged: Bool {
+        parts.map { share($0) } != Self(entry).parts.map { share($0) }
+    }
+
+    private func word(_ now: String, _ was: String?) -> Asked? {
+        let typed = now.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != (was ?? "") else { return nil }
+        // Emptied, a word goes back to the row's own.
+        return typed.isEmpty ? .nothing : .text(typed)
+    }
+
+    /// Everything the person changed, as `amend`'s `set` takes it; empty when nothing did.
+    public var changes: Given {
+        var set: Given = [:]
+        if let payee = word(payee, entry.payee), entry.may.payee { set["payee"] = payee }
+        if let narration = word(narration, entry.narration) { set["narration"] = narration }
+        if let note = word(note, entry.note) { set["note"] = note }
+        let typedDay = day.trimmingCharacters(in: .whitespaces)
+        if entry.may.date, typedDay != Self.iso(entry.date), !typedDay.isEmpty { set["date"] = .text(typedDay) }
+        let own = entry.postings.first { $0.account != nil }
+        let was = own?.amount.map { Self.written($0.amount, places: own?.places ?? 2) } ?? ""
+        let typedAmount = amountText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+        if entry.may.amount, typedAmount != was, !typedAmount.isEmpty { set["amount"] = .text(typedAmount) }
+        if entry.may.booking, bookingChanged || (!entry.reviewed && !splitting && category != nil) {
+            if splitting {
+                // The last part takes what the others leave, worked out by the engine: it is
+                // what this part holds once they add up.
+                let last = parts.count - 1
+                set["parts"] = .objects(
+                    parts.enumerated().map { index, part in
+                        var given = part.target?.given ?? [:]
+                        if index == last {
+                            given["rest"] = .flag(true)
+                        } else if let share = share(part) {
+                            given["amount"] = .text(Self.written(-share, places: places))
+                        }
+                        return given
+                    })
+            } else if case .category(let category) = category {
+                set["category"] = .text(category.name)
+            }
+        }
+        return set
+    }
+
+    /// Whether Save does anything, and may: something changed, and a split adds up.
+    public var canSave: Bool {
+        !changes.isEmpty && (!splitting || splitReady)
+    }
+
+    /// What Save says: on a row nobody has reviewed, saving reviews it too.
+    public var saveLabel: String { entry.reviewed ? "Save" : "Save and Review" }
+
+    /// What `amend` is given: the entry as it was shown, and what changed.
+    public var given: Given {
+        [
+            "entry": .text(entry.id),
+            "version": .number(entry.version),
+            "says": .text(entry.says),
+            "set": .object(changes),
+        ]
+    }
+
+    // MARK: Who will see it
+
+    /// Who would come to see this entry's note who does not now: the other owners of an
+    /// account a part moves it onto that none of the accounts it is on shares with them. Said
+    /// before it is saved, so nobody's note reaches anyone by surprise.
+    public var newReaders: [String] {
+        let note = self.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !note.isEmpty else { return [] }
+        let now = Set(entry.postings.compactMap(\.account).flatMap(\.sharedWith))
+        let targets = splitting ? parts.compactMap(\.target) : [category].compactMap { $0 }
+        let then = Set(targets.flatMap(\.sharedWith))
+        return then.subtracting(now).sorted()
+    }
+}
+
+/// The editor of one row: what the engine says of it, the draft the person is writing, and what
+/// came of the last save, said where the person is, never in an alert that loses their typing.
+@MainActor
+@Observable
+public final class EntryEditor {
+    public enum State: Equatable, Sendable {
+        case opening
+        case ready
+        /// It is not on the viewer's desk any more, or never was.
+        case missing
+        case stopped
+    }
+
+    public private(set) var state: State = .opening
+    public private(set) var screen: EntryScreen?
+    public var draft: EntryDraft?
+    /// Why the last save was not made, in the engine's words for the person.
+    public private(set) var refusal: String?
+    public private(set) var isSaving = false
+
+    public let id: String
+    private let engine: any Acting
+    private let decisions: Decisions
+
+    public init(id: String, engine: any Acting, decisions: Decisions) {
+        self.id = id
+        self.engine = engine
+        self.decisions = decisions
+    }
+
+    /// Asks for the row as it is now, and starts the draft from it, keeping nothing typed.
+    public func open() async {
+        do {
+            let answer = try await engine.ask("entry", with: ["id": .text(id)], as: EntryScreen.self)
+            switch answer {
+            case .ready(let found):
+                screen = found
+                if let entry = found.entry {
+                    draft = EntryDraft(entry)
+                    state = .ready
+                } else {
+                    state = .missing
+                }
+            case .loading:
+                state = .opening
+            case .missing, .failed, .signedOut:
+                state = .missing
+            }
+        } catch {
+            state = .stopped
+        }
+    }
+
+    /// The viewer's own accounts a part may go to.
+    public var accounts: [OwnedAccount] { screen?.choices.accounts ?? [] }
+
+    /// Saves what changed. A refusal is said in place and the draft kept as typed; a row that
+    /// changed since it was shown is opened again as it is now, and said so.
+    public func save() async {
+        guard let draft, draft.canSave, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+        refusal = nil
+        let result = await decisions.act("amend", draft.given) { EntryWords.notice(after: draft, $0) }
+        await settle(result)
+    }
+
+    /// Puts the row back as its bank or its ledger had it, or takes away one made by hand.
+    public func putBack() async {
+        guard let entry = draft?.entry, entry.may.putBack, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+        refusal = nil
+        let given: Given = ["entry": .text(entry.id), "version": .number(entry.version), "says": .text(entry.says)]
+        let result = await decisions.act("put_back", given) { EntryWords.notice(putBack: entry, $0) }
+        await settle(result)
+    }
+
+    /// Says `refusal` where a refusal is said, keeping the draft: for a look at that state
+    /// without asking the engine for one.
+    public func say(_ refusal: String) {
+        self.refusal = refusal
+    }
+
+    /// Takes the draft back to the row as it is, losing what was typed.
+    public func cancel() {
+        refusal = nil
+        if let entry = screen?.entry { draft = EntryDraft(entry) }
+    }
+
+    private func settle(_ result: ActResult?) async {
+        guard let result else { return }
+        if let refused = result.refused {
+            refusal = refused.said
+            return
+        }
+        switch result.outcome {
+        case .changed:
+            refusal = EntryWords.changed
+            await open()
+        case .amended, .putBack:
+            await open()
+        case .missing:
+            state = .missing
+        default:
+            refusal = EntryWords.unknown
+        }
+    }
+}

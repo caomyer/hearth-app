@@ -33,6 +33,11 @@ struct JournalView: View {
     /// once it is decided, so what was done and its Undo stay beside the journal until
     /// another entry is chosen.
     @State private var review: String?
+    /// The row the editor is on: the chosen entry's own id (`Entry.entry`), whatever kind of
+    /// row it is, while it is being edited.
+    @State private var editing: String?
+    /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
+    @State private var editStart = false
     @State private var text = ""
     @State private var choosingRange = false
     @State private var openedStart = false
@@ -74,18 +79,54 @@ struct JournalView: View {
         // An unreviewed row of the viewer's own opens its review beside the journal, decided
         // there as in Review.
         .inspector(isPresented: reviewing) {
-            if let id = review {
-                ReviewInspector(desk: navigator.desk, id: id)
-                    .id(id)
-                    .inspectorColumnWidth(min: 280, ideal: 300, max: 420)
+            Group {
+                if let id = editing {
+                    EntryEditorView(
+                        editor: navigator.desk.editor(id), categories: categories,
+                        currency: model.header?.currency ?? "USD", decisions: navigator.desk.decisions
+                    ) {
+                        editing = nil
+                        if review == nil { selected = nil }
+                    }
+                    .id("edit:\(id)")
+                } else if let id = review {
+                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { editing = editable }
+                        .id(id)
+                }
             }
+            .background(Palette.surface)
+            .inspectorColumnWidth(min: 300, ideal: 320, max: 440)
+        }
+        .background {
+            // Command-E opens the chosen row's editor, whatever kind of row it is.
+            Button("Edit Transaction") { editing = editable }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(editable == nil)
+                .hidden()
         }
         .onChange(of: model.entries) { _, entries in
             openStart(entries)
         }
         .onChange(of: selected) { _, selected in
             review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
+            // A row nobody has checked opens its review; any other row the person may change
+            // opens its editor.
+            editing = review == nil || editStart ? editable : nil
+            editStart = false
         }
+    }
+
+    /// The chosen entry's id in the editor, when the person may change it.
+    private var editable: String? {
+        selected.flatMap { id in model.entries.first { $0.id == id }?.entry }
+    }
+
+    /// The categories the journal's own rows use, to choose among in the editor.
+    private var categories: [CategoryRef] {
+        var seen = Set<String>()
+        return model.entries.flatMap { $0.sides.compactMap(\.category) }
+            .filter { seen.insert($0.name).inserted }
+            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
     }
 
     @ViewBuilder
@@ -118,18 +159,20 @@ struct JournalView: View {
         if let words = StartScreen.transactionWords {
             text = words
         }
-        if let payee = StartScreen.transaction {
+        if let payee = StartScreen.transaction ?? StartScreen.editing {
+            editStart = StartScreen.editing != nil
             selected = entries.first { $0.payee == payee }?.id
         }
     }
 
     private var reviewing: Binding<Bool> {
         Binding(
-            get: { review != nil },
+            get: { review != nil || editing != nil },
             set: { shown in
                 if !shown {
                     selected = nil
                     review = nil
+                    editing = nil
                 }
             })
     }
@@ -1046,15 +1089,32 @@ private struct AccountMenu: View {
     }
 }
 
-/// A row of the journal nobody has checked, as Review shows it, decided from here.
+/// A row of the journal nobody has checked, as Review shows it, decided from here, and its
+/// words and split changed in the editor (Command-E).
 private struct ReviewInspector: View {
     let desk: Desk
     let id: String
+    /// The row's id in the editor, when the person may change it.
+    let edit: String?
+    let open: () -> Void
     @State private var chosen: Destination?
     @State private var choosing = false
 
     var body: some View {
-        RowDetail(desk: desk, id: id, shown: nil, chosen: $chosen, choosing: $choosing, inQueue: false)
-            .background(Palette.surface)
+        VStack(alignment: .leading, spacing: 0) {
+            if edit != nil {
+                HStack {
+                    Spacer()
+                    Button("Edit Details…", action: open)
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Change its words, or split it (Command-E)")
+                        .accessibilityIdentifier("review.edit")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+            }
+            RowDetail(desk: desk, id: id, shown: nil, chosen: $chosen, choosing: $choosing, inQueue: false)
+        }
+        .background(Palette.surface)
     }
 }
