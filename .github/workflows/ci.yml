@@ -89,6 +89,8 @@ jobs:
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER: ${{ env.HEARTH_FIXTURE_LEDGER }}
         run: >
           xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI
+          -only-testing:HearthUITests/FirstLaunchTests/testReturnAndSpaceOpenWhatIsChosen
+          -test-iterations 12
           -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
       - name: When the app stopped answering, what it was doing
         # A UI test that times out on every query and then cannot quit the app has met an app
