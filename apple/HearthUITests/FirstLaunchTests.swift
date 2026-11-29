@@ -475,6 +475,7 @@ final class FirstLaunchTests: XCTestCase {
 
         let total = app.staticTexts["holdings.total"]
         XCTAssertTrue(total.waitForExistence(timeout: 60), "Holdings did not open")
+        print("PROBE window \(app.windows.firstMatch.frame) screen \(XCUIScreen.main.screenshot().image.size)")
         XCTAssertNotNil(
             text(of: total).firstMatch(of: /\$\d{1,3}(,\d{3})+$/), "\(text(of: total)) is not a total in whole dollars")
         XCTAssertTrue(text(of: app.staticTexts["holdings.gain"]).hasSuffix(" gain"))
@@ -487,6 +488,7 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Positions you can see")
 
         app.descendants(matching: .any)["holdings.row.BIDX"].firstMatch.click()
+        print("PROBE clicked, window \(app.windows.firstMatch.frame)")
         let source = app.descendants(matching: .any)["price.source"].firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 30), "the holding's price was not shown beside the list")
         XCTAssertTrue(
