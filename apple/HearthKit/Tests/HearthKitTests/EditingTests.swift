@@ -22,7 +22,7 @@ private let bankRow = """
        "fixed": "bank", "set_aside": [],
        "history": [{"ruling": 40, "by": "Blake", "at": "2026-11-19T09:12:00Z",
          "set": ["note"], "standing": true, "undoable": false}]},
-     "choices": {"accounts": [
+     "choices": {"accounts": [], "parts": [
        {"id": "h2", "name": "Avery's savings", "shared_with": []},
        {"id": "h3", "name": "Money owed to me", "shared_with": ["Casey"]}]}}
     """
@@ -126,7 +126,7 @@ struct EditingTests {
         let screen = try entry()
         var draft = EntryDraft(try #require(screen.entry))
         draft.note = "For the dentist"
-        draft.category = .account(screen.choices.accounts[1])
+        draft.category = .account(screen.choices.parts[1])
         #expect(draft.newReaders == ["Casey"])
         #expect(EntryWords.newReaders(draft.newReaders) == "Casey will see this note, as they own an account it goes to.")
         // Blake owns the account it is on already.

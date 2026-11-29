@@ -11,11 +11,15 @@ public struct EntryScreen: Screen {
     public let recomputing: Bool
     /// The row, or nil when a new entry was asked for.
     public let entry: EditableEntry?
-    /// Where a part may go besides a category: the viewer's own accounts.
+    /// Where it may go: exactly the accounts the engine's act takes, each saying who else owns
+    /// it.
     public let choices: Choices
 
     public struct Choices: Decodable, Sendable, Equatable {
+        /// The viewer's own accounts the entry may move onto, its account changed.
         public let accounts: [OwnedAccount]
+        /// The viewer's own accounts its booking, or a part of it, may go to besides a category.
+        public let parts: [OwnedAccount]
     }
 }
 
@@ -58,11 +62,13 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
     public let history: [Change]
 
     public enum From: String, Decodable, Sendable {
-        case bank, ledger, card, hand
+        /// A bank's row; a card payment hearth booked from both banks' rows; an entry of the
+        /// household's own ledger; one made by hand; or what a count and the books disagree by.
+        case bank, card, ledger, hand, count
     }
 
     public enum Fixed: String, Decodable, Sendable {
-        case bank, security
+        case bank, security, count
     }
 
     public struct Posting: Decodable, Sendable, Equatable {
@@ -454,8 +460,9 @@ public final class EntryEditor {
         }
     }
 
-    /// The viewer's own accounts a part may go to.
-    public var accounts: [OwnedAccount] { screen?.choices.accounts ?? [] }
+    /// The viewer's own accounts the row, or a part of it, may go to besides a category:
+    /// exactly those the engine takes.
+    public var accounts: [OwnedAccount] { screen?.choices.parts ?? [] }
 
     /// Saves what changed. A refusal is said in place and the draft kept as typed; a row that
     /// changed since it was shown is opened again as it is now, and said so.

@@ -10,6 +10,8 @@ public enum EntryWords {
             "The date, amount and account are as the bank sent them, so they stay as they are."
         case .security?:
             "Hearth does not change entries that buy or sell holdings yet."
+        case .count?:
+            "What your count and the books disagree by follows them both, so its date and amount stay as they are."
         case nil:
             nil
         }
@@ -53,6 +55,7 @@ public enum EntryWords {
             case .ledger: "Put back as your ledger had it."
             case .card: "Put back as Hearth booked it."
             case .hand: "Taken away. It was made by hand, so there is nothing to put it back to."
+            case .count: "Put back to wait in Review."
             }
         return Notice(
             text: text, tone: .done, ruling: result.ruling, rows: result.rows, undoes: "Put Back",

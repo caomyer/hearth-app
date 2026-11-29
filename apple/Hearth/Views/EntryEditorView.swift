@@ -277,14 +277,15 @@ struct EntryEditorView: View {
                 Button(draft.saveLabel) { Task { await editor.save() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.return, modifiers: .command)
+                    .help("Command-Return")
                     .disabled(!draft.canSave || editor.isSaving)
                     .accessibilityIdentifier("editor.save")
                 Button("Cancel", action: cancel)
                     .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                    .help("Escape")
                     .accessibilityIdentifier("editor.cancel")
                 Spacer(minLength: 0)
-                KeyHint(text: "⌘↩ · Esc")
             }
             .fixedSize(horizontal: false, vertical: true)
             if draft.entry.may.putBack {
@@ -304,6 +305,7 @@ struct EntryEditorView: View {
         case .ledger: "Put Back as Your Ledger Had It"
         case .card: "Put Back"
         case .hand: "Delete"
+        case .count: "Put Back"
         }
     }
 
