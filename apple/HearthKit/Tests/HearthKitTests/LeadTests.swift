@@ -47,6 +47,21 @@ struct LeadTests {
         #expect(given["from"] == .text("2026-08-01"))
     }
 
+    @Test("a figure's rows say first what they are of, with their count and their sum")
+    func rowsSayWhatTheyAreOf() {
+        let locale = Locale(identifier: "en_US")
+        let said = LeadWords.rows(
+            of: "Groceries", from: Day(year: 2026, month: 3, day: 1), to: Day(year: 2026, month: 3, day: 31),
+            total: 14, sum: money("-557.57"), locale: locale)
+        #expect(said.hasPrefix("Groceries, "))
+        #expect(said.contains(": 14 transactions, "))
+        #expect(said.hasSuffix("557.57"))
+        let one = LeadWords.rows(
+            of: "Tax", from: Day(year: 2026, month: 3, day: 1), to: Day(year: 2026, month: 3, day: 31),
+            total: 1, sum: nil, locale: locale)
+        #expect(one.hasSuffix(": 1 transaction"))
+    }
+
     @Test("every line of the summary the engine's fixture holds leads somewhere")
     func everyLineLeads() throws {
         let summary = try ready("statement_summary", as: StatementSummary.self)

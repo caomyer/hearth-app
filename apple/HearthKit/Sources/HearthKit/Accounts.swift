@@ -53,6 +53,15 @@ public struct AccountPage: Screen {
     /// starts after, from the imported ledger's balance then; nil when it runs from its first
     /// entry, or is not told.
     public var runsFrom: Day? = nil
+    /// What it held before the first entry its running balance runs through, and the day it
+    /// came to hold it: its balance on any day since is this and its rows from then; nil
+    /// wherever the running balance is not told.
+    public var opening: Opening? = nil
+
+    public struct Opening: Decodable, Sendable, Equatable {
+        public let day: Day
+        public let value: Money
+    }
 
     /// What the account held at the end of one day, at market value.
     public struct Point: Decodable, Sendable, Equatable {

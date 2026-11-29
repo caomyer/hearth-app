@@ -119,6 +119,15 @@ final class Navigator {
         history.visit(from: from, to: location)
     }
 
+    /// The balance sheet a net worth is (`Lead.sheet`): Statements on its balance sheet, over
+    /// the days the lead names.
+    func showSheet(_ given: [String: String]) {
+        guard let from = given["from"].flatMap({ Day($0) }), let to = given["to"].flatMap({ Day($0) })
+        else { return }
+        show(.balanceSheet)
+        Task { await desk.statements.choose(.range(from: from, to: to)) }
+    }
+
     /// The journal under `filter`, as one step Back undoes whole.
     private func narrow(to filter: JournalFilter) {
         let from = location

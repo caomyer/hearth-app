@@ -482,6 +482,11 @@ private struct JournalHead: View {
 
     private var summary: String? {
         guard let header = model.header, model.state == .ready else { return nil }
+        if let rows = model.filter.statement {
+            // Opened from a figure: the figure made up again, its rows' count and their sum.
+            return LeadWords.rows(
+                of: rows.label, from: header.from, to: header.to, total: model.total, sum: model.sum)
+        }
         let count = model.total == 1 ? "1 entry" : "\(model.total.formatted()) entries"
         let span = Figures.span(from: header.from, to: header.to)
         let whose = model.filter.account?.name ?? "all accounts"
