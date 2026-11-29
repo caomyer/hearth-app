@@ -178,7 +178,9 @@ class EntryDesk:
         precision: Mapping[str, int] | None = None,
         resolved: Mapping[str, Amended] | None = None,
         laid: Mapping[str, Amended] | None = None,
+        by_hand: Mapping[str, str] | None = None,
     ) -> None:
+        self._by_hand = dict(by_hand or {})
         self._resolved = dict(resolved or {})
         self._laid = dict(laid or {})
         self._member = member
@@ -405,6 +407,23 @@ class EntryDesk:
         self._prove(found, now, Action.REOPEN, None, (), words, facts)
         return self._record(found, Action.REOPEN, None, words=words, facts=facts, shown=version)
 
+    def _own_and_banks(self, account: str) -> bool:
+        """Whether `account` is one of the member's own whose balance a bank reports: only
+        then is a refusal to make an entry or count on it told as the bank's, so of an account
+        of anyone else's, or of none, the answer is always the same."""
+        return account in self._fixed and self._may_amend(self._member, [self._owners(account)])
+
+    def set_aside_by_hand(self) -> dict[str, str]:
+        """Each of the member's own entries made by hand, and counts, that the books lay
+        nowhere, with why (``Books.by_hand``): what the desk tells of them is what the books
+        made of them."""
+        mine = {
+            c.review_id
+            for c in self._rulings.made()
+            if c.ruling.member_id == self._member and c.ruling.withdraws is None
+        }
+        return {made_id: why for made_id, why in self._by_hand.items() if made_id in mine}
+
     def kept_by_hand(self) -> list[str]:
         """The member's own accounts kept by hand, which entries may be made on and counted:
         each balance-sheet account they own whose balance no bank reports, holding no
@@ -450,7 +469,7 @@ class EntryDesk:
         mine = self.kept_by_hand()
         check_account(account)
         if account not in mine:
-            raise Kept if account in self._fixed else NotTheirs
+            raise Kept if self._own_and_banks(account) else NotTheirs
         found = bounded(number)
         places = self._precision.get(currency)
         if found is None or found == 0 or _finer_than(found, CENT, places):
@@ -530,7 +549,7 @@ class EntryDesk:
         on the account, and `TooLarge`."""
         check_account(account)
         if account not in self.kept_by_hand():
-            raise Kept if account in self._fixed else NotTheirs
+            raise Kept if self._own_and_banks(account) else NotTheirs
         found = bounded(number)
         if found is None or _finer_than(found, CENT, self._precision.get(COUNTED_IN)):
             raise ValueError("a count is an amount written as its currency is")

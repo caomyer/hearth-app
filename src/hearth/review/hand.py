@@ -43,7 +43,7 @@ from beancount.core.data import (
     new_metadata,
 )
 
-from hearth.review.decision import split
+from hearth.review.decision import split, written
 from hearth.review.entries import (
     CATEGORIES,
     ENTRY_ID,
@@ -127,7 +127,7 @@ def resolve(covering: Sequence[Covered], owners: OwnersOf, may_amend: MayAmend) 
     return Made(tuple(entries), tuple(counts), reasons)
 
 
-def made_entry(covered: Covered) -> Transaction | None:
+def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> Transaction | None:
     """The entry an `Action.ENTER` ruling makes, or None for one the app database holds that
     cannot be an entry: no readable facts, parts that do not add up to its amount, or one in
     another currency than its parts'."""
@@ -140,9 +140,13 @@ def made_entry(covered: Covered) -> Transaction | None:
     if len(currencies) != 1:
         return None
     (currency,) = currencies
-    shares = split(facts.number, covered.parts, currency)
-    if shares is None:
+    places = (precision or {}).get(currency)
+    number = written(facts.number, places)
+    found = split(number, covered.parts, currency, places)
+    if found is None:
         return None
+    # Written as the books write the currency, whatever the app database holds.
+    shares = tuple((account, written(share, places)) for account, share in found)
     meta = new_metadata(ORIGIN, 0)
     meta[ENTRY_ID] = covered.review_id
     meta[ENTRY_KIND] = Kind.HAND.value
@@ -159,7 +163,7 @@ def made_entry(covered: Covered) -> Transaction | None:
         EMPTY_SET,
         EMPTY_SET,
         [
-            Posting(facts.account, Amount(facts.number, currency), None, None, None, None),
+            Posting(facts.account, Amount(number, currency), None, None, None, None),
             *(
                 Posting(account, Amount(-share, currency), None, None, None, None)
                 for account, share in shares
@@ -183,6 +187,7 @@ def lay_made(
     fixed: Collection[str],
     opens: Opens,
     currency: str,
+    precision: Mapping[str, int] | None = None,
 ) -> tuple[list[Transaction], dict[str, str]]:
     """The entries made by hand that hold: on accounts kept by hand, each open on its day,
     and keeping every check the books hold (``review.proof``); with why each other decides
@@ -191,7 +196,7 @@ def lay_made(
     laid: list[Transaction] = []
     reasons = dict(made.reasons)
     for covered in made.entries:
-        entry = made_entry(covered)
+        entry = made_entry(covered, precision)
         if entry is None:
             reasons[covered.review_id] = UNREADABLE
             continue
@@ -243,6 +248,7 @@ def counted(
     named: Collection[str],
     fixed: Collection[str],
     currency: str,
+    precision: Mapping[str, int] | None = None,
 ) -> Counted:
     """Each count's opening, difference and check, derived from the counts and `entries`, the
     books with every other decision laid: on an account a member named (`named`) the first
@@ -270,7 +276,9 @@ def counted(
         if last is not None and facts.day + timedelta(days=1) <= last:
             reasons[covered.review_id] = BEFORE_CHECKS
             continue
-        by_account[facts.account].append((facts.day, facts.number, covered))
+        by_account[facts.account].append(
+            (facts.day, written(facts.number, (precision or {}).get(currency)), covered)
+        )
     postings: defaultdict[str, list[tuple[date, Decimal]]] = defaultdict(list)
     for entry in entries:
         if isinstance(entry, Transaction):

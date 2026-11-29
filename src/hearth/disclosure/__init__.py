@@ -663,6 +663,7 @@ class Disclosure:
             precision=books.precision if books else {},
             resolved=books.resolved if books else {},
             laid=books.amended if books else {},
+            by_hand=books.by_hand if books else {},
             names={m.id: m.display_name for m in self._members},
             clock=clock,
         )

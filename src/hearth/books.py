@@ -525,7 +525,9 @@ def compute(
     named = unseen(entries)
     # Entries members made by hand, each on an account kept by hand and keeping every check.
     made = hand()
-    by_hand, hand_reasons = by_hands.lay_made(entries, made, fixed, opens_of(entries), CURRENCY)
+    by_hand, hand_reasons = by_hands.lay_made(
+        entries, made, fixed, opens_of(entries), CURRENCY, editing.places_of(entries)
+    )
     if by_hand:
         entries = tuple(sorted((*entries, *by_hand), key=entry_sortkey))
     found = editing.editable(entries)
@@ -535,7 +537,7 @@ def compute(
     entries = laid.entries
     # Then each count, its opening, difference and check derived from the books as laid, the
     # differences waiting in Review as any row does.
-    counts = by_hands.counted(entries, made.counts, named, fixed, CURRENCY)
+    counts = by_hands.counted(entries, made.counts, named, fixed, CURRENCY, precision)
     count_pile: tuple[PileItem, ...] = ()
     if counts.entries:
         first = min(e.date for e in counts.entries)

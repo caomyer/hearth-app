@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import pytest
+from beancount.core.data import Open
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
@@ -551,6 +552,29 @@ def desk_seen(world: World, viewer: str) -> tuple[str, list[str]]:
                         refusals.append(f"{name} on {entry_id}: {said} against {missing}")
         for ruling_id in range(1, newest + 2):
             told.append(answer(lambda ruling_id=ruling_id: desk.undo(ruling_id)))
+        # Every account kept by hand the desk names, every entry made by hand or count it
+        # says the books set aside, and an entry made and a count asked on every account the
+        # household holds: on one not the viewer's, exactly what an account of nobody's gets.
+        # Each with no amount, so nothing is recorded whatever the account.
+        told += [repr(desk.kept_by_hand()), repr(desk.set_aside_by_hand())]
+        own = set(desk.kept_by_hand())
+        nowhere = "Assets:Zq:Nowhere"
+        made = {
+            "enter": lambda a: desk.enter(
+                a, day=household.OCT, number=Decimal(0), currency="USD", category="Expenses:Zq:X"
+            ),
+            "count": lambda a: desk.count(a, day=household.OCT, number=Decimal("1E-20")),
+        }
+        opened = {e.account for e in books_now.entries if isinstance(e, Open)}
+        for account in sorted(opened):
+            for name, act in made.items():
+                said = answer(lambda act=act, account=account: act(account))
+                told.append(said)
+                if account not in own:
+                    missing = answer(lambda act=act: act(nowhere))
+                    if said != missing:
+                        refusals.append(f"{name} on {account}: {said} against {missing}")
+        assert RulingStore(conn).newest() == newest, "an act asked of every account recorded"
         if not mine:
             assert RulingStore(conn).newest() == newest, "an act off the desk recorded something"
     finally:
