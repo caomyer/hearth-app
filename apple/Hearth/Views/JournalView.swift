@@ -437,9 +437,6 @@ private struct Chip: View {
             .frame(height: 24)
             .background(Capsule().fill(on ? Palette.accentBackground : Color.clear))
             .overlay(Capsule().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
-            // The outline is drawn inside the chip, and the chip given its own room, so no
-            // neighbour's layout clips its rounded ends.
-            .padding(1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

@@ -547,6 +547,47 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(panel.maxX, window.maxX, "the panel runs past the window: \(frames)")
     }
 
+    /// A chosen row of the journal is drawn on the accent's own pale ground, never the system's
+    /// selection blue, so its account, its "suggested" and its sides stay legible on it; this
+    /// reads the pixels the window draws, in front, as the person sees it.
+    @MainActor
+    func testAChosenRowStaysLegible() {
+        for look in ["light", "dark"] {
+            let app = sample(startingOn: "transaction:Greenleaf Market", extra: ["-appearance", look])
+            let rows = app.descendants(matching: .any).matching(identifier: "journal.entry")
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60), "the journal did not open")
+            let decide = app.buttons["review.decide"]
+            XCTAssertTrue(decide.waitForExistence(timeout: 30), "the chosen row's detail did not open")
+            let chosen = rows.allElementsBoundByIndex.first { $0.staticTexts["Greenleaf Market"].exists }
+            guard let chosen else {
+                XCTFail("Greenleaf Market is not listed")
+                return
+            }
+            let shares = Colours(of: chosen.screenshot().image)
+            XCTAssertLessThan(shares.selectionBlue, 0.02, "\(look): the chosen row is drawn on the system's blue")
+            XCTAssertGreaterThan(shares.paleAccent, 0.3, "\(look): the chosen row is not drawn on the accent's ground")
+            app.terminate()
+        }
+    }
+
+    /// The income statement's total and its latest month are on screen at the smallest windows
+    /// people use, never run off the right edge with the account names left on screen.
+    @MainActor
+    func testTheIncomeStatementShowsItsTotalAtEveryWidth() {
+        for size in ["1000x640", "1200x760"] {
+            let app = sample(startingOn: "statements:income", size: size)
+            let table = app.descendants(matching: .any)["statements.income"].firstMatch
+            XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open at \(size)")
+            let window = app.windows.firstMatch.frame
+            for heading in ["2026 so far", "Nov"] {
+                let found = table.descendants(matching: .any).matching(NSPredicate(format: "label == %@", heading)).firstMatch
+                XCTAssertTrue(found.waitForExistence(timeout: 30), "no column \(heading) at \(size)")
+                XCTAssertLessThanOrEqual(found.frame.maxX, window.maxX, "\(heading) runs off the window at \(size)")
+            }
+            app.terminate()
+        }
+    }
+
     /// The day the sample stands on for the tests that work its Review. The sample is drawn
     /// back from the day it is opened, so what waits in it changes from day to day; on this day
     /// Avery's queue is Kibble Co, a group of one, and Greenleaf Market, a guess.
@@ -555,11 +596,12 @@ final class FirstLaunchTests: XCTestCase {
     /// The sample as it stood on `sampleDay`, opened straight onto a screen, in a data
     /// directory of no household's.
     @MainActor
-    private func sample(startingOn screen: String, size: String? = nil) -> XCUIApplication {
+    private func sample(startingOn screen: String, size: String? = nil, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["HEARTH_DATA_DIR"] = "/var/empty/no-hearth-\(UUID().uuidString)"
         app.launchArguments += ["-openBooks", "sample", "-sampleAsOf", sampleDay, "-startScreen", screen]
         if let size { app.launchArguments += ["-windowSize", size] }
+        app.launchArguments += extra
         app.launch()
         return app
     }

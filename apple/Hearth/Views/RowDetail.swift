@@ -424,8 +424,6 @@ private struct ChoiceChip: View {
             .frame(height: 24)
             .background(Capsule().fill(on ? Palette.accentBackground : Palette.surface))
             .overlay(Capsule().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
-            // Room of its own around the outline, so a neighbour's layout never clips its ends.
-            .padding(1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
