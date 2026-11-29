@@ -332,10 +332,10 @@ enum JournalFit {
     var categoryColumn: Bool { self != .narrow }
 }
 
-/// Space pressed while the list this view is the background of has the keyboard. A list on the
-/// Mac takes Space for itself before any SwiftUI handler or a menu's key sees it, so it is read
-/// as it reaches the window, and only while that list's table is the window's first responder:
-/// never in a field, a button or another list.
+/// Space pressed while the list this view is the background of has the keyboard, or nothing in
+/// its window does. A list on the Mac takes Space for itself before any SwiftUI handler or a
+/// menu's key sees it, so it is read as it reaches the window: never in a field, a button, a
+/// sheet or another list.
 struct SpaceKey: NSViewRepresentable {
     static let space: UInt16 = 49
 
@@ -377,7 +377,11 @@ struct SpaceKey: NSViewRepresentable {
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
                 let table = Self.table(near: self)
             else { return false }
-            return window.firstResponder === table
+            // The list, or anything within it, has the keyboard; or nothing in the window does.
+            switch window.firstResponder {
+            case let view as NSView: return view === table || view.isDescendant(of: table)
+            case let responder: return responder === window || responder == nil
+            }
         }
 
         isolated deinit {
