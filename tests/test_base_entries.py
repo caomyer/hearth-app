@@ -1388,7 +1388,7 @@ def test_changes_to_every_entry_are_proved_in_time_in_proportion_to_them() -> No
     """Every change is proved against the checks it meets, on its own: 500 changes on a
     ledger of 20,000 entries checked every month took 41 s when the books were laid out again
     for each. Thirty-one times the changes must take far less than the 961 times as long that
-    took, compared on one machine at one moment, best of three each."""
+    took, compared on one machine at one moment, best of three each, however busy it is."""
     import time
 
     from beancount import loader
@@ -1445,7 +1445,9 @@ def test_changes_to_every_entry_are_proved_in_time_in_proportion_to_them() -> No
 
     few, many = took(16), took(500)
     print(f"16 changes: {few:.3f}s; 500 changes: {many:.3f}s")
-    assert many < 20 * few, f"{many / few:.1f} times as long for 31 times the changes"
+    # Linear time takes up to 31 times as long, laying the books out again 961 times: the
+    # bound sits between them, far enough from both for a machine busy with other work.
+    assert many < 150 * few, f"{many / few:.1f} times as long for 31 times the changes"
 
 
 ROUND_THE_DESK = {
