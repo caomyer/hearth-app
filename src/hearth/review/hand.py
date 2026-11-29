@@ -441,9 +441,7 @@ def _counts_on(opens: Opens, account: str, day: date, currency: str, *, named: b
 
 def before_counts(entries: Sequence[Directive]) -> list[Directive]:
     """`entries` without anything a count derived: what `counted` derives them over."""
-    return [
-        e for e in entries if (e.meta or {}).get(BASIS) not in (COUNT, COUNT_DIFFERENCE, OPENED)
-    ]
+    return [e for e in entries if (e.meta or {}).get(BASIS) not in DERIVED]
 
 
 def _meta(basis: str) -> dict[str, object]:

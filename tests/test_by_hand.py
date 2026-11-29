@@ -833,3 +833,88 @@ def test_a_count_on_record_for_a_day_already_counted_gives_way_to_the_later(
     assert later not in found.by_hand
     (waiting,) = differences(based)
     assert postings(waiting) == [(WALLET, Decimal("-3.00")), (hand.DIFFERENCE, Decimal("3.00"))]
+
+
+def test_an_account_is_kept_in_the_currency_its_open_declares_holding_nothing_yet(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A franc account the ledger opens and nothing has moved in yet is counted in francs,
+    not the household's dollars, and the books file loads in beancount."""
+    francs = "Assets:Zq:Francs"
+    fresh = based_on(tmp_path, clock, f"\n2025-01-01 open {francs} CHF\n", {francs: ("avery",)})
+    with Desk(fresh, "avery") as desk:
+        assert desk.currency_of(francs) == "CHF"
+    count(fresh, "avery", date(2025, 9, 1), "12.50", account=francs)
+    found = recompute(fresh)
+    (checked,) = [e for e in found.entries if isinstance(e, Balance) and e.account == francs]
+    assert str(checked.amount) == "12.50 CHF"
+    books_file_loads(fresh)
+
+
+def test_a_part_of_an_entry_on_an_account_in_another_currency_is_refused(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",)})
+    with Desk(fresh, "avery") as desk, pytest.raises(ValueError, match="each account"):
+        desk.enter(
+            WALLET,
+            day=date(2025, 9, 1),
+            number=Decimal("-5.00"),
+            currency="USD",
+            parts=[Part(EUROS, None, "USD")],
+        )
+    assert newest(fresh) == 0
+
+
+def test_a_count_that_would_unsettle_a_later_one_is_refused(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The cash, which Avery named, is first counted in September: an opening, which no check
+    meets. A count in August would become the opening, and September's a difference, which
+    a December check on the differences would move: the desk refuses it, and on record round
+    it the September count decides nothing, the recompute passing."""
+    fresh = based_on(
+        tmp_path,
+        clock,
+        "\n2025-01-01 open Equity:Count-Difference\n"
+        "2025-12-01 balance Equity:Count-Difference  0.00 USD\n",
+    )
+    conn = fresh.connect()
+    try:
+        accounts.name_account(
+            conn,
+            ledger_account=CASH,
+            name="Cash",
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids["avery"]],
+            by=fresh.member_ids["avery"],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    recompute(fresh)
+    count(fresh, "avery", date(2025, 9, 10), "30.00")
+    recompute(fresh)
+    before = newest(fresh)
+    with pytest.raises(CountChecked):
+        count(fresh, "avery", date(2025, 8, 10), "20.00")
+    assert newest(fresh) == before
+    record_count(fresh, "avery", date(2025, 8, 10), "20.00")
+    found = recompute(fresh)
+    assert found.by_hand[count_review_id(CASH, date(2025, 9, 10))] == hand.COUNT_CHECKED
+    assert found.counted == {CASH: date(2025, 8, 10)}
+    books_file_loads(fresh)
+
+
+def test_an_entry_of_nothing_on_record_decides_nothing(wallet: FirstDay) -> None:
+    entry_id = enter(wallet, "avery", DAY, "-2.00")
+    conn = wallet.connect()
+    try:
+        conn.execute("UPDATE amendment_facts SET number = '0'")
+    finally:
+        conn.close()
+    found = recompute(wallet)
+    assert found.by_hand[entry_id] == hand.UNREADABLE
+    assert in_books(wallet, entry_id) is None
