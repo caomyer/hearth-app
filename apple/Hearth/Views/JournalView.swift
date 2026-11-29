@@ -245,7 +245,7 @@ private struct EntryList: View {
         .task { filled = true }
         // Space or Return shows the chosen entry's sides, or hides them again, while the list
         // has the keyboard (`ListKey`).
-        .background(ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil) { _ in toggle() })
+        .background(ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil) { _, _ in toggle() })
         .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)

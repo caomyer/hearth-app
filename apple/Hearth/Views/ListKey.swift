@@ -12,8 +12,11 @@ struct ListKey: NSViewRepresentable {
 
     let keys: Set<UInt16>
     /// Whether the list has a chosen row for the keys to act on.
+    /// Whether the list has a chosen row for the keys to act on, as SwiftUI knows it; a table
+    /// whose own chosen row SwiftUI may not have been told of says so itself (`press`).
     let active: Bool
-    let press: (UInt16) -> Void
+    /// The key, and the row the table itself has chosen, by its place in the table, or nil.
+    let press: (UInt16, Int?) -> Void
 
     func makeNSView(context: Context) -> Watcher { Watcher() }
 
@@ -26,7 +29,7 @@ struct ListKey: NSViewRepresentable {
     final class Watcher: NSView {
         var keys: Set<UInt16> = []
         var active = false
-        var press: (UInt16) -> Void = { _ in }
+        var press: (UInt16, Int?) -> Void = { _, _ in }
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -39,7 +42,8 @@ struct ListKey: NSViewRepresentable {
                 nonisolated(unsafe) let pressed = event
                 let taken = MainActor.assumeIsolated {
                     guard let self, self.takes(pressed) else { return false }
-                    self.press(pressed.keyCode)
+                    let row = self.tableDrawnHere()?.selectedRow
+                    self.press(pressed.keyCode, row.flatMap { $0 >= 0 ? $0 : nil })
                     return true
                 }
                 return taken ? nil : event
@@ -47,7 +51,8 @@ struct ListKey: NSViewRepresentable {
         }
 
         private func takes(_ event: NSEvent) -> Bool {
-            guard active, keys.contains(event.keyCode), let window, event.window === window,
+            guard active || (tableDrawnHere()?.selectedRow ?? -1) >= 0,
+                keys.contains(event.keyCode), let window, event.window === window,
                 window.attachedSheet == nil,
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
             else { return false }

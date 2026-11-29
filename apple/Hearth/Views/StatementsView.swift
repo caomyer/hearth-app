@@ -628,14 +628,12 @@ private struct IncomeTab: View {
             }
             .alternatingRowBackgrounds(.disabled)
             .quietTableSelection()
-            // Return, or a double click, on a chosen row: the table's own primary action, as
-            // any table on the Mac has it.
-            .contextMenu(forSelectionType: String.self, menu: { _ in EmptyView() }) { picked in
-                if let picked = picked.first {
-                    chosen = picked
-                    _ = openChosen()
-                }
-            }
+            // Return on the chosen row: the row the table itself has chosen, as a click on a
+            // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
+            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _, row in
+                if let row, rows.indices.contains(row) { chosen = rows[row].id }
+                _ = openChosen()
+            })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
@@ -860,14 +858,12 @@ private struct SheetTab: View {
             // No stripes run on below the last row as rows that are not there.
             .alternatingRowBackgrounds(.disabled)
             .quietTableSelection()
-            // Return, or a double click, on a chosen row: the table's own primary action, as
-            // any table on the Mac has it.
-            .contextMenu(forSelectionType: String.self, menu: { _ in EmptyView() }) { picked in
-                if let picked = picked.first {
-                    chosen = picked
-                    _ = openChosen()
-                }
-            }
+            // Return on the chosen row: the row the table itself has chosen, as a click on a
+            // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
+            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _, row in
+                if let row, rows.indices.contains(row) { chosen = rows[row].id }
+                _ = openChosen()
+            })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
