@@ -468,6 +468,7 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    facts are kept on every account a confirmed connection feeds, whether hearth books its rows or leaves them to the ledger (`ownbooks.Derived.fed`), not only on those it carries;
    an entry that posts to equity, as an opening does, is changed by nobody, as nobody owns equity;
    and a base entry's changed categories do not teach suggestions yet, as the ledger teaches from the base before any ruling is laid.
+   For the app (plan item 8): moving an entry that carries a note onto an account other members own must say, before it is saved, that they will see the note; its history tells them only what was done while they owned it (`EntryDesk.history`).
 6. **Entries made by hand and counts.**
    `enter` and `count` at the desk; hand entries in the books with `source: "hand:<id>"`; the first count's opening, later counts' differences in Review, `books.positioned` for a counted account, and its leaving `books.unseen`.
    Tests: a wallet named, used and counted is valued from its first count and no month before it is whole; forgetting an entry shows as a difference that vanishes when it is added; a count before the base's last check is refused; an account with an entry made by hand is never matched; `test_an_account_hearth_does_not_see_never_reads_as_zero` still holds for an account never counted.

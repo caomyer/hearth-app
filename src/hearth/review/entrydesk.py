@@ -51,9 +51,11 @@ from hearth.review.entries import (
     Opens,
     booked_as,
     fits,
+    held_amount,
     laid,
     posted,
     resolve,
+    timeline,
     touched,
     with_facts,
 )
@@ -209,9 +211,17 @@ class EntryDesk:
         )
 
     def _moved(self, found: Editable, now: Amended) -> MovedAway | None:
-        covered = now.facts
-        if covered is None:
+        # The ruling that took it off the member's accounts, last time it left them: what is
+        # done to it since, on an account that is not theirs, never moves when it left.
+        steps = timeline(found, self._covering(found), self._owners, self._may_amend)
+        left = [
+            s.covered
+            for s in steps
+            if self._owned(found, s.before) and not self._owned(found, s.after)
+        ]
+        if not left or now.facts is None:
             return None
+        covered = left[-1]
         mine = [
             p
             for p in found.entry.postings
@@ -263,17 +273,26 @@ class EntryDesk:
         found = self._found(entry_id)
         covering = list(self._covering(found))
         withdrawn = {c.ruling.withdraws for c in covering if c.ruling.withdraws is not None}
+        # Only what was done while the member owned the entry is theirs to be told, and the
+        # moves that took it off their accounts and back: never what was changed while it was
+        # on another member's own account.
         return [
             Change(
-                c.ruling.id,
-                self._names.get(c.ruling.member_id, ""),
-                c.ruling.member_id == self._member,
-                c.ruling.at,
-                _sets(c),
-                c.ruling.withdraws is None and c.ruling.id not in withdrawn,
+                step.covered.ruling.id,
+                self._names.get(step.covered.ruling.member_id, ""),
+                step.covered.ruling.member_id == self._member,
+                step.covered.ruling.at,
+                _sets(step.covered),
+                step.covered.ruling.withdraws is None and step.covered.ruling.id not in withdrawn,
             )
-            for c in covering
+            for step in timeline(found, covering, self._owners, self._may_amend)
+            if self._owned(found, step.before) or self._owned(found, step.after)
         ]
+
+    def _owned(self, found: Editable, layered: Amended) -> bool:
+        """Whether the member owns `found` as `layered` make it: every account it posts to as
+        the ledger has it, and every one its facts move it onto."""
+        return self._may_amend(self._member, touched(found, self._owners, posted(layered)))
 
     def amend(
         self,
@@ -410,10 +429,14 @@ class EntryDesk:
             if facts.account in self._fixed:
                 raise Kept
         facts = replace(facts, number=bounded(facts.number))
-        if facts.number is not None and (facts.number == 0 or _finer(facts.number, CENT)):
-            raise ValueError("an entry's amount is an amount other than zero, to the cent")
         if (facts.account is not None or facts.number is not None) and not found.shaped:
             raise ValueError("only an entry of one amount on one account changes either")
+        # Written as finely as a share of the entry's own amount may be: to the cent, or as
+        # finely as its currency is written in the books, never finer (``decision.finest``).
+        if facts.number is not None and (
+            facts.number == 0 or _finer(facts.number, held_amount(found))
+        ):
+            raise ValueError("an entry's amount is other than zero, written as its currency is")
         recorded = replace(facts, touches=found.held)
         why = fits(found, recorded, self._fixed, self._opens)
         if why == NOT_OPEN:

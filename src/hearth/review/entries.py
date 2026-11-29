@@ -39,10 +39,11 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction, entry_sortkey
 
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, split
+from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, finest, split
 from hearth.review.ids import ID_LENGTH
 from hearth.review.overlay import AMENDED, REVIEWED_FLAG, lay_words
 from hearth.review.proof import Checks
+from hearth.review.proof import standing as proved_standing
 from hearth.review.rulings import Action, Covered, Facts, Ruling, RulingStore, Words
 
 ENTRY_ID = "entry-id"
@@ -309,22 +310,45 @@ def resolve(
         covering[covered.review_id].append(covered)
     decided: dict[str, Amended] = {}
     for entry_id, rows in covering.items():
-        entry = found[entry_id]
-        applicable: list[Covered] = []
-        aside = False
-        for covered in rows:
-            if covered.ruling.withdraws is None:
-                now = layers(entry, applicable)
-                accounts = [*_targets(covered), *posted(now)]
-                if not may_amend(covered.ruling.member_id, touched(entry, owners, accounts)):
-                    aside = True
-                    continue
-            applicable.append(covered)
-        amended = layers(entry, applicable)
-        if aside:
+        steps = timeline(found[entry_id], rows, owners, may_amend)
+        amended = steps[-1].after if steps else Amended()
+        if any(not step.counts for step in steps):
             amended = replace(amended, reasons=(*amended.reasons, SET_ASIDE_CHANGE))
         decided[entry_id] = amended
     return decided
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """One ruling on an entry, in the order they were made, with the entry's layers before
+    and after it, and whether it counted: what the entry's history is told from."""
+
+    covered: Covered
+    before: Amended
+    after: Amended
+    counts: bool
+
+
+def timeline(
+    found: Editable, rows: Sequence[Covered], owners: OwnersOf, may_amend: MayAmend
+) -> list[Step]:
+    """The rulings on `found`, oldest first, each with what the entry's layers were before
+    it and after it, read as `resolve` reads them: a ruling counts only while its author may
+    make it, an undo always."""
+    applicable: list[Covered] = []
+    steps: list[Step] = []
+    before = layers(found, applicable)
+    for covered in rows:
+        counts = True
+        if covered.ruling.withdraws is None:
+            accounts = [*_targets(covered), *posted(before)]
+            counts = may_amend(covered.ruling.member_id, touched(found, owners, accounts))
+        if counts:
+            applicable.append(covered)
+        after = layers(found, applicable)
+        steps.append(Step(covered, before, after, counts))
+        before = after
+    return steps
 
 
 type Amend = Callable[[Mapping[str, Editable]], Mapping[str, Amended]]
@@ -385,6 +409,15 @@ def with_facts(found: Editable, facts: Facts) -> Transaction | None:
     return entry._replace(meta=meta, date=day, postings=postings)
 
 
+def held_amount(found: Editable) -> Decimal:
+    """The amount of an entry's one balance-sheet posting as the ledger writes it, which a new
+    amount for it is written no more finely than; a cent for an entry without one."""
+    for posting in found.entry.postings:
+        if _root(posting.account) in HELD and _plain(posting):
+            return _number(posting)
+    return Decimal("0.01")
+
+
 def fits(found: Editable, facts: Facts, fixed: Collection[str], opens: Opens) -> str | None:
     """Why `facts` cannot be laid on `found`, or None when they can: a base entry no bank
     reports any account of, the new account no bank's either, an amount or account only on an
@@ -396,6 +429,10 @@ def fits(found: Editable, facts: Facts, fixed: Collection[str], opens: Opens) ->
         return KEPT
     if (facts.account is not None or facts.number is not None) and not found.shaped:
         return UNSHAPED
+    if facts.number is not None:
+        exponent = facts.number.as_tuple().exponent
+        if not isinstance(exponent, int) or exponent < finest(held_amount(found)):
+            return UNREADABLE
     if facts.removed:
         return None
     day = facts.day or found.entry.date
@@ -438,13 +475,14 @@ def lay(
     made it, so a split whose entry's amount has changed since decides nothing, then its
     words. The whole change is proved against the books' balance checks on every account it
     touches and every account above them, a category's as much as a bank account's
-    (``review.proof``): changes to different entries add up, so each is proved on its own,
-    in time in proportion to the checks it meets. A change that no longer keeps them, as one
+    (``review.proof``), in time in proportion to the checks it meets: every change stands
+    when together they keep every check, and otherwise each in the order it was made while
+    the checks hold with it and those kept before it. A change that does not stand, as one
     written round the desk or one an undo left standing on nothing, gives up its booking
     first, then its facts, until what is left keeps them, saying why; the recompute goes on."""
     checks = Checks(entries)
     amended = dict(decided)
-    changed: dict[str, Transaction | None] = {}
+    made: dict[str, Transaction | None] = {}
     for entry_id, layered in decided.items():
         editable_entry = found[entry_id]
         covered = layered.facts
@@ -454,20 +492,38 @@ def lay(
                 why = fits(editable_entry, covered.facts, fixed, opens)
             if why is not None:
                 layered = layered.without("facts", why)
-        entry, layered = laid(editable_entry, layered, opens)
-        if not checks.keeps(editable_entry.entry, entry):
-            if layered.booking is not None:
-                layered = layered.without("booking", CHECKED)
-                entry, layered = laid(editable_entry, layered, opens)
-            if not checks.keeps(editable_entry.entry, entry) and layered.facts is not None:
-                layered = layered.without("facts", CHECKED)
-                entry, layered = laid(editable_entry, layered, opens)
-        amended[entry_id] = layered
+        made[entry_id], amended[entry_id] = laid(editable_entry, layered, opens)
+    # Every change stands when together they keep every check; otherwise each in the order
+    # its latest ruling was made, while every check holds with it and those before it.
+    order = sorted(made, key=lambda i: (_latest(amended[i]), i))
+    kept = proved_standing(checks, [(i, found[i].entry, made[i]) for i in order])
+    for entry_id in order:
+        if entry_id in kept:
+            continue
+        # One that does not stand gives up its booking first, then its facts, until what is
+        # left keeps every check on its own, which then stands with those kept, as changes
+        # to different entries add up.
+        editable_entry, layered = found[entry_id], amended[entry_id]
+        entry = made[entry_id]
+        if layered.booking is not None:
+            layered = layered.without("booking", CHECKED)
+            entry, layered = laid(editable_entry, layered, opens)
+        if not checks.keeps(editable_entry.entry, entry) and layered.facts is not None:
+            layered = layered.without("facts", CHECKED)
+            entry, layered = laid(editable_entry, layered, opens)
+        made[entry_id], amended[entry_id] = entry, layered
+    changed: dict[str, Transaction | None] = {}
+    for entry_id, entry in made.items():
         if entry is None:
             changed[entry_id] = None
-        elif entry is not editable_entry.entry:
-            changed[entry_id] = _marked(entry, layered)
+        elif entry is not found[entry_id].entry:
+            changed[entry_id] = _marked(entry, amended[entry_id])
     return Laid(_with(entries, changed), amended)
+
+
+def _latest(amended: Amended) -> int:
+    """The newest ruling that sets any layer of an entry, 0 for none."""
+    return max((r.id for r in amended.rulings), default=0)
 
 
 def laid(found: Editable, layered: Amended, opens: Opens) -> tuple[Transaction | None, Amended]:

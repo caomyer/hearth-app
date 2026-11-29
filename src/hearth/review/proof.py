@@ -16,7 +16,7 @@ for each.
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import date
 from decimal import Decimal
 
@@ -46,6 +46,12 @@ class Checks:
         """Whether the books keep every check with `after` in place of `before`, either of
         them None for an entry added or left out: exactly when the change adds up to nothing
         before each check on every account it touches, and the accounts above them."""
+        found = self.moves(before, after)
+        return found is not None and not found
+
+    def moves(self, before: Transaction | None, after: Transaction | None) -> Moves | None:
+        """What a change moves each check it meets by, those it moves by nothing left out;
+        None for a change with a posting that is no amount."""
         moved: defaultdict[tuple[str, str], list[tuple[date, Decimal]]] = defaultdict(list)
         for entry, sign in ((before, -1), (after, 1)):
             if entry is None:
@@ -53,7 +59,7 @@ class Checks:
             for posting in entry.postings:
                 units = posting.units
                 if not isinstance(units, Amount) or not isinstance(units.number, Decimal):
-                    return False
+                    return None
                 moved[posting.account, str(units.currency)].append(
                     (entry.date, sign * units.number)
                 )
@@ -67,4 +73,42 @@ class Checks:
                     # Every check dated after the posting sees it; one on its own day does not.
                     for checked in days[bisect_right(days, day) :]:
                         totals[parent, currency, checked] += number
-        return all(total == 0 for total in totals.values())
+        return {key: total for key, total in totals.items() if total != 0}
+
+
+type Moves = dict[tuple[str, str, date], Decimal]
+"""What a change moves each check by, by account, currency and day, the checks it moves by
+nothing left out."""
+
+
+def standing[K](
+    checks: Checks, changes: Sequence[tuple[K, Transaction | None, Transaction | None]]
+) -> set[K]:
+    """Which of `changes` stand, in the order given, the order they were made: all of them
+    when together they keep every check, as the books held them before any was proved, so
+    nothing decided before can come back for being proved; otherwise each in turn, kept
+    while every check still holds with it and those kept before it."""
+    found: dict[K, Moves] = {}
+    for key, before, after in changes:
+        moves = checks.moves(before, after)
+        if moves is not None:
+            found[key] = moves
+    together: defaultdict[tuple[str, str, date], Decimal] = defaultdict(Decimal)
+    for moves in found.values():
+        for check, number in moves.items():
+            together[check] += number
+    if len(found) == len(changes) and not any(together.values()):
+        return {key for key, _, _ in changes}
+    kept: set[K] = set()
+    running: defaultdict[tuple[str, str, date], Decimal] = defaultdict(Decimal)
+    for key, _, _ in changes:
+        moves = found.get(key)
+        if moves is None:
+            continue
+        trial = dict(running)
+        for check, number in moves.items():
+            trial[check] = trial.get(check, Decimal(0)) + number
+        if not any(trial.values()):
+            running = defaultdict(Decimal, trial)
+            kept.add(key)
+    return kept

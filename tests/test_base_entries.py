@@ -16,7 +16,7 @@ from hearth.ledger_import import ImportRefused, import_ledger
 from hearth.members import MemberId, find
 from hearth.review import entries as editing
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT
-from hearth.review.desk import Changed, Checked, NotOpen, NotTheirs, TooMuch
+from hearth.review.desk import Changed, Checked, NotOpen, NotTheirs, ReviewDesk, TooMuch
 from hearth.review.entrydesk import EntryDesk, Kept, Unbookable
 from hearth.review.overlay import AMENDED, NOTE, WAS_PAYEE
 from hearth.review.rulings import Action, Facts, Part, RulingStore, Scope
@@ -1000,7 +1000,6 @@ def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
     """A row the ledger set aside, booked in Review to the category the ledger checks before
     the check: the recompute passes, the row waits as imported, and the books say why."""
     from hearth.books import CHECKED_ROW
-    from hearth.review.desk import ReviewDesk
 
     fresh = first_day(tmp_path, clock)
     import_base(fresh, tmp_path / "kept", ASIDE)
@@ -1577,3 +1576,332 @@ def test_a_group_decision_leaves_a_row_it_would_break_a_check_with_waiting(
         conn.close()
     assert (moved.ruling, moved.accepted, moved.changed) == (None, 0, 1)
     assert newest(fresh) == 0
+
+
+CANCELLING = """option "operating_currency" "USD"
+
+2025-01-01 open Assets:Zq:Wallet USD
+2025-01-01 open Liabilities:Zq:OldLoan USD
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Expenses:Zq:Books
+2025-01-01 open Equity:Opening
+2025-01-01 open Equity:Review:Unresolved
+
+2025-01-02 * "Opening"
+  Assets:Zq:Wallet  100.00 USD
+  Liabilities:Zq:OldLoan  -1000.00 USD
+  Equity:Opening
+
+2025-03-01 ! "Mystery in Zq"
+  review-id: "zq-in-1"
+  review-group: "Unsure"
+  Liabilities:Zq:OldLoan  -10.00 USD
+  Equity:Review:Unresolved
+
+2025-03-02 ! "Mystery out Zq"
+  review-id: "zq-out-1"
+  review-group: "Unsure"
+  Liabilities:Zq:OldLoan  10.00 USD
+  Equity:Review:Unresolved
+
+2025-04-01 balance Assets:Zq:Wallet  100.00 USD
+"""
+"""A ledger with two rows set aside on Avery's loan, ten in and ten out, before a check on
+Avery's wallet: either moved onto the wallet alone breaks the check, both together keep it."""
+
+
+def review_desk_of(fresh: FirstDay, username: str) -> tuple[ReviewDesk, sqlite3.Connection]:
+    conn = fresh.connect()
+    viewer = find(conn, username)
+    assert viewer is not None
+    desk = Disclosure.load(conn, viewer, fresh.bookkeeper.status).review_desk(
+        RulingStore(conn), fresh.clock
+    )
+    return desk, conn
+
+
+@pytest.fixture
+def cancelling(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", CANCELLING)
+    claim_all(fresh, {WALLET: ("avery",), LOAN: ("avery",)})
+    recompute(fresh)
+    return fresh
+
+
+def flags(found: books.Books) -> dict[str, str]:
+    return {
+        str(e.meta["review-id"]): str(e.flag)
+        for e in found.entries
+        if isinstance(e, Transaction) and str(e.meta.get("review-id", "")).startswith("zq-")
+    }
+
+
+def test_decisions_that_keep_a_check_only_together_all_stand_at_the_recompute(
+    cancelling: FirstDay,
+) -> None:
+    """Recorded one by one before decisions were proved, as on main, the two moves keep the
+    check together, so both stand: nothing decided then comes back to Review."""
+    fresh = cancelling
+    conn = fresh.connect()
+    try:
+        for review_id in ("zq-in-1", "zq-out-1"):
+            (item,) = [i for i in fresh.books().pile if i.review_id == review_id]
+            RulingStore(conn).record(
+                member_id=fresh.member_ids["avery"],
+                scope=Scope.ROW,
+                group=None,
+                action=Action.ACCOUNT,
+                account=WALLET,
+                note=None,
+                rows={review_id: None},
+                says={review_id: item.says},
+                at=fresh.clock(),
+            )
+    finally:
+        conn.close()
+    assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*"}
+
+
+def test_at_the_desk_rows_that_keep_a_check_only_together_are_decided_together(
+    cancelling: FirstDay,
+) -> None:
+    """Each alone is refused, as the books as they stand would break with it; decided as one,
+    on the page that shows them together, both are saved. A known limit, said in
+    docs/review.md."""
+    fresh = cancelling
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        with pytest.raises(Checked):
+            desk.set_account("zq-in-1", WALLET)
+        says = {i.review_id: i.says for i in fresh.books().pile}
+        moved = desk.move_group("Unsure", WALLET, says)
+    finally:
+        conn.close()
+    assert (moved.accepted, moved.checked) == (2, 0)
+    assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*"}
+
+
+def test_a_group_decision_says_how_many_rows_a_check_left_waiting(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        ASIDE
+        + """
+2025-08-21 ! "Set aside too Zq"
+  review-id: "zq-aside-2"
+  review-group: "Unsure"
+  Assets:Zq:Wallet  -1.00 USD
+  Equity:Review:Unresolved
+""",
+    )
+    claim_all(fresh)
+    recompute(fresh)
+    # The books category is checked; booking both there breaks the check, and so does either.
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        says = {i.review_id: i.says for i in fresh.books().pile}
+        moved = desk.move_group("Unsure", "Expenses:Zq:Books", says)
+    finally:
+        conn.close()
+    assert (moved.ruling, moved.accepted, moved.checked) == (None, 0, 2)
+
+
+def test_a_row_booked_otherwise_on_record_is_proved_as_it_stands_now(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A row split across three postings on record, then booked to one category: the desk
+    proves the change against the row as the books hold it, split, never refusing it for the
+    split being rebuilt as the import wrote it."""
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", ASIDE)
+    claim_all(fresh)
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        desk.amend(
+            "zq-aside-1",
+            version=desk.version("zq-aside-1"),
+            says=desk.item("zq-aside-1").item.says,
+            parts=[
+                Part("Expenses:Zq:Groceries", Decimal("-1.50"), "USD"),
+                Part("Expenses:Zq:Garden", None, "USD"),
+            ],
+        )
+    finally:
+        conn.close()
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        desk.set_account("zq-aside-1", "Expenses:Zq:Garden")
+    finally:
+        conn.close()
+    (row,) = [
+        e
+        for e in recompute(fresh).entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == "zq-aside-1"
+    ]
+    assert postings(row) == [(WALLET, Decimal("-2.00")), ("Expenses:Zq:Garden", Decimal("2.00"))]
+
+
+def test_a_refusal_for_a_check_tells_only_that_the_ledger_checks_an_account(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Blake booking his own row to a category the ledger checks is told only that the
+    ledger checks the balance of an account the booking would change: never which, what it
+    holds, or when, a deliberate disclosure of the ledger's own check (docs/privacy-
+    boundary.md)."""
+    from hearth.review import desk as review_desk
+
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+
+2025-01-01 open Assets:Zq:BlakeCash USD
+2025-01-01 open Expenses:Zq:Books
+2025-01-01 open Equity:Opening
+2025-01-01 open Equity:Review:Unresolved
+
+2025-01-02 * "Opening"
+  Assets:Zq:BlakeCash  100.00 USD
+  Equity:Opening
+
+2025-03-01 ! "Blake's unsure shop Zq"
+  review-id: "zq-blake-1"
+  review-group: "Unsure"
+  Assets:Zq:BlakeCash  -5.00 USD
+  Equity:Review:Unresolved
+
+2025-06-01 balance Expenses:Zq:Books  0 USD
+""",
+    )
+    claim_all(fresh, {BLAKES: ("blake",)})
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "blake")
+    try:
+        with pytest.raises(Checked) as refused:
+            desk.set_account("zq-blake-1", "Expenses:Zq:Books")
+    finally:
+        conn.close()
+    assert refused.value.args == review_desk.Checked().args
+    told = str(refused.value)
+    assert "Books" not in told
+    assert not any(ch.isdigit() for ch in told)
+
+
+def test_a_move_onto_its_checks_own_day_is_a_move_past_it(based: FirstDay) -> None:
+    """A check counts what is dated before its day, as beancount does: an entry moved onto
+    the day of the check after it is no longer counted by it, so it is refused."""
+    with pytest.raises(Checked):
+        amend(based, "avery", "Bookseller Zq", facts=Facts(day=date(2025, 3, 1)))
+    amend(based, "avery", "Bookseller Zq", facts=Facts(day=date(2025, 2, 28)))
+    recompute(based)
+
+
+def test_a_check_counts_its_own_currency_and_every_cent(tmp_path: Path, clock: FakeClock) -> None:
+    """The wallet holds euros beside dollars and is checked in dollars: moving the euros past
+    the check keeps it; changing the dollars by a cent does not."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2025-01-01 open Assets:Zq:Wallet
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Equity:Opening
+
+2025-01-02 * "Opening"
+  Assets:Zq:Wallet  100.00 USD
+  Assets:Zq:Wallet  50.00 EUR
+  Equity:Opening  -100.00 USD
+  Equity:Opening  -50.00 EUR
+
+2025-02-03 * "Euro shop Zq"
+  Assets:Zq:Wallet  -5.00 EUR
+  Expenses:Zq:Groceries
+
+2025-02-04 * "Dollar shop Zq"
+  Assets:Zq:Wallet  -5.00 USD
+  Expenses:Zq:Groceries
+
+2025-03-01 balance Assets:Zq:Wallet  95.00 USD
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    amend(fresh, "avery", "Euro shop Zq", facts=Facts(day=date(2025, 3, 10)))
+    with pytest.raises(Checked):
+        amend(fresh, "avery", "Dollar shop Zq", facts=Facts(number=Decimal("-5.01")))
+    recompute(fresh)
+
+
+def test_an_amount_is_written_as_finely_as_its_currency_is(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A currency written to three places takes an amount written so; one finer still is
+    refused."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2025-01-01 commodity ZQD
+2025-01-01 open Assets:Zq:Wallet
+2025-01-01 open Expenses:Zq:Groceries
+
+2025-02-03 * "Dinar shop Zq"
+  Assets:Zq:Wallet  -1.250 ZQD
+  Expenses:Zq:Groceries
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.375")))
+    recompute(fresh)
+    entry = in_books(fresh, id_of(fresh, "Dinar shop Zq"))
+    assert postings(entry)[0] == (WALLET, Decimal("-1.375"))
+    with pytest.raises(ValueError, match="written as its currency is"):
+        amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.3755")))
+
+
+def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owned_it(
+    based: FirstDay,
+) -> None:
+    """Avery moves the joint lunch onto her loan, changes it there and gives it a note, a week
+    later, and moves it back: Blake owns it again and sees it whole as it stands, note
+    included, but its history tells Blake only the move away and the move back, by whom and
+    when, never what Avery did to it while it was hers alone."""
+    entry_id = id_of(based, "Joint lunch Zq")
+    with Desk(based, "blake") as desk:
+        before = desk.version(entry_id)
+    amend(based, "avery", "Joint lunch Zq", facts=Facts(account=LOAN))
+    recompute(based)
+    with Desk(based, "blake") as desk:
+        (away,) = desk.moved_away()
+    based.clock.advance(timedelta(days=7))
+    amend(
+        based,
+        "avery",
+        "Joint lunch Zq",
+        facts=Facts(account=LOAN, number=Decimal("-31.00")),
+        words={"note": "Note Private While Away Zq"},
+    )
+    recompute(based)
+    with Desk(based, "blake") as desk:
+        (later,) = desk.moved_away()
+    assert later == away
+    amend(based, "avery", "Joint lunch Zq", facts=Facts(number=Decimal("-30.00")))
+    recompute(based)
+    with Desk(based, "blake") as desk:
+        view = desk.entry(entry_id)
+        told = desk.history(entry_id)
+    assert before == 0
+    assert view.entry is not None
+    assert view.entry.meta["note"] == "Note Private While Away Zq"
+    assert [(c.by, c.sets) for c in told] == [("Avery", ("account",)), ("Avery", ("amount",))]
+    assert told[0].at == away.at

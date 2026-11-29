@@ -65,6 +65,7 @@ from hearth.reports.common import is_balance_sheet, root
 from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
+from hearth.review import proof
 from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
@@ -549,10 +550,14 @@ category the ledger checks the total of (`_proved`)."""
 
 def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dict[str, Decision]:
     """`decided`, each decision that would break a balance check of the ledger's set aside,
-    its row waiting at its proposal and saying why: every check passes as imported, and each
-    decision is proved on its own, as changes to different rows add up (``review.proof``)."""
-    checks = Checks(ledger)
-    proved = dict(decided)
+    its row waiting at its proposal and saying why: every check passes as imported. All of
+    them stand when together they keep every check, as they did before decisions were proved,
+    so nothing decided then comes back to Review; otherwise each in turn, in the order the
+    rulings were made, while every check holds with it and those kept before it
+    (``review.proof.standing``)."""
+    changes: list[tuple[str, Transaction | None, Transaction | None]] = []
+    order: list[tuple[int, str]] = []
+    rows: dict[str, Transaction] = {}
     for entry in ledger:
         if not isinstance(entry, Transaction) or entry.flag != "!":
             continue
@@ -562,10 +567,18 @@ def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dic
         decision = decided.get(review_id)
         if decision is None or decision.state is State.UNREVIEWED:
             continue
-        laid = list(reviewed([entry], {review_id: decision}))
+        rows[review_id] = entry
+        order.append((decision.ruling.id if decision.ruling is not None else 0, review_id))
+    for _, review_id in sorted(order):
+        entry = rows[review_id]
+        laid = list(reviewed([entry], {review_id: decided[review_id]}))
         after = laid[0] if laid and isinstance(laid[0], Transaction) else None
-        if not checks.keeps(entry, after):
-            proved[review_id] = decision.set_aside(CHECKED_ROW)
+        changes.append((review_id, entry, after))
+    kept = proof.standing(Checks(ledger), changes)
+    proved = dict(decided)
+    for review_id, _, _ in changes:
+        if review_id not in kept:
+            proved[review_id] = decided[review_id].set_aside(CHECKED_ROW)
     return proved
 
 

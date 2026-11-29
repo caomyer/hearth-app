@@ -346,7 +346,11 @@ class Acceptance:
     ruling: Ruling | None
     accepted: int
     changed: int
-    """Rows shown with a proposal they no longer have, or no longer waiting for this member."""
+    """Rows shown with a proposal they no longer have, or no longer waiting for this member,
+    and those left waiting because of a check (`checked`)."""
+    checked: int = 0
+    """Of those, the rows left waiting because the decision would break a balance check the
+    household's ledger holds, with the others or alone (``desk.Checked``)."""
 
 
 type Likeness = Callable[[PileItem], str]
@@ -749,18 +753,18 @@ class ReviewDesk:
             raise Concealed
         self._check_target(account, rows)
         waiting = {v.item.review_id for v in self._views(rows) if v.unreviewed}
-        bound = {
+        found: dict[str, str | None] = {
             item.review_id: None
             for item in rows
-            if item.review_id in waiting
-            and shown[item.review_id] == item.says
-            and not self._breaks(Action.ACCOUNT, account, (), item.review_id, None)
+            if item.review_id in waiting and shown[item.review_id] == item.says
         }
+        bound = self._holding(Action.ACCOUNT, account, found)
         changed = len(rows) - len(bound)
+        checked = len(found) - len(bound)
         if not bound:
-            return Acceptance(None, 0, changed)
+            return Acceptance(None, 0, changed, checked)
         ruling = self._record(Scope.GROUP, group, Action.ACCOUNT, account, note, bound)
-        return Acceptance(ruling, len(bound), changed)
+        return Acceptance(ruling, len(bound), changed, checked)
 
     def book_shown(self, review_id: str, says: str, account: str) -> Ruling | None:
         """`set_account`, bound to what the row said when it was shown (``PileItem.says``):
@@ -995,17 +999,14 @@ class ReviewDesk:
             for view in self._views(rows)
             if view.unreviewed and view.item.proposed is not None
         }
-        bound = {
-            rid: account
-            for rid, account in shown.items()
-            if waiting.get(rid) == account
-            and not self._breaks(Action.ACCEPT, None, (), rid, account)
-        }
+        found = {rid: account for rid, account in shown.items() if waiting.get(rid) == account}
+        bound = self._holding(Action.ACCEPT, None, found)
         changed = len(set(shown) - set(bound))
+        checked = len(found) - len(bound)
         if not bound:
-            return Acceptance(None, 0, changed)
+            return Acceptance(None, 0, changed, checked)
         ruling = self._record(scope, group, Action.ACCEPT, None, note, dict(bound))
-        return Acceptance(ruling, len(bound), changed)
+        return Acceptance(ruling, len(bound), changed, checked)
 
     def _row(self, review_id: str) -> PileItem:
         item = self._mine.get(review_id)
@@ -1030,10 +1031,7 @@ class ReviewDesk:
         bound = None
         if shown is not None:
             bound = (shown, [i for r in rows for i in (r, *self._mine[r].formerly)])
-        if withdraws is None and any(
-            self._breaks(action, account, parts, review_id, accepted)
-            for review_id, accepted in rows.items()
-        ):
+        if withdraws is None and not self._keeps(action, account, parts, rows):
             raise Checked
         try:
             return self._store(
@@ -1044,19 +1042,17 @@ class ReviewDesk:
             # between asking and recording: as any save of a row changed since.
             raise Changed from None
 
-    def _breaks(
+    def _change(
         self,
         action: Action,
         account: str | None,
         parts: Sequence[Part],
         review_id: str,
         accepted: str | None,
-    ) -> bool:
-        """Whether a ruling would break a balance check the books hold on one of its rows, as
-        the recompute would then set it aside (``books.CHECKED_ROW``): the row as the ruling
-        books it, in place of how the books hold it now, proved as the recompute proves it
-        (``review.proof``). Taking a decision back, or putting a row back, leaves it as
-        imported, which every check passes with."""
+    ) -> tuple[Transaction, Transaction | None] | None:
+        """One row as the books hold it now and as a ruling would book it, or None for a
+        ruling that books nothing anew: taking a decision back, or putting a row back, leaves
+        it as imported, which every check passes with."""
         item = self._mine[review_id]
         if action is Action.ACCEPT:
             decision = Decision(State.REVIEWED, accepted, None, None)
@@ -1065,17 +1061,55 @@ class ReviewDesk:
         elif action is Action.SPLIT:
             shares = split(item.amount, parts, item.currency)
             if shares is None:
-                return False
+                return None
             decision = Decision(State.REVIEWED, None, None, None, parts=shares)
         elif action is Action.REJECT:
             decision = Decision(State.REJECTED, None, None, None)
         else:
-            return False
+            return None
         booked = self._booked.get(review_id)
         if booked is None:
-            return False
+            return None
+        # As the import wrote it: the ruling replaces whatever books its proposal now, a split
+        # on record or another decision, and leaves its bank's posting as it is.
         after = next(iter(reviewed([_imported(item)], {review_id: decision})), None)
-        return not self._checks.keeps(booked, after if isinstance(after, Transaction) else None)
+        return booked, after if isinstance(after, Transaction) else None
+
+    def _keeps(
+        self,
+        action: Action,
+        account: str | None,
+        parts: Sequence[Part],
+        rows: Mapping[str, str | None],
+    ) -> bool:
+        """Whether every balance check the books hold still passes with every one of `rows`
+        booked as the ruling books them, proved together as one change (``review.proof``), as
+        the recompute proves what was decided: so rows that keep a check only together may be
+        decided together."""
+        changes = [
+            (review_id, *change)
+            for review_id, accepted in rows.items()
+            if (change := self._change(action, account, parts, review_id, accepted)) is not None
+        ]
+        together: dict[object, Decimal] = {}
+        for _, before, after in changes:
+            moves = self._checks.moves(before, after)
+            if moves is None:
+                return False
+            for check, number in moves.items():
+                together[check] = together.get(check, Decimal(0)) + number
+        return not any(together.values())
+
+    def _holding(
+        self, action: Action, account: str | None, rows: Mapping[str, str | None]
+    ) -> dict[str, str | None]:
+        """The rows of a decision on several that may be recorded: all of them when together
+        they keep every check; otherwise those that keep every check on their own, when
+        together they do too; none when not even those do."""
+        if self._keeps(action, account, (), rows):
+            return dict(rows)
+        alone = {r: a for r, a in rows.items() if self._keeps(action, account, (), {r: a})}
+        return alone if self._keeps(action, account, (), alone) else {}
 
     def _store(
         self,

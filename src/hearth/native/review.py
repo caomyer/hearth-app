@@ -334,7 +334,13 @@ def _accept_group(desk: ReviewDesk, asked: object) -> Decided:
 
 def _accepted(acceptance: Acceptance) -> Decided:
     ruling = acceptance.ruling.id if acceptance.ruling is not None else None
-    outcome = Acted.CHANGED if acceptance.changed else Acted.ACCEPTED
+    outcome = (
+        Acted.CHECKED
+        if acceptance.checked
+        else Acted.CHANGED
+        if acceptance.changed
+        else Acted.ACCEPTED
+    )
     return Decided(outcome, ruling, acceptance.accepted, acceptance.changed)
 
 
@@ -487,6 +493,8 @@ def _move_group(desk: ReviewDesk, asked: object) -> Decided:
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     ruling = moved.ruling.id if moved.ruling is not None else None
+    if moved.checked:
+        return Decided(Acted.CHECKED, ruling, moved.accepted, moved.changed)
     if moved.changed:
         return Decided(Acted.CHANGED, ruling, moved.accepted, moved.changed)
     booked = target.split(":")[0] in FREE

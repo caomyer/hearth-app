@@ -206,6 +206,9 @@ LARGEST = Decimal(10) ** DIGITS
 trillion, far beyond any household's, and well within what every sum hearth makes can carry."""
 
 CENT = Decimal("0.01")
+FINEST = -8
+"""The finest an amount a member gives is ever written: a hundred-millionth, as finely as any
+currency hearth meets is written."""
 
 
 def amount_of(number: Decimal) -> Decimal | None:
@@ -247,7 +250,10 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
             read = amount_of(Decimal(number))
         except InvalidOperation:
             return None
-        if read is None or read == 0 or read.as_tuple().exponent != -2:
+        # As finely as any currency is written, and no finer: whether it is as fine as its
+        # entry's own is read where it is laid (``entries.fits``).
+        exponent = read.as_tuple().exponent if read is not None else None
+        if read is None or read == 0 or not isinstance(exponent, int) or exponent < FINEST:
             return None
         found_number = read
     if removed not in (0, 1):
