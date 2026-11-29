@@ -200,6 +200,7 @@ private struct EntryList: View {
     @State private var width: CGFloat = 0
     /// The chosen entry, closed again with Space or Return: chosen, an entry opens.
     @State private var closed: Int?
+    @FocusState private var focused: Bool
 
     /// Whether the journal tells a running balance: an account's own, to whoever may see it.
     private var runs: Bool { model.entries.contains { $0.balance != nil } }
@@ -242,18 +243,35 @@ private struct EntryList: View {
         .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
-        // Space or Return shows the chosen entry's sides, or hides them again.
-        .onKeyPress(keys: [.space, .return]) { _ in
-            guard let selected else { return .ignored }
-            closed = closed == selected ? nil : selected
+        // Space (View > Show Sides) or Return shows the chosen entry's sides, or hides them.
+        .focused($focused)
+        .focusedSceneValue(\.journalCommands, commands)
+        .onKeyPress(.return) {
+            guard selected != nil else { return .ignored }
+            toggle()
             return .handled
         }
-        .onChange(of: selected) { _, _ in closed = nil }
+        .onChange(of: selected) { _, chosen in
+            closed = nil
+            // An entry chosen, by a click or from elsewhere, gives the list the keyboard.
+            if chosen != nil { focused = true }
+        }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
         // The width the window gives the list, never what the list would like to be.
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// The journal's command while its list has the keyboard and an entry is chosen.
+    private var commands: JournalCommands? {
+        guard focused, let selected else { return nil }
+        return JournalCommands(open: closed != selected, toggle: toggle)
+    }
+
+    private func toggle() {
+        guard let selected else { return }
+        closed = closed == selected ? nil : selected
     }
 
     private func row(_ entry: Entry, dated: Bool) -> some View {
@@ -322,6 +340,17 @@ enum JournalFit {
 
     var accountsColumn: Bool { self == .wide }
     var categoryColumn: Bool { self != .narrow }
+}
+
+/// View > Show Sides, offered while the journal's list has the keyboard.
+struct JournalCommands {
+    /// Whether the chosen entry's sides are shown.
+    let open: Bool
+    let toggle: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var journalCommands: JournalCommands?
 }
 
 extension EnvironmentValues {

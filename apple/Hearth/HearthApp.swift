@@ -32,6 +32,7 @@ struct HearthApp: App {
             }
             GoMenu()
             ReviewMenu()
+            JournalMenu()
             CommandGroup(after: .help) {
                 KeysCommand()
             }
@@ -99,6 +100,25 @@ private struct ReviewMenu: Commands {
                 Button("Change Category…") {}.disabled(true)
                 Button("Exclude") {}.disabled(true)
                 Button("Skip") {}.disabled(true)
+            }
+        }
+    }
+}
+
+/// The journal's key, as a command in View: Space shows or hides the chosen entry's sides
+/// while the journal's list has the keyboard. Elsewhere it is shown without its key, so a space
+/// typed in a field is only ever a space. A menu's key reaches the app before any list, which
+/// would otherwise take Space as its own.
+private struct JournalMenu: Commands {
+    @FocusedValue(\.journalCommands) private var journal
+
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            if let journal {
+                Button(journal.open ? "Hide Sides" : "Show Sides") { journal.toggle() }
+                    .keyboardShortcut(.space, modifiers: [])
+            } else {
+                Button("Show Sides") {}.disabled(true)
             }
         }
     }
