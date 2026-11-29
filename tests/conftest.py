@@ -206,6 +206,15 @@ def link(world: World, username: str, institution: str) -> str:
 
 
 @pytest.fixture
+def unproved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review rulings laid as they were before each was proved against the balance checks
+    (``books._proved``), so a ruling on record can still make a recompute fail: for a test of
+    what a failed recompute says and keeps, whatever made it fail. Nothing hearth allows, and
+    nothing in the app database, fails one now."""
+    monkeypatch.setattr(books, "_proved", lambda ledger, decided: dict(decided))
+
+
+@pytest.fixture
 def world(tmp_path: Path, clock: FakeClock) -> World:
     return build_world(tmp_path, clock)
 

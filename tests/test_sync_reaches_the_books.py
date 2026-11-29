@@ -262,7 +262,7 @@ def move_the_transfer_onto_the_brokerage(fresh: FirstDay) -> None:
 
 
 def test_a_sync_whose_recompute_fails_says_so_and_leaves_the_books_as_they_were(
-    brokerage: FirstDay, capsys: pytest.CaptureFixture[str]
+    brokerage: FirstDay, capsys: pytest.CaptureFixture[str], unproved: None
 ) -> None:
     fresh = brokerage
     before = fresh.settings.books_file.read_text()
@@ -284,6 +284,7 @@ def test_a_sync_whose_recompute_fails_says_so_and_leaves_the_books_as_they_were(
 
 def test_the_serving_hearth_labels_its_previous_books_when_a_sync_by_hand_cannot_be_booked(
     brokerage: FirstDay,
+    unproved: None,
 ) -> None:
     fresh = brokerage
     computed_at = fresh.books().computed_at
@@ -340,7 +341,7 @@ def test_confirming_where_an_account_goes_puts_it_in_the_books_and_says_so(
 
 
 def test_a_confirmed_account_the_books_cannot_take_in_is_never_said_to_be_in_them(
-    tmp_path: Path, clock: FakeClock
+    tmp_path: Path, clock: FakeClock, unproved: None
 ) -> None:
     """The page a member lands on once every account is confirmed says whether the books took
     them in: when the recompute that follows fails, it says so, and that the figures are the

@@ -899,6 +899,7 @@ def _on_record(fresh: FirstDay, review_id: str, action: Action, account: str | N
 
 def test_a_ruling_on_record_that_moves_a_row_onto_a_banks_account_fails_the_balance_check(
     filed: FirstDay,
+    unproved: None,
 ) -> None:
     """Were such a ruling on record, the books would show savings holding $500 more than its
     bank says: they are wrong, and the recompute says so rather than serve the figure."""
@@ -1676,3 +1677,24 @@ def test_where_did_it_go_counts_the_moves_hearth_matched_by_itself(filed: FirstD
     assert (
         "between your connected accounts" not in filed.signed_in("blake").get("/review/where").text
     )
+
+
+def test_a_ruling_on_record_that_would_move_a_row_onto_a_banks_account_decides_nothing(
+    filed: FirstDay,
+) -> None:
+    """Savings would hold $500 more than its bank says: the ruling decides nothing, the
+    transfer waits in Review at what was suggested, and the recompute passes."""
+    transfer = _row(filed, "Transfer to Hollins Savings", date(2026, 9, 14))
+    review_id = plaid_review_id(transfer.transaction_id)
+
+    _on_record(filed, review_id, Action.ACCOUNT, PATHS["7717"])
+    filed.bookkeeper.recompute(wait=True)
+
+    assert filed.bookkeeper.status.failure is None, filed.bookkeeper.status.failure
+    (row,) = [
+        e
+        for e in filed.books().entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == review_id
+    ]
+    assert row.flag == "!"
+    assert PATHS["7717"] not in [p.account for p in row.postings]

@@ -712,9 +712,21 @@ BASE_MOVES = f"""
 {OCT} * "Payee Zq Moving Back" ""
   Assets:Zq:AverySolo  -50.00 USD
   Assets:Zq:Joint  50.00 USD
+
+2026-08-02 open Expenses:Zq:Gulls
+
+{OCT} * "Payee Zq Tern Out" ""
+  Assets:Zq:Joint  -7.00 USD
+  Expenses:Zq:Gulls
+
+{OCT} * "Payee Zq Tern Back" ""
+  Assets:Zq:Joint  7.00 USD
+  Expenses:Zq:Gulls
 """
 """Two entries of the ledger between Avery's own account and the joint one, which leave both
-as they were: each Avery's alone to change, as Blake owns only one side."""
+as they were: each Avery's alone to change, as Blake owns only one side. And two of the joint
+account's own in October, a charge and its refund, which leave it as it was too: either owner's
+to change, the charge the one Avery moves onto Avery's own account."""
 BASE_JOINT_PAYEE = "Payee Shoebill Shared"
 """Blake's payee for the joint account's September entry, which either owner may change."""
 BASE_JOINT_PART = "Expenses:Hornbills"
@@ -732,7 +744,7 @@ BASE_NOTES = (
     "Note Tern Moved Away",
 )
 BASE_MOVED_AWAY_PAYEE = "Payee Noddy Private"
-"""Avery's payee for the joint account's October entry once Avery moved it onto Avery's own
+"""Avery's payee for the joint account's October charge once Avery moved it onto Avery's own
 account: words of Avery's account alone now."""
 
 

@@ -466,11 +466,11 @@ def amend_base(world: World) -> None:
         category=household.BASE_CASEY_CATEGORY,
         words={"payee": household.BASE_CASEY_PAYEE, "note": household.BASE_NOTES[2]},
     )
-    # Avery moves the joint account's October entry onto Avery's own account, and gives it
+    # Avery moves the joint account's October charge onto Avery's own account, and gives it
     # words there: Blake, who owned it on the joint account, is told only that it left.
     change(
         "avery",
-        "Payee Jacana Hall",
+        "Payee Zq Tern Out",
         facts=Facts(account="Assets:Zq:AverySolo"),
         words={"payee": household.BASE_MOVED_AWAY_PAYEE, "note": household.BASE_NOTES[3]},
     )
@@ -569,7 +569,6 @@ def test_an_entry_desk_tells_each_member_only_their_own_entries_as_they_stand(
     assert not leaked, f"{viewer}'s desk told them {leaked}"
     assert not missing, f"{viewer}'s desk never told them {missing}"
     if viewer == "blake":
-        assert "Payee Jacana Hall" not in told
         assert "'Assets:Zq:Joint'" in told, "Blake is told the entry left the joint account"
 
 
