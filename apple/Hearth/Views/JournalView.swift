@@ -437,9 +437,9 @@ private struct Chip: View {
             .foregroundStyle(on ? Palette.accent : Palette.ink2)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .background(Capsule().fill(on ? Palette.accentBackground : Color.clear))
-            .overlay(Capsule().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
-            .contentShape(Capsule())
+            .background(Pill().fill(on ? Palette.accentBackground : Color.clear))
+            .overlay(Pill().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
+            .contentShape(Pill())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
