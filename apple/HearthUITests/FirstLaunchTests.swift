@@ -195,9 +195,13 @@ final class FirstLaunchTests: XCTestCase {
         // The Overview counts everything waiting; Review counts the fixture's one transfer
         // apart, under "Where did it go?".
         XCTAssertEqual(count(in: text(of: remaining)), waiting - 1)
-        let groceries = app.buttons["review.acceptGroup.Food and drink: groceries"]
+        // The group the queue opens on, chosen, accepts beside the queue, and is not offered its
+        // accept a second time in its own line.
+        let groceries = app.buttons["review.decideGroup"]
         XCTAssertTrue(groceries.waitForExistence(timeout: 10), "the group that is one decision has no accept")
-        XCTAssertEqual(groceries.label, "Accept 2")
+        waitFor(groceries, toSay: "Accept 2 as Groceries")
+        XCTAssertFalse(
+            app.buttons["review.acceptGroup.Food and drink: groceries"].exists, "the chosen group offers its accept twice")
         groceries.click()
         waitFor(remaining, toSay: "\(waiting - 3)")
         let notice = app.staticTexts["review.notice"]
@@ -302,13 +306,13 @@ final class FirstLaunchTests: XCTestCase {
 
         // The queue has the keyboard as it opens.
         app.typeKey(.downArrow, modifierFlags: [])
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey(.downArrow, modifierFlags: [])
         let payee = app.staticTexts["review.detail.payee"]
         XCTAssertTrue(payee.waitForExistence(timeout: 20), "down did not reach the group's row")
         XCTAssertEqual(text(of: payee), "Greenleaf Market")
         app.typeKey(.upArrow, modifierFlags: [])
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(payee.waitForExistence(timeout: 20))
         let decide = app.buttons["review.decide"]
@@ -345,7 +349,7 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(notice, toSay: "Accepted as Pets.")
 
         // On to the next group; S leaves it waiting and moves on to its row, and X excludes that.
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey("s", modifierFlags: [])
         waitFor(payee, toSay: "Greenleaf Market")
         app.typeKey("x", modifierFlags: [])
@@ -553,7 +557,7 @@ final class FirstLaunchTests: XCTestCase {
     @MainActor
     func testAChosenRowStaysLegible() {
         for look in ["light", "dark"] {
-            let app = sample(startingOn: "transaction:Greenleaf Market", extra: ["-appearance", look])
+            let app = sample(startingOn: "transaction:Greenleaf Market", size: "1000x640", extra: ["-appearance", look])
             let rows = app.descendants(matching: .any).matching(identifier: "journal.entry")
             XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60), "the journal did not open")
             let decide = app.buttons["review.decide"]
@@ -580,7 +584,9 @@ final class FirstLaunchTests: XCTestCase {
             XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open at \(size)")
             let window = app.windows.firstMatch.frame
             for heading in ["2026 so far", "Nov"] {
-                let found = table.descendants(matching: .any).matching(NSPredicate(format: "label == %@", heading)).firstMatch
+                // A column's heading is a button of the table's header, named by its title.
+                let named = NSPredicate(format: "label == %@ OR title == %@ OR value == %@", heading, heading, heading)
+                let found = app.tables.firstMatch.descendants(matching: .any).matching(named).firstMatch
                 XCTAssertTrue(found.waitForExistence(timeout: 30), "no column \(heading) at \(size)")
                 XCTAssertLessThanOrEqual(found.frame.maxX, window.maxX, "\(heading) runs off the window at \(size)")
             }
