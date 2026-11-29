@@ -602,7 +602,7 @@ def test_what_a_member_changed_on_a_ledger_entry_is_seen_exactly_as_the_entry_is
             leaked.append(f"{secret.what}: {present!r}")
     for secret in household.base_amendment_secrets():
         present = [text for text in secret.texts if text in seen]
-        if secret.visible(viewer, choices) and not present:
+        if secret.must_show(viewer, choices) and not present:
             missing.append(f"{secret.what}: {secret.texts!r}")
     assert not leaked, f"{viewer} could see: {leaked}"
     assert not missing, f"{viewer} was never shown: {missing}"

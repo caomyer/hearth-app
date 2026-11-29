@@ -303,16 +303,22 @@ class Secret:
     texts: tuple[str, ...]
     what: str
     visible: Rule
+    shown: Rule | None = None
+    """Where a page must show it, when that is less than where it may: by default, wherever
+    it is visible."""
+
+    def must_show(self, viewer: str, choices: Choices) -> bool:
+        return (self.shown or self.visible)(viewer, choices)
 
 
-def secret(text: str, what: str, visible: Rule) -> Secret:
+def secret(text: str, what: str, visible: Rule, shown: Rule | None = None) -> Secret:
     """A secret; an amount in the thousands is also looked for in whole dollars. (A smaller
     whole number, such as "12", would match too much else to prove anything.)"""
     forms = [text]
     if re.fullmatch(r"\d{1,3}(,\d{3})+\.\d\d", text):
         whole = Decimal(text.replace(",", "")).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         forms.append(f"{whole:,}")
-    return Secret(tuple(forms), what, visible)
+    return Secret(tuple(forms), what, visible, shown)
 
 
 def appears(text: str, seen: str) -> bool:
@@ -775,7 +781,15 @@ def base_amendment_secrets() -> Iterator[Secret]:
     yield secret(
         BASE_JOINT_PAYEE, "blake's payee on a joint entry", shared(Facet.TRANSACTIONS, JOINT)
     )
-    yield secret("Hornbills", "blake's split part on a joint entry", _detail("joint"))
+    # A part of a split is spending detail, which goes with the transactions as with the
+    # categories; but the pages list a split row by its payee and amount, and say what it was
+    # split into only in the category breakdown, so only there must a page show it.
+    yield secret(
+        "Hornbills",
+        "blake's split part on a joint entry",
+        _detail("joint"),
+        shown=shared(Facet.CATEGORY_BREAKDOWN, JOINT),
+    )
     yield secret(
         BASE_MOVE_PAYEE,
         "avery's payee on an entry between avery's account and the joint one",
