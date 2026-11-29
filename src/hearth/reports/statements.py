@@ -226,10 +226,11 @@ class Held:
     def value(self, market: bool) -> Decimal:
         return self.market if market else self.cost
 
-    @property
-    def is_floor(self) -> bool:
-        """Whether its market value leaves out holdings with no price."""
-        return bool(self.unpriced)
+    def is_floor(self, market: bool) -> bool:
+        """Whether its value, at market or at cost, leaves something it holds out, so it is at
+        least what it says: at market a lot with no price, and at either a holding with neither
+        a price nor a cost."""
+        return bool(self.unvalued) or (market and bool(self.unpriced))
 
 
 def total(held: Iterable[Held]) -> Held:

@@ -287,8 +287,8 @@ def _held(held: Held | None, paid: Decimal | None, market: bool) -> Answer | Non
         # A holding with no price has no gain to tell, only its cost, as Holdings says.
         "gain": _money(held.market - paid) if paid is not None and not held.unpriced else None,
         "securities": held.securities,
-        # A market value without holdings no screen can price is at least what it says.
-        "is_floor": market and held.is_floor,
+        # A value without something it holds, as asked, is at least what it says.
+        "is_floor": held.is_floor(market),
     }
 
 
