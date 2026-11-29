@@ -285,6 +285,12 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
             "is_partial": headline.is_partial,
             "is_floor": headline.is_floor,
             "without": [part.name for part in headline.without],
+            # Whose net worth it adds up: the viewer's own and the joint accounts', or another
+            # member's shared total too, so the figure says which it is (`docs/experience.md`).
+            "parts": [
+                {"name": part.in_prose, "yours": part.is_viewers, "joint": part.is_joint}
+                for part in headline.parts
+            ],
             "since_month_start": _money(headline.since_month_start),
             "over_year": _money(headline.over_year),
             "priced_on": _day(headline.priced_on),
@@ -439,6 +445,9 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
         "from": _day(found.start),
         "to": _day(found.end),
         "total": found.total,
+        # What every entry the filter leaves moved in and out of the viewer's accounts, net: of
+        # a journal narrowed to categories, what their parts add up to.
+        "sum": _money(found.sum),
         "offset": found.offset,
         "counts": {
             "everything": counts.everything,
@@ -687,6 +696,10 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
 def _side(side: Side) -> Answer:
     return {
         "amount": _money(side.amount),
+        # Which way the money went, and how much, so a side reads "From Salary 7,200.00"
+        # rather than in the ledger's signs (`docs/experience.md`, "Decisions").
+        "way": "from" if side.amount < 0 else "to",
+        "moved": _money(abs(side.amount)),
         "account": {"id": side.account.id, "name": side.account.name} if side.account else None,
         "category": _category(side.category),
         "waiting": side.waiting,

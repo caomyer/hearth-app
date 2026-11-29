@@ -81,10 +81,14 @@ private struct StatementsHead: View {
         VStack(alignment: .leading, spacing: 12) {
             // The title beside what every tab is asked for, and the tabs under them, so the
             // head is never wider than the narrowest window.
+            // The period, which every tab but Year by year reads, stays beside the title on
+            // every tab and while one is worked out; only what a tab alone is asked for sits
+            // apart, at the right.
             HStack(alignment: .center, spacing: 12) {
                 Text("Statements")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Palette.ink)
+                periodChoice
                 Spacer(minLength: 12)
                 choices
             }
@@ -101,8 +105,17 @@ private struct StatementsHead: View {
     }
 
     @ViewBuilder
-    private var choices: some View {
-        if model.tab != .years, let asOf {
+    private var periodChoice: some View {
+        if model.tab == .years {
+            // Year by year is every year the books hold, so there is no period to choose.
+            Picker("Period", selection: .constant(0)) {
+                Text("Every year").tag(0)
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(true)
+            .accessibilityIdentifier("statements.period")
+        } else if let asOf {
             Picker("Period", selection: period) {
                 ForEach(model.periods, id: \.self) { period in
                     Text(period.label(asOf: asOf)).tag(period)
@@ -111,7 +124,18 @@ private struct StatementsHead: View {
             .labelsHidden()
             .fixedSize()
             .accessibilityIdentifier("statements.period")
+        } else {
+            Picker("Period", selection: .constant(0)) {
+                Text("This year so far").tag(0)
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(true)
         }
+    }
+
+    @ViewBuilder
+    private var choices: some View {
         if model.tab == .incomeStatement {
             Picker("Columns", selection: columns) {
                 Text("Month").tag(Columns.month)
@@ -276,7 +300,8 @@ private struct SummaryTab: View {
             Tile(
                 label: (summary.market?.amount ?? 0) < 0 ? "Market took away" : "Market added",
                 figure: summary.market.map { Figures.total(Money(abs($0.amount)), currency: currency) } ?? "\u{2013}",
-                detail: "Gain not yet realised", tone: .quiet, identifier: "statements.market")
+                detail: (summary.market?.amount ?? 0) < 0 ? "Loss not yet realised" : "Gain not yet realised",
+                tone: .quiet, identifier: "statements.market")
         }
     }
 
@@ -336,8 +361,8 @@ private struct Tile: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.background))
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
@@ -360,6 +385,9 @@ private struct StatementLines: View {
     let lines: [StatementLine]
     @Environment(Navigator.self) private var navigator
 
+    /// Whether the books hold the same days a year before, so there is anything to set against.
+    private var compared: Bool { summary.againstCovered }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Income statement")
@@ -367,10 +395,14 @@ private struct StatementLines: View {
                 .foregroundStyle(Palette.ink)
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                 GridRow {
-                    Text("")
+                    // As wide as the longest label either way tax is counted, so turning the
+                    // switch never moves a column.
+                    Text("").frame(minWidth: 190, alignment: .leading)
                     Text(String(summary.period.to.year)).gridColumnAlignment(.trailing)
-                    Text(String(summary.against.to.year)).gridColumnAlignment(.trailing)
-                    Text("Change").gridColumnAlignment(.trailing)
+                    if compared {
+                        Text(String(summary.against.to.year)).gridColumnAlignment(.trailing)
+                        Text("Change").gridColumnAlignment(.trailing)
+                    }
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Palette.ink3)
@@ -382,14 +414,16 @@ private struct StatementLines: View {
                             .padding(.leading, CGFloat(line.depth) * 14)
                             .foregroundStyle(line.depth > 0 ? Palette.ink2 : Palette.ink)
                         figure(line)
-                        Text(StatementWords.figure(line.before, rate: line.isRate, currency: summary.currency))
-                            .foregroundStyle(Palette.ink2)
-                        Text(StatementWords.change(line, currency: summary.currency) ?? "")
-                            .fontWeight(line.tone == .quiet ? .regular : .semibold)
-                            .foregroundStyle(ToneColour.of(line.tone))
-                            .accessibilityLabel(
-                                [StatementWords.change(line, currency: summary.currency), StatementWords.meaning(line.tone)]
-                                    .compactMap(\.self).joined(separator: ", "))
+                        if compared {
+                            Text(StatementWords.figure(line.before, rate: line.isRate, currency: summary.currency))
+                                .foregroundStyle(Palette.ink2)
+                            Text(StatementWords.change(line, currency: summary.currency) ?? "")
+                                .fontWeight(line.tone == .quiet ? .regular : .semibold)
+                                .foregroundStyle(ToneColour.of(line.tone))
+                                .accessibilityLabel(
+                                    [StatementWords.change(line, currency: summary.currency), StatementWords.meaning(line.tone)]
+                                        .compactMap(\.self).joined(separator: ", "))
+                        }
                     }
                     .monospacedDigit()
                     .accessibilityIdentifier("statements.line.\(line.key)")
@@ -574,7 +608,12 @@ private struct IncomeTab: View {
                     ) { toggle(row.node.name) }
                 }
                 .width(min: FigureWidth.names)
-                TableColumnForEach(refs) { ref in
+                TableColumn(totalTitle) { row in
+                    cell(row, index: nil)
+                }
+                .width(width(nil, totalTitle))
+                .alignment(.trailing)
+                TableColumnForEach(refs.reversed()) { ref in
                     let title = StatementWords.column(ref.column, by: statement.columnsBy, withYear: spansYears)
                     TableColumn(title) { row in
                         cell(row, index: ref.id)
@@ -582,13 +621,11 @@ private struct IncomeTab: View {
                     .width(width(ref.id, title))
                     .alignment(.trailing)
                 }
-                TableColumn(totalTitle) { row in
-                    cell(row, index: nil)
-                }
-                .width(width(nil, totalTitle))
-                .alignment(.trailing)
             }
-            // Its columns scroll within it; they never widen the window.
+            .alternatingRowBackgrounds(.disabled)
+            // Its columns scroll within it; they never widen the window. Its first column's
+            // heading lines up with the page's margin.
+            .padding(.leading, 8)
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .accessibilityIdentifier("statements.income")
             Notes(lines: footer, wraps: false)
@@ -780,24 +817,33 @@ private struct SheetTab: View {
                 TableColumn("Change") { row in cell(row, .change) }
                     .width(width(.change, "Change"))
                     .alignment(.trailing)
-                TableColumn("Cost") { row in cell(row, .cost) }
-                    .width(width(.cost, "Cost"))
-                    .alignment(.trailing)
-                TableColumn(Self.gainTitle) { row in cell(row, .gain) }
-                    .width(width(.gain, Self.gainTitle))
-                    .alignment(.trailing)
+                if sheet.valuation != "cost" {
+                    TableColumn("Cost") { row in cell(row, .cost) }
+                        .width(width(.cost, "Cost"))
+                        .alignment(.trailing)
+                    TableColumn(Self.gainTitle) { row in cell(row, .gain) }
+                        .width(width(.gain, Self.gainTitle))
+                        .alignment(.trailing)
+                }
             }
-            // Its columns scroll within it; they never widen the window.
+            // No stripes run on below the last row as rows that are not there.
+            .alternatingRowBackgrounds(.disabled)
+            // Its columns scroll within it; they never widen the window. Its first column's
+            // heading lines up with the page's margin.
+            .padding(.leading, 8)
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .accessibilityIdentifier("statements.sheet")
-            Notes(lines: StatementWords.valuing(sheet.valuing), wraps: false)
+            // One paragraph, never a sentence alone on a line.
+            Notes(lines: [StatementWords.valuing(sheet.valuing).joined(separator: " ")].filter { !$0.isEmpty }, wraps: true)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 10)
         }
     }
 
     private var caption: String {
-        var text = "As of \(Figures.day(sheet.period.to, asOf: sheet.asOf)), against the start of \(Figures.day(sheet.period.from, asOf: sheet.asOf))"
+        // Days always with their year, as one stands against the other.
+        func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1)) }
+        var text = "\(day(sheet.period.to)), against \(day(sheet.period.from))"
         text += " · " + StatementWords.scope(sheet.scope)
         return text
     }
@@ -885,6 +931,8 @@ private struct YearsTab: View {
                             }
                         }
                     }
+                    // As wide as "2026 so far Sparse", never half the table.
+                    .width(min: 150, ideal: 160, max: 200)
                     TableColumn("Net worth") { year in money(year.netWorth) }
                         .width(width(\.netWorth, "Net worth"))
                         .alignment(.trailing)
@@ -911,6 +959,7 @@ private struct YearsTab: View {
                 }
                 // A few years, never a page of them: stripes would run on down the empty table.
                 .alternatingRowBackgrounds(.disabled)
+                .padding(.leading, 8)
                 .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .accessibilityIdentifier("statements.years")
             }

@@ -1,6 +1,8 @@
 # The experience: better than Fava
 
-Status: proposed on 2026-11-28, for the owner and the lead to decide on; nothing here is built.
+Status: approved on 2026-11-28.
+The seven technical decisions and product decisions 5 to 10 are decided as recommended; product questions 1 to 4 are with the owner, and are built as recommended until answered, each behind one decision point that names itself (see "Decisions").
+Plan item 1 (the audit's flaws, and the snapshot tooling it was found with) is built; the rest is not.
 
 The owner has used Fava, beancount's web pages, for years.
 His verdict on the Mac app's demo is that it must be a better experience than Fava for him, not merely enough.
@@ -505,9 +507,12 @@ The filter, click-through and CSV cover what the owner uses queries for day to d
 Each is small enough to review on its own, passes `uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest` and `swift test --package-path apple/HearthKit`, and is ordered so the owner sees the largest improvement first.
 Engine before app wherever an ask is needed.
 
-1. **App: the audit's flaws** (app only).
-   Every flaw ranked below, each with a UI test or a snapshot assertion where one can say it: the selected row's text legible on the accent in both appearances, the toolbar's sync control in one place on every screen, no word orphaned at 1000 by 640.
-   Touches `JournalView.swift`, which editing's app PR 8 changes too: land it before PR 8 starts.
+1. **The audit's flaws**, with the few engine words they need (built).
+   Every flaw ranked above, each with a UI or unit test where one can hold it: the selected row's text legible in both appearances, no column cut at 1000 and 1200 points, no word orphaned in the named strings.
+   Where a flaw is what a figure means (two figures called "Net worth", beancount's signs on a split's sides), the engine's views say it, never the app.
+   The journal is one line an entry, with the date in a column.
+   `-snapshot` and `apple/scripts/snapshots.sh` draw every state above for before and after.
+   Touches `JournalView.swift`, which editing's app PR 8 changes too: it lands before PR 8 starts.
 2. **App: Go menu, keyboard and back and forward** (app only).
    `Navigator` keeps its history; UI tests drive Command-1 to 6, Command-[ and ], and Return through a figure and back.
    Touches `BooksView.swift` and `HearthApp.swift`, not the journal: parallel with editing.
@@ -538,9 +543,17 @@ Engine before app wherever an ask is needed.
 PRs 1, 2, 5 and 6 can start today beside the editing work.
 PRs 3 and 7 touch `hearth.native.doorway` and wait their turn with editing's PR 7; PRs 4 and 8 touch the Transactions views and Review and wait for editing's PR 8.
 
-## Open questions
+## Decisions
 
 ### For the owner (product)
+
+Decided on 2026-11-28: 5 to 10, as recommended.
+With the owner: 1 to 4, built as recommended until answered.
+Each of 3 and 4 is one decision point, so an answer the other way is a change in one place:
+
+- 3, the journal's density: `JournalLayout.chosen` in `apple/Hearth/Views/JournalView.swift`, `.lines` (one line an entry, the date in a column) or `.days` (a header a day).
+- 4, how an opened entry's sides read: `SideWording.chosen` in `apple/HearthKit/Sources/HearthKit/Journal.swift`, `.direction` ("From Salary 7,200.00") or `.ledger` (beancount's signs); the engine sends both, each side's `way` and `moved` beside its signed `amount`.
+
 
 1. **Does the filter follow you from screen to screen, as Fava's does, or does each screen keep its own?**
    Recommendation: it follows, one filter for the window, so Statements, Holdings and the journal always answer the same question; each screen says in its first line what that question is.
@@ -564,6 +577,8 @@ PRs 3 and 7 touch `hearth.native.doorway` and wait their turn with editing's PR 
     Recommendation: yes; today valuation is chosen apart on Holdings and on Statements, and the tax switch lives on Statements while changing Overview.
 
 ### For the lead (technical)
+
+Decided on 2026-11-28: all seven, as recommended.
 
 1. **A figure's `rows` as the journal's own `with` object, or as an id the engine resolves?**
    Recommendation: the `with` object; it is inspectable, the crawl can replay it without state, and it keeps the bridge stateless; an id would need the engine to remember what it last sent.

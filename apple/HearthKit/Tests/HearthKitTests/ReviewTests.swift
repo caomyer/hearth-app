@@ -11,7 +11,7 @@ private func row(
     let suggestion =
         suggested.map { #"{"name":"\#($0)","label":"\#($0.split(separator: ":").last!)"}"# } ?? "null"
     return #"""
-        {"id":"\#(id)","kind":"\#(kind)","group":"\#(group)","date":"2026-10-04","payee":"Payee \#(id)","narration":"",
+        {"id":"\#(id)","kind":"\#(kind)","group":"\#(group)","group_title":"\#(group)","date":"2026-10-04","payee":"Payee \#(id)","narration":"",
          "account":{"id":"acct-1","name":"Everyday checking"},"amount":"\#(amount)",
          "suggested":\#(suggestion),"reason":"Suggested by a rule","excludable":\#(excludable),
          "says":"\#(says ?? "says-\(id)")"}
@@ -23,7 +23,7 @@ private func queue(_ groups: [(name: String, rows: [String], one: Bool)], rows: 
     let written = groups.map { group in
         let ids = group.rows.map { "\"\($0)\"" }.joined(separator: ",")
         return #"""
-            {"name":"\#(group.name)","size":\#(group.rows.count),"total":"-10.00","moved":"10.00",
+            {"name":"\#(group.name)","title":"\#(group.name)","size":\#(group.rows.count),"total":"-10.00","moved":"10.00",
              "suggested":[],"one_decision":\#(group.one),"least_sure":"Suggested by a rule","rows":[\#(ids)]}
             """#
     }

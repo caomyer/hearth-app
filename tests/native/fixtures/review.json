@@ -29,6 +29,7 @@
     "groups": [
       {
         "name": "Food and drink: groceries",
+        "title": "Food and drink: groceries",
         "size": 3,
         "total": "-171.93",
         "moved": "171.93",
@@ -39,6 +40,7 @@
       },
       {
         "name": "Uncategorised",
+        "title": "Set aside by the import",
         "size": 1,
         "total": "-87.39",
         "moved": "87.39",
@@ -49,6 +51,7 @@
       },
       {
         "name": "Where the imported ledger and the bank disagree",
+        "title": "Where the imported ledger and the bank disagree",
         "size": 1,
         "total": "-12.00",
         "moved": "12.00",
@@ -63,6 +66,7 @@
         "id": "7a1c9e04b2",
         "kind": "transaction",
         "group": "Food and drink: groceries",
+        "group_title": "Food and drink: groceries",
         "date": "2026-10-12",
         "payee": "Cobble Street Market",
         "narration": "COBBLE ST MKT 0412",
@@ -77,6 +81,7 @@
         "id": "c3f0d815aa",
         "kind": "transaction",
         "group": "Food and drink: groceries",
+        "group_title": "Food and drink: groceries",
         "date": "2026-10-05",
         "payee": "Cobble Street Market",
         "narration": "COBBLE ST MKT 0412",
@@ -91,6 +96,7 @@
         "id": "0e92b4d7c1",
         "kind": "transaction",
         "group": "Food and drink: groceries",
+        "group_title": "Food and drink: groceries",
         "date": "2026-09-28",
         "payee": null,
         "narration": "POS PURCHASE 3381",
@@ -105,6 +111,7 @@
         "id": "91d2e6f0a8",
         "kind": "transaction",
         "group": "Uncategorised",
+        "group_title": "Set aside by the import",
         "date": "2026-10-09",
         "payee": "Corner Hardware",
         "narration": "CORNER HDWE #22",
@@ -119,6 +126,7 @@
         "id": "d40a7be915",
         "kind": "reconciling",
         "group": "Where the imported ledger and the bank disagree",
+        "group_title": "Where the imported ledger and the bank disagree",
         "date": "2026-09-02",
         "payee": null,
         "narration": "The imported ledger and Larkspur Savings Bank disagree by this much as of Sep 2, 2026",

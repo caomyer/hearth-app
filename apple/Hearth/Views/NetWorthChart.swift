@@ -41,9 +41,13 @@ struct NetWorthChart: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .month, count: 3)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated))
-                        .foregroundStyle(Palette.ink3)
+                // From the first point, with the year wherever a new one starts (`ChartTicks`).
+                let ticks = ChartTicks.pick(points.map(\.day), most: 5)
+                AxisMarks(values: ticks.map { $0.date() }) { value in
+                    AxisValueLabel(anchor: value.index == 0 ? .topLeading : .top) {
+                        Text(ChartTicks.label(ticks[value.index], isFirst: value.index == 0))
+                            .foregroundStyle(Palette.ink3)
+                    }
                 }
             }
             .frame(height: 220)

@@ -217,6 +217,51 @@ def test_an_opening_balance_is_never_an_entry(world: World) -> None:
     assert "Opening" not in payees(ask(world, "avery", "transactions"))
 
 
+def test_a_journal_says_what_everything_it_leaves_moved_not_only_its_window(world: World) -> None:
+    whole = ask(world, "avery", "transactions", limit=200)
+    assert ask(world, "avery", "transactions", limit=1)["sum"] == whole["sum"]
+
+    def moved(entry: dict[str, Any]) -> Decimal:
+        return sum(
+            (amount(side["amount"]) for side in entry["sides"] if side["account"] is not None),
+            Decimal(0),
+        )
+
+    every = [
+        entry
+        for offset in range(0, whole["total"], 200)
+        for entry in ask(world, "avery", "transactions", offset=offset, limit=200)["entries"]
+    ]
+    assert amount(whole["sum"]) == sum((moved(e) for e in every), Decimal(0))
+    # A move between two of the viewer's own accounts nets to nothing.
+    sweep = next(e for e in every if e["payee"] == "Payee Saki Sweep")
+    assert moved(sweep) == 0
+
+
+def test_a_journal_narrowed_to_categories_sums_their_parts(world: World) -> None:
+    answer = ask(
+        world, "avery", "transactions", categories=["Expenses:Avocados"], within="statements"
+    )
+    assert answer["entries"]
+    assert amount(answer["sum"]) == sum((amount(e["part"]) for e in answer["entries"]), Decimal(0))
+
+
+def test_a_side_says_which_way_its_money_went(world: World) -> None:
+    entries = ask(world, "avery", "transactions")["entries"]
+    market = next(e for e in entries if e["payee"] == "Payee Avocet Market")
+    assert [(s["way"], s["moved"]) for s in market["sides"]] == [
+        ("from", "1311.07"),
+        ("to", "1311.07"),
+    ]
+
+
+def test_net_worth_says_whose_parts_it_adds_up(world: World) -> None:
+    parts = ask(world, "avery", "overview")["net_worth"]["parts"]
+    assert parts
+    assert all(set(part) == {"name", "yours", "joint"} for part in parts)
+    assert any(part["yours"] for part in parts)
+
+
 def test_each_entry_keeps_its_cents_and_its_sign(world: World) -> None:
     entries = ask(world, "avery", "transactions")["entries"]
 
@@ -252,6 +297,8 @@ def test_the_other_owner_of_an_unseen_account_reads_only_which_way_money_moved(
     assert [(e["payee"], e["amount"]) for e in moved] == [(MOVED_IN, "777.31")]
     assert moved[0]["sides"][1] == {
         "amount": "-777.31",
+        "way": "from",
+        "moved": "777.31",
         "account": None,
         "category": None,
         "waiting": False,

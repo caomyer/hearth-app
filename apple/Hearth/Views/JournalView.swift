@@ -1,14 +1,27 @@
 import HearthKit
 import SwiftUI
 
-/// Fava's journal, natively: entries newest first, a day at a time, one line each until
-/// opened, when every side shows. Balance checks sit in line, on the day they cover.
+/// How the journal lays its entries out: one line an entry with its date in a column, as
+/// Fava's journal does, or a heading for each day with its entries under it. The owner's open
+/// question 3 (`docs/experience.md`, "Decisions"): this is the one place to change the answer.
+enum JournalLayout {
+    case lines
+    case days
+
+    static let chosen = JournalLayout.lines
+}
+
+/// Fava's journal, natively: entries newest first, one line each until opened, when every side
+/// shows. Balance checks sit in line, on the day they cover.
 struct JournalView: View {
     let model: JournalModel
-    /// The accounts the journal may be narrowed to, for the toolbar's account menu; none on an
-    /// account's own page, whose journal keeps to it.
+    /// The accounts the journal may be narrowed to, for the account menu; none on an account's
+    /// own page, whose journal keeps to it.
     let accounts: Accounts?
     let identifier: String
+    /// On a brokerage's own page, what an empty journal means: Hearth holds none of its trades
+    /// yet, and what it holds is in Holdings.
+    var invested = false
 
     @Environment(Navigator.self) private var navigator
     @State private var selected: Int?
@@ -22,15 +35,17 @@ struct JournalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            JournalHead(model: model)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
+            JournalHead(
+                model: model, accounts: accounts, text: $text, choosingRange: $choosingRange,
+                identifier: identifier
+            )
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
             Divider().overlay(Palette.line)
             content
         }
-        .searchable(text: $text, placement: .toolbar, prompt: "Payee or description")
         .task(id: text) {
             // Asked once typing pauses, not at every key.
             guard text.trimmingCharacters(in: .whitespaces) != model.filter.words else { return }
@@ -42,14 +57,6 @@ struct JournalView: View {
         }
         .onChange(of: model.filter.words) { _, words in
             if words != text.trimmingCharacters(in: .whitespaces) { text = words }
-        }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                PeriodMenu(model: model, choosingRange: $choosingRange)
-                if let accounts, model.pinned == nil {
-                    AccountMenu(model: model, accounts: accounts)
-                }
-            }
         }
         .task {
             if model.state == .starting { await model.reload() }
@@ -111,24 +118,43 @@ struct JournalView: View {
             Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
         case .ready:
             if model.entries.isEmpty {
-                Unavailable(
-                    title: model.filter.tokens.isEmpty && model.filter.show == .everything
-                        ? "No transactions in this period" : "Nothing matches",
-                    detail: model.filter.tokens.isEmpty && model.filter.show == .everything
-                        ? "Choose another period from the toolbar." : "Remove a filter to see more.")
+                empty
             } else {
-                entries
+                EntryList(model: model, selected: $selected, identifier: identifier)
             }
         }
     }
 
-    private var entries: some View {
-        EntryList(model: model, selected: $selected, identifier: identifier)
+    /// Why nothing is listed, and where to go from here: never "remove a filter" where none
+    /// is set, and on a brokerage's page, where what it holds is.
+    @ViewBuilder
+    private var empty: some View {
+        let narrowed = !model.tokens.isEmpty || model.filter.show != .everything
+        if narrowed {
+            Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.")
+        } else if invested {
+            VStack(spacing: 12) {
+                Unavailable(
+                    title: "No trades in Hearth yet",
+                    detail: "Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Show What It Holds") { navigator.place = .holdings }
+                    .accessibilityIdentifier("account.showHoldings")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Unavailable(
+                title: "No transactions in this period", detail: "Choose another period above.")
+        }
     }
 }
 
-/// The entries asked for so far, a day at a time, and more asked for at the end. Back on a
+/// The entries asked for so far, newest first, and more asked for at the end. Back on a
 /// journal scrolled a long way, the list is first drawn with a page of them (`FirstFill`).
+///
+/// A row is chosen by a click, or the arrow keys once the list has the keyboard, and drawn on
+/// the accent's own background with every word in its own colour, so nothing in a chosen row
+/// goes unreadable as text on the system's selection blue did.
 private struct EntryList: View {
     let model: JournalModel
     @Binding var selected: Int?
@@ -136,29 +162,25 @@ private struct EntryList: View {
     @State private var filled = false
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
+    @FocusState private var focused: Bool
 
     var body: some View {
-        List(selection: $selected) {
-            ForEach(filled ? model.days : model.firstDays(fitting: FirstFill.rows)) { day in
-                Section {
-                    ForEach(day.entries) { entry in
-                        EntryRow(
-                            entry: entry, open: selected == entry.id,
-                            currency: model.header?.currency ?? "USD", pinned: model.pinned
-                        )
-                        .tag(entry.id)
-                        .listRowSeparator(.hidden)
-                        .onAppear {
-                            if entry.id == model.entries.last?.id {
-                                Task { await model.loadMore() }
-                            }
-                        }
+        List {
+            switch JournalLayout.chosen {
+            case .lines:
+                ForEach(filled ? model.entries : Array(model.entries.prefix(FirstFill.rows))) { entry in
+                    row(entry, dated: true)
+                }
+            case .days:
+                ForEach(filled ? model.days : model.firstDays(fitting: FirstFill.rows)) { day in
+                    Section {
+                        ForEach(day.entries) { entry in row(entry, dated: false) }
+                    } header: {
+                        Text(Figures.heading(day.day, asOf: model.header?.asOf ?? day.day))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.ink2)
+                            .accessibilityAddTraits(.isHeader)
                     }
-                } header: {
-                    Text(Figures.heading(day.day, asOf: model.header?.asOf ?? day.day))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.ink2)
-                        .accessibilityAddTraits(.isHeader)
                 }
             }
             if model.hasMore || model.isLoadingMore {
@@ -173,6 +195,11 @@ private struct EntryList: View {
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .background(Palette.surface)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onMoveCommand(perform: move)
+        .onExitCommand { selected = nil }
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil))
@@ -180,32 +207,71 @@ private struct EntryList: View {
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
+
+    private func row(_ entry: Entry, dated: Bool) -> some View {
+        let chosen = selected == entry.id
+        return EntryRow(
+            entry: entry, open: chosen, dated: dated, asOf: model.header?.asOf ?? entry.date,
+            pinned: model.pinned
+        ) {
+            selected = chosen ? nil : entry.id
+            focused = true
+        }
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(chosen ? Palette.accentBackground : Color.clear)
+                .padding(.horizontal, 8)
+        )
+        .listRowSeparator(.hidden)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .onAppear {
+            if entry.id == model.entries.last?.id {
+                Task { await model.loadMore() }
+            }
+        }
+    }
+
+    /// The arrow keys move the chosen row, as in any list on the Mac.
+    private func move(_ direction: MoveCommandDirection) {
+        let entries = model.entries
+        guard !entries.isEmpty else { return }
+        let index = selected.flatMap { id in entries.firstIndex { $0.id == id } }
+        switch direction {
+        case .down: selected = entries[min((index ?? -1) + 1, entries.count - 1)].id
+        case .up: selected = entries[max((index ?? entries.count) - 1, 0)].id
+        default: break
+        }
+    }
 }
 
 /// How many of the journal's columns its list is wide enough for. Narrower, the accounts go
-/// under each entry's payee first, then its category too; the amount always keeps its column,
-/// as the figures down the right edge are what the eye runs down. Nothing is ever dropped.
+/// under each entry's payee first, then its category too; the date and the amount always keep
+/// their columns, as the eye runs down both. Nothing is ever dropped.
 enum JournalFit {
     case narrow, medium, wide
 
     static let marker: CGFloat = 8
     static let spacing: CGFloat = 12
+    /// The date column, wide enough for a day of another year: "Nov 19, 2025".
+    static let date: CGFloat = 74
     /// The narrowest a payee is given before the columns beside it give way.
     static let payee: CGFloat = 160
-    static let category: CGFloat = 160
-    static let amount: CGFloat = 110
+    static let category: CGFloat = 170
+    static let amount: CGFloat = 104
     /// A list row's own insets, both sides together.
     static let insets: CGFloat = 40
 
-    /// The accounts column: on an account's own page it names only a transfer's other side.
-    static func accounts(pinned: Bool) -> CGFloat { pinned ? 180 : 250 }
+    /// The accounts column; an account's own page has none, as a transfer's other side is
+    /// said where its category would be.
+    static func accounts(pinned: Bool) -> CGFloat { pinned ? 0 : 220 }
 
-    /// The narrowest the list is drawn: a payee beside its amount.
-    static let narrowest = marker + spacing + payee + spacing + amount + insets
+    /// The narrowest the list is drawn: a date, a payee beside its amount.
+    static let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
 
     init(width: CGFloat, pinned: Bool) {
         let category = Self.narrowest + Self.spacing + Self.category
-        if width >= category + Self.spacing + Self.accounts(pinned: pinned) {
+        let accounts = pinned ? 0 : Self.spacing + Self.accounts(pinned: false)
+        if width >= category + accounts {
             self = .wide
         } else if width >= category {
             self = .medium
@@ -223,16 +289,33 @@ extension EnvironmentValues {
     @Entry var journalFit = JournalFit.wide
 }
 
-/// What the journal is narrowed to: the chips, the filters as tokens, and how many entries
-/// over which days that leaves.
+/// What the journal is narrowed to: its period, account and words, the chips, any other
+/// filter as a token, and how many entries over which days that leaves and what they moved.
+/// Every control of the journal is here, above its list, never in the window's toolbar, so the
+/// toolbar is the same on every screen.
 private struct JournalHead: View {
     let model: JournalModel
+    let accounts: Accounts?
+    @Binding var text: String
+    @Binding var choosingRange: Bool
+    let identifier: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // As many to a line as fit, never one cut short.
+            HStack(spacing: 8) {
+                PeriodMenu(model: model, choosingRange: $choosingRange)
+                    .fixedSize()
+                if let accounts, model.pinned == nil {
+                    AccountMenu(model: model, accounts: accounts)
+                        .fixedSize()
+                }
+                SearchBox(text: $text, prompt: "Payee or description", identifier: "journal.search")
+                    .frame(minWidth: 160, idealWidth: 240, maxWidth: 280)
+            }
+            // As many to a line as fit, never one cut short. A chip that would leave nothing
+            // is not offered, unless it is the one chosen.
             FlowChips(spacing: 6) {
-                ForEach(Show.allCases, id: \.self) { show in
+                ForEach(Show.allCases.filter(offered), id: \.self) { show in
                     Chip(
                         label: show.label, count: show == .everything ? nil : model.counts.count(show),
                         on: model.filter.show == show
@@ -244,9 +327,9 @@ private struct JournalHead: View {
                     .accessibilityIdentifier("journal.show.\(show.rawValue)")
                 }
             }
-            if !model.tokens.isEmpty {
+            if !tokens.isEmpty {
                 FlowChips(spacing: 6) {
-                    ForEach(model.tokens) { token in
+                    ForEach(tokens) { token in
                         TokenView(label: label(token)) {
                             Task { await model.remove(token) }
                         }
@@ -263,12 +346,29 @@ private struct JournalHead: View {
         }
     }
 
+    private func offered(_ show: Show) -> Bool {
+        show == .everything || model.filter.show == show || model.counts.count(show) > 0
+    }
+
+    /// The filters the head does not show already: the period and the account are its menus,
+    /// and the words its search box.
+    private var tokens: [JournalFilter.Token] {
+        model.tokens.filter { token in
+            switch token {
+            case .period, .text: false
+            case .account: accounts == nil
+            default: true
+            }
+        }
+    }
+
     private var summary: String? {
         guard let header = model.header, model.state == .ready else { return nil }
         let count = model.total == 1 ? "1 entry" : "\(model.total.formatted()) entries"
         let span = Figures.span(from: header.from, to: header.to)
         let whose = model.filter.account?.name ?? "all accounts"
-        return "\(count) · \(span) · \(whose)"
+        guard let sum = model.sum else { return "\(count) · \(span) · \(whose)" }
+        return "\(count) · \(Figures.amount(sum)) net · \(span) · \(whose)"
     }
 
     private func label(_ token: JournalFilter.Token) -> String {
@@ -279,6 +379,38 @@ private struct JournalHead: View {
         case .text(let words): "\u{201C}\(words)\u{201D}"
         case .statement(let rows): "\(rows.label), in Statements"
         }
+    }
+}
+
+/// Words to find, in a field of the page rather than the window's toolbar.
+struct SearchBox: View {
+    @Binding var text: String
+    let prompt: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Palette.ink3)
+                .accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .accessibilityIdentifier(identifier)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.ink3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear the words")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
     }
 }
 
@@ -305,6 +437,9 @@ private struct Chip: View {
             .frame(height: 24)
             .background(Capsule().fill(on ? Palette.accentBackground : Color.clear))
             .overlay(Capsule().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
+            // The outline is drawn inside the chip, and the chip given its own room, so no
+            // neighbour's layout clips its rounded ends.
+            .padding(1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -335,7 +470,7 @@ private struct TokenView: View {
         .padding(.leading, 9)
         .padding(.trailing, 5)
         .frame(height: 22)
-        .background(RoundedRectangle(cornerRadius: 5).fill(Palette.background))
+        .background(RoundedRectangle(cornerRadius: 5).fill(Palette.sunk))
         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("journal.token")
@@ -346,8 +481,11 @@ private struct TokenView: View {
 private struct EntryRow: View {
     let entry: Entry
     let open: Bool
-    let currency: String
+    /// Whether the date has its own column, as it does one line an entry.
+    let dated: Bool
+    let asOf: Day
     let pinned: AccountRef?
+    let choose: () -> Void
     @Environment(\.journalFit) private var fit
 
     var body: some View {
@@ -359,48 +497,65 @@ private struct EntryRow: View {
                         SideLine(side: side)
                     }
                 }
-                .padding(.leading, 17)
+                .padding(.leading, (dated ? JournalFit.date + JournalFit.spacing : 0) + 20)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: choose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("journal.entry")
     }
 
     private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: JournalFit.spacing) {
+            if dated {
+                Text(Figures.day(entry.date, asOf: asOf))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .frame(width: JournalFit.date, alignment: .leading)
+                    .accessibilityIdentifier("journal.date")
+            }
             marker
                 .frame(width: JournalFit.marker)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .foregroundStyle(entry.kind == .balance ? Palette.favourable : Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("journal.payee")
-                if !entry.narration.isEmpty {
-                    Text(entry.narration)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink3)
-                        .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .foregroundStyle(entry.kind == .balance ? Palette.favourable : Palette.ink)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                        .accessibilityIdentifier("journal.payee")
+                    if !entry.narration.isEmpty {
+                        Text(entry.narration)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink3)
+                            .lineLimit(1)
+                    }
                 }
-                // What the columns would say, under the payee where the list is too narrow.
-                if !fit.accountsColumn, showsAccounts {
-                    AccountsCell(accounts: entry.accounts, pinned: pinned)
-                        .font(.system(size: 12))
-                }
-                if !fit.categoryColumn {
-                    CategoryCell(entry: entry)
-                        .font(.system(size: 12))
+                // What the columns would say, under the payee where the list is too narrow;
+                // opened, the sides below say it.
+                if !open {
+                    if !fit.accountsColumn, showsAccounts {
+                        AccountsCell(accounts: entry.accounts, pinned: pinned)
+                            .font(.system(size: 12))
+                    }
+                    if !fit.categoryColumn {
+                        CategoryCell(entry: entry, pinned: pinned, open: choose)
+                            .font(.system(size: 12))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if fit.accountsColumn {
+            if fit.accountsColumn, pinned == nil {
                 AccountsCell(accounts: entry.accounts, pinned: pinned)
-                    .frame(width: JournalFit.accounts(pinned: pinned != nil), alignment: .leading)
+                    .frame(width: JournalFit.accounts(pinned: false), alignment: .leading)
             }
             if fit.categoryColumn {
-                CategoryCell(entry: entry)
+                CategoryCell(entry: entry, pinned: pinned, open: choose)
                     .frame(width: JournalFit.category, alignment: .leading)
             }
             Text(amount)
@@ -412,11 +567,10 @@ private struct EntryRow: View {
         .font(.system(size: 13))
     }
 
-    /// Whether the accounts cell says anything: on an account's own page, only a transfer's
-    /// other side.
+    /// Whether the accounts cell says anything: on an account's own page, never, as a
+    /// transfer's other side is said where its category would be.
     private var showsAccounts: Bool {
-        guard let pinned else { return !entry.accounts.isEmpty }
-        return entry.accounts.count > 1 && entry.accounts.contains { $0.id != pinned.id }
+        pinned == nil && !entry.accounts.isEmpty
     }
 
     @ViewBuilder
@@ -462,36 +616,31 @@ private struct EntryRow: View {
     }
 }
 
-/// The accounts an entry moved: one, or a transfer's from and to. On an account's own page
-/// its own name goes without saying, and a transfer names only where the money went or came
-/// from.
+/// The accounts an entry moved: one, or a transfer's from and to.
 private struct AccountsCell: View {
     let accounts: [AccountRef]
     let pinned: AccountRef?
 
     var body: some View {
         HStack(spacing: 4) {
-            if let pinned {
-                if let index = accounts.firstIndex(where: { $0.id != pinned.id }), accounts.count > 1 {
-                    Text(index == 0 ? "From" : "To").foregroundStyle(Palette.ink3)
-                    AccountLink(account: accounts[index])
+            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                if index > 0 {
+                    Text("→").foregroundStyle(Palette.ink3).accessibilityLabel("to")
                 }
-            } else {
-                ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                    if index > 0 {
-                        Text("→").foregroundStyle(Palette.ink3).accessibilityLabel("to")
-                    }
-                    AccountLink(account: account)
-                }
+                AccountLink(account: account)
             }
         }
         .lineLimit(1)
     }
 }
 
-/// An entry's category, which opens the journal narrowed to it, or what it is instead.
+/// An entry's category, which opens the journal narrowed to it, or what it is instead: on an
+/// account's own page, a transfer's other side; for a split, how many categories, which opens
+/// its sides.
 private struct CategoryCell: View {
     let entry: Entry
+    let pinned: AccountRef?
+    let open: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
@@ -504,12 +653,31 @@ private struct CategoryCell: View {
                         .foregroundStyle(Palette.warning)
                         .help(entry.reason ?? "Suggested by Hearth, not reviewed yet")
                 }
+            } else if let other {
+                Text(other.from ? "From" : "To").foregroundStyle(Palette.ink3)
+                AccountLink(account: other.account)
+            } else if entry.kind == .transaction, entry.waiting == nil {
+                ClickThrough(text: split, action: open)
+                    .help("Show its sides")
             } else {
                 Text(words)
-                    .foregroundStyle(entry.waiting != nil ? Palette.warning : Palette.ink3)
+                    .foregroundStyle(entry.waiting != nil ? Palette.warning : Palette.ink2)
             }
         }
         .lineLimit(1)
+    }
+
+    /// On an account's own page, the other account a transfer moved money from or to.
+    private var other: (account: AccountRef, from: Bool)? {
+        guard let pinned, entry.accounts.count > 1,
+            let index = entry.accounts.firstIndex(where: { $0.id != pinned.id })
+        else { return nil }
+        return (entry.accounts[index], index == 0)
+    }
+
+    private var split: String {
+        let parts = entry.sides.filter { $0.category != nil }.count
+        return "Split across \(parts)"
     }
 
     private var words: String {
@@ -518,17 +686,23 @@ private struct CategoryCell: View {
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
         case (.transfer, nil): "Transfer"
-        case (.transaction, nil): "Split, \(entry.sides.filter { $0.category != nil }.count)"
+        case (.transaction, nil): split
         }
     }
 }
 
-/// One side of an opened entry.
+/// One side of an opened entry: which way its money went, "From Salary 7,200.00", or in the
+/// ledger's signs, as `SideWording.chosen` says.
 private struct SideLine: View {
     let side: Side
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
+            if SideWording.chosen == .direction {
+                Text(side.way == .from ? "From" : "To")
+                    .foregroundStyle(Palette.ink3)
+                    .frame(width: 34, alignment: .leading)
+            }
             Group {
                 if let account = side.account {
                     AccountLink(account: account)
@@ -537,14 +711,14 @@ private struct SideLine: View {
                 } else if side.waiting {
                     Text("Uncategorized").foregroundStyle(Palette.warning)
                 } else {
-                    Text("Another account").foregroundStyle(Palette.ink3)
+                    Text("Another account").foregroundStyle(Palette.ink2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Figures.amount(side.amount))
+            Text(SideWording.chosen == .direction ? Figures.amount(side.moved, signed: false) : Figures.amount(side.amount))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink2)
-                .frame(width: 110, alignment: .trailing)
+                .frame(width: JournalFit.amount, alignment: .trailing)
         }
         .font(.system(size: 12))
     }

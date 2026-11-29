@@ -600,12 +600,11 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(market.waitForExistence(timeout: 30), "the journal did not list a known row")
         XCTAssertTrue(payee("Quill Bookshop", in: app).exists)
 
-        let search = app.searchFields.firstMatch
+        // The words are typed above the journal, where they stay said; never in the toolbar.
+        let search = app.textFields["journal.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20), "the journal has no field for words")
         search.click()
         search.typeText("quill")
-        XCTAssertTrue(
-            app.buttons["Remove \u{201C}quill\u{201D}"].waitForExistence(timeout: 20),
-            "the words were not shown as a filter")
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: market)
         wait(for: [gone], timeout: 20)
         XCTAssertTrue(payee("Quill Bookshop", in: app).exists, "narrowing lost the row it was for")

@@ -219,7 +219,7 @@ private struct HoldingsHead: View {
                 .fixedSize()
                 .accessibilityIdentifier("holdings.basis")
             }
-            Text("What the investment accounts you can see hold, and where every price comes from.")
+            Text(HoldingsText.about)
                 .foregroundStyle(Palette.ink2)
                 .padding(.top, 2)
             if !holdings.accounts.isEmpty {
@@ -261,7 +261,8 @@ private struct HoldingsHead: View {
 
     /// The day the prices are from, as the net worth page heads its positions.
     private var pricedLine: String? {
-        guard let day = holdings.pricedOn else { return nil }
+        // At cost no price values anything.
+        guard !atCost, let day = holdings.pricedOn else { return nil }
         let when = Figures.weekday(day, asOf: day)
         let stale = holdings.accounts.flatMap(\.held).contains { $0.freshness == .stale }
         return "Prices as of \(when) close" + (stale ? ", except where marked." : ".")
@@ -328,10 +329,10 @@ private struct Flag: View {
 
     private var detail: String {
         guard let price = held.price else {
-            return "Its \(Figures.units(held.units)) units are left out, so every total that includes \(account.name) is a floor, labelled \u{201C}at least\u{201D}."
+            return "Its \(Figures.units(held.units)) units are left out, so every total that includes \(account.name) is a floor, labelled \u{201C}at least\u{201D}.".unorphaned
         }
         let close = Figures.cents(price.value, currency: currency)
-        return "Its value uses that day\u{2019}s close of \(close), \(price.ageText), so it may be off. Every price is stored with its source and day, so this one will not pass as current."
+        return HoldingsText.stale(close: close, age: price.ageText)
     }
 }
 
@@ -525,7 +526,12 @@ private struct HoldingRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Figures.cents(price.value, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
                 if held.freshness == .stale {
-                    Label("\(price.close()), \(price.ageText)", systemImage: "clock")
+                    // Which close, then how old, each a line of its own rather than a phrase
+                    // the column breaks where it falls.
+                    Text(price.close())
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.warning)
+                    Label(price.ageText, systemImage: "clock")
                         .labelStyle(TrailingGlyph())
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.warning)
@@ -549,8 +555,16 @@ private struct HoldingRow: View {
     private var value: some View {
         if atCost {
             if let cost = held.cost {
-                Text(Figures.cents(cost, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
-                    .accessibilityIdentifier("holdings.value")
+                // What it is worth beside what it cost, as Fava's holdings set them side by side.
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(Figures.cents(cost, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
+                    if let value = held.value, !held.isCash {
+                        Text("worth \(Figures.cents(value, currency: currency))")
+                            .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.ink3)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("holdings.value")
             } else {
                 Text("No cost in the books").font(.system(size: 12)).foregroundStyle(Palette.ink3)
                     .multilineTextAlignment(.trailing)
@@ -561,6 +575,11 @@ private struct HoldingRow: View {
                 Text(Figures.cents(value, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
                 if held.freshness == .stale {
                     Text("may be off").font(.system(size: 12)).foregroundStyle(Palette.warning)
+                }
+                // What it cost beside what it is worth, as Fava's holdings set them side by side.
+                if let cost = held.cost, !held.isCash {
+                    Text("cost \(Figures.cents(cost, currency: currency))")
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.ink3)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -635,7 +654,7 @@ private struct WithheldLine: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.background))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.sunk))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("holdings.withheld")
@@ -692,10 +711,10 @@ private struct PriceDetail: View {
                     .textSelection(.enabled)
                     .accessibilityIdentifier("price.used")
                 Fact(name: "For", value: "\(Figures.weekday(price.day, asOf: price.day)) close", identifier: "price.day")
-                Fact(name: "Source", value: price.sourceText, identifier: "price.source")
+                Fact(name: "Source", value: price.sourceText.unorphaned, identifier: "price.source")
                 Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
                 if held.freshness == .stale {
-                    Label("Its source has sent no newer close: it is \(price.ageText), so its value may be off.", systemImage: "clock")
+                    Label(HoldingsText.noNewerClose(age: price.ageText), systemImage: "clock")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -718,7 +737,7 @@ private struct PriceDetail: View {
         case .starting, .loading:
             ProgressView().controlSize(.small)
         case .ready(let found):
-            PriceChart(history: found, title: "Price of \(held.ticker ?? held.title), each close Hearth holds")
+            PriceChart(history: found, title: HoldingsText.chartTitle(held.ticker ?? held.title))
         case .missing, .failed, .signedOut, .stopped:
             Text("Its price history is not available.")
                 .foregroundStyle(Palette.ink3)
@@ -772,9 +791,13 @@ private struct PriceChart: View {
                     }
                 }
                 .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .foregroundStyle(Palette.ink3)
+                    // Three labels in the panel's width, the year wherever one starts.
+                    let ticks = ChartTicks.pick(history.closes.map(\.day), most: 3)
+                    AxisMarks(values: ticks.map { $0.date() }) { value in
+                        AxisValueLabel(anchor: value.index == 0 ? .topLeading : .top) {
+                            Text(ChartTicks.label(ticks[value.index], isFirst: value.index == 0))
+                                .foregroundStyle(Palette.ink3)
+                        }
                     }
                 }
                 .frame(height: 180)
@@ -800,7 +823,7 @@ private struct PriceChart: View {
             return "Hearth holds one close of it, for \(Figures.day(first.day, asOf: history.asOf)). \(from)"
         }
         let span = Figures.span(from: first.day, to: last.day)
-        return "\(history.closes.count.formatted()) closes, \(span). \(from)"
+        return "\(history.closes.count.formatted()) closes, \(span). \(from)".unorphaned
     }
 
     /// A chart places marks by a binary number; the figures people read never pass through one.

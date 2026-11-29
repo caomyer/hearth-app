@@ -37,6 +37,9 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Hearth
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
         INFOPLIST_KEY_NSHumanReadableCopyright: ""
+        # The design's accent (`design/hearth.css`), so the sidebar's chosen place is the same
+        # blue as every button, where the Mac's own accent is left to each app.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The engine is assembled from this checkout and from the uv cache, both outside
         # what a sandboxed script may read.
         ENABLE_USER_SCRIPT_SANDBOXING: NO

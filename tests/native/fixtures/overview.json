@@ -13,6 +13,7 @@
       "is_partial": true,
       "is_floor": false,
       "without": ["Joint accounts"],
+      "parts": [{"name": "Avery", "yours": true, "joint": false}, {"name": "Blake", "yours": false, "joint": false}],
       "since_month_start": "-1204.50",
       "over_year": "18412.07",
       "priced_on": "2026-10-14",

@@ -74,7 +74,8 @@ private struct AccountList: View {
                         } label: {
                             AccountLine(account: account, asOf: accounts.asOf, currency: accounts.currency)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(RowButtonStyle())
+                        .help("Open \(account.name)")
                         Divider().overlay(Palette.line)
                     }
                 }
@@ -125,7 +126,7 @@ private struct AccountLine: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                Text(account.freshness(asOf: asOf) ?? "")
+                Text(account.lastUpdated(asOf: asOf) ?? "")
                     .foregroundStyle(account.behind ? Palette.warning : Palette.ink2)
                     .lineLimit(1)
                 if let attention = account.attentionText {
@@ -140,7 +141,14 @@ private struct AccountLine: View {
                 .frame(width: 120, alignment: .trailing)
             StandingLine(account: account, asOf: asOf, currency: currency)
                 .frame(width: 200, alignment: .leading)
+            // Every row opens its account, and says so.
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Palette.ink3)
+                .accessibilityHidden(true)
         }
+        // Two lines high whether it has a second line or not, so the rows run evenly.
+        .frame(minHeight: 36, alignment: .top)
         .padding(.vertical, 9)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -200,7 +208,9 @@ struct AccountView: View {
                     .padding(.top, 24)
                     .padding(.bottom, 6)
                 if page.account.transactions {
-                    JournalView(model: screen.journal, accounts: nil, identifier: "account.journal")
+                    JournalView(
+                        model: screen.journal, accounts: nil, identifier: "account.journal",
+                        invested: page.account.kind == "Investments")
                 } else {
                     Divider().overlay(Palette.line).padding(.top, 12)
                     Unavailable(title: "Transactions not shared", detail: "Its transactions are not shared with you.")
@@ -293,5 +303,29 @@ private struct AccountHead: View {
             )
         }
         return notes
+    }
+}
+
+/// A row of a list that opens something: the list's own surface, tinted under the pointer.
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Hovered(configuration: configuration)
+    }
+
+    private struct Hovered: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+
+        var body: some View {
+            configuration.label
+                .padding(.horizontal, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(hovering || configuration.isPressed ? Palette.sunk : Color.clear)
+                )
+                .padding(.horizontal, -8)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
     }
 }

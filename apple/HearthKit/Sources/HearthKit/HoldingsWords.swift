@@ -51,9 +51,9 @@ extension Holdings.Price {
         return "\(Figures.day(day, locale: locale)) close"
     }
 
-    /// How old it is, in days: "10 days old".
+    /// How old it is, in days: "10 days old", held together on one line.
     public var ageText: String {
-        age == 1 ? "1 day old" : "\(age) days old"
+        age == 1 ? "1\u{00A0}day\u{00A0}old" : "\(age)\u{00A0}days\u{00A0}old"
     }
 
     /// Where it came from, in words.
@@ -139,5 +139,35 @@ extension Holdings.Withheld {
             ? "The joint accounts of \(owners.formatted(.list(type: .and))) are private to their owners."
             : "\(name)\u{2019}s positions are private to \(name)."
         return inTotal ? "\(whose) Their value is inside the household\u{2019}s net worth." : whose
+    }
+}
+
+extension String {
+    /// The text with its last two words held together, so a line that wraps never leaves one
+    /// word alone on its last line ("as current." under a whole paragraph).
+    public var unorphaned: String {
+        guard let last = range(of: " ", options: .backwards) else { return self }
+        return replacingCharacters(in: last, with: "\u{00A0}")
+    }
+}
+
+/// The sentences Holdings says in more than a line, each with its last two words held together
+/// (`String.unorphaned`), so none ever wraps to a word alone.
+public enum HoldingsText {
+    public static let about =
+        "What the investment accounts you can see hold, and where every price comes from.".unorphaned
+
+    /// A holding valued at an old close: why its value may be off.
+    public static func stale(close: String, age: String) -> String {
+        "Its value uses that day\u{2019}s close of \(close), \(age), so it may be off. Every price is stored with its source and day, so this one will not pass as current."
+            .unorphaned
+    }
+
+    public static func noNewerClose(age: String) -> String {
+        "Its source has sent no newer close: it is \(age), so its value may be off.".unorphaned
+    }
+
+    public static func chartTitle(_ name: String) -> String {
+        "Price of \(name), each close Hearth holds".unorphaned
     }
 }

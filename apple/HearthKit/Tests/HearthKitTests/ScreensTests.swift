@@ -254,7 +254,7 @@ private func journal(offset: Int, count: Int, total: Int, minute: Int = 0, payee
     }
     return """
         {"state":"ready","computed_at":"2026-10-15T12:\(String(format: "%02d", minute)):00Z","as_of":"2026-10-15",
-         "currency":"USD","recomputing":false,"from":"2026-01-01","to":"2026-10-15","total":\(total),"offset":\(offset),
+         "currency":"USD","recomputing":false,"from":"2026-01-01","to":"2026-10-15","total":\(total),"sum":"-\(total).00","offset":\(offset),
          "counts":{"everything":\(total),"unreviewed":0,"transfers":0,"balance_checks":0},
          "entries":[\(entries.joined(separator: ","))]}
         """

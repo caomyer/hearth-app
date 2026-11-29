@@ -88,6 +88,8 @@ struct BooksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Palette.surface)
+            // The window says where the person is, as every Mac window does.
+            .navigationTitle(title)
             // The banner is the first thing under the toolbar, and the toolbar would otherwise
             // take its colour.
             .toolbarBackground(Palette.surface, for: .windowToolbar)
@@ -143,6 +145,19 @@ struct BooksView: View {
             Task { @MainActor in await decisions.undo() }
         }
         undoManager.setActionName("Review Decision")
+    }
+
+    /// The place the window is on, as its title: the screen, or the account by its name.
+    private var title: String {
+        switch navigator.place ?? .overview {
+        case .overview: "Overview"
+        case .review: "Review"
+        case .transactions: "Transactions"
+        case .holdings: "Holdings"
+        case .statements: "Statements"
+        case .accounts: "Accounts"
+        case .account(let id): navigator.desk.accounts.content?.account(id)?.name ?? "Account"
+        }
     }
 
     /// Whether the ledger's sheet is up: while its flow has a step.

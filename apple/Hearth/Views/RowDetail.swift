@@ -301,7 +301,7 @@ private struct InlineNotice: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 6).fill(notice.tone == .done ? Palette.background : Palette.warningBackground))
+        .background(RoundedRectangle(cornerRadius: 6).fill(notice.tone == .done ? Palette.sunk : Palette.warningBackground))
     }
 }
 
@@ -424,6 +424,8 @@ private struct ChoiceChip: View {
             .frame(height: 24)
             .background(Capsule().fill(on ? Palette.accentBackground : Palette.surface))
             .overlay(Capsule().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
+            // Room of its own around the outline, so a neighbour's layout never clips its ends.
+            .padding(1)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

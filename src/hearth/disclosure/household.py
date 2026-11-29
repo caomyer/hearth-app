@@ -44,6 +44,10 @@ class Headline:
     value: Decimal
     unpriced: tuple[str, ...]
     without: tuple[PartRef, ...]
+    parts: tuple[PartRef, ...]
+    """The parts the total adds up, each one whose net worth the viewer may see, so the figure
+    can say whose it is: the viewer's own and the joint accounts', or another member's shared
+    total too."""
     since_month_start: Decimal | None
     over_year: Decimal | None
     priced_on: date | None
@@ -409,6 +413,7 @@ def headline(h: Household, parts: Sequence[Part]) -> Headline:
             for missing in worth.unpriced
         ),
         without=tuple(h.part_ref(part) for part, worth in shown if is_withheld(worth)),
+        parts=tuple(h.part_ref(part) for part, _ in visible),
         unseen=tuple(
             LeftOut(h.part_ref(part), worth.unseen) for part, worth in visible if worth.leaves_out
         ),
