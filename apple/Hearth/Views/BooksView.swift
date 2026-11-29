@@ -315,8 +315,11 @@ private struct Sidebar: View {
                 ForEach(accounts.groups) { group in
                     Section(group.name) {
                         ForEach(group.accounts) { account in
-                            SidebarAccount(account: account, currency: accounts.currency)
-                                .tag(Place.account(account.id))
+                            SidebarAccount(
+                                account: account, currency: accounts.currency,
+                                chosen: navigator.place == .account(account.id)
+                            )
+                            .tag(Place.account(account.id))
                         }
                     }
                 }
@@ -329,6 +332,8 @@ private struct Sidebar: View {
 private struct SidebarAccount: View {
     let account: Account
     let currency: String
+    /// Whether the row is the chosen one, drawn on the selection's blue.
+    let chosen: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -340,8 +345,11 @@ private struct SidebarAccount: View {
                 .help(account.name)
             Spacer(minLength: 6)
             if account.attention {
+                // On the chosen row, a white disc with the mark in the selection's blue: amber
+                // on that blue would not read.
                 Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(Palette.warning)
+                    .symbolRenderingMode(chosen ? .palette : .monochrome)
+                    .foregroundStyle(chosen ? Palette.accent : Palette.warning, .white)
                     .help("Sign in to its bank again")
                     .accessibilityLabel("Needs you")
             }

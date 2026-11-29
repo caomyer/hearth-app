@@ -99,6 +99,14 @@ struct JournalView: View {
         .padding(.top, 16)
         .padding(.bottom, 12)
         Divider().overlay(Palette.line)
+        if model.state == .ready, model.entries.contains(where: { $0.balance != nil }) {
+            // The heads of the figure columns, on the page's margins as the rows' figures are,
+            // their rule the page's whole width as the one above.
+            RunningHeads()
+                .padding(.horizontal, JournalFit.margin)
+                .padding(.vertical, 6)
+            Divider().overlay(Palette.line)
+        }
         content
     }
 
@@ -209,12 +217,8 @@ private struct EntryList: View {
         List(selection: $selected) {
             switch JournalLayout.chosen {
             case .lines:
-                Section {
-                    ForEach(filled ? model.entries : Array(model.entries.prefix(FirstFill.rows))) { entry in
-                        row(entry, dated: true)
-                    }
-                } header: {
-                    if runs { RunningHeads() }
+                ForEach(filled ? model.entries : Array(model.entries.prefix(FirstFill.rows))) { entry in
+                    row(entry, dated: true)
                 }
             case .days:
                 ForEach(filled ? model.days : model.firstDays(fitting: FirstFill.rows)) { day in
@@ -237,7 +241,8 @@ private struct EntryList: View {
                 .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.inset)
+        // Plain: every row's insets are its own (`JournalFit.margin`), none the style's.
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Palette.surface)
         .quietSelection()
@@ -268,10 +273,13 @@ private struct EntryList: View {
             selected = entry.id
         }
         .tag(entry.id)
+        // Its words on the page's own margins, as the head above them is; the chosen ground
+        // reaches past them.
+        .listRowInsets(JournalFit.rowInsets)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, JournalFit.margin - JournalFit.bleed)
         )
         .listRowSeparator(.hidden)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -299,8 +307,25 @@ enum JournalFit {
     static let amount: CGFloat = 104
     /// An account's running balance, beside its amount: as wide, for the same figures.
     static let balance: CGFloat = 104
+    /// The page's own margin, which every row's words keep to, as the page's head does.
+    static let margin: CGFloat = 28
+    /// How far a chosen row's ground reaches past the margin.
+    static let bleed: CGFloat = 12
+    /// What a plain list keeps inside each side of its rows, beyond their own insets.
+    private static let listMargin: CGFloat = 8
+
+    /// A row's insets that put its words on the page's margins: less what the list keeps on
+    /// each side, and on the trailing side less a scroller that takes its own room, as one
+    /// does where scroll bars always show.
+    @MainActor static var rowInsets: EdgeInsets {
+        let scroller = NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return EdgeInsets(
+            top: 4, leading: margin - listMargin, bottom: 4,
+            trailing: max(0, margin - listMargin - scroller))
+    }
     /// A list row's own insets, both sides together.
-    static let insets: CGFloat = 40
+    static let insets: CGFloat = 2 * margin
 
     /// The accounts column; an account's own page has none, as a transfer's other side is
     /// said where its category would be.
@@ -713,9 +738,16 @@ private struct EntryRow: View {
         }
     }
 
-    /// Money in is favourable; a check or a move between one's own accounts is neither.
+    /// Money in is favourable. On an account's own page every row is money into that account
+    /// or out of it, a move between one's own accounts too, so each is coloured by which; on the
+    /// whole journal, such a move is neither, and a check never is.
     private var amountColour: Color {
-        if entry.kind == .balance || entry.isOwnTransfer { return Palette.ink2 }
+        if entry.kind == .balance { return Palette.ink2 }
+        if let pinned {
+            let moved = entry.moved(on: pinned) ?? entry.amount
+            return moved.amount > 0 ? Palette.favourable : Palette.ink
+        }
+        if entry.isOwnTransfer { return Palette.ink2 }
         return entry.amount.amount > 0 ? Palette.favourable : Palette.ink
     }
 }
