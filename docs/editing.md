@@ -231,6 +231,8 @@ A member may say what an account kept by hand holds on a day: a count, as of a w
   A count agreeing with the books moves nothing, so it may be dated before a check.
   The counts on one account are proved in the order of their days, each against what those before it that stand made of the books, so a count set aside changes no other's difference; the desk also refuses a count that would leave another count standing now set aside.
   A count is on a day its account is open, to the day after, which its check is dated: from the day it opens, and before the day it closes.
+- **Nothing ahead of today.**
+  An entry made by hand, or a count, dated after the household's own day is refused at the desk (`entrydesk.NotYet`, `not_yet` over the doorway) and set aside on record (`hand.until`, `hand.NOT_YET`): the books hold what has happened, and that bounds the year a count's check is dated by.
 - **When an account a member named opens.**
   It opens by the first day of the entries made by hand and counts on it that stand, each by an author who may make it, and only those on the account itself (`hand.made_on`): one member's record never moves another account's open day, nor the household's first day, and one set aside or taken back moves nothing.
   Whether a record stands rests on the books, and the books rest on the day the account opens, so the circle is broken in two layings at most (`books.from_household`): the day is first taken from every record that stands as its author may make it, which is every test that does not ask when the account opens, and if the books then set any of those aside for another reason, once more without them.
@@ -496,6 +498,12 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    `entry` in `SCREENS`; `amend`, `enter`, `put_back` and `count` in `ACTIONS`; `entry` in `transactions`, `kept` and `counted` in `account`; fixtures; `docs/native.md`.
    Tests: shapes against `entry.json` and `acted.json`; the crawl as above.
    Mutants: refuse before concealing; hand an entry's id to a member who may only see it; name a non-owner in its history; answer an act on another member's entry with anything but `missing`.
+   Built so for the entry desk's entries (`hearth.native.editing`, `docs/native.md`, "Changing entries"), with what building it taught:
+   the `entry` screen tells every row a member may change behind one shape: a bank's row by its review id through the review desk, the household's own ledger's entries, the card payments hearth booked and the entries made by hand (`from`: `bank`, `ledger`, `card`, `hand`), so the app never tells them apart;
+   every account an entry names, and every account a part may go to, says who else owns it (`shared_with`), so the app can warn before an entry with a note goes onto an account others own;
+   the accounts kept by hand, the currency each is kept in and the day it was last counted are the `kept` screen, beside the choices for naming an account hearth does not see, which `name_account` names through the naming page's own `Namer`;
+   a refusal is `refused` with `{"why", "said"}`, and `count_checked`, `not_open`, `other_currency`, `not_an_amount` and `too_large` are their own words;
+   an entry's id in the journal comes from the one function that says which entries are on a member's desk (`entrydesk.on_desk`), which reads no entry of the books, so asking the journal reads only what it shows.
 8. **The app: changing and splitting.**
    `HearthKit` types and `EntryWords`, the Transactions inspector's editor, Split, and Review's Split and Edit Details, with UI tests on the demo.
 9. **The app: entries by hand and counts.**

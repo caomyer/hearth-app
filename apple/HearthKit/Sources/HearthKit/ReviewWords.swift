@@ -84,7 +84,9 @@ public enum ReviewWords {
         case .unknown, .failed:
             return Notice(
                 text: "Hearth could not say what became of that. Here is what is waiting now.", tone: .problem)
-        case .undone, .started, .running, .notAllowed, .signedOut, .matched, .refused, .assigned:
+        case .undone, .started, .running, .notAllowed, .signedOut, .matched, .refused, .assigned,
+            .amended, .entered, .putBack, .counted, .named:
+            // Not a review decision's outcome: an entry's or an account's, told by its own words.
             return nil
         }
     }

@@ -2069,7 +2069,7 @@ def test_a_currency_written_in_whole_numbers_takes_no_fraction(
     recompute(fresh)
     with pytest.raises(ValueError, match="written as its currency is"):
         amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
-    with pytest.raises(ValueError, match="more decimal places"):
+    with pytest.raises(ValueError, match="written as its currency is"):
         amend(
             fresh,
             "avery",
@@ -2156,7 +2156,7 @@ def test_the_desk_never_takes_an_amount_finer_than_the_app_database_reads(
     )
     claim_all(fresh, {WALLET: ("avery",)})
     recompute(fresh)
-    with pytest.raises(ValueError, match="eight places"):
+    with pytest.raises(ValueError, match="written as its currency is"):
         amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.0000000456")))
     amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.00000045")))
     found = recompute(fresh)
