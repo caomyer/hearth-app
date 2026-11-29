@@ -133,14 +133,16 @@ struct JournalView: View {
         if narrowed {
             Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.")
         } else if invested {
-            VStack(spacing: 12) {
-                Unavailable(
-                    title: "No trades in Hearth yet",
-                    detail: "Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.")
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 6) {
+                Text("No trades in Hearth yet").font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text("Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.".unorphaned)
+                    .foregroundStyle(Palette.ink2)
                 Button("Show What It Holds") { navigator.place = .holdings }
+                    .padding(.top, 10)
                     .accessibilityIdentifier("account.showHoldings")
             }
+            .multilineTextAlignment(.center)
+            .padding(40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Unavailable(

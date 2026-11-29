@@ -266,13 +266,15 @@ private struct SidebarAccount: View {
     @ViewBuilder
     private var trailing: some View {
         if let text = account.sidebarText(currency: currency) {
+            // The secondary style, which the sidebar turns white on its chosen row, as a fixed
+            // grey would not be.
             Text(text)
                 .monospacedDigit()
-                .foregroundStyle(account.standing == .failed ? Palette.unfavourable : Palette.ink2)
+                .foregroundStyle(account.standing == .failed ? AnyShapeStyle(Palette.unfavourable) : AnyShapeStyle(.secondary))
                 .fixedSize()
         } else {
             Image(systemName: StandingMark.symbol(account.standing))
-                .foregroundStyle(Palette.ink3)
+                .foregroundStyle(.secondary)
                 .help(account.status(asOf: Day(Date()), currency: currency))
                 .accessibilityLabel(account.status(asOf: Day(Date()), currency: currency))
         }
