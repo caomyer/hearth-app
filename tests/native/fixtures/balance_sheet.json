@@ -33,14 +33,52 @@
         "cost": "0",
         "gain": "0",
         "securities": false,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "1/children/0/start/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "end": {
         "value": "158906.46",
         "cost": "158906.46",
         "gain": "0.00",
         "securities": true,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "1/children/0/end/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "change": "158906.46",
       "children": [
@@ -53,14 +91,54 @@
             "cost": "0",
             "gain": "0",
             "securities": false,
-            "is_floor": false
+            "is_floor": false,
+            "leads": {
+              "value": {
+                "of": [
+                  "1/children/0/start/value",
+                  "1/children/1/start/value"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/value"
+                ]
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           "end": {
             "value": "73041.59",
             "cost": "73041.59",
             "gain": "0.00",
             "securities": false,
-            "is_floor": false
+            "is_floor": false,
+            "leads": {
+              "value": {
+                "of": [
+                  "1/children/0/end/value",
+                  "1/children/1/end/value"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/value"
+                ]
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           "change": "73041.59",
           "children": [
@@ -76,17 +154,70 @@
                 "cost": "0",
                 "gain": "0",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "4LvVNt_1ZdbkXuyz"
+                      ],
+                      "on": "2025-12-31"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "end": {
                 "value": "20000.42",
                 "cost": "20000.42",
                 "gain": "0.00",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "4LvVNt_1ZdbkXuyz"
+                      ],
+                      "on": "2026-10-15"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "change": "20000.42",
-              "children": []
+              "children": [],
+              "leads": {
+                "change": {
+                  "of": [
+                    "0/end/value",
+                    "0/start/value"
+                  ],
+                  "by": "difference"
+                }
+              }
             },
             {
               "label": "Quokka Savings",
@@ -100,19 +231,81 @@
                 "cost": "0",
                 "gain": "0",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "5Yod_lC0DaYX4EUp"
+                      ],
+                      "on": "2025-12-31"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "end": {
                 "value": "53041.17",
                 "cost": "53041.17",
                 "gain": "0.00",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "5Yod_lC0DaYX4EUp"
+                      ],
+                      "on": "2026-10-15"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "change": "53041.17",
-              "children": []
+              "children": [],
+              "leads": {
+                "change": {
+                  "of": [
+                    "0/end/value",
+                    "0/start/value"
+                  ],
+                  "by": "difference"
+                }
+              }
             }
-          ]
+          ],
+          "leads": {
+            "change": {
+              "of": [
+                "0/end/value",
+                "0/start/value"
+              ],
+              "by": "difference"
+            }
+          }
         },
         {
           "label": "Investments",
@@ -123,14 +316,54 @@
             "cost": "0",
             "gain": "0",
             "securities": false,
-            "is_floor": false
+            "is_floor": false,
+            "leads": {
+              "value": {
+                "of": [
+                  "1/children/0/start/value",
+                  "1/children/1/start/value"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/value"
+                ]
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           "end": {
             "value": "85864.87",
             "cost": "85864.87",
             "gain": "0.00",
             "securities": true,
-            "is_floor": false
+            "is_floor": false,
+            "leads": {
+              "value": {
+                "of": [
+                  "1/children/0/end/value",
+                  "1/children/1/end/value"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/value"
+                ]
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           "change": "85864.87",
           "children": [
@@ -146,17 +379,70 @@
                 "cost": "0",
                 "gain": "0",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "4LvVNt_1ZdbkXuyz"
+                      ],
+                      "on": "2025-12-31"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "end": {
                 "value": "73519.27",
                 "cost": "73519.27",
                 "gain": "0.00",
                 "securities": true,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "4LvVNt_1ZdbkXuyz"
+                      ],
+                      "on": "2026-10-15"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "change": "73519.27",
-              "children": []
+              "children": [],
+              "leads": {
+                "change": {
+                  "of": [
+                    "0/end/value",
+                    "0/start/value"
+                  ],
+                  "by": "difference"
+                }
+              }
             },
             {
               "label": "Wombat Shares",
@@ -170,21 +456,92 @@
                 "cost": "0",
                 "gain": "0",
                 "securities": false,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "5Yod_lC0DaYX4EUp"
+                      ],
+                      "on": "2025-12-31"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "end": {
                 "value": "12345.60",
                 "cost": "12345.60",
                 "gain": "0.00",
                 "securities": true,
-                "is_floor": false
+                "is_floor": false,
+                "leads": {
+                  "value": {
+                    "parts": {
+                      "accounts": [
+                        "5Yod_lC0DaYX4EUp"
+                      ],
+                      "on": "2026-10-15"
+                    }
+                  },
+                  "cost": {
+                    "of": [
+                      "0/value"
+                    ]
+                  },
+                  "gain": {
+                    "of": [
+                      "0/value",
+                      "0/cost"
+                    ],
+                    "by": "difference"
+                  }
+                }
               },
               "change": "12345.60",
-              "children": []
+              "children": [],
+              "leads": {
+                "change": {
+                  "of": [
+                    "0/end/value",
+                    "0/start/value"
+                  ],
+                  "by": "difference"
+                }
+              }
             }
-          ]
+          ],
+          "leads": {
+            "change": {
+              "of": [
+                "0/end/value",
+                "0/start/value"
+              ],
+              "by": "difference"
+            }
+          }
         }
-      ]
+      ],
+      "leads": {
+        "change": {
+          "of": [
+            "0/end/value",
+            "0/start/value"
+          ],
+          "by": "difference"
+        }
+      }
     },
     "liabilities": {
       "label": "Liabilities",
@@ -195,17 +552,64 @@
         "cost": "0",
         "gain": "0",
         "securities": false,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "1/children/0/start/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "end": {
         "value": "0",
         "cost": "0",
         "gain": "0",
         "securities": false,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "1/children/0/end/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "change": "0",
-      "children": []
+      "children": [],
+      "leads": {
+        "change": {
+          "of": [
+            "0/end/value",
+            "0/start/value"
+          ],
+          "by": "difference"
+        }
+      }
     },
     "net_worth": {
       "label": "Net worth",
@@ -216,17 +620,66 @@
         "cost": "0",
         "gain": "0",
         "securities": false,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "2/assets/start/value",
+              "2/liabilities/start/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "end": {
         "value": "158906.46",
         "cost": "158906.46",
         "gain": "0.00",
         "securities": true,
-        "is_floor": false
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "of": [
+              "2/assets/end/value",
+              "2/liabilities/end/value"
+            ]
+          },
+          "cost": {
+            "of": [
+              "0/value"
+            ]
+          },
+          "gain": {
+            "of": [
+              "0/value",
+              "0/cost"
+            ],
+            "by": "difference"
+          }
+        }
       },
       "change": "158906.46",
-      "children": []
+      "children": [],
+      "leads": {
+        "change": {
+          "of": [
+            "0/end/value",
+            "0/start/value"
+          ],
+          "by": "difference"
+        }
+      }
     },
     "valuing": {
       "priced_on": "2026-10-14",

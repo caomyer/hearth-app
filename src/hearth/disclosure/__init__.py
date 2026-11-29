@@ -452,6 +452,13 @@ class Disclosure:
     def years(self, *, market: bool) -> statements.Years:
         return statements.years(self._household(), market=market)
 
+    def statement_parts(self) -> frozenset[str]:
+        """The names of the parts of the household the viewer's statements read in full
+        (``statements.scope``), which a household figure leads to the balance sheet of only
+        when it adds up those and no others."""
+        h = self._household()
+        return frozenset(part.name for part in statements.scope(h).refs)
+
     def statements_taxed(self) -> bool:
         """Whether the books the viewer's statements read hold any tax
         (``statements.taxed``)."""

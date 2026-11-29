@@ -28,7 +28,7 @@ from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed
 from hearth.disclosure.holdings import HeldAccount, HoldingsView
-from hearth.disclosure.journal import runs, runs_from
+from hearth.disclosure.journal import Opening, opening, runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.plaid.opening import anchors, held
 from hearth.reports.coverage import Span
@@ -464,6 +464,10 @@ class AccountHistory:
     """The day of the account's last difference with its bank, which its running balance
     starts after, from the imported ledger's balance then (`journal.runs_from`); None when it
     runs from the account's first entry, and for whoever is told no running balance."""
+    opening: Opening | None = None
+    """What it held before the first entry its running balance runs through (`journal.opening`),
+    so its balance on any day is that and its entries since; None wherever the running balance
+    is not told."""
 
 
 def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
@@ -474,4 +478,5 @@ def history(h: Household, account: Account, listed: HoldingsView) -> AccountHist
         held=next((a for a in listed.accounts if a.id == account.id), None),
         on_review=on_review(h, account),
         runs_from=runs_from(h, account) if runs(h, account) else None,
+        opening=opening(h, account),
     )

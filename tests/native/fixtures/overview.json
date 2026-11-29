@@ -12,17 +12,69 @@
       "is_known": true,
       "is_partial": true,
       "is_floor": false,
-      "without": ["Joint accounts"],
-      "parts": [{"name": "Avery", "yours": true, "joint": false}, {"name": "Blake", "yours": false, "joint": false}],
+      "without": [
+        "Joint accounts"
+      ],
+      "parts": [
+        {
+          "name": "Avery",
+          "yours": true,
+          "joint": false
+        },
+        {
+          "name": "Blake",
+          "yours": false,
+          "joint": false
+        }
+      ],
       "since_month_start": "-1204.50",
       "over_year": "18412.07",
       "priced_on": "2026-10-14",
-      "stale_prices": 1
+      "stale_prices": 1,
+      "leads": {
+        "value": {
+          "why": "shared_total"
+        },
+        "since_month_start": {
+          "of": [
+            "/net_worth/value",
+            "/history/0/value"
+          ],
+          "by": "difference"
+        }
+      }
     },
     "history": [
-      {"day": "2026-08-31", "value": "150120.10", "is_floor": false},
-      {"day": "2026-09-30", "value": "163916.33", "is_floor": false},
-      {"day": "2026-10-15", "value": "162711.83", "is_floor": false}
+      {
+        "day": "2026-08-31",
+        "value": "150120.10",
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "why": "shared_total"
+          }
+        }
+      },
+      {
+        "day": "2026-09-30",
+        "value": "163916.33",
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "why": "shared_total"
+          }
+        }
+      },
+      {
+        "day": "2026-10-15",
+        "value": "162711.83",
+        "is_floor": false,
+        "leads": {
+          "value": {
+            "why": "shared_total"
+          }
+        }
+      }
     ],
     "review": {
       "waiting": 14,
@@ -30,7 +82,10 @@
       "spending_with_tax": "1420.37",
       "tax": "910.00",
       "tax_unreviewed": "300.00",
-      "unplaced_spending": {"rows": 3, "moved": "41.20"},
+      "unplaced_spending": {
+        "rows": 3,
+        "moved": "41.20"
+      },
       "unplaced_income": null,
       "not_spending": "500.00"
     },

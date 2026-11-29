@@ -186,6 +186,26 @@ Money is a decimal string, never a JSON number, so nothing passes through a bina
 Days are ISO dates; moments are UTC to the second, always in the shape `2026-10-15T12:00:00Z`.
 Every ready answer says what its books are: `computed_at`, `as_of`, `currency` and `recomputing`.
 
+### What each figure leads to
+
+Every figure on Overview, an account's page, Holdings and the four statements says what it is made of, so the app can open exactly that in one ask (`hearth.native.leads`, `docs/experience.md`, "Click-through, as a rule").
+An object holding figures has `leads`, keyed by each figure's own key, written only where it has any; a lead is one of:
+
+- `rows`: the journal rows that make the figure up.
+  It names an entry of the answer's `asks`, which holds everything a `transactions` ask takes but its days, and says its days in `days`: the answer's `period` when it says none, its `against`, the `column` the figure is in (cell `i` of a row of cells is column `i`), or days of its own.
+  Asked with those days, the journal's `sum` is the figure, or the figure with its sign turned where `negated` is true (money spent, which the journal says as money out), and its `total` is a figure that counts rows.
+  An answer names each ask once, however many figures lead to it.
+- `parts`: a balance, the `accounts` it adds up `on` a day, each account's `opening` and its rows from then through that day.
+- `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`.
+- `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, or a `ratio`.
+- `why`: none of these, and why: `prices`, a value prices make; `ratio`; `shared_total`, a total another part of the household shares without its transactions; `not_known`; or `opening`, what an account opened with, which no row is.
+
+A lead carries nothing its answer does not already say: its days, its categories, ids of accounts the viewer may see.
+Whether a figure leads to rows or to a shared total follows from what its own page already tells, so a lead never says that a part of the household exists, or has rows, where the page keeps that back (`tests/native/test_click_through.py`).
+Narrowed to a `category`, the journal says each entry's `part` booked to it or beneath it and sums those, as an income statement's row adds them up.
+
+`account` also says its `opening`: what it held before the first entry its running balance runs through, and the day it came to hold it, so its balance at the end of any day since is that and its rows from then; null wherever the running balance is.
+
 ## The screens
 
 | Ask | Takes | Answers |

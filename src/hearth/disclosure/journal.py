@@ -117,8 +117,9 @@ class Entry:
     imported ledger with the bank, which nobody has confirmed yet (``books.reconciling``): it
     is not shown as matching its bank."""
     part: Decimal | None = None
-    """For a journal narrowed to `Filter.categories`, the part of `amount` that is theirs, in
-    its sign: of an entry split across categories, only what a statement's line adds up."""
+    """For a journal narrowed to `Filter.categories` or a `Filter.category`, the part of
+    `amount` booked to them, in its sign: of an entry split across categories, only what a
+    statement's line or row adds up."""
     balance: Decimal | None = None
     """For a journal narrowed to one account whose running balance may be told (`running`),
     what the account held once this entry was booked; for a balance check, what it held as
@@ -142,7 +143,8 @@ class Filter:
     account: str | None = None
     """An account's id; one the viewer may not see the transactions of is not there."""
     category: str | None = None
-    """A category's ledger name, which takes in the categories beneath it."""
+    """A category's ledger name, which takes in the categories beneath it: an income statement's
+    row, whose entries each say the part of them booked to it or beneath it."""
     text: str | None = None
     """Words to find in a payee or a description, in any case."""
     show: Show = Show.EVERYTHING
@@ -247,7 +249,7 @@ def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
     """What `entry` moved in and out of the viewer's accounts, as `Journal.sum` adds it up."""
     if entry.kind is Kind.BALANCE:
         return Decimal(0)
-    if narrowed.categories:
+    if _by_part(narrowed):
         return entry.part or Decimal(0)
     return sum(
         (
@@ -309,6 +311,44 @@ def runs_from(h: Household, account: Account) -> date | None:
     return own.days[own.starts - 1]
 
 
+@dataclass(frozen=True, slots=True)
+class Opening:
+    """What an account held before the first entry its running balance runs through, and the
+    day it came to hold it: its opening's, its difference with its bank's, or its first entry's.
+    Its balance at the end of any day from then on is this and what the journal's entries on
+    the account from `day` through that day moved it by."""
+
+    day: date
+    value: Decimal
+
+
+def opening(h: Household, account: Account) -> Opening | None:
+    """The account's `Opening`, when `runs` allows its running balance: an opening balance is
+    never an entry (``_opening``), so it is what one leaves the account holding, or what the
+    imported ledger held of a carried account after its last difference with its bank
+    (`runs_from`), or nothing at all. None where an opening comes after the first entry the
+    journal shows, as rows alone would not then make the balance up."""
+    if not runs(h, account):
+        return None
+    books = h.books
+    own = indexed(books).accounts.get(account.ledger_account)
+    if own is None:
+        return Opening(books.as_of, Decimal(0))
+    held = own.held[own.starts - 1] if own.starts else Decimal(0)
+    since = own.days[own.starts - 1] if own.starts else None
+    shown = False
+    for at in range(own.starts, len(own.places)):
+        entry = books.entries[own.places[at]]
+        if isinstance(entry, Transaction) and _opening(entry):
+            if shown:
+                return None
+            held, since = own.held[at], own.days[at]
+        elif not shown:
+            shown = True
+            since = since or own.days[at]
+    return Opening(since or books.as_of, held)
+
+
 def _ran(entry: Entry, balance: Decimal | None) -> Entry:
     """The entry, with what its account held after it."""
     return entry if balance is None else replace(entry, balance=balance)
@@ -345,13 +385,29 @@ def _opening(entry: Transaction) -> bool:
     )
 
 
+def _by_part(narrowed: Filter) -> bool:
+    """Whether a journal is narrowed to categories, so each entry says, and its sum adds up,
+    only the part of it booked to them."""
+    return bool(narrowed.categories) or narrowed.category is not None
+
+
+def _wanted(category: str | None, narrowed: Filter) -> bool:
+    """Whether a side booked to `category` is one `narrowed` asks for: one of its categories,
+    or its category or one beneath it."""
+    if category is None:
+        return False
+    if category in narrowed.categories:
+        return True
+    branch = narrowed.category
+    return branch is not None and (category == branch or category.startswith(f"{branch}:"))
+
+
 def _part(entry: Entry, narrowed: Filter) -> Entry:
     """The entry, with the part of it the categories asked for are, in the sign of what it did
     to the viewer's accounts."""
-    if not narrowed.categories:
+    if not _by_part(narrowed):
         return entry
-    wanted = set(narrowed.categories)
-    mine = sum((s.amount for s in entry.sides if s.category in wanted), Decimal(0))
+    mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
     return replace(entry, part=-mine)
 
 

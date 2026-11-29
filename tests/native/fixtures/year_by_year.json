@@ -33,7 +33,38 @@
         "spending_with_tax": "6001.81",
         "saved": "-5001.81",
         "savings_rate": "-7.145442857142857142857142857",
-        "savings_rate_with_tax": "-5.00181"
+        "savings_rate_with_tax": "-5.00181",
+        "leads": {
+          "net_worth": {
+            "sheet": {
+              "from": "2026-01-01",
+              "to": "2026-12-31",
+              "valuation": "market"
+            },
+            "at": "end"
+          },
+          "savings_rate": {
+            "of": [
+              "/years/0/saved",
+              "/years/0/pay",
+              "/years/0/tax"
+            ],
+            "by": "ratio"
+          },
+          "savings_rate_with_tax": {
+            "of": [
+              "/years/0/saved",
+              "/years/0/pay"
+            ],
+            "by": "ratio"
+          },
+          "spending_with_tax": {
+            "of": [
+              "/years/0/spending",
+              "/years/0/tax"
+            ]
+          }
+        }
       }
     ]
   }

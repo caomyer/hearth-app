@@ -27,6 +27,7 @@ from hearth.valuation.pricetable import WIDE
 from hearth.valuation.quotes import Quote
 from tests import household
 from tests.conftest import FakeClock, World
+from tests.native.test_click_through import bare
 from tests.native.test_doorway import differences
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
 from tests.test_positions import connected
@@ -130,7 +131,7 @@ def test_caseys_statement_with_rows_waiting(world: World) -> None:
     assert answer["scope"]["leaves_out"] == "1 account hearth does not see"
     assert D(answer["spending"]["now"]) == D("1045.19") + D("12.34") + D("357.24")
     # The shrike and the jerboa rows wait, placed nowhere yet: 23.45 and 55.55 out.
-    assert answer["unreviewed"] == {
+    assert bare(answer["unreviewed"]) == {
         "rows": 2,
         "income": "0",
         "expenses": "0",
@@ -201,7 +202,7 @@ def test_the_balance_sheet_groups_accounts_start_beside_end(world: World) -> Non
     assert [a["label"] for a in cash["children"]] == ["Narwhal Joint", "Quokka Savings"]
     shares = invested["children"][0]
     assert shares["account"] == {"id": world.account_ids["avery_invest"], "name": "Wombat Shares"}
-    assert shares["end"] == {
+    assert bare(shares["end"]) == {
         "value": "12345.60",
         "cost": "12345.60",
         "gain": "0.00",

@@ -1,0 +1,127 @@
+"""What each figure the doorway sends is made of: its lead, which the app opens in one ask.
+
+A figure's lead is written beside it, in the `leads` of the object that holds it, under the
+figure's own key, and is one of:
+
+- `rows`: the journal ask that makes it up, whose `sum` is the figure (or, where `negated` is
+  true, the figure with its sign turned: money spent, which the journal says as money out), and
+  whose `total` is
+  a figure that counts rows. The ask is the answer's `asks` entry the lead names, which holds
+  everything a `transactions` ask takes but its days, with the days `days` says: the answer's
+  `period` (when it says none), its `against`, the `column` the figure is in (a row of cells:
+  column `i` for cell `i`), or the days it gives. An answer names each ask once, however many
+  figures it leads.
+- `parts`: the accounts a balance adds up, on a day: each account's `opening` and the journal's
+  rows on it from then through that day.
+- `sheet`: the balance sheet a net worth is, asked with `sheet`, at its `start`, its `end`, or
+  its `change` between them.
+- `of`: the figures, in the same answer and named by their JSON pointer, it is made of, and how:
+  their `sum` (when it says no `by`), the `difference` of the first and the rest, or a `ratio`
+  of them. A pointer that
+  starts with a number is relative to the object the lead is in (`relative`).
+- `why`: none of these, and why: `prices` (a value prices make, not rows), `ratio`,
+  `shared_total` (a total shared without its transactions), `not_known`, or `opening` (what an
+  account opened with, which no row is).
+
+Every lead is built from what the answer already says (its days, its categories, its accounts'
+ids), from `Disclosure`'s views alone, so following it tells the viewer nothing the answer did
+not; whether the rows it asks for are theirs to see is for the journal to decide, as always.
+"""
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
+
+from hearth.native.common import Answer
+from hearth.native.common import day as _day
+
+STATEMENTS = "statements"
+"""A journal narrowed to the rows the viewer's statements read (`doorway.WITHIN`)."""
+
+
+class Why(StrEnum):
+    """Why a figure leads to no rows, no parts and no other figure."""
+
+    PRICES = "prices"
+    """A value prices make: what was held, at what it was worth, never a sum of rows."""
+    RATIO = "ratio"
+    SHARED_TOTAL = "shared_total"
+    """A total another part of the household shares without its transactions."""
+    NOT_KNOWN = "not_known"
+    OPENING = "opening"
+    """What an account opened with: its bank's balance less the rows it reported, or what its
+    imported ledger held, which no row of the journal is (`journal.opening`)."""
+
+
+PERIOD = "period"
+AGAINST = "against"
+COLUMN = "column"
+Days = str | Mapping[str, str]
+"""Which days a `rows` lead's ask is over: the answer's `PERIOD` or `AGAINST`, the `COLUMN`
+the figure is in, or days of its own (`days`)."""
+
+
+@dataclass
+class Asks:
+    """The journal asks an answer's figures lead to, each once, by its place in `found`."""
+
+    found: list[Answer] = field(default_factory=list)
+    _at: dict[str, int] = field(default_factory=dict)
+
+    def rows(self, asked: Mapping[str, object], *, days: Days, negated: bool = False) -> Answer:
+        """A lead to the rows `asked` picks out, over `days`: everything a `transactions` ask
+        takes but its days, which are the lead's."""
+        key = json.dumps(asked, sort_keys=True)
+        if key not in self._at:
+            self._at[key] = len(self.found)
+            self.found.append(dict(asked))
+        found: Answer = {"rows": self._at[key]}
+        if days != PERIOD:
+            found["days"] = days if isinstance(days, str) else dict(days)
+        if negated:
+            found["negated"] = True
+        return found
+
+
+def days(start: date, end: date) -> Answer:
+    """The days of a journal ask."""
+    return {"from": _day(start), "to": _day(end)}
+
+
+def parts(accounts: Sequence[str], on: date) -> Answer:
+    """A balance: what each of `accounts` held at the end of `on`, added up."""
+    return {"parts": {"accounts": list(accounts), "on": _day(on)}}
+
+
+def sheet(start: date, end: date, *, market: bool, at: str) -> Answer:
+    """A net worth: the balance sheet of `start` through `end`, at its start, end or change."""
+    asked = {**days(start, end), "valuation": "market" if market else "cost"}
+    return {"sheet": asked, "at": at}
+
+
+def of(*pointers: str, by: str = "sum") -> Answer:
+    """A figure made of others in the same answer, by their JSON pointers."""
+    return {"of": list(pointers)} if by == "sum" else {"of": list(pointers), "by": by}
+
+
+def told(figures: Mapping[str, object]) -> Answer:
+    """An object's `leads`, written only where it has a figure to lead."""
+    return {"leads": dict(figures)} if figures else {}
+
+
+def why(reason: Why) -> Answer:
+    return {"why": reason.value}
+
+
+def pointer(*steps: str | int) -> str:
+    """A JSON pointer into an answer (RFC 6901)."""
+    return "".join(f"/{str(step).replace('~', '~0').replace('/', '~1')}" for step in steps)
+
+
+def relative(up: int, *steps: str | int) -> str:
+    """A pointer from the object whose `leads` it is in: `up` objects above it, then `steps`
+    (a relative JSON pointer), so a part an answer repeats, as an account's page repeats its
+    holdings, leads the same wherever it is."""
+    return f"{up}{pointer(*steps)}"
