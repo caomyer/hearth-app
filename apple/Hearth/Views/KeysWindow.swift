@@ -1,0 +1,78 @@
+import HearthKit
+import SwiftUI
+
+/// Every key Hearth answers to, in one window: Help > Keyboard Shortcuts.
+struct KeysWindow: View {
+    static let id = "keys"
+
+    /// The places of the books, in the sidebar's order, which Command and their number open.
+    static let places: [(name: String, place: Place)] = [
+        ("Overview", .overview), ("Review", .review), ("Transactions", .transactions),
+        ("Holdings", .holdings), ("Statements", .statements), ("Accounts", .accounts),
+    ]
+
+    private struct Group: Identifiable {
+        let title: String
+        let keys: [(keys: String, does: String)]
+        var id: String { title }
+    }
+
+    private var groups: [Group] {
+        [
+            Group(
+                title: "Going places",
+                keys: [("\u{2318}[", "Back"), ("\u{2318}]", "Forward")]
+                    + Self.places.enumerated().map { ("\u{2318}\($0.offset + 1)", $0.element.name) }
+                    + StatementsModel.Tab.allCases.enumerated().map {
+                        ("\u{2325}\u{2318}\($0.offset + 1)", "Statements: \($0.element.title)")
+                    }),
+            Group(
+                title: "Lists",
+                keys: [
+                    ("\u{2191} \u{2193}", "Choose the row above or below"),
+                    ("\u{21E5}", "Move between a list and what is beside it"),
+                ]),
+            Group(
+                title: "Review, while the queue has the keyboard",
+                keys: [
+                    ("\u{2191} \u{2193}", "Previous or next"),
+                    ("Return", "Accept, or open a group that is not one decision"),
+                    ("C", "Choose another category"),
+                    ("X", "Exclude: not a transaction"),
+                    ("S", "Skip"),
+                    ("\u{2318}Z", "Undo the last decision"),
+                ]),
+        ]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                ForEach(groups) { group in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(group.title)
+                            .font(.headline)
+                            .foregroundStyle(Palette.ink)
+                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
+                            ForEach(Array(group.keys.enumerated()), id: \.offset) { _, key in
+                                GridRow {
+                                    Text(key.keys)
+                                        .font(.system(size: 13, design: .rounded).monospacedDigit())
+                                        .foregroundStyle(Palette.ink)
+                                        .frame(minWidth: 64, alignment: .leading)
+                                    Text(key.does)
+                                        .foregroundStyle(Palette.ink2)
+                                }
+                            }
+                        }
+                        .font(.system(size: 13))
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .frame(width: 420, height: 520)
+        .background(Palette.surface)
+        .accessibilityIdentifier("keys.window")
+    }
+}

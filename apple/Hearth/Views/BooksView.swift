@@ -12,17 +12,46 @@ enum Place: Hashable {
     case account(String)
 }
 
-/// Where the window is in the books, and the way anything on screen takes it elsewhere: an
-/// account's name opens the account, a category opens the journal narrowed to it.
+/// Where the window is in the books: the place, what the journal is narrowed to, and which
+/// statement is open. Back returns to exactly this, not only to the screen.
+struct Location: Equatable, Sendable {
+    var place: Place
+    var journal: JournalFilter
+    var tab: StatementsModel.Tab
+}
+
+/// Where the window is in the books, where it has been, and the way anything on screen takes it
+/// elsewhere: an account's name opens the account, a category opens the journal narrowed to it.
+/// The one place navigation lives, so the sidebar, a click through a figure, the Go menu's keys
+/// and Back and Forward all move the window the same way and are retraced alike.
 @MainActor
 @Observable
 final class Navigator {
-    var place: Place? = .overview
+    /// The place the sidebar shows chosen. Set from anywhere, it is recorded, so Back returns.
+    var place: Place? = .overview {
+        didSet {
+            guard !retracing, let left = oldValue, left != place else { return }
+            history.visit(from: location(at: left), to: location)
+        }
+    }
     let desk: Desk
+    private(set) var history = History<Location>()
+    @ObservationIgnored private var retracing = false
     @ObservationIgnored private var pages: [String: AccountScreen] = [:]
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
+        self.place = place
+    }
+
+    /// Where the window is now.
+    var location: Location { location(at: place ?? .overview) }
+
+    private func location(at place: Place) -> Location {
+        Location(place: place, journal: desk.transactions.filter, tab: desk.statements.tab)
+    }
+
+    func go(to place: Place) {
         self.place = place
     }
 
@@ -32,16 +61,55 @@ final class Navigator {
 
     /// The journal, narrowed to `category` over the period it already covers.
     func show(_ category: CategoryRef) {
-        place = .transactions
         let period = desk.transactions.filter.period
-        Task { await desk.transactions.apply(JournalFilter(period: period, category: category)) }
+        narrow(to: JournalFilter(period: period, category: category))
     }
 
     /// The journal, narrowed to exactly the rows a statement's figure adds up, over its days.
     func show(_ rows: JournalFilter.StatementRows, from: Day, to: Day) {
+        narrow(to: JournalFilter(period: .range(from: from, to: to), statement: rows))
+    }
+
+    /// A statement's tab, from anywhere: Statements opened on it, and Back returning to the tab
+    /// before.
+    func show(_ tab: StatementsModel.Tab) {
+        let from = location
+        retracing = true
+        place = .statements
+        desk.statements.tab = tab
+        retracing = false
+        history.visit(from: from, to: location)
+    }
+
+    /// The journal under `filter`, as one step Back undoes whole.
+    private func narrow(to filter: JournalFilter) {
+        let from = location
+        retracing = true
         place = .transactions
-        let filter = JournalFilter(period: .range(from: from, to: to), statement: rows)
+        retracing = false
+        history.visit(from: from, to: Location(place: .transactions, journal: filter, tab: from.tab))
         Task { await desk.transactions.apply(filter) }
+    }
+
+    func goBack() {
+        guard let to = history.goBack(from: location) else { return }
+        retrace(to)
+    }
+
+    func goForward() {
+        guard let to = history.goForward(from: location) else { return }
+        retrace(to)
+    }
+
+    /// The window put back where it was: the place, its statement and its journal's filter.
+    private func retrace(_ to: Location) {
+        retracing = true
+        place = to.place
+        desk.statements.tab = to.tab
+        retracing = false
+        if to.journal != desk.transactions.filter {
+            Task { await desk.transactions.apply(to.journal) }
+        }
     }
 
     /// One account's own page, made the first time it is opened and kept while the books are.
@@ -95,6 +163,25 @@ struct BooksView: View {
             .toolbarBackground(Palette.surface, for: .windowToolbar)
             .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
             .toolbar {
+                // Back and Forward, as in a browser, through everything the window has shown.
+                ToolbarItemGroup(placement: .navigation) {
+                    Button {
+                        navigator.goBack()
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .disabled(!navigator.history.canGoBack)
+                    .help("Back (\u{2318}[)")
+                    .accessibilityIdentifier("go.back")
+                    Button {
+                        navigator.goForward()
+                    } label: {
+                        Label("Forward", systemImage: "chevron.right")
+                    }
+                    .disabled(!navigator.history.canGoForward)
+                    .help("Forward (\u{2318}])")
+                    .accessibilityIdentifier("go.forward")
+                }
                 // On every screen of the books: how fresh they are, and asking the banks again.
                 ToolbarItem(placement: .primaryAction) {
                     SyncControl(model: navigator.desk.sync, isSample: isSample)
@@ -102,6 +189,7 @@ struct BooksView: View {
             }
         }
         .environment(navigator)
+        .focusedSceneValue(\.navigator, navigator)
         .sheet(isPresented: ledgerShown) {
             LedgerSheet(flow: navigator.desk.ledger) { navigator.place = .overview }
                 .interactiveDismissDisabled()
@@ -303,4 +391,9 @@ enum StandingMark {
         case .unchecked, .unseen, .withheld: Palette.ink3
         }
     }
+}
+
+extension FocusedValues {
+    /// The navigator of the window in front, for the Go menu.
+    @Entry var navigator: Navigator?
 }

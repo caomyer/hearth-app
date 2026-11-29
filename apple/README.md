@@ -86,6 +86,7 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
   It is a Swift package, so it builds and tests without the app.
 - `Hearth/` is the app: one window, with the start screen, signing in, and the books, with the sync control in the toolbar: a sidebar of Overview, Review, Transactions, Holdings, Statements, Accounts and every account the member may see, and the screen chosen.
   An account's name anywhere opens the account; a category opens Transactions narrowed to it.
+  `Navigator` is the one place the window moves: the sidebar, a click through, a statement's tab, the Go menu (Command-1 to 6, Command-Option-1 to 4 for Statements' tabs) and Back and Forward (Command-[ and ], and the toolbar's chevrons) all go through it and its `HearthKit.History`, which remembers the place, the journal's filter and the tab; Help > Keyboard Shortcuts lists every key.
 - `engine/main.py` and `scripts/bundle-engine.sh` put a pinned Python, everything `uv.lock` names, and `src/hearth` into the app's resources, signed as the app is signed.
 - On the Python side, `hearth.native` is the doorway: `hearth bridge` answers the app over standard input and output, one JSON object a line, with views from `hearth.disclosure` and nothing else (`docs/native.md`).
 

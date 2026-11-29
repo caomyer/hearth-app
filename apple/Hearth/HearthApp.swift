@@ -30,8 +30,18 @@ struct HearthApp: App {
                 Button("Sign Out") { Task { await session.signOut() } }
                     .disabled(!session.isSignedIn)
             }
+            GoMenu()
             ReviewMenu()
+            CommandGroup(after: .help) {
+                KeysCommand()
+            }
         }
+
+        // Every key the app answers to, as Fava's "?" lists its own.
+        Window("Keyboard Shortcuts", id: KeysWindow.id) {
+            KeysWindow()
+        }
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView(session: session)
@@ -91,5 +101,43 @@ private struct ReviewMenu: Commands {
                 Button("Skip") {}.disabled(true)
             }
         }
+    }
+}
+
+/// The Go menu: Back and Forward, and every place of the books and tab of Statements by a key,
+/// moving the window in front through its navigator, as the sidebar and a click do.
+private struct GoMenu: Commands {
+    @FocusedValue(\.navigator) private var navigator
+
+    var body: some Commands {
+        CommandMenu("Go") {
+            Button("Back") { navigator?.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(navigator?.history.canGoBack != true)
+            Button("Forward") { navigator?.goForward() }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(navigator?.history.canGoForward != true)
+            Divider()
+            ForEach(Array(KeysWindow.places.enumerated()), id: \.offset) { index, place in
+                Button(place.name) { navigator?.go(to: place.place) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                    .disabled(navigator == nil)
+            }
+            Divider()
+            ForEach(Array(StatementsModel.Tab.allCases.enumerated()), id: \.offset) { index, tab in
+                Button("Statements: \(tab.title)") { navigator?.show(tab) }
+                    .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
+                    .disabled(navigator == nil)
+            }
+        }
+    }
+}
+
+/// Help > Keyboard Shortcuts.
+private struct KeysCommand: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Keyboard Shortcuts") { openWindow(id: KeysWindow.id) }
     }
 }

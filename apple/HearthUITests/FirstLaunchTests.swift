@@ -551,6 +551,44 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(panel.maxX, window.maxX, "the panel runs past the window: \(frames)")
     }
 
+    /// The Go menu's keys move the window between places, and Back and Forward retrace every
+    /// step, a click through a category among them, with the journal as it was at each.
+    @MainActor
+    func testTheKeysGoPlacesAndBackRetracesThem() {
+        let app = sample(startingOn: "overview")
+        XCTAssertTrue(app.staticTexts["overview.netWorth"].waitForExistence(timeout: 60), "the books did not open")
+
+        app.typeKey("5", modifierFlags: .command)
+        let netWorth = app.staticTexts["statements.netWorth"]
+        XCTAssertTrue(netWorth.waitForExistence(timeout: 30), "Command-5 did not open Statements")
+
+        app.typeKey("3", modifierFlags: .command)
+        let summary = app.staticTexts["journal.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 30), "Command-3 did not open Transactions")
+        waitFor(summary, toSay: text(of: summary))
+        let whole = text(of: summary)
+
+        let groceries = app.descendants(matching: .any)["link.category.Groceries"].firstMatch
+        XCTAssertTrue(groceries.waitForExistence(timeout: 30), "no category to click through")
+        groceries.click()
+        let token = app.descendants(matching: .any)["journal.token"].firstMatch
+        XCTAssertTrue(token.waitForExistence(timeout: 30), "the category did not narrow the journal")
+
+        // Back: the journal as it was, all of it.
+        app.typeKey("[", modifierFlags: .command)
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: token)
+        wait(for: [gone], timeout: 30)
+        waitFor(summary, toSay: whole)
+
+        // Back again: Statements; Forward: the whole journal, then Groceries again.
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(netWorth.waitForExistence(timeout: 30), "Back did not return to Statements")
+        app.typeKey("]", modifierFlags: .command)
+        XCTAssertTrue(summary.waitForExistence(timeout: 30), "Forward did not return to Transactions")
+        app.buttons["go.forward"].click()
+        XCTAssertTrue(token.waitForExistence(timeout: 30), "Forward did not narrow to Groceries again")
+    }
+
     /// A chosen row of the journal is drawn on the accent's own pale ground, never the system's
     /// selection blue, so its account, its "suggested" and its sides stay legible on it; this
     /// reads the pixels the window draws, in front, as the person sees it.
