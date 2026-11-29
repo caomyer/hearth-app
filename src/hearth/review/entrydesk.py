@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 
+from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
 
 from hearth.accounts import Account
@@ -35,9 +36,11 @@ from hearth.review.desk import (
     TooMuch,
     _finer,
     _words,
+    bounded,
     owners_of,
 )
 from hearth.review.entries import (
+    BOOKS,
     CATEGORIES,
     HELD,
     Amended,
@@ -47,12 +50,13 @@ from hearth.review.entries import (
     Opens,
     booked_as,
     fits,
-    keeps_checks,
+    laid,
     posted,
     resolve,
     touched,
     with_facts,
 )
+from hearth.review.proof import Checks
 from hearth.review.rulings import (
     WORDS,
     Action,
@@ -133,6 +137,22 @@ class Change:
     """Whether it still stands: not taken back."""
 
 
+@dataclass(frozen=True, slots=True)
+class MovedAway:
+    """An entry of one of the member's accounts that another owner moved onto an account the
+    member does not own: what the member could see of it before, the day and amount it moved
+    their account by, which account, and who moved it, by name, and when; nothing of where it
+    went, or of anything it says now. They no longer change it: only the owner of the account
+    it went to may move it back."""
+
+    account: str
+    day: date
+    amount: Decimal
+    currency: str
+    by: str
+    at: datetime
+
+
 class EntryDesk:
     def __init__(
         self,
@@ -158,11 +178,28 @@ class EntryDesk:
         self._names = names
         self._clock = clock
         self._held = {a.ledger_account for a in accounts}
-        self._mine = {
+        # An entry as it stands is the member's to see and change only while they own every
+        # account it posts to now, as well as every one it posted to as the ledger has it.
+        owned = {
             entry_id: found
             for entry_id, found in editable.items()
             if may_amend(member, touched(found, self._owners))
         }
+        standing = resolve(owned, rulings, self._owners, may_amend)
+        self._mine = {
+            entry_id: found
+            for entry_id, found in owned.items()
+            if entry_id not in standing
+            or may_amend(member, touched(found, self._owners, posted(standing[entry_id])))
+        }
+        self._away = [
+            self._moved(found, standing[entry_id])
+            for entry_id, found in editable.items()
+            if entry_id not in self._mine
+            and entry_id in standing
+            and any(member in self._owners(a) for a in found.held)
+        ]
+        self._checks = Checks(self._entries)
         self._now = {}
         for entry in self._entries:
             entry_id = (
@@ -171,6 +208,37 @@ class EntryDesk:
             if isinstance(entry_id, str) and entry_id in self._mine:
                 assert isinstance(entry, Transaction)  # noqa: S101 - only transactions are named
                 self._now[entry_id] = entry
+
+    def moved_away(self) -> list[MovedAway]:
+        """Every entry of the member's own accounts another owner moved onto an account the
+        member does not own, as `MovedAway` tells it, oldest first."""
+        return sorted(
+            (m for m in self._away if m is not None), key=lambda m: (m.day, m.account, m.at)
+        )
+
+    def _moved(self, found: Editable, now: Amended) -> MovedAway | None:
+        covered = now.facts
+        if covered is None:
+            return None
+        mine = [
+            p
+            for p in found.entry.postings
+            if self._member in self._owners(p.account) and p.account not in posted(now)
+        ]
+        if len(mine) != 1:
+            return None
+        (posting,) = mine
+        units = posting.units
+        if not isinstance(units, Amount) or not isinstance(units.number, Decimal):
+            return None
+        return MovedAway(
+            posting.account,
+            found.entry.date,
+            units.number,
+            str(units.currency),
+            self._names.get(covered.ruling.member_id, ""),
+            covered.ruling.at,
+        )
 
     def entries(self) -> list[EntryView]:
         """Every entry on the member's desk, in the order the books hold them."""
@@ -240,6 +308,8 @@ class EntryDesk:
         if category is not None and parts is not None:
             raise ValueError("an entry is booked against one category or split, not both")
         words = _words(words)
+        if parts is not None:
+            parts = [replace(part, number=bounded(part.number)) for part in parts]
         if words is not None and found.kind is Kind.PAIR and words.get("payee") is not None:
             raise ValueError("a card payment's payee says it is one, on both accounts")
         now = self._amended(found)
@@ -256,8 +326,6 @@ class EntryDesk:
             booked, _ = booked_as(found, shaped, now.booking, self._opens)
             if booked is None:
                 raise TooMuch
-        if facts is not None:
-            self._prove(found, facts)
         if category is None and parts is None and words is None and facts is None:
             raise ValueError("an amendment changes something")
         action = (
@@ -269,6 +337,7 @@ class EntryDesk:
             if facts is not None
             else Action.WORDS
         )
+        self._prove(found, now, action, category, parts or (), words, facts)
         return self._record(
             found,
             action,
@@ -292,15 +361,9 @@ class EntryDesk:
         facts = None
         if found.kind is Kind.BASE and not found.facts_kept(self._fixed):
             facts = Facts(touches=found.held)
-            self._prove(found, facts)
-        return self._record(
-            found,
-            Action.REOPEN,
-            None,
-            words=dict.fromkeys(field for field in WORDS if _says(found, field)),
-            facts=facts,
-            shown=version,
-        )
+        words = dict.fromkeys(field for field in WORDS if _says(found, field))
+        self._prove(found, now, Action.REOPEN, None, (), words, facts)
+        return self._record(found, Action.REOPEN, None, words=words, facts=facts, shown=version)
 
     def undo(self, ruling_id: int) -> Ruling:
         """Take back one of the member's own changes to an entry on their desk, once: whatever
@@ -354,10 +417,9 @@ class EntryDesk:
                 raise NotTheirs
             if facts.account in self._fixed:
                 raise Kept
-        if facts.number is not None and (
-            not facts.number.is_finite() or facts.number == 0 or _finer(facts.number, CENT)
-        ):
-            raise ValueError("an entry's amount is a finite amount other than zero, to the cent")
+        facts = replace(facts, number=bounded(facts.number))
+        if facts.number is not None and (facts.number == 0 or _finer(facts.number, CENT)):
+            raise ValueError("an entry's amount is an amount other than zero, to the cent")
         if (facts.account is not None or facts.number is not None) and not found.shaped:
             raise ValueError("only an entry of one amount on one account changes either")
         recorded = replace(facts, touches=found.held)
@@ -429,19 +491,42 @@ class EntryDesk:
         ):
             raise NotOpen
 
-    def _prove(self, found: Editable, facts: Facts) -> None:
-        """Refuse `facts` unless the books, with the entry as they set it in place of how they
-        hold it now, keep every balance check on each account it touches."""
-        replaced = with_facts(found, facts)
-        current = self._now.get(found.entry_id)
-        accounts = {p.account for p in found.entry.postings if p.account.split(":")[0] in HELD}
-        for entry in (current, replaced):
-            if entry is not None:
-                accounts |= {p.account for p in entry.postings if p.account.split(":")[0] in HELD}
-        trial: list[Directive] = [e for e in self._entries if current is None or e is not current]
-        if replaced is not None:
-            trial.append(replaced)
-        if not keeps_checks(trial, accounts):
+    def _prove(
+        self,
+        found: Editable,
+        now: Amended,
+        action: Action,
+        category: str | None,
+        parts: Sequence[Part],
+        words: Words | None,
+        facts: Facts | None,
+    ) -> None:
+        """Refuse a change unless the books, with the entry as it would make it in place of
+        how they hold it now, keep every balance check on every account either touches, a
+        category's as much as a bank account's, and every account above them: proved as the
+        recompute proves it (``review.proof``), so nothing the desk takes fails a recompute."""
+        ruling = Ruling(0, self._member, Scope.ROW, None, action, category, None, self._clock())
+        change = Covered(
+            found.entry_id, ruling, None, found.says, None, tuple(parts), words, False, facts
+        )
+        layered = replace(
+            now,
+            booking=change if action in BOOKS else now.booking,
+            words=change if words is not None else now.words,
+            facts=change if facts is not None else now.facts,
+        )
+        standing = layered.facts.facts if layered.facts is not None else None
+        if standing is not None and fits(found, standing, self._fixed, self._opens) is not None:
+            # As the recompute lays it: facts that no longer fit decide nothing.
+            layered = replace(layered, facts=None)
+        # A category the books do not open yet opens with the ruling (``ownbooks._ruled``).
+        named = [*([category] if category else []), *(part.account for part in parts)]
+        opens = {
+            **{a: (date.min, None, None) for a in named if a not in self._opens},
+            **self._opens,
+        }
+        entry, _ = laid(found, layered, opens)
+        if not self._checks.keeps(self._now.get(found.entry_id), entry):
             raise Checked
 
     def _record(

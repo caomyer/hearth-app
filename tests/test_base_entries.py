@@ -2,6 +2,7 @@
 next recompute makes of it (docs/editing.md, plan item 5). Every value is invented."""
 
 import sqlite3
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -12,16 +13,17 @@ from beancount.core.data import Transaction
 from hearth import accounts, books, db
 from hearth.disclosure import Concealed, Disclosure
 from hearth.ledger_import import ImportRefused, import_ledger
-from hearth.members import find
+from hearth.members import MemberId, find
 from hearth.review import entries as editing
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT
 from hearth.review.desk import Changed, NotOpen, NotTheirs, TooMuch
 from hearth.review.entrydesk import Checked, EntryDesk, Kept, Unbookable
 from hearth.review.overlay import AMENDED, NOTE, WAS_PAYEE
-from hearth.review.rulings import Facts, Part, RulingStore
+from hearth.review.rulings import Action, Facts, Part, RulingStore
 from tests.books_file import holds_the_books
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
+from tests.household import NOW
 
 WALLET = "Assets:Zq:Wallet"
 JOINT = "Assets:Zq:Joint"
@@ -513,6 +515,10 @@ TAMPERED_FACTS = {
     "an account holding shares": ((None, BROKERAGE, None, 0), editing.CHECKED),
     "an account nobody claimed": ((None, NOBODYS, None, 0), editing.SET_ASIDE_CHANGE),
     "a day before its account opens": (("2024-06-01", None, None, 0), NOT_OPEN),
+    "a day written another way": (("2025-W40-1", None, None, 0), editing.UNREADABLE),
+    "an amount beyond any household's": ((None, None, "-1E+999999999", 0), editing.UNREADABLE),
+    "an amount finer than a cent": ((None, None, "-1E-999999999", 0), editing.UNREADABLE),
+    "an amount of a trillion": ((None, None, "-1000000000000.00", 0), editing.UNREADABLE),
 }
 
 
@@ -798,18 +804,34 @@ def test_nobody_rebooks_an_entry_whose_standing_facts_put_it_on_an_account_not_t
     based: FirstDay,
 ) -> None:
     """Avery moves the joint lunch onto Avery's own loan; Blake, who owns the joint account
-    it was on but not the loan, may no longer change how it is booked, at the desk or round
-    it, and Avery's change stands."""
+    it was on but not the loan, may no longer change it, at the desk or round it, and Avery's
+    change stands. Blake's desk no longer holds it as it stands: it says only that it left the
+    joint account, the day and amount Blake saw, and who moved it, by name, when."""
     from hearth.review.rulings import Action
 
     entry_id = id_of(based, "Joint lunch Zq")
     amend(based, "avery", "Joint lunch Zq", facts=Facts(account=LOAN))
     recompute(based)
     assert postings(in_books(based, entry_id))[0] == (LOAN, Decimal("-30.00"))
-    with pytest.raises(NotTheirs):
-        amend(based, "blake", "Joint lunch Zq", category="Expenses:Zq:Books")
-    with pytest.raises(NotTheirs):
-        amend(based, "blake", "Joint lunch Zq", facts=Facts(account=JOINT))
+    with Desk(based, "blake") as desk:
+        assert entry_id not in {v.entry_id for v in desk.entries()}
+        for act in (
+            lambda: desk.entry(entry_id),
+            lambda: desk.history(entry_id),
+            lambda: desk.version(entry_id),
+            lambda: desk.amend(entry_id, version=0, says="", category="Expenses:Zq:Books"),
+            lambda: desk.put_back(entry_id, version=0, says=""),
+        ):
+            with pytest.raises(Concealed):
+                act()
+        (away,) = desk.moved_away()
+    assert (away.account, away.day, away.amount, away.by) == (
+        JOINT,
+        date(2025, 6, 10),
+        Decimal("-30.00"),
+        "Avery",
+    )
+    assert LOAN not in repr(away)
     record_round_the_desk(
         based, "blake", "Joint lunch Zq", action=Action.ACCOUNT, account="Expenses:Zq:Books"
     )
@@ -879,3 +901,553 @@ def test_an_amount_changes_only_on_an_entry_of_one_amount_on_one_account(
     found = recompute(based)
     assert postings(in_books(based, entry_id)) == postings(found.editable[entry_id].entry)
     assert found.amended[entry_id].reasons == (editing.UNSHAPED,)
+
+
+CHECKED_CATEGORY = BASE + "\n2025-09-01 balance Expenses:Zq:Books  20.00 USD\n"
+"""The household's ledger, checking what its books category holds by September."""
+
+
+@pytest.fixture
+def category_checked(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", CHECKED_CATEGORY)
+    claim_all(fresh)
+    recompute(fresh)
+    return fresh
+
+
+def claim_all(fresh: FirstDay, owners: dict[str, tuple[str, ...]] = OWNERS) -> None:
+    conn = fresh.connect()
+    try:
+        for ledger_account, who in owners.items():
+            accounts.claim(
+                conn,
+                ledger_account=ledger_account,
+                name=ledger_account.rsplit(":", 1)[1],
+                owners=[fresh.member_ids[o] for o in who],
+                now=fresh.clock(),
+            )
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"category": "Expenses:Zq:Groceries"},
+        {
+            "parts": [
+                Part("Expenses:Zq:Books", Decimal("-1.00"), "USD"),
+                Part("Expenses:Zq:Tea", None, "USD"),
+            ]
+        },
+        {"facts": Facts(number=Decimal("-6.00"))},
+        {"facts": Facts(day=date(2025, 9, 2))},
+        {"facts": Facts(removed=True)},
+    ],
+    ids=["a category", "a split", "an amount", "a day past the check", "leaving it out"],
+)
+def test_a_check_on_a_category_is_kept_at_the_desk_and_at_the_recompute(
+    category_checked: FirstDay, change: dict[str, object]
+) -> None:
+    """The ledger checks its books category: a change that would move what it holds is
+    refused at the desk, and, written round it, set aside at the recompute, which passes."""
+    from hearth.review.rulings import Action
+
+    fresh = category_checked
+    with pytest.raises(Checked):
+        amend(fresh, "avery", "Late bookseller Zq", **change)
+    action = (
+        Action.ACCOUNT
+        if "category" in change
+        else Action.SPLIT
+        if "parts" in change
+        else Action.FACTS
+    )
+    extra: dict[str, object] = {}
+    if "category" in change:
+        extra["account"] = change["category"]
+    if "parts" in change:
+        extra["parts"] = change["parts"]
+    if "facts" in change:
+        extra["facts"] = replace(change["facts"], touches=(WALLET,))  # type: ignore[type-var]
+    record_round_the_desk(fresh, "avery", "Late bookseller Zq", action=action, **extra)
+    found = recompute(fresh)
+    entry_id = id_of(fresh, "Late bookseller Zq")
+    assert postings(in_books(fresh, entry_id)) == postings(found.editable[entry_id].entry)
+    assert editing.CHECKED in found.amended[entry_id].reasons
+
+
+def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A row the ledger set aside, booked in Review to the category the ledger checks before
+    the check: the recompute passes, the row waits as imported, and the books say why."""
+    from hearth.books import CHECKED_ROW
+    from hearth.review.desk import ReviewDesk
+
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        CHECKED_CATEGORY.replace(
+            "2025-01-01 open Equity:Zq:Pads\n",
+            "2025-01-01 open Equity:Zq:Pads\n2025-01-01 open Equity:Review:Unresolved\n",
+        )
+        + """
+2025-08-20 ! "Set aside Zq"
+  review-id: "zq-aside-1"
+  review-group: "Unsure"
+  Assets:Zq:Wallet  -2.00 USD
+  Equity:Review:Unresolved
+""",
+    )
+    claim_all(fresh)
+    recompute(fresh)
+    conn = fresh.connect()
+    try:
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        desk: ReviewDesk = Disclosure.load(conn, viewer, fresh.bookkeeper.status).review_desk(
+            RulingStore(conn), fresh.clock
+        )
+        desk.set_account("zq-aside-1", "Expenses:Zq:Books")
+    finally:
+        conn.close()
+    found = recompute(fresh)
+    (row,) = [
+        e
+        for e in found.entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == "zq-aside-1"
+    ]
+    assert row.flag == "!"
+    assert [p.account for p in row.postings] == [WALLET, "Equity:Review:Unresolved"]
+    assert CHECKED_ROW.startswith("a decision on it was set aside")
+
+
+def test_a_check_on_an_account_above_covers_the_accounts_under_it(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The ledger checks every Zq account together: moving the joint dinner back across that
+    check is refused, though the joint account has no check of its own then."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        BASE + "\n2025-01-01 open Assets:Zq\n2025-03-02 balance Assets:Zq  615.00 USD\n",
+    )
+    claim_all(fresh)
+    recompute(fresh)
+    amend(fresh, "avery", "Joint dinner Zq", facts=Facts(day=date(2025, 3, 20)))
+    with pytest.raises(Checked):
+        amend(fresh, "avery", "Joint dinner Zq", facts=Facts(day=date(2025, 3, 1)))
+
+
+def test_an_entry_of_the_ledger_is_its_own_whatever_metadata_it_carries(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A ledger kept by an importer writes `source` on its entries, and one copied from a
+    books file writes hearth's own keys too: neither makes it a card payment, nor names it."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        BASE
+        + """
+2025-08-10 * "Imported shop Zq"
+  source: "plaid:item-zq:txn-zq-1"
+  entry-kind: "pair"
+  entry-id: "0123456789"
+  entry-formerly: "9876543210"
+  review-formerly: "abcdefabcd"
+  Assets:Zq:Wallet  -4.00 USD
+  Expenses:Zq:Groceries
+""",
+    )
+    claim_all(fresh)
+    found = recompute(fresh)
+    entry_id = id_of(fresh, "Imported shop Zq")
+    entry = found.editable[entry_id]
+    assert entry.kind is editing.Kind.BASE
+    assert entry_id != "0123456789"
+    assert entry.formerly == ()
+    assert "review-formerly" not in entry.entry.meta
+    assert entry.entry.meta["source"] == "plaid:item-zq:txn-zq-1"
+    amend(fresh, "avery", "Imported shop Zq", category="Expenses:Zq:Books")
+
+
+INHERITED_NAMED = """option "operating_currency" "USD"
+
+2025-01-01 open Assets:Zq:Wallet USD
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Equity:Opening
+
+2025-01-02 * "Opening"
+  Assets:Zq:Wallet  100.00 USD
+  Equity:Opening
+
+2025-02-03 * "Corner Shop Zq" "Weekly shop"
+  entry-id: "0123456789"
+  entry-kind: "pair"
+  Assets:Zq:Wallet  -20.00 USD
+  Expenses:Zq:Groceries
+"""
+
+
+def test_an_entry_of_an_inherited_ledger_naming_itself_is_still_nobodys_to_change(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    ledger = tmp_path / "inherited.beancount"
+    ledger.write_text(INHERITED_NAMED)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    claim_all(fresh, {WALLET: ("avery",)})
+    found = recompute(fresh)
+    assert found.editable == {}
+    with Desk(fresh, "avery") as desk:
+        assert desk.entries() == []
+        with pytest.raises(Concealed):
+            desk.amend("0123456789", version=0, says="", facts=Facts(removed=True))
+
+
+def test_a_books_file_fed_back_as_a_ledger_gains_nothing(based: FirstDay, tmp_path: Path) -> None:
+    """The books file names every entry hearth may change and says what kind each is: read
+    back as a household's ledger, none of that is believed."""
+    amend(based, "avery", "Corner Shop Zq", words={"note": "Zq fed back"})
+    recompute(based)
+    fed_back = tmp_path / "fed-back.beancount"
+    fed_back.write_text(based.settings.books_file.read_text())
+    assert editing.ENTRY_ID in fed_back.read_text()
+    loaded = books.load_ledger(fed_back)
+    assert not [
+        e
+        for e in loaded.entries
+        if isinstance(e, Transaction) and books.HEARTHS_OWN & set(e.meta or {})
+    ]
+
+
+@pytest.mark.parametrize(
+    "number", ["-1E+999999999", "-1E+12", "-123456789012345678901234567890.01"]
+)
+def test_an_amount_beyond_any_households_is_refused_in_words_of_its_own(
+    based: FirstDay, number: str
+) -> None:
+    from hearth.review.desk import TooLarge
+
+    with pytest.raises(TooLarge):
+        amend(based, "avery", "Late bookseller Zq", facts=Facts(number=Decimal(number)))
+    with pytest.raises(TooLarge):
+        amend(
+            based,
+            "avery",
+            "Late bookseller Zq",
+            parts=[
+                Part("Expenses:Zq:Books", Decimal(number), "USD"),
+                Part("Expenses:Zq:Tea", None, "USD"),
+            ],
+        )
+    assert newest(based) == 0
+
+
+def test_an_amount_written_coarsely_is_written_to_the_cent(based: FirstDay) -> None:
+    """ "1E+1" is ten: the books file says 10.00, and plain beancount reads it."""
+    from beancount import loader
+
+    amend(based, "avery", "Late bookseller Zq", facts=Facts(number=Decimal("-1E+1")))
+    recompute(based)
+    entry = in_books(based, id_of(based, "Late bookseller Zq"))
+    assert postings(entry)[0] == (WALLET, Decimal("-10.00"))
+    assert "-10.00 USD" in based.settings.books_file.read_text()
+    _, errors, _ = loader.load_string(based.settings.books_file.read_text())
+    assert not errors
+
+
+def test_putting_back_an_entry_whose_facts_never_changed_leaves_matching_open(
+    based: FirstDay,
+) -> None:
+    amend(based, "avery", "Late bookseller Zq", words={"note": "x"})
+    entry_id = id_of(based, "Late bookseller Zq")
+    with Desk(based, "avery") as desk:
+        desk.put_back(
+            entry_id, version=desk.version(entry_id), says=desk.entry(entry_id).editable.says
+        )
+    assert WALLET not in amended_facts(based)
+
+
+def test_once_every_change_of_facts_is_put_back_or_taken_back_matching_opens_again(
+    based: FirstDay,
+) -> None:
+    late, shop = id_of(based, "Late bookseller Zq"), id_of(based, "Market Zq")
+    amend(based, "avery", "Late bookseller Zq", facts=Facts(number=Decimal("-6.00")))
+    second = amend(based, "avery", "Market Zq", facts=Facts(day=date(2025, 6, 2)))
+    assert WALLET in amended_facts(based)
+    with Desk(based, "avery") as desk:
+        desk.put_back(late, version=desk.version(late), says=desk.entry(late).editable.says)
+    assert WALLET in amended_facts(based)
+    with Desk(based, "avery") as desk:
+        desk.undo(second)
+    assert WALLET not in amended_facts(based)
+    assert shop
+
+
+def amended_facts(fresh: FirstDay) -> set[str]:
+    conn = fresh.connect()
+    try:
+        return RulingStore(conn).amended_facts()
+    finally:
+        conn.close()
+
+
+def test_a_change_recorded_since_a_desk_was_shown_still_decides_who_may_put_it_back(
+    based: FirstDay,
+) -> None:
+    """Blake's desk was shown before Avery moved the joint lunch onto Avery's loan: putting
+    it back from that desk, at the version as it is now, is refused, as Blake does not own
+    where it went."""
+    entry_id = id_of(based, "Joint lunch Zq")
+    with Desk(based, "blake") as blake:
+        says = blake.entry(entry_id).editable.says
+        amend(based, "avery", "Joint lunch Zq", facts=Facts(account=LOAN))
+        with pytest.raises(NotTheirs):
+            blake.put_back(entry_id, version=blake.version(entry_id), says=says)
+        with pytest.raises(NotTheirs):
+            blake.amend(
+                entry_id, version=blake.version(entry_id), says=says, category="Expenses:Zq:Books"
+            )
+
+
+def test_of_two_saves_from_one_showing_one_is_kept_and_the_other_is_changed(
+    based: FirstDay,
+) -> None:
+    """Avery and Blake both shown the joint dinner at one version, saving at once: the check
+    inside the transaction that records a save keeps the first and refuses the second."""
+    entry_id = id_of(based, "Joint dinner Zq")
+    with Desk(based, "avery") as avery, Desk(based, "blake") as blake:
+        shown, says = avery.version(entry_id), avery.entry(entry_id).editable.says
+        # Each desk asked for the version before either recorded.
+        blake.version = lambda entry_id: shown  # type: ignore[method-assign]
+        avery.amend(entry_id, version=shown, says=says, words={"note": "Avery's"})
+        with pytest.raises(Changed):
+            blake.amend(entry_id, version=shown, says=says, words={"note": "Blake's"})
+    assert newest(based) == 1
+
+
+def test_two_entries_at_one_place_are_named_by_neither(tmp_path: Path) -> None:
+    from beancount.core.data import new_metadata
+
+    from hearth import base
+
+    frozen = base.Base(tmp_path, "main.beancount", ("main.beancount",), "d" * 64)
+    where = str(tmp_path / "main.beancount")
+
+    def made(lineno: int, narration: str) -> Transaction:
+        meta = new_metadata(where, lineno)
+        return Transaction(
+            meta, date(2025, 1, 5), "*", None, narration, frozenset(), frozenset(), []
+        )
+
+    named = books._named_entries((made(7, "a"), made(7, "b"), made(9, "c")), frozen)
+    assert [editing.ENTRY_ID in e.meta for e in named] == [False, False, True]
+
+
+def test_entries_of_files_the_base_includes_are_named_by_their_own_paths(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A base whose main file includes a year's file, which includes a month's: every entry
+    is named by its own file's path within the base and its line, the same on every
+    recompute, and two entries on the same line of two files are two."""
+    from hearth import base as frozen
+    from hearth.review.ids import base_entry_id
+
+    fresh = first_day(tmp_path, clock)
+    folder = tmp_path / "kept"
+    (folder / "years" / "2025").mkdir(parents=True)
+    (folder / "main.beancount").write_text(
+        'option "operating_currency" "USD"\n'
+        "2025-01-01 open Assets:Zq:Wallet USD\n"
+        "2025-01-01 open Expenses:Zq:Groceries\n"
+        'include "years/2025.beancount"\n'
+    )
+    (folder / "years" / "2025.beancount").write_text(
+        'include "2025/feb.beancount"\n2025-01-09 * "January Zq"\n'
+        "  Assets:Zq:Wallet  -1.00 USD\n  Expenses:Zq:Groceries\n"
+    )
+    (folder / "years" / "2025" / "feb.beancount").write_text(
+        '\n2025-02-09 * "February Zq"\n  Assets:Zq:Wallet  -2.00 USD\n  Expenses:Zq:Groceries\n'
+    )
+    import_ledger(fresh.settings, folder / "main.beancount", now=clock())
+    claim_all(fresh, {WALLET: ("avery",)})
+    found = recompute(fresh)
+    current = frozen.current(fresh.settings.ledger_base)
+    assert current is not None
+    digest = current.base.digest
+    assert id_of(fresh, "January Zq") == base_entry_id(digest, "years/2025.beancount", 2)
+    assert id_of(fresh, "February Zq") == base_entry_id(digest, "years/2025/feb.beancount", 2)
+    assert recompute(fresh).editable.keys() == found.editable.keys()
+
+
+def test_a_leap_day_is_a_day_like_any_other(tmp_path: Path, clock: FakeClock) -> None:
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2024-01-01 open Assets:Zq:Wallet USD
+2024-01-01 open Expenses:Zq:Groceries
+
+2024-02-29 * "Leap Zq"
+  Assets:Zq:Wallet  -3.00 USD
+  Expenses:Zq:Groceries
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    entry_id = id_of(fresh, "Leap Zq")
+    amend(fresh, "avery", "Leap Zq", facts=Facts(day=date(2028, 2, 29)))
+    recompute(fresh)
+    entry = in_books(fresh, entry_id)
+    assert entry is not None
+    assert (entry.date, entry.meta[editing.WAS_DATE]) == (date(2028, 2, 29), "2024-02-29")
+
+
+def test_changes_to_every_entry_are_proved_in_time_in_proportion_to_them() -> None:
+    """Every change is proved against the checks it meets, on its own: 500 changes on a
+    ledger of 20,000 entries checked every month took 41 s when the books were laid out again
+    for each. Thirty-one times the changes must take far less than the 961 times as long that
+    took, compared on one machine at one moment, best of three each."""
+    import time
+
+    from beancount import loader
+
+    from hearth.review.rulings import Covered, Ruling, Scope
+
+    lines = [
+        'option "operating_currency" "USD"',
+        "2019-12-01 open Assets:Zq:Wallet USD",
+        "2019-12-01 open Expenses:Zq:Groceries",
+        "2019-12-01 open Equity:Opening",
+        '2019-12-02 * "Opening"\n  Assets:Zq:Wallet  1000000.00 USD\n  Equity:Opening',
+    ]
+    held, day, month = Decimal("1000000.00"), date(2020, 1, 1), 0
+    for n in range(20_000):
+        if day.month != month:
+            lines.append(f"{day} balance Assets:Zq:Wallet  {held} USD")
+            month = day.month
+        lines.append(f'{day} * "Shop {n}"\n  Assets:Zq:Wallet  -1.00 USD\n  Expenses:Zq:Groceries')
+        held -= 1
+        if n % 10 == 9:
+            day += timedelta(days=1)
+    entries, errors, _ = loader.load_string("\n\n".join(lines))
+    assert not errors
+    named = [
+        e._replace(meta={**e.meta, editing.ENTRY_ID: f"{i:010d}"})
+        if isinstance(e, Transaction) and (e.narration or "").startswith("Shop")
+        else e
+        for i, e in enumerate(entries)
+    ]
+    found = editing.editable(named)
+    ids = [i for i, e in found.items() if 2 <= e.entry.date.day <= 26]
+    opens = books.opens_of(named)
+
+    def decided(count: int) -> dict[str, editing.Amended]:
+        made = {}
+        for n, entry_id in enumerate(ids[:: len(ids) // count][:count]):
+            entry = found[entry_id].entry
+            ruling = Ruling(n + 1, MemberId(1), Scope.ROW, None, Action.FACTS, None, None, NOW)
+            facts = Facts(day=entry.date + timedelta(days=1), touches=(WALLET,))
+            covered = Covered(entry_id, ruling, None, found[entry_id].says, facts=facts)
+            made[entry_id] = editing.Amended(facts=covered)
+        return made
+
+    def took(count: int) -> float:
+        changes = decided(count)
+        best = float("inf")
+        for _ in range(3):
+            started = time.perf_counter()
+            laid = editing.lay(named, found, changes, frozenset(), opens)
+            best = min(best, time.perf_counter() - started)
+        assert all(not a.reasons for a in laid.amended.values())
+        return best
+
+    few, many = took(16), took(500)
+    print(f"16 changes: {few:.3f}s; 500 changes: {many:.3f}s")
+    assert many < 20 * few, f"{many / few:.1f} times as long for 31 times the changes"
+
+
+ROUND_THE_DESK = {
+    "far in the future": "UPDATE amendment_facts SET day = '9999-12-31', number = NULL",
+    "in the year one": "UPDATE amendment_facts SET day = '0001-01-01', number = NULL",
+    "left out and moved": "UPDATE amendment_facts SET removed = 1, account = 'Assets:Zq:Joint'",
+    "onto equity": "UPDATE amendment_facts SET account = 'Equity:Opening', number = NULL",
+    "onto an account nothing opens": (
+        "UPDATE amendment_facts SET account = 'Assets:Zq:Never', number = NULL"
+    ),
+    "a ruling on words holding facts": "UPDATE review_rulings SET action = 'words'",
+    "a split with no parts": "UPDATE review_rulings SET action = 'split'",
+    "booked onto an account": (
+        "UPDATE review_rulings SET action = 'account', account = 'Assets:Zq:Joint'"
+    ),
+    "booked to a category nothing opens": (
+        "UPDATE review_rulings SET action = 'account', account = 'Expenses:Zq:NeverSeen'"
+    ),
+    "by another member": "UPDATE review_rulings SET member_id = 2",
+    "taking itself back": "UPDATE review_rulings SET withdraws = id",
+}
+
+
+@pytest.mark.parametrize("case", ROUND_THE_DESK)
+def test_whatever_is_written_round_the_desk_never_fails_a_recompute(
+    based: FirstDay, case: str
+) -> None:
+    amend(based, "avery", "Late bookseller Zq", facts=Facts(number=Decimal("-6.00")))
+    conn = based.connect()
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("PRAGMA ignore_check_constraints = ON")
+        conn.execute(ROUND_THE_DESK[case])
+    finally:
+        conn.close()
+    recompute(based)
+
+
+def test_the_connect_page_files_no_connection_into_an_account_whose_history_was_changed(
+    based: FirstDay,
+) -> None:
+    """Filing a connected account into the ledger's wallet from the Connect page, once a
+    member changed an entry's amount there, is refused in words, and nothing is saved."""
+    from hearth.plaid.registry import Registry
+
+    amend(based, "avery", "Late bookseller Zq", facts=Facts(number=Decimal("-6.00")))
+    item = based.link("avery", "ins_willowmere")
+    conn = based.connect()
+    try:
+        (checking,) = [a for a in Registry(conn).accounts_of(item) if a.mask == "6616"]
+    finally:
+        conn.close()
+    import re
+    from html import unescape
+
+    client = based.signed_in("avery")
+    account = checking.account_id
+    data: dict[str, str | list[str]] = {
+        "csrf": based.csrf(client),
+        "account": [account],
+        "near": [],
+        f"target-{account}": WALLET,
+        f"owners-{account}": str(based.member_ids["avery"]),
+        f"confirm-{account}": "1",
+    }
+    response = client.post("/connect/map", data=data)
+    near = re.findall(r'<input type="hidden" name="near" value="([^"]+)">', response.text)
+    if near:
+        # The page asks first whether a name near another is meant; the member says it is.
+        data["near"] = [unescape(v) for v in near]
+        response = client.post("/connect/map", data=data)
+    # Refused, the page goes back to the form, saying why.
+    assert response.status_code == 303
+    page = client.get(response.headers["location"])
+    assert "was changed in Hearth" in page.text
+    conn = based.connect()
+    try:
+        assert Registry(conn).account(account).hearth_account is None  # type: ignore[union-attr]
+    finally:
+        conn.close()

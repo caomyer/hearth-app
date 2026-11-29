@@ -75,7 +75,7 @@ from hearth.proposals import (
 )
 from hearth.proposals import group_of as proposal_group
 from hearth.review import reasons
-from hearth.review.entries import ENTRY_FORMERLY, ENTRY_ID
+from hearth.review.entries import ENTRY_FORMERLY, ENTRY_ID, ENTRY_KIND, Kind
 from hearth.review.ids import pair_entry_id, plaid_review_id
 from hearth.review.pile import (
     ALIKE,
@@ -919,6 +919,7 @@ def _transfer(
     meta[ENTRY_ID] = pair_entry_id(
         plaid_review_id(found.bank.transaction_id), plaid_review_id(found.card.transaction_id)
     )
+    meta[ENTRY_KIND] = Kind.PAIR.value
     if formerly:
         meta[ENTRY_FORMERLY] = " ".join(formerly)
     sides = (

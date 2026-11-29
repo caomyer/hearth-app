@@ -725,7 +725,15 @@ both accounts' transactions, as the entry is on both."""
 BASE_CASEY_PAYEE = "Payee Skua Tidied"
 BASE_CASEY_CATEGORY = "Expenses:Petrels"
 """Casey's payee and category for Casey's own September entry."""
-BASE_NOTES = ("Note Albatross Joint", "Note Booby Moved", "Note Gannet Casey")
+BASE_NOTES = (
+    "Note Albatross Joint",
+    "Note Booby Moved",
+    "Note Gannet Casey",
+    "Note Tern Moved Away",
+)
+BASE_MOVED_AWAY_PAYEE = "Payee Noddy Private"
+"""Avery's payee for the joint account's October entry once Avery moved it onto Avery's own
+account: words of Avery's account alone now."""
 
 
 def base_amendment_secrets() -> Iterator[Secret]:
@@ -748,5 +756,10 @@ def base_amendment_secrets() -> Iterator[Secret]:
         shared(Facet.TRANSACTIONS, owners_of("casey_checking")),
     )
     yield secret("Petrels", "casey's category on casey's own entry", _detail("casey_checking"))
+    yield secret(
+        BASE_MOVED_AWAY_PAYEE,
+        "avery's payee on a joint entry avery moved onto avery's own account",
+        shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
+    )
     for note in BASE_NOTES:
         yield secret(note, "a member's note on a ledger entry", never)

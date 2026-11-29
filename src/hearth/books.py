@@ -65,10 +65,20 @@ from hearth.reports.common import is_balance_sheet, root
 from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
-from hearth.review.decision import Decision, guarded, postable
+from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
-from hearth.review.pile import UNRESOLVED, PileItem, read_pile
+from hearth.review.pile import (
+    ALIKE,
+    BANK,
+    FORMERLY,
+    INTERCHANGEABLE,
+    PLAIN,
+    UNRESOLVED,
+    PileItem,
+    read_pile,
+)
+from hearth.review.proof import Checks
 from hearth.review.rulings import RulingStore
 from hearth.valuation import institution, pricetable
 from hearth.valuation.holdings import holdings_at
@@ -331,8 +341,41 @@ def load_ledger(ledger: Path | Base) -> Loaded:
             if outside
             else "The imported ledger does not read the files it was imported with."
         )
-    kept = tuple(e for e in entries if not isinstance(e, Custom))
+    kept = tuple(_as_read(e) for e in entries if not isinstance(e, Custom))
     return Loaded(kept, options_map, files)
+
+
+HEARTHS_OWN = frozenset(
+    {
+        editing.ENTRY_ID,
+        editing.ENTRY_KIND,
+        editing.ENTRY_FORMERLY,
+        BANK,
+        PLAIN,
+        FORMERLY,
+        ALIKE,
+        INTERCHANGEABLE,
+    }
+)
+"""The metadata hearth writes on entries and trusts when it reads them back: what names an
+entry a member may change and what kind it is, and what a row hearth booked from a bank says
+of the bank's own words and of the rows a connection sent before. None of it is the ledger's
+to say, so it is taken off every entry of every ledger hearth reads (`load_ledger`): a books
+file fed back as a ledger, or a ledger that copied from one, gains nothing by carrying it.
+
+Kept as read: `source` and `plaid-id`, which say which bank row a ledger's entry holds and
+which matching and carrying read as the ledger's own word (``hearth.matching``); `balance`,
+which only keeps an opening or a check out of history (``opening.anchors``); and `review-id`
+and `review-group`, which a ledger sets on the rows it sets aside for review."""
+
+
+def _as_read(entry: Directive) -> Directive:
+    """`entry` without any of `HEARTHS_OWN`."""
+    if not isinstance(entry, Transaction) or not entry.meta:
+        return entry
+    if not HEARTHS_OWN & entry.meta.keys():
+        return entry
+    return entry._replace(meta={k: v for k, v in entry.meta.items() if k not in HEARTHS_OWN})
 
 
 BUILT_IN = "beancount."
@@ -444,6 +487,7 @@ def compute(
         for item in pile
         if item.review_id in decisions
     }
+    decided = _proved(ledger, decided)
     entries = tuple(reviewed(ledger, decided))
     # Every entry a member may change, then every change laid over it, each change of facts
     # proved against the ledger's own checks, so none of them can fail the checks below.
@@ -512,6 +556,36 @@ def compute(
         amended=laid.amended,
         fixed=fixed,
     )
+
+
+CHECKED_ROW = (
+    "a decision on it was set aside: the books would no longer keep every balance check your"
+    " ledger holds"
+)
+"""Why a row waits whose decision would break a balance check the ledger holds, as one on a
+category the ledger checks the total of (`_proved`)."""
+
+
+def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dict[str, Decision]:
+    """`decided`, each decision that would break a balance check of the ledger's set aside,
+    its row waiting at its proposal and saying why: every check passes as imported, and each
+    decision is proved on its own, as changes to different rows add up (``review.proof``)."""
+    checks = Checks(ledger)
+    proved = dict(decided)
+    for entry in ledger:
+        if not isinstance(entry, Transaction) or entry.flag != "!":
+            continue
+        review_id = (entry.meta or {}).get("review-id")
+        if not isinstance(review_id, str):
+            continue
+        decision = decided.get(review_id)
+        if decision is None or decision.state is State.UNREVIEWED:
+            continue
+        laid = list(reviewed([entry], {review_id: decision}))
+        after = laid[0] if laid and isinstance(laid[0], Transaction) else None
+        if not checks.keeps(entry, after):
+            proved[review_id] = decision.set_aside(CHECKED_ROW)
+    return proved
 
 
 def _categories(entries: Sequence[Directive]) -> set[str]:

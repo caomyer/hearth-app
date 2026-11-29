@@ -466,8 +466,111 @@ def amend_base(world: World) -> None:
         category=household.BASE_CASEY_CATEGORY,
         words={"payee": household.BASE_CASEY_PAYEE, "note": household.BASE_NOTES[2]},
     )
+    # Avery moves the joint account's October entry onto Avery's own account, and gives it
+    # words there: Blake, who owned it on the joint account, is told only that it left.
+    change(
+        "avery",
+        "Payee Jacana Hall",
+        facts=Facts(account="Assets:Zq:AverySolo"),
+        words={"payee": household.BASE_MOVED_AWAY_PAYEE, "note": household.BASE_NOTES[3]},
+    )
     world.recompute()
     assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+
+
+def desk_seen(world: World, viewer: str) -> tuple[str, list[str]]:
+    """Everything `viewer`'s entry desk tells them: every entry on it, as it stands, its
+    history and what may change of it, every entry moved off their accounts, and what every
+    act on every entry the books hold, and on every ruling, answers; with what each act on an
+    entry not on their desk answered, to hold against an entry that does not exist."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.review.rulings import Facts
+
+    conn = world.connect()
+    try:
+        member = find(conn, viewer)
+        assert member is not None
+        desk = Disclosure.load(conn, member, world.bookkeeper.status).entry_desk(
+            RulingStore(conn), world.clock
+        )
+        told: list[str] = [repr(desk.entries()), repr(desk.moved_away())]
+        books_now = world.bookkeeper.status.books
+        assert books_now is not None
+        mine = {v.entry_id for v in desk.entries()}
+        newest = RulingStore(conn).newest()
+        refusals: list[str] = []
+
+        def answer(act: Any) -> str:
+            try:
+                return repr(act())
+            except Exception as error:
+                return f"{type(error).__qualname__}{error.args!r}"
+
+        acts = {
+            "entry": lambda i: desk.entry(i),
+            "history": lambda i: desk.history(i),
+            "version": lambda i: desk.version(i),
+            "amend": lambda i: desk.amend(i, version=0, says="", words={"note": "Zq forged"}),
+            "facts": lambda i: desk.amend(i, version=0, says="", facts=Facts(removed=True)),
+            "put back": lambda i: desk.put_back(i, version=0, says=""),
+        }
+        for entry_id in [*books_now.editable, "0000000000"]:
+            for name, act in acts.items():
+                said = answer(lambda act=act, entry_id=entry_id: act(entry_id))
+                told.append(said)
+                if entry_id not in mine:
+                    missing = answer(lambda act=act: act("0000000000"))
+                    if said != missing:
+                        refusals.append(f"{name} on {entry_id}: {said} against {missing}")
+        for ruling_id in range(1, newest + 2):
+            told.append(answer(lambda ruling_id=ruling_id: desk.undo(ruling_id)))
+        if not mine:
+            assert RulingStore(conn).newest() == newest, "an act off the desk recorded something"
+    finally:
+        conn.close()
+    return "\n".join(told), refusals
+
+
+DESK_OWNERS = {
+    household.BASE_JOINT_PAYEE: {"avery", "blake"},
+    "Hornbills": {"avery", "blake"},
+    household.BASE_NOTES[0]: {"avery", "blake"},
+    household.BASE_MOVE_PAYEE: {"avery"},
+    household.BASE_NOTES[1]: {"avery"},
+    household.BASE_CASEY_PAYEE: {"casey"},
+    "Petrels": {"casey"},
+    household.BASE_NOTES[2]: {"casey"},
+    household.BASE_MOVED_AWAY_PAYEE: {"avery"},
+    household.BASE_NOTES[3]: {"avery"},
+    "AverySolo": {"avery"},
+}
+"""Who may be told each word of a change on their entry desk: the owners of every account
+the entry stands on now, whoever shares what; the account a joint entry was moved onto among
+them, which Blake, who owned it on the joint account, is never told."""
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_an_entry_desk_tells_each_member_only_their_own_entries_as_they_stand(
+    based_world: World, viewer: str
+) -> None:
+    """Every entry desk, every entry, every act, by every member, after Avery moved a joint
+    entry onto Avery's own account: nothing of an entry a member may not change now reaches
+    them, an act on one answers exactly as one on an entry that does not exist, and nothing
+    is recorded by it."""
+    world = based_world
+    amend_base(world)
+
+    told, refusals = desk_seen(world, viewer)
+
+    assert not refusals, refusals
+    leaked = [t for t, owners in DESK_OWNERS.items() if t in told and viewer not in owners]
+    missing = [t for t, owners in DESK_OWNERS.items() if viewer in owners and t not in told]
+    assert not leaked, f"{viewer}'s desk told them {leaked}"
+    assert not missing, f"{viewer}'s desk never told them {missing}"
+    if viewer == "blake":
+        assert "Payee Jacana Hall" not in told
+        assert "'Assets:Zq:Joint'" in told, "Blake is told the entry left the joint account"
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS)

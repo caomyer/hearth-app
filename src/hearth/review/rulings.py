@@ -190,13 +190,33 @@ def _part(account: object, number: object, currency: object) -> Part | None:
     if not isinstance(number, str):
         return None
     try:
-        found = Decimal(number)
+        found = amount_of(Decimal(number))
     except InvalidOperation:
         return None
-    return Part(account, found, currency) if found.is_finite() else None
+    return Part(account, found, currency) if found is not None else None
 
 
 HELD_ROOTS = ("Assets", "Liabilities")
+
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+DIGITS = 12
+LARGEST = Decimal(10) ** DIGITS
+"""Every amount a member gives, a split's share or an entry's amount, is less than this: a
+trillion, far beyond any household's, and well within what every sum hearth makes can carry."""
+
+CENT = Decimal("0.01")
+
+
+def amount_of(number: Decimal) -> Decimal | None:
+    """`number` as the books write an amount a member gives: to the cent where it was written
+    more coarsely, as "1E+1" for ten; None for one that is no finite amount below `LARGEST`."""
+    # Its order of magnitude, read without any arithmetic, which an amount of a billion
+    # digits would overflow.
+    if not number.is_finite() or (number != 0 and number.adjusted() >= DIGITS):
+        return None
+    exponent = number.as_tuple().exponent
+    return number.quantize(CENT) if isinstance(exponent, int) and exponent > -2 else number
 
 
 def _facts(row: Mapping[str, object]) -> Facts | None:
@@ -206,7 +226,8 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
     day, account, number, removed = row["day"], row["account"], row["number"], row["removed"]
     found_day = None
     if day is not None:
-        if not isinstance(day, str):
+        # Only as hearth writes a day: an ISO calendar date, never a week or an ordinal.
+        if not isinstance(day, str) or not DAY.fullmatch(day):
             return None
         try:
             found_day = date.fromisoformat(day)
@@ -223,11 +244,12 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
         if not isinstance(number, str):
             return None
         try:
-            found_number = Decimal(number)
+            read = amount_of(Decimal(number))
         except InvalidOperation:
             return None
-        if not found_number.is_finite() or found_number == 0:
+        if read is None or read == 0 or read.as_tuple().exponent != -2:
             return None
+        found_number = read
     if removed not in (0, 1):
         return None
     touched = row["touches"]
@@ -308,6 +330,8 @@ class RulingStore:
                 check_account(part.account)
             if sum(1 for part in parts if part.number is None) != 1:
                 raise ValueError("exactly one part of a split takes the rest")
+            if any(p.number is not None and amount_of(p.number) != p.number for p in parts):
+                raise ValueError("a share is a finite amount below a trillion, as written")
         if (action is Action.WORDS) and not words:
             raise ValueError("a ruling on a row's words names at least one of them")
         if words is not None:
@@ -324,8 +348,10 @@ class RulingStore:
                 raise ValueError("facts are set beside a booking, or alone")
             if facts.account is not None:
                 check_account(facts.account)
-            if facts.number is not None and (not facts.number.is_finite() or facts.number == 0):
-                raise ValueError("an entry's amount is a finite amount other than zero")
+            if facts.number is not None and (
+                facts.number == 0 or amount_of(facts.number) != facts.number
+            ):
+                raise ValueError("an entry's amount is a finite amount below a trillion, not zero")
         try:
             ruling_id = self._insert(
                 member_id,
@@ -632,12 +658,37 @@ class RulingStore:
         return found
 
     def amended_facts(self) -> set[str]:
-        """Every balance-sheet account an amendment of an entry's facts touches, as the
-        ledger has the entry or as the amendment moves it, whether or not it still stands:
-        an account whose history rests on one is never matched to a connection, which would
-        hold the bank's rows beside it (``hearth.matching``)."""
+        """Every balance-sheet account the standing change of an entry's facts touches, as the
+        ledger has the entry or as the change moves it: an account whose history rests on one
+        is never matched to a connection, which would hold the bank's rows beside it
+        (``hearth.matching``).
+
+        On each entry, the latest ruling that sets its facts and that its author has not taken
+        back stands. One that puts the facts back as the ledger has them, as putting an entry
+        back does, rests nothing on any account, so once every change of facts on an account
+        is taken back or put back, its entries are the ledger's again and it may be matched:
+        a later undo of that putting back that changed its facts again would then be set aside
+        at the recompute, on an account its bank reports (``review.entries.KEPT``)."""
+        rows = self._db.execute(
+            "SELECT r.review_id, s.id, s.member_id, f.day, f.account, f.number, f.removed,"
+            " f.touches FROM amendment_facts AS f JOIN review_rulings AS s ON s.id = f.ruling_id"
+            " JOIN review_ruling_rows AS r ON r.ruling_id = s.id ORDER BY s.id"
+        ).fetchall()
+        taken_back = {
+            (row["withdraws"], row["member_id"])
+            for row in self._db.execute(
+                "SELECT withdraws, member_id FROM review_rulings WHERE withdraws IS NOT NULL"
+            )
+        }
+        standing: dict[str, Mapping[str, object]] = {}
+        for row in rows:
+            if (row["id"], row["member_id"]) not in taken_back:
+                standing[row["review_id"]] = row
         found: set[str] = set()
-        for row in self._db.execute("SELECT account, touches FROM amendment_facts"):
+        for row in standing.values():
+            facts = _facts(row)
+            if facts is not None and facts.original:
+                continue
             touched = row["touches"]
             named = [row["account"], *(touched.split("\n") if isinstance(touched, str) else ())]
             found |= {a for a in named if self._readable(a)}

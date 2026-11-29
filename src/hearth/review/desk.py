@@ -48,7 +48,7 @@ proposes it for the next (`learned`).
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -82,6 +82,7 @@ from hearth.review.rulings import (
     Stale,
     TakenBack,
     Words,
+    amount_of,
     check_account,
     standing,
 )
@@ -260,6 +261,27 @@ class Fixed(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
 
     def __init__(self) -> None:
         super().__init__("this row is confirmed in Review, and changed nowhere else")
+
+
+class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An amount beyond any household's: a trillion or more (``rulings.LARGEST``)."""
+
+    def __init__(self) -> None:
+        super().__init__("an amount is less than a trillion")
+
+
+def bounded(number: Decimal | None) -> Decimal | None:
+    """`number` as it is recorded, to the cent where written more coarsely; raises
+    `TooLarge` for an amount of a trillion or more, and a plain refusal for one that is no
+    finite amount."""
+    if number is None:
+        return None
+    if not number.is_finite():
+        raise ValueError("an amount is a finite number")
+    found = amount_of(number)
+    if found is None:
+        raise TooLarge
+    return found
 
 
 MOST_PARTS = 20
@@ -859,6 +881,7 @@ class ReviewDesk:
                 raise ValueError("a split is of two parts or more, in the row's currency")
             for part in parts:
                 self._check_target(part.account, [item])
+            parts = [replace(part, number=bounded(part.number)) for part in parts]
             if any(_finer(part.number, item.amount) for part in parts):
                 raise ValueError("a share is written to more decimal places than its row")
             if split(item.amount, parts, item.currency) is None:

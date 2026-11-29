@@ -219,7 +219,9 @@ The command line holds to the same rule, and `--claim` is the operator's word th
 This is a change: before it, the command line moved onto any account nobody had claimed.
 It is refused for a brokerage, which is not carried yet, and for an account rows were moved into in Review.
 
-No connection is matched to, moved onto or filed into an account of the base on which a member changed an entry's day, amount or account, whether or not that change still stands (`RulingStore.amended_facts`, `Refusal.AMENDED`): carried on, it would hold its bank's rows beside history a member changed, and its balance could never agree with its bank's.
+No connection is matched to, moved onto or filed into an account of the base on which a change of an entry's day, amount or account stands (`RulingStore.amended_facts`, `Refusal.AMENDED`): carried on, it would hold its bank's rows beside history a member changed, and its balance could never agree with its bank's.
+A change stands until its author takes it back or the entry is put back as the ledger has it; putting back an entry whose facts never changed rests nothing on the account.
+Once every change of facts on an account is taken back or put back, its entries are the ledger's again, so it may be matched: nothing then rests on a member's change, and should an undo bring a change of facts back after the match, the recompute sets it aside, the account being its bank's (`review.entries.KEPT`).
 The Connect page never makes this move; it sends the member to the command.
 
 ### What carrying it on meets

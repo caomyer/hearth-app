@@ -36,16 +36,22 @@ from decimal import Decimal
 from enum import StrEnum
 
 from beancount.core.amount import Amount
-from beancount.core.data import Balance, Directive, Posting, Transaction, entry_sortkey
+from beancount.core.data import Directive, Posting, Transaction, entry_sortkey
 
 from hearth.members import MemberId
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, split
 from hearth.review.ids import ID_LENGTH
 from hearth.review.overlay import AMENDED, REVIEWED_FLAG, lay_words
+from hearth.review.proof import Checks
 from hearth.review.rulings import Action, Covered, Facts, Ruling, RulingStore, Words
 
 ENTRY_ID = "entry-id"
 """The metadata an editable entry carries its id in (`Editable`)."""
+
+ENTRY_KIND = "entry-kind"
+"""What hearth itself booked an editable entry as: `Kind.PAIR` for a card payment it pairs.
+Never read from a ledger: every key hearth writes and trusts is taken off a ledger's entries
+as it is read (``books.HEARTHS_OWN``), so an entry is a pair because booking made it one."""
 
 ENTRY_FORMERLY = "entry-formerly"
 """The ids a card payment was booked under before, its bank or its card connected again
@@ -180,7 +186,7 @@ def editable(entries: Iterable[Directive]) -> dict[str, Editable]:
             continue
         if not all(_root(p.account) in HELD | CATEGORIES for p in entry.postings):
             continue
-        kind = Kind.PAIR if "source" in entry.meta else Kind.BASE
+        kind = Kind.PAIR if entry.meta.get(ENTRY_KIND) == Kind.PAIR.value else Kind.BASE
         formerly = str(entry.meta.get(ENTRY_FORMERLY, "")).split()
         found[entry_id] = Editable(entry_id, entry, kind, tuple(formerly))
     return found
@@ -402,38 +408,13 @@ def fits(found: Editable, facts: Facts, fixed: Collection[str], opens: Opens) ->
     return None
 
 
-def _covers(parent: str, account: str) -> bool:
-    return account == parent or account.startswith(parent + ":")
-
-
-def keeps_checks(entries: Sequence[Directive], accounts: Collection[str]) -> bool:
-    """Whether every balance check in `entries` on any of `accounts`, or on an account they
-    are under, still passes, exactly as the recompute checks every one."""
-    from hearth.reports.balances import check_balance_assertions
-
-    checked = {
-        e.account
-        for e in entries
-        if isinstance(e, Balance) and any(_covers(e.account, a) for a in accounts)
-    }
-    if not checked:
-        return True
-    relevant = [
-        e
-        for e in entries
-        if (isinstance(e, Balance) and e.account in checked)
-        or (
-            isinstance(e, Transaction)
-            and any(_covers(c, p.account) for p in e.postings for c in checked)
-        )
-    ]
-    return all(check.agrees for check in check_balance_assertions(relevant))
-
-
-def _accounts(entry: Transaction | None) -> set[str]:
-    if entry is None:
-        return set()
-    return {p.account for p in entry.postings if _root(p.account) in HELD}
+def keeps_checks(
+    entries: Sequence[Directive], before: Transaction | None, after: Transaction | None
+) -> bool:
+    """Whether `entries` keep every balance check with `after` in place of `before`, on every
+    account either touches, categories as much as balance-sheet accounts, and every account
+    above them (``review.proof``)."""
+    return Checks(entries).keeps(before, after)
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,60 +434,51 @@ def lay(
 ) -> Laid:
     """`entries` with every editable entry as its layers make it.
 
-    Facts first, in the order their rulings were made, each proved against the balance checks
-    on every account it touches given those laid before it (`keeps_checks`): one that no
-    longer holds, as once an undo has taken back a change it leaned on, is set aside, saying
-    why, and the recompute goes on. Then each entry's categories are booked and its words
-    laid, on the entry as its facts made it, so a split whose entry's amount has changed
-    since decides nothing."""
+    Each entry's facts are laid first, then its categories booked on the entry as its facts
+    made it, so a split whose entry's amount has changed since decides nothing, then its
+    words. The whole change is proved against the books' balance checks on every account it
+    touches and every account above them, a category's as much as a bank account's
+    (``review.proof``): changes to different entries add up, so each is proved on its own,
+    in time in proportion to the checks it meets. A change that no longer keeps them, as one
+    written round the desk or one an undo left standing on nothing, gives up its booking
+    first, then its facts, until what is left keeps them, saying why; the recompute goes on."""
+    checks = Checks(entries)
     amended = dict(decided)
-    facts: dict[str, Facts] = {}
-    for entry_id, layered in decided.items():
-        covered = layered.facts
-        if covered is None:
-            continue
-        if covered.facts is None:
-            amended[entry_id] = amended[entry_id].without("facts", UNREADABLE)
-            continue
-        why = fits(found[entry_id], covered.facts, fixed, opens)
-        if why is not None:
-            amended[entry_id] = amended[entry_id].without("facts", why)
-            continue
-        if not covered.facts.original:
-            facts[entry_id] = covered.facts
-    order = sorted(facts, key=lambda i: _ruling_of(amended[i]))
-    replaced: dict[str, Transaction | None] = {}
-    if order:
-        replaced = {i: with_facts(found[i], facts[i]) for i in order}
-        touched_now = set().union(
-            *(_accounts(found[i].entry) | _accounts(replaced[i]) for i in order)
-        )
-        if not keeps_checks(_with(entries, replaced), touched_now):
-            replaced = {}
-            for entry_id in order:
-                trial = {**replaced, entry_id: with_facts(found[entry_id], facts[entry_id])}
-                accounts = _accounts(found[entry_id].entry) | _accounts(trial[entry_id])
-                if keeps_checks(_with(entries, trial), accounts):
-                    replaced = trial
-                else:
-                    amended[entry_id] = amended[entry_id].without("facts", CHECKED)
     changed: dict[str, Transaction | None] = {}
-    for entry_id, layered in amended.items():
-        base = replaced.get(entry_id, found[entry_id].entry)
-        if base is None:
-            changed[entry_id] = None
-            continue
-        entry, layered = _booked(found[entry_id], base, layered, opens)
-        entry = _worded(found[entry_id], entry, layered)
+    for entry_id, layered in decided.items():
+        editable_entry = found[entry_id]
+        covered = layered.facts
+        if covered is not None:
+            why = UNREADABLE if covered.facts is None else None
+            if covered.facts is not None:
+                why = fits(editable_entry, covered.facts, fixed, opens)
+            if why is not None:
+                layered = layered.without("facts", why)
+        entry, layered = laid(editable_entry, layered, opens)
+        if not checks.keeps(editable_entry.entry, entry):
+            if layered.booking is not None:
+                layered = layered.without("booking", CHECKED)
+                entry, layered = laid(editable_entry, layered, opens)
+            if not checks.keeps(editable_entry.entry, entry) and layered.facts is not None:
+                layered = layered.without("facts", CHECKED)
+                entry, layered = laid(editable_entry, layered, opens)
         amended[entry_id] = layered
-        if entry is not found[entry_id].entry:
+        if entry is None:
+            changed[entry_id] = None
+        elif entry is not editable_entry.entry:
             changed[entry_id] = _marked(entry, layered)
     return Laid(_with(entries, changed), amended)
 
 
-def _ruling_of(amended: Amended) -> int:
-    assert amended.facts is not None  # noqa: S101 - only entries with facts are ordered
-    return amended.facts.ruling.id
+def laid(found: Editable, layered: Amended, opens: Opens) -> tuple[Transaction | None, Amended]:
+    """`found` as its layers make it, its facts, then its booking, then its words; None for
+    one left out of the books. Facts are checked to fit before (`fits`)."""
+    facts = layered.facts.facts if layered.facts is not None else None
+    entry = found.entry if facts is None or facts.original else with_facts(found, facts)
+    if entry is None:
+        return None, layered
+    entry, layered = _booked(found, entry, layered, opens)
+    return _worded(found, entry, layered), layered
 
 
 def _with(
