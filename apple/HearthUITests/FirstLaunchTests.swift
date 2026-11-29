@@ -794,15 +794,20 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// Arriving any way but an arrow in the sidebar gives the screen's list the keyboard: a
-    /// click in the sidebar, Command and a number, Back.
+    /// click in the sidebar, Command and a number, Back. Statements keeps the tab it was on, so
+    /// each arrival is at the income statement, whose rows are a list; its Summary is not one.
     @MainActor
     func testArrivingOtherwiseGivesTheListTheKeyboard() {
-        let app = sample(startingOn: "overview")
-        let statements = app.descendants(matching: .any)["sidebar.statements"].firstMatch
-        XCTAssertTrue(statements.waitForExistence(timeout: 60), "the books did not open")
-        statements.click()
+        let app = sample(startingOn: "statements:income")
         let income = app.descendants(matching: .any)["statements.income"].firstMatch
-        XCTAssertTrue(income.waitForExistence(timeout: 30), "the income statement did not open")
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        let overview = app.descendants(matching: .any)["sidebar.overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 30), "the sidebar is not shown")
+        overview.click()
+        waitForPlace(app, "Overview")
+        app.descendants(matching: .any)["sidebar.statements"].firstMatch.click()
+        XCTAssertTrue(
+            income.waitForExistence(timeout: 30), "a click in the sidebar did not open the statement")
         XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
         // The arrow chooses the statement's first row, never the sidebar's next place.
         app.typeKey(.downArrow, modifierFlags: [])
