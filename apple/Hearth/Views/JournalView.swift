@@ -440,21 +440,17 @@ private struct JournalHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // On one row where it fits, the words under the menus where it does not, so the
+            // On one row where it fits, the search under the menus where it does not, so the
             // journal never asks for more room than the window gives it beside an inspector.
-            // Narrower, the menus become their icons, each saying what it is set to as its help,
-            // and only narrower still do the words go under them.
+            // The menus always say in words what they are set to: a filter a person cannot read
+            // is no filter.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     menus(compact: false)
                     search
                 }
-                HStack(spacing: 8) {
-                    menus(compact: true)
-                    search
-                }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { menus(compact: true) }
+                    HStack(spacing: 8) { menus(compact: false) }
                     search
                 }
             }

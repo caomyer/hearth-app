@@ -190,6 +190,8 @@ public struct EntryDraft: Sendable, Equatable {
     public var category: PartTarget?
     public var parts: [DraftPart]
     public var splitting: Bool
+    /// The parts whose share the person typed: any other of a split takes what is left.
+    public private(set) var typed: Set<UUID> = []
 
     public init(_ entry: EditableEntry) {
         self.entry = entry
@@ -276,6 +278,43 @@ public struct EntryDraft: Sendable, Equatable {
     }
 
     public static let mostParts = 20
+
+    /// Splits the row in two: the whole of it where it is booked now, and a part to share.
+    public mutating func split() {
+        splitting = true
+        typed = []
+        parts = [DraftPart(target: category, share: Self.written(total, places: places)), DraftPart()]
+    }
+
+    /// Writes one part's share as the person typed it. While exactly one part is left that they
+    /// have not typed in, it holds what the others leave, so nobody does the subtraction.
+    public mutating func setShare(_ id: UUID, _ text: String) {
+        guard let index = parts.firstIndex(where: { $0.id == id }) else { return }
+        parts[index].share = text
+        typed.insert(id)
+        fillRest()
+    }
+
+    /// A new part, holding what is left to place.
+    public mutating func addPart() {
+        guard parts.count < Self.mostParts else { return }
+        let left = remainder
+        parts.append(DraftPart(share: left == 0 ? "" : Self.written(left, places: places)))
+    }
+
+    public mutating func removePart(_ id: UUID) {
+        guard parts.count > 2 else { return }
+        parts.removeAll { $0.id == id }
+        typed.remove(id)
+        fillRest()
+    }
+
+    private mutating func fillRest() {
+        let open = parts.indices.filter { !typed.contains(parts[$0].id) }
+        guard open.count == 1, let rest = open.first else { return }
+        let others = parts.indices.filter { $0 != rest }.compactMap { share(parts[$0]) }.reduce(Decimal(0), +)
+        parts[rest].share = Self.written(total - others, places: places)
+    }
 
     // MARK: What changes
 

@@ -105,6 +105,22 @@ struct EditingTests {
         #expect(parts[1]["amount"] == nil)
     }
 
+    @Test("typing in one part of two fills the other with what is left, until it is typed in too")
+    func fillsTheRest() throws {
+        var draft = EntryDraft(try #require(try entry().entry))
+        draft.split()
+        #expect(draft.parts[0].share == "142.10")
+        draft.setShare(draft.parts[1].id, "40.00")
+        #expect(draft.parts[0].share == "102.10")
+        #expect(draft.remainder == 0)
+        draft.setShare(draft.parts[0].id, "100.00")
+        #expect(draft.parts[1].share == "40.00", "typed in, it is the person's")
+        #expect(draft.remainder == Decimal(string: "2.10"))
+        draft.addPart()
+        #expect(draft.parts[2].share == "2.10", "a new part holds what is left")
+        #expect(draft.remainder == 0)
+    }
+
     @Test("a note moving onto an account another member owns says who will see it")
     func newReaders() throws {
         let screen = try entry()

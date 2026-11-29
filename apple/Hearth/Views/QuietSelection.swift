@@ -23,23 +23,28 @@ private struct QuietSelection: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.quieten() }
         }
 
+        /// Turns off the highlight of the list this view is the background of: the nearest
+        /// table whose scroll view holds this view's middle, never another list's, as the
+        /// sidebar's or an inspector's that a wider search would meet first.
         func quieten() {
+            guard window != nil else { return }
+            let middle = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
             var level: NSView? = superview
             while let view = level {
-                if let table = Self.table(in: view) {
-                    table.selectionHighlightStyle = .none
-                    return
+                for table in Self.tables(in: view) {
+                    let shown = table.enclosingScrollView ?? table
+                    if shown.convert(shown.bounds, to: nil).contains(middle) {
+                        table.selectionHighlightStyle = .none
+                        return
+                    }
                 }
                 level = view.superview
             }
         }
 
-        private static func table(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView, !(table is NSOutlineView) { return table }
-            for child in view.subviews {
-                if let found = table(in: child) { return found }
-            }
-            return nil
+        private static func tables(in view: NSView) -> [NSTableView] {
+            if let table = view as? NSTableView, !(table is NSOutlineView) { return [table] }
+            return view.subviews.flatMap(tables)
         }
     }
 }

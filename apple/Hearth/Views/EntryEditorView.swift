@@ -49,8 +49,10 @@ struct EntryEditorView: View {
         switch state {
         case "split":
             startSplit(draft)
-            editor.draft?.parts[0].share = EntryDraft.written(draft.total - 20, places: draft.places)
-            editor.draft?.parts[1].target = categories.first.map(PartTarget.category)
+            if let second = editor.draft?.parts[1].id {
+                editor.draft?.parts[1].target = categories.first.map(PartTarget.category)
+                editor.draft?.setShare(second, "20.00")
+            }
         case "warning":
             editor.draft?.note = "For the vet, half is Blake's"
             if let shared = editor.accounts.first(where: { !$0.sharedWith.isEmpty && !$0.name.contains("brokerage") }) ?? editor.accounts.first(where: { !$0.sharedWith.isEmpty }) {
@@ -71,7 +73,21 @@ struct EntryEditorView: View {
     }
 
     private func form(_ draft: EntryDraft) -> some View {
-        ScrollView {
+        VStack(spacing: 0) {
+            ScrollView {
+                fields(draft)
+            }
+            Divider().overlay(Palette.line)
+            // Always in view, whatever the window's height: the fields scroll under it.
+            actions(draft)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(Palette.surface)
+        }
+        .onExitCommand(perform: cancel)
+    }
+
+    private func fields(_ draft: EntryDraft) -> some View {
             VStack(alignment: .leading, spacing: 14) {
                 head(draft)
                 words
@@ -82,7 +98,6 @@ struct EntryEditorView: View {
                 if let refusal = editor.refusal {
                     Line(text: refusal, tone: .problem, identifier: "editor.refusal")
                 }
-                actions(draft)
                 if let notice = decisions.notice, decisions.answered > 0, editor.refusal == nil {
                     Line(text: notice.text, tone: notice.tone == .done ? .done : .problem, identifier: "editor.notice")
                 }
@@ -92,8 +107,6 @@ struct EntryEditorView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .onExitCommand(perform: cancel)
     }
 
     // MARK: What it is
@@ -159,7 +172,7 @@ struct EntryEditorView: View {
                     .accessibilityIdentifier("editor.payee")
             }
             labelled("Description") {
-                TextField(editor.draft?.entry.original.narration ?? "Description", text: bound.narration)
+                TextField(editor.draft?.entry.original.narration ?? "What it was for", text: bound.narration)
                     .modifier(FieldStyle(focused: focus == .narration, invalid: false))
                     .focused($focus, equals: .narration)
                     .accessibilityIdentifier("editor.narration")
@@ -179,7 +192,7 @@ struct EntryEditorView: View {
     @ViewBuilder
     private func booking(_ draft: EntryDraft) -> some View {
         if draft.entry.may.booking {
-            Panel(title: draft.splitting ? "Split" : "Category") {
+            Panel(title: heading(draft)) {
                 if draft.splitting {
                     split(draft)
                 } else {
@@ -197,6 +210,12 @@ struct EntryEditorView: View {
         }
     }
 
+    private func heading(_ draft: EntryDraft) -> String {
+        if draft.splitting { return "Split" }
+        if case .account = draft.category { return "Moves to" }
+        return "Category"
+    }
+
     private func split(_ draft: EntryDraft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(bound.parts) { $part in
@@ -204,7 +223,9 @@ struct EntryEditorView: View {
                     TargetMenu(
                         target: $part.target, categories: categories, accounts: editor.accounts,
                         placeholder: "Where it went", identifier: "editor.part.target")
-                    TextField("0.00", text: $part.share)
+                    TextField(
+                        "0.00",
+                        text: Binding(get: { part.share }, set: { editor.draft?.setShare(part.id, $0) }))
                         .modifier(FieldStyle(focused: focus == .share(part.id), invalid: !part.share.isEmpty && draft.share(part) == nil))
                         .focused($focus, equals: .share(part.id))
                         .monospacedDigit()
@@ -212,7 +233,7 @@ struct EntryEditorView: View {
                         .frame(width: 96)
                         .accessibilityIdentifier("editor.part.share")
                     Button {
-                        editor.draft?.parts.removeAll { $0.id == part.id }
+                        editor.draft?.removePart(part.id)
                     } label: {
                         Image(systemName: "minus.circle")
                     }
@@ -225,7 +246,7 @@ struct EntryEditorView: View {
             }
             HStack {
                 Button("Add a Part") {
-                    editor.draft?.parts.append(DraftPart(share: ""))
+                    editor.draft?.addPart()
                 }
                 .buttonStyle(QuietButtonStyle())
                 .disabled(draft.parts.count >= EntryDraft.mostParts)
@@ -245,12 +266,7 @@ struct EntryEditorView: View {
     }
 
     private func startSplit(_ draft: EntryDraft) {
-        guard var next = editor.draft else { return }
-        next.splitting = true
-        // The whole of it to begin with, where it is booked now, and an empty part to share.
-        let whole = EntryDraft.written(draft.total, places: draft.places)
-        next.parts = [DraftPart(target: draft.category, share: whole), DraftPart(share: "")]
-        editor.draft = next
+        editor.draft?.split()
     }
 
     // MARK: Saving
@@ -264,7 +280,7 @@ struct EntryEditorView: View {
                     .disabled(!draft.canSave || editor.isSaving)
                     .accessibilityIdentifier("editor.save")
                 Button("Cancel", action: cancel)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("editor.cancel")
                 Spacer(minLength: 0)
@@ -378,7 +394,7 @@ private struct TargetMenu: View {
             Divider()
             Button("Another Category…") { typing = true }
         } label: {
-            Text(target?.label ?? placeholder)
+            Text(target.map(Self.said) ?? placeholder)
                 .foregroundStyle(target == nil ? Palette.ink3 : Palette.ink)
                 .lineLimit(1)
         }
@@ -402,6 +418,13 @@ private struct TargetMenu: View {
             }
             .padding(12)
         }
+    }
+
+    /// A category by its name; one of the person's own accounts as the journal says a move
+    /// there, "To Joint checking".
+    static func said(_ target: PartTarget) -> String {
+        if case .account(let account) = target { return "To \(account.name)" }
+        return target.label
     }
 
     private func use() {
