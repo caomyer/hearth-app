@@ -6,6 +6,8 @@ write it, and must be found; and is put inside the random ids they also carry, a
 """
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from tests import household
 
@@ -64,3 +66,26 @@ def test_a_secrets_text_inside_an_id_or_another_figure_is_not_that_secret(
     text: str, seen: str
 ) -> None:
     assert not household.appears(text, seen)
+
+
+def _as_a_pattern(text: str, seen: str) -> bool:
+    """The rule `appears` keeps, written as the regular expression it was first written as."""
+    import re
+
+    pattern = re.escape(text)
+    if text[:1].isalnum():
+        pattern = ("(?<![0-9A-Za-z.])" if text[0].isdigit() else "(?<![0-9A-Za-z])") + pattern
+    if text[-1:].isalnum():
+        pattern += "(?![0-9A-Za-z])"
+    return re.search(pattern, seen) is not None
+
+
+alphabet = st.sampled_from(list("5528aZ.,-& ;é"))
+
+
+@settings(max_examples=2000, deadline=None)
+@given(text=st.text(alphabet, min_size=1, max_size=4), seen=st.text(alphabet, max_size=40))
+def test_the_fast_search_finds_exactly_what_the_pattern_finds(text: str, seen: str) -> None:
+    """`appears` looks for plain text first and checks its ends only where it is, to search
+    a crawl's megabytes in time: it must find exactly what the pattern finds."""
+    assert household.appears(text, seen) == _as_a_pattern(text, seen)

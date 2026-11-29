@@ -2,7 +2,7 @@
 
 This file is the project's committed home for project-intrinsic agent knowledge: build, test, release, architecture, and sharp-edge notes that should travel with the code.
 
-- Check everything with `uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest`; CI runs the same (`.github/workflows/ci.yml`).
+- Check everything with `uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest`; CI runs the same (`.github/workflows/ci.yml`). pytest runs on every core (pytest-xdist, `--numprocesses=auto` in `pyproject.toml`), so a test may share nothing with another but what it builds itself: its own `tmp_path`, clock and household; a timing bound compares growth, never a clock.
 - Never commit real account identifiers, balances, payees or personal names, anywhere. Fixtures and the demo (`src/hearth/demo.py`, `tests/household.py`) are invented.
 - The privacy boundary is the product. The rules live in `src/hearth/access.py`, are asked only through `src/hearth/disclosure/gate.py` (the one importer of `access`), and are applied only in the `hearth.disclosure` package; pages render views from `Disclosure` and nothing else. The behavioural crawl in `tests/test_privacy_boundary.py` enforces the boundary; `tests/test_architecture.py` only prevents erosion. See `docs/privacy-boundary.md`.
 - Architecture fitness tests of the import graph (`tests/test_architecture.py`) are a deliberate, allowed category here: they catch a second call site the crawl might not cover before it ships. They are not proof of behaviour and cannot see aliasing, re-exports, `getattr` or dynamic imports.
