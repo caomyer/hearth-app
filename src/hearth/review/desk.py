@@ -75,6 +75,7 @@ from hearth.review.decision import (
     written,
 )
 from hearth.review.hand import DIFFERENCE
+from hearth.review.history import Change
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
@@ -616,8 +617,10 @@ class ReviewDesk:
         entries: Sequence[Directive] = (),
         decided: Mapping[str, Decision] | None = None,
         precision: Mapping[str, int] | None = None,
+        names: Mapping[MemberId, str] | None = None,
     ) -> None:
         self._member = member
+        self._names = dict(names or {})
         self._precision = dict(precision or {})
         self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
@@ -903,6 +906,56 @@ class ReviewDesk:
             raise NotTheirs
         if account in self._banks:
             raise BanksAccount
+
+    def history(self, review_id: str) -> list[Change]:
+        """Every change recorded on the row, oldest first: by whom, by name, as the owners of
+        a joint account own its rows together, and what it set. Only what was done while the
+        member owned every account the row was on, before the change or after it, as the
+        desk of entries tells an entry's (``EntryDesk.history``): a move onto another member's
+        own account, and back, but nothing done to it while it was theirs."""
+        item = self._row(review_id)
+        covering = sorted(
+            self._rulings.covering([item.review_id], lineage([item])), key=lambda c: c.ruling.id
+        )
+        withdrawn = {c.ruling.withdraws for c in covering if c.ruling.withdraws is not None}
+        held: list[str] = []
+        before_each: dict[int, list[str]] = {}
+        found: list[Change] = []
+        for covered in covering:
+            ruling = covered.ruling
+            before = held
+            before_each[ruling.id] = before
+            if ruling.withdraws is not None:
+                after = before_each.get(ruling.withdraws, before)
+            elif ruling.action is Action.REOPEN:
+                after = []
+            elif ruling.action is Action.SPLIT:
+                after = [p.account for p in covered.parts if p.account.split(":")[0] in HELD]
+            elif ruling.action in (Action.ACCOUNT, Action.ACCEPT):
+                target = ruling.account or covered.accepted or item.proposed
+                after = [target] if target and target.split(":")[0] in HELD else []
+            else:
+                after = before
+            held = after
+            if not any(self._owns(item, accounts) for accounts in (before, after)):
+                continue
+            found.append(
+                Change(
+                    ruling.id,
+                    self._names.get(ruling.member_id, ""),
+                    ruling.member_id == self._member,
+                    ruling.at,
+                    _sets(covered),
+                    ruling.withdraws is None and ruling.id not in withdrawn,
+                )
+            )
+        return found
+
+    def _owns(self, item: PileItem, accounts: Sequence[str]) -> bool:
+        """Whether the member owns every account the row is on with `accounts` its other side."""
+        return self._may_amend(
+            self._member, [self._owners_of(a) for a in dict.fromkeys([item.account, *accounts])]
+        )
 
     def version(self, review_id: str) -> int:
         """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
@@ -1247,6 +1300,24 @@ def _imported(item: PileItem) -> Transaction:
             Posting(item.proposed or UNRESOLVED, -units, None, None, None, None),
         ],
     )
+
+
+def _sets(covered: Covered) -> tuple[str, ...]:
+    """What one ruling on a row set, in words for its history."""
+    ruling = covered.ruling
+    if ruling.withdraws is not None:
+        return ("taken back",)
+    if ruling.action is Action.REOPEN:
+        return ("put back",)
+    found = {
+        Action.ACCEPT: ["accepted"],
+        Action.ACCOUNT: ["category"],
+        Action.SPLIT: ["split"],
+        Action.REJECT: ["excluded"],
+    }.get(ruling.action, [])
+    named = {"payee": "payee", "narration": "description", "note": "note"}
+    found += [named[k] for k in (covered.words or {}) if k in named]
+    return tuple(found)
 
 
 def _words(words: Words | None) -> Words | None:

@@ -34,6 +34,7 @@ from hearth.native.common import (
     Malformed,
     count_in,
     day,
+    moment,
     money,
     only,
     table_in,
@@ -230,6 +231,18 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
             if a.ledger_account != found.item.account
         ],
         "earlier": _before(view, found, [_earlier(other) for other in earlier]),
+        # Who changed it, by name, as a joint account's owners own its rows together.
+        "history": [
+            {
+                "ruling": change.ruling_id,
+                "by": "you" if change.mine else change.by,
+                "at": moment(change.at),
+                "set": list(change.sets),
+                "standing": change.standing,
+                "undoable": change.mine and change.standing,
+            }
+            for change in desk.history(asked)
+        ],
     }
 
 

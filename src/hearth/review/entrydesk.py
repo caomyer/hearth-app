@@ -70,6 +70,7 @@ from hearth.review.hand import (
     counted,
     made_entry,
 )
+from hearth.review.history import Change
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -163,22 +164,6 @@ class EntryView:
     @property
     def entry_id(self) -> str:
         return self.editable.entry_id
-
-
-@dataclass(frozen=True, slots=True)
-class Change:
-    """One change recorded on an entry, for its history: who made it, by name, and when, and
-    which of its layers it set; told only to whoever may change the entry."""
-
-    ruling_id: int
-    by: str
-    mine: bool
-    at: datetime
-    sets: tuple[str, ...]
-    """What it set, as "category", "split", "payee", "description", "note", "date",
-    "amount", "account", "left out", "put back" or "taken back"."""
-    standing: bool
-    """Whether it still stands: not taken back."""
 
 
 @dataclass(frozen=True, slots=True)

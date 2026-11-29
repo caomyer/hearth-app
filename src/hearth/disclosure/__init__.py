@@ -652,6 +652,7 @@ class Disclosure:
                 if isinstance(e, Open) and e.currencies
             },
             may_move_to=self._gate.may_feed,
+            names={m.id: m.display_name for m in self._members},
             # A count's check is the member's own word, not a bank's: rows may still go there.
             banks={
                 e.account
