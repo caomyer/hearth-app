@@ -102,6 +102,11 @@ struct BalanceChart: View {
         if let first = points.first(where: { !$0.ledger }), points.contains(where: \.ledger) {
             notes.append("Dashed, before \(Figures.day(day(first), asOf: asOf)): from your ledger.")
         }
+        // A securities account's last point is its balance at the newest prices, whatever day
+        // its holdings are known through.
+        if let last = points.last, let priced = last.priced, priced != day(last) {
+            notes.append("Its last point is at \(Figures.day(priced, asOf: asOf)) prices.")
+        }
         if points.contains(where: \.reconciling) {
             notes.append("It includes a difference with its bank that nobody has confirmed yet.")
         }
