@@ -73,6 +73,7 @@ enum TaxInSpending {
 private struct StatementsHead: View {
     let model: StatementsModel
     @AppStorage(TaxInSpending.key) private var withTax = false
+    @Environment(Navigator.self) private var navigator
 
     /// The engine's own day, never the Mac's: "2026 so far" is the books' year.
     private var asOf: Day? { model.asOf }
@@ -167,7 +168,8 @@ private struct StatementsHead: View {
     }
 
     private var tab: Binding<StatementsModel.Tab> {
-        Binding(get: { model.tab }, set: { model.tab = $0 })
+        // Through the window's navigation, so Back returns to the tab before.
+        Binding(get: { model.tab }, set: { navigator.show($0) })
     }
 
     private var period: Binding<JournalFilter.Period> {

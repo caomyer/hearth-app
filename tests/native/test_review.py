@@ -8,6 +8,7 @@ member's desk, which changes nothing and answers like something that does not ex
 each viewer may be told is checked by the leak crawl in ``test_doorway.py``.
 """
 
+import importlib
 import json
 from datetime import date
 from decimal import Decimal
@@ -165,6 +166,9 @@ def test_a_rows_detail_holds_the_merchants_rows_the_books_already_hold(kites: Wo
         f"  {CHECKING}  -9.00 USD\n  {KITES}\n"
         '\n2026-09-21 * "Payee Someone Else" ""\n'
         f"  {CHECKING}  -8.00 USD\n  {KITES}\n"
+        # The same merchant on Casey's card: another account's, so not this row's history.
+        '\n2026-09-22 * "Payee Shrike booked-2" ""\n'
+        f"  Liabilities:Zq:CaseyCard  -7.00 USD\n  {KITES}\n"
     )
     kites.ledger.write_text(text)
     kites.recompute()
@@ -177,6 +181,44 @@ def test_a_rows_detail_holds_the_merchants_rows_the_books_already_hold(kites: Wo
         ("2026-09-20", "-9.00", "reviewed"),
     ]
     assert earlier[-1]["category"] == {"name": KITES, "label": "Kites"}
+
+
+def test_a_rows_earlier_rows_read_only_as_far_back_as_they_need(
+    kites: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However long the account's history, finding the merchant's last few rows reads the same
+    entries from the newest: the work does not grow with the history."""
+    journals = importlib.import_module("hearth.disclosure.journal")
+    read = 0
+    real = journals._Reader.entries
+
+    def counted(self: Any, entry: Any) -> Any:
+        nonlocal read
+        read += 1
+        return real(self, entry)
+
+    monkeypatch.setattr(journals._Reader, "entries", counted)
+
+    def reads(year: int, rows: int) -> int:
+        nonlocal read
+        text = kites.ledger.read_text()
+        for n in range(rows):
+            text += (
+                f'\n{year}-09-{1 + n % 28:02d} * "Payee Shrike old-{year}-{n}" ""\n'
+                f"  {CHECKING}  -1.00 USD\n  {KITES}\n"
+            )
+        kites.ledger.write_text(text)
+        kites.recompute()
+        read = 0
+        answer = ready(bridge(kites, "casey").answer("review_row", {"id": "casey-kite-3"}))
+        assert len(answer["earlier"]) == 5
+        return read
+
+    few = reads(2026, 10)
+    # Forty times the history, all of it older than the rows the detail shows.
+    many = reads(2025, 400)
+
+    assert many == few
 
 
 def test_a_rows_detail_says_where_it_stands_and_what_it_may_go_to(kites: World) -> None:

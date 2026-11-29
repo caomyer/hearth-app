@@ -158,3 +158,21 @@ struct FlowChips: Layout {
         }
     }
 }
+
+/// A chip's shape: a rounded rectangle whose radius is half its height, so a pill, drawn with
+/// circular corners. A `Capsule` stroked one point wide drew a stray vertical line at each end
+/// wherever the window was drawn offscreen, as `-snapshot` draws it; this shape draws the same
+/// pill without it, however it is drawn.
+struct Pill: InsettableShape {
+    var inset: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let shape = rect.insetBy(dx: inset, dy: inset)
+        let radius = min(shape.width, shape.height) / 2
+        return Path(roundedRect: shape, cornerRadius: radius, style: .circular)
+    }
+
+    func inset(by amount: CGFloat) -> Pill {
+        Pill(inset: inset + amount)
+    }
+}

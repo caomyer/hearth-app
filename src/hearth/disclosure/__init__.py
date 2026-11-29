@@ -10,7 +10,7 @@ Anything that does not exist and anything the viewer may not see raise the same
 """
 
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -46,7 +46,7 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Filter, Journal, journal
+from hearth.disclosure.journal import Entry, Filter, Journal, journal, newest
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
@@ -394,6 +394,20 @@ class Disclosure:
         return journal(
             h, self._accounts, narrowed, offset=offset, limit=limit, account=account, within=within
         )
+
+    def newest(self, narrowed: Filter) -> Iterator[Entry]:
+        """The journal's transactions `narrowed` leaves, newest first, read lazily, on the same
+        terms as `journal`: an account the viewer may not see the transactions of is not there.
+        Never a statement's rows."""
+        h = self._household()
+        account = None
+        if narrowed.account is not None:
+            account = next((a for a in self._accounts if a.id == narrowed.account), None)
+            if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
+                raise Concealed
+        if narrowed.statement:
+            raise ValueError("a statement's rows are read through `journal`")
+        return newest(h, self._accounts, narrowed, account=account)
 
     def statement_summary(
         self, start: date | None, end: date | None, *, market: bool

@@ -2,7 +2,7 @@
 
 Status: approved on 2026-11-28.
 The seven technical decisions and product decisions 5 to 10 are decided as recommended; product questions 1 to 4 are with the owner, and are built as recommended until answered, each behind one decision point that names itself (see "Decisions").
-Plan item 1 (the audit's flaws, and the snapshot tooling it was found with) is built; the rest is not.
+Plan items 1 (the audit's flaws, and the snapshot tooling it was found with) and 2 (the Go menu, its keys, and Back and Forward) are built; the rest is not.
 
 The owner has used Fava, beancount's web pages, for years.
 His verdict on the Mac app's demo is that it must be a better experience than Fava for him, not merely enough.
@@ -476,8 +476,9 @@ Command-1 to Command-6 for Overview, Review, Transactions, Holdings, Statements 
 Review's keys stay as they are, and Help > Keyboard Shortcuts lists every key, as Fava's `?` does.
 
 **Back and forward.**
-The navigator keeps a history of where the window was: the screen, the filter, the tab and the selected row.
-Back (Command-[) and Forward (Command-]) move through it, from the toolbar's chevrons and the Go menu, and a two-finger swipe does the same.
+The navigator keeps a history of where the window was: the screen, the journal's filter and the statement's tab.
+Back (Command-[) and Forward (Command-]) move through it, from the toolbar's chevrons and the Go menu.
+The selected row and a two-finger swipe are not in it yet: the row is the editing work's to keep, as it changes what selecting a row opens, and a swipe needs the trackpad's own gesture tracking, which no SwiftUI view offers.
 
 **Copy.**
 Command-C on a selected figure copies it as the books hold it, `-590.00`, unformatted; on a selected row of a list or table, the row as tab-separated text; Command-A then Command-C, the whole table, headers first, every window of the journal asked for.
@@ -515,9 +516,9 @@ Engine before app wherever an ask is needed.
    The journal is one line an entry, with the date in a column.
    `-snapshot` and `apple/scripts/snapshots.sh` draw every state above for before and after.
    Touches `JournalView.swift`, which editing's app PR 8 changes too: it lands before PR 8 starts.
-2. **App: Go menu, keyboard and back and forward** (app only).
-   `Navigator` keeps its history; UI tests drive Command-1 to 6, Command-[ and ], and Return through a figure and back.
-   Touches `BooksView.swift` and `HearthApp.swift`, not the journal: parallel with editing.
+2. **App: Go menu, keyboard and back and forward** (built).
+   `Navigator` (`BooksView.swift`) is the one place navigation lives, over `HearthKit.History`: the sidebar, a click through a figure, a statement's tab, the Go menu and the toolbar's chevrons all move the window through it, so editing's views build on it rather than beside it.
+   Command-1 to 6 open the places, Command-Option-1 to 4 Statements' tabs, Command-[ and ] go back and forward, and Help > Keyboard Shortcuts lists every key; a UI test goes places by key, clicks through a category and retraces it, and `HistoryTests` holds the history.
 3. **Engine: every figure leads, and the journal sums** (`rows`, `parts`, `leads`, `transactions.sum`, `account.opening` and running `balance`).
    Tests: `tests/native/test_click_through.py` as above, the fixtures in `tests/native/fixtures` gaining the fields, mutants that drop a split's part, count a pending row and leave out an opening.
    Touches `hearth.native.doorway`, which editing's PR 7 changes too: sequence it before or after PR 7, never alongside.
