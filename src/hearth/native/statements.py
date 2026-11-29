@@ -7,7 +7,7 @@ read strictly here; whether the viewer may see what it reads is never decided he
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Context, Decimal
 
 from hearth.disclosure import Disclosure
 from hearth.disclosure.statements import (
@@ -19,6 +19,7 @@ from hearth.disclosure.statements import (
     IncomeStatement,
     Line,
     Node,
+    Other,
     Period,
     Scope,
     SheetRow,
@@ -31,7 +32,7 @@ from hearth.disclosure.statements import (
 )
 from hearth.native.common import DAY, Answer, Around, Given, Malformed, only, text_in
 from hearth.native.common import day as _day
-from hearth.native.common import money as _money
+from hearth.native.common import money as _ratio
 
 VALUATIONS = {"market": True, "cost": False}
 """How holdings are valued: at the latest price on or before the day, or at what they cost."""
@@ -46,6 +47,20 @@ class Asked:
     end: date | None
     market: bool = True
     by: Columns = Columns.MONTH
+
+
+CENT = Decimal("0.01")
+"""What every amount of money is said to: the books are kept in dollars (`books.CURRENCY`), and
+what prices make of a fraction of a share is finer than any amount is ever booked."""
+
+
+def _money(value: Decimal | None) -> str | None:
+    """An amount of money, to the cent, and never "-0.00"."""
+    if value is None:
+        return None
+    # Precise enough for any amount, however large, that a price typed by hand can make.
+    found = value.quantize(CENT, context=Context(prec=max(28, value.adjusted() + 3)))
+    return format(found if found != 0 else abs(found), "f")
 
 
 def _days(given: Given) -> tuple[date | None, date | None]:
@@ -164,13 +179,15 @@ def _unreviewed(found: Unreviewed) -> Answer:
 
 
 def _line(line: Line) -> Answer:
+    # A savings rate is a ratio, never money.
+    write = _ratio if line.key == "savings_rate" else _money
     return {
         "key": line.key,
         "label": line.label,
-        "now": _money(line.now),
-        "before": _money(line.before),
-        "change": _money(line.change),
-        "share": _money(share(line.now, line.before)),
+        "now": write(line.now),
+        "before": write(line.before),
+        "change": write(line.change),
+        "share": _ratio(share(line.now, line.before)),
         "tone": line.tone.value,
         "categories": list(line.categories),
         "total": line.total,
@@ -181,19 +198,41 @@ def _line(line: Line) -> Answer:
 def _why(found: Bridge | None) -> Answer | None:
     if found is None:
         return None
+    # Each figure to the cent, and the lines add up to the end as written: what is left of
+    # the cents over the lines is in the one that is itself what is left, market movement at
+    # market value, and at cost the rounding the books allow.
+    others = {key: _cents(amount) for key, amount in found.others.items()}
+    end, difference = _cents(found.end), _cents(found.difference)
+    lines = [_cents(found.start), _cents(found.first_valued), _cents(found.saved)]
+    lines.append(_cents(found.investment_income))
+    movement = None
+    if found.movement is not None:
+        movement = end - difference - sum(lines, Decimal(0)) - sum(others.values(), Decimal(0))
+    else:
+        rest = sum((v for k, v in others.items() if k is not Other.ROUNDING), Decimal(0))
+        others[Other.ROUNDING] = end - difference - sum(lines, Decimal(0)) - rest
     return {
         "start": _money(found.start),
+        # What the accounts first valued inside the period held the day each was, which no
+        # start claims: the summary's `late` names them.
+        "first_valued": _money(found.first_valued),
         "saved": _money(found.saved),
         "investment_income": _money(found.investment_income),
-        "market": _money(found.movement),
-        "other": _money(found.other),
+        "market": _money(movement),
+        "other": _money(sum(others.values(), Decimal(0))),
         "others": [
             {"key": key.value, "label": LABELS[key], "amount": _money(amount)}
-            for key, amount in found.others.items()
+            for key, amount in others.items()
         ],
-        "end": _money(found.end),
-        "difference": _money(found.difference),
+        "end": _money(end),
+        "difference": _money(difference),
     }
+
+
+def _cents(value: Decimal) -> Decimal:
+    written = _money(value)
+    assert written is not None  # noqa: S101 - written from an amount
+    return Decimal(written)
 
 
 def _summary(found: Summary, market: bool) -> Answer:
@@ -340,8 +379,8 @@ def _years(found: Years) -> Answer:
                 "tax": _money(year.tax),
                 "spending_with_tax": _money(year.spending_with_tax),
                 "saved": _money(year.saved),
-                "savings_rate": _money(year.savings_rate),
-                "savings_rate_with_tax": _money(year.savings_rate_with_tax),
+                "savings_rate": _ratio(year.savings_rate),
+                "savings_rate_with_tax": _ratio(year.savings_rate_with_tax),
             }
             for year in found.years
         ],

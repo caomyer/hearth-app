@@ -32,6 +32,7 @@ struct StatementsTests {
         let why = try #require(summary.why)
         #expect(why.end == money("158906.46"))
         #expect(why.difference == money("0"))
+        #expect(why.firstValued == money("0"))
         #expect(why.others.map(\.key).contains("opening"))
         #expect(summary.savingsRate.isRate)
     }

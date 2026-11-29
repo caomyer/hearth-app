@@ -177,6 +177,9 @@ public struct StatementSummary: Screen {
     /// left, shown, never hidden.
     public struct Why: Decodable, Sendable, Equatable {
         public let start: Money
+        /// What the accounts first valued inside the period held at the end of the day each
+        /// was, which no start claims: `late` names them.
+        public let firstValued: Money
         public let saved: Money
         public let investmentIncome: Money
         /// Nil at cost, where nothing is valued at the market.

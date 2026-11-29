@@ -35,6 +35,7 @@ from hearth.reports.statements import (
     Tone,
     bridge,
     columns,
+    over,
     tone,
     total,
 )
@@ -335,6 +336,93 @@ def test_the_change_adds_up_to_the_sheets_for_every_period(
         end = total(ledger.held(period.end, SCOPE).values())
         found = bridge(start, end, ledger.flows(period, SCOPE, kind), market=market)
         assert found.difference.quantize(Decimal("0.01")) == 0, (period, found)
+
+
+FIRST_VALUED = """
+2025-01-01 open Assets:Cash USD
+2025-01-01 open Assets:Late
+
+2025-01-25 * "Kiosk" "Before anyone counted it"
+  Assets:Cash  -10.00 USD
+  Expenses:Food
+
+2025-02-01 * "What it held before the first count"
+  Assets:Cash  110.00 USD
+  Equity:Opening-Balances
+
+2025-02-03 * "To the cash"
+  Assets:Bank  -40.00 USD
+  Assets:Cash  40.00 USD
+
+2025-02-05 * "Kiosk"
+  Assets:Cash  -6.50 USD
+  Expenses:Food
+
+2025-02-20 * "Holdings as reported"
+  Assets:Late  2 CCC
+  Equity:Opening-Balances  -2 CCC
+
+2025-02-20 * "To the broker, the day it first reported"
+  Assets:Bank  -25.00 USD
+  Assets:Late  25.00 USD
+
+2025-03-10 * "Fund" "Dividend"
+  Assets:Late  3.00 USD
+  Income:Dividends
+"""
+"""A wallet kept by hand, first counted on 1 February with a row before it, and a brokerage
+first reported on 20 February, which hearth knows only from those days (`books.positioned`)."""
+
+KNOWN_FROM = {"Assets:Cash": date(2025, 2, 1), "Assets:Late": date(2025, 2, 20)}
+
+
+@pytest.mark.parametrize("market", [True, False])
+def test_the_change_adds_up_to_the_sheets_with_accounts_first_valued_inside_it(
+    market: bool,
+) -> None:
+    """For every period between two of many days, among them the very days each account was
+    first valued, as the period's first day and as its last: the change starts from the
+    accounts valued before the period, takes each one first valued in it in at what it held at
+    the end of that day, and ends at what every account valued by then holds, to the cent."""
+    entries = load(LEDGER + FIRST_VALUED)
+    scope = SCOPE | KNOWN_FROM.keys()
+    days = [
+        date(2024, 12, 31),
+        *(date(2025, 1, d) for d in (1, 24, 25, 31)),
+        *(date(2025, 2, d) for d in (1, 2, 3, 5, 19, 20, 21, 28)),
+        *(date(2025, 3, d) for d in (9, 10, 31)),
+    ]
+    ledger = Ledger.read(entries, table(PRICES), USD)
+    for first, last in combinations(sorted(days), 2):
+        period = Period(first, last)
+        found = over(ledger, period, scope, kind, KNOWN_FROM)
+        valued = {a for a in scope if KNOWN_FROM.get(a, date.min) <= period.end}
+        from_start = {a for a in scope if KNOWN_FROM.get(a, date.min) <= period.before}
+        assert found.opening == ledger.held(period.before, from_start), period
+        assert found.closing == ledger.held(period.end, valued), period
+        assert set(found.first_valued) == valued - from_start, period
+        for account, held in found.first_valued.items():
+            assert held == total(ledger.held(KNOWN_FROM[account], {account}).values())
+        start, end = total(found.opening.values()), total(found.closing.values())
+        moved = bridge(start, end, found.flows, market=market, first_valued=found.came)
+        assert moved.end == end.value(market), period
+        assert moved.difference.quantize(Decimal("0.01")) == 0, (period, moved)
+
+
+def test_rows_of_an_account_first_valued_in_the_period_count_from_the_next_day() -> None:
+    """The kiosk before the first count is in what the count found, never spending; the one
+    after it, and the dividend after the broker first reported, are the period's own."""
+    entries = load(LEDGER + FIRST_VALUED)
+    ledger = Ledger.read(entries, table(PRICES), USD)
+    found = over(ledger, FIRST_QUARTER, SCOPE | KNOWN_FROM.keys(), kind, KNOWN_FROM)
+    alone = ledger.flows(FIRST_QUARTER, SCOPE, kind)
+    assert found.flows.by_account["Expenses:Food"] == alone.by_account["Expenses:Food"] + Decimal(
+        "6.50"
+    )
+    assert found.flows.by_account["Income:Dividends"] == alone.by_account[
+        "Income:Dividends"
+    ] + Decimal("3.00")
+    assert total(found.first_valued.values()).cost == Decimal("100.00") + Decimal("225.00")
 
 
 # The reviewer's probes: market movement is what prices did, and nothing else.
