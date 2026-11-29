@@ -45,6 +45,7 @@ from hearth.review.desk import (
     Acceptance,
     BanksAccount,
     BanksRow,
+    Checked,
     ItemView,
     NotOneDecision,
     NotOpen,
@@ -378,6 +379,8 @@ def _book(desk: ReviewDesk, asked: object) -> Decided:
         return Decided(Acted.BANKS_ACCOUNT)
     except NotOpen:
         return Decided(Acted.NOT_OPEN)
+    except Checked:
+        return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_AN_ACCOUNT)
     return _settled(ruling, target)
@@ -395,6 +398,8 @@ def _move_row(desk: ReviewDesk, asked: object) -> Decided:
         ruling = desk.answer_shown(asked.row, asked.says, target)
     except NotOpen:
         return Decided(Acted.NOT_OPEN)
+    except Checked:
+        return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     return _settled(ruling, target)
@@ -432,6 +437,8 @@ def _exclude(desk: ReviewDesk, asked: object) -> Decided:
         ruling = desk.reject_shown(asked.row, asked.says)
     except BanksRow:
         return Decided(Acted.BANKS_ROW)
+    except Checked:
+        return Decided(Acted.CHECKED)
     if ruling is None:
         return Decided(Acted.CHANGED, changed=1)
     return Decided(Acted.EXCLUDED, ruling.id, 1)
@@ -475,6 +482,8 @@ def _move_group(desk: ReviewDesk, asked: object) -> Decided:
         moved = desk.move_group(asked.title or "Where did it go?", target, asked.shown)
     except NotOpen:
         return Decided(Acted.NOT_OPEN)
+    except Checked:
+        return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     ruling = moved.ruling.id if moved.ruling is not None else None

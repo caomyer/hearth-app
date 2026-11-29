@@ -68,16 +68,7 @@ from hearth.review import entries as editing
 from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
-from hearth.review.pile import (
-    ALIKE,
-    BANK,
-    FORMERLY,
-    INTERCHANGEABLE,
-    PLAIN,
-    UNRESOLVED,
-    PileItem,
-    read_pile,
-)
+from hearth.review.pile import UNRESOLVED, PileItem, read_pile
 from hearth.review.proof import Checks
 from hearth.review.rulings import RulingStore
 from hearth.valuation import institution, pricetable
@@ -345,28 +336,18 @@ def load_ledger(ledger: Path | Base) -> Loaded:
     return Loaded(kept, options_map, files)
 
 
-HEARTHS_OWN = frozenset(
-    {
-        editing.ENTRY_ID,
-        editing.ENTRY_KIND,
-        editing.ENTRY_FORMERLY,
-        BANK,
-        PLAIN,
-        FORMERLY,
-        ALIKE,
-        INTERCHANGEABLE,
-    }
-)
-"""The metadata hearth writes on entries and trusts when it reads them back: what names an
-entry a member may change and what kind it is, and what a row hearth booked from a bank says
-of the bank's own words and of the rows a connection sent before. None of it is the ledger's
-to say, so it is taken off every entry of every ledger hearth reads (`load_ledger`): a books
-file fed back as a ledger, or a ledger that copied from one, gains nothing by carrying it.
+HEARTHS_OWN = frozenset({editing.ENTRY_ID, editing.ENTRY_KIND, editing.ENTRY_FORMERLY})
+"""The metadata hearth writes to name an entry a member may change, say what kind it is, and
+which names it had before (``hearth.review.entries``). None of it is the ledger's to say, so
+it is taken off every entry of every ledger hearth reads (`load_ledger`): a books file fed
+back as a ledger, or a ledger that copied from one, names nothing a member may change by
+carrying it, and hearth names the base's entries afresh by their place.
 
-Kept as read: `source` and `plaid-id`, which say which bank row a ledger's entry holds and
-which matching and carrying read as the ledger's own word (``hearth.matching``); `balance`,
-which only keeps an opening or a check out of history (``opening.anchors``); and `review-id`
-and `review-group`, which a ledger sets on the rows it sets aside for review."""
+Everything else is kept as read, exactly as before these keys existed: `source` and
+`plaid-id`, which say which bank row a ledger's entry holds; `balance`, which keeps an
+opening or a check out of history (``opening.anchors``); and `review-id`, `review-group` and
+every other review key a row set aside for review carries, as a ledger made from an earlier
+books file holds them on its rows, whose decisions rest on them (``review.pile``)."""
 
 
 def _as_read(entry: Directive) -> Directive:

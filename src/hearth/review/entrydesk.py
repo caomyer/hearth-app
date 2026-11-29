@@ -30,6 +30,7 @@ from hearth.review.decision import NOT_OPEN, split
 from hearth.review.desk import (
     MOST_PARTS,
     Changed,
+    Checked,
     NotOpen,
     NotTheirs,
     TooManyParts,
@@ -81,15 +82,6 @@ class Kept(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     def __init__(self) -> None:
         super().__init__(
             "its date, amount and account are as the bank sent them, so they stay as they are"
-        )
-
-
-class Checked(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
-    """A change of facts that would break a balance check the ledger holds."""
-
-    def __init__(self) -> None:
-        super().__init__(
-            "your ledger checks this account's balance, so a change must keep every check it holds"
         )
 
 

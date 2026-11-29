@@ -16,10 +16,10 @@ from hearth.ledger_import import ImportRefused, import_ledger
 from hearth.members import MemberId, find
 from hearth.review import entries as editing
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT
-from hearth.review.desk import Changed, NotOpen, NotTheirs, TooMuch
-from hearth.review.entrydesk import Checked, EntryDesk, Kept, Unbookable
+from hearth.review.desk import Changed, Checked, NotOpen, NotTheirs, TooMuch
+from hearth.review.entrydesk import EntryDesk, Kept, Unbookable
 from hearth.review.overlay import AMENDED, NOTE, WAS_PAYEE
-from hearth.review.rulings import Action, Facts, Part, RulingStore
+from hearth.review.rulings import Action, Facts, Part, RulingStore, Scope
 from tests.books_file import holds_the_books
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
@@ -907,6 +907,22 @@ CHECKED_CATEGORY = BASE + "\n2025-09-01 balance Expenses:Zq:Books  20.00 USD\n"
 """The household's ledger, checking what its books category holds by September."""
 
 
+ASIDE = (
+    CHECKED_CATEGORY.replace(
+        "2025-01-01 open Equity:Zq:Pads\n",
+        "2025-01-01 open Equity:Zq:Pads\n2025-01-01 open Equity:Review:Unresolved\n",
+    )
+    + """
+2025-08-20 ! "Set aside Zq"
+  review-id: "zq-aside-1"
+  review-group: "Unsure"
+  Assets:Zq:Wallet  -2.00 USD
+  Equity:Review:Unresolved
+"""
+)
+"""The ledger checking its books category, with a row it set aside for review before then."""
+
+
 @pytest.fixture
 def category_checked(tmp_path: Path, clock: FakeClock) -> FirstDay:
     fresh = first_day(tmp_path, clock)
@@ -987,21 +1003,7 @@ def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
     from hearth.review.desk import ReviewDesk
 
     fresh = first_day(tmp_path, clock)
-    import_base(
-        fresh,
-        tmp_path / "kept",
-        CHECKED_CATEGORY.replace(
-            "2025-01-01 open Equity:Zq:Pads\n",
-            "2025-01-01 open Equity:Zq:Pads\n2025-01-01 open Equity:Review:Unresolved\n",
-        )
-        + """
-2025-08-20 ! "Set aside Zq"
-  review-id: "zq-aside-1"
-  review-group: "Unsure"
-  Assets:Zq:Wallet  -2.00 USD
-  Equity:Review:Unresolved
-""",
-    )
+    import_base(fresh, tmp_path / "kept", ASIDE)
     claim_all(fresh)
     recompute(fresh)
     conn = fresh.connect()
@@ -1011,7 +1013,22 @@ def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
         desk: ReviewDesk = Disclosure.load(conn, viewer, fresh.bookkeeper.status).review_desk(
             RulingStore(conn), fresh.clock
         )
-        desk.set_account("zq-aside-1", "Expenses:Zq:Books")
+        # Refused at once, by the recompute's own proof.
+        with pytest.raises(Checked):
+            desk.set_account("zq-aside-1", "Expenses:Zq:Books")
+        (item,) = [i for i in fresh.books().pile if i.review_id == "zq-aside-1"]
+        # Recorded round the desk, it is set aside at the recompute instead.
+        RulingStore(conn).record(
+            member_id=fresh.member_ids["avery"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ACCOUNT,
+            account="Expenses:Zq:Books",
+            note=None,
+            rows={"zq-aside-1": None},
+            says={"zq-aside-1": item.says},
+            at=clock(),
+        )
     finally:
         conn.close()
     found = recompute(fresh)
@@ -1023,6 +1040,31 @@ def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
     assert row.flag == "!"
     assert [p.account for p in row.postings] == [WALLET, "Equity:Review:Unresolved"]
     assert CHECKED_ROW.startswith("a decision on it was set aside")
+
+
+def test_review_says_at_once_why_a_row_cannot_go_to_a_category_the_ledger_checks(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Booking the ledger's set-aside row from the Review page to the category the ledger
+    checks: the page says so at once, the row waits, and nothing is recorded."""
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", ASIDE)
+    claim_all(fresh)
+    recompute(fresh)
+    client = fresh.signed_in("avery")
+    response = client.post(
+        "/review/rows/book",
+        data={
+            "csrf": fresh.csrf(client),
+            "review_id": "zq-aside-1",
+            "account": "Expenses:Zq:Books",
+        },
+    )
+    assert response.status_code == 303
+    assert "checked" in response.headers["location"]
+    page = client.get(response.headers["location"]).text
+    assert "Your ledger checks the balance of an account" in page
+    assert newest(fresh) == 0
 
 
 def test_a_check_on_an_account_above_covers_the_accounts_under_it(
@@ -1071,7 +1113,6 @@ def test_an_entry_of_the_ledger_is_its_own_whatever_metadata_it_carries(
     assert entry.kind is editing.Kind.BASE
     assert entry_id != "0123456789"
     assert entry.formerly == ()
-    assert "review-formerly" not in entry.entry.meta
     assert entry.entry.meta["source"] == "plaid:item-zq:txn-zq-1"
     amend(fresh, "avery", "Imported shop Zq", category="Expenses:Zq:Books")
 
@@ -1451,3 +1492,88 @@ def test_the_connect_page_files_no_connection_into_an_account_whose_history_was_
         assert Registry(conn).account(account).hearth_account is None  # type: ignore[union-attr]
     finally:
         conn.close()
+
+
+def test_a_base_made_from_an_earlier_books_file_keeps_its_rows_decided_as_before(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A household that imports the books file of an earlier hearth as its base: its rows set
+    aside for review keep every review key hearth wrote on them, the bank's own words and the
+    ids the row was sent under before, so a decision made on the row's former id decides it
+    as it did, and an accept still holds by the bank's own category."""
+    from hearth.review.ids import says
+
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2025-01-01 open Assets:Zq:Wallet USD
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Equity:Review:Unresolved
+
+2025-03-03 ! "Grocer Zq"
+  review-id: "zqnow00001"
+  review-group: "Groceries"
+  review-bank: "FOOD_AND_DRINK_GROCERIES"
+  review-plain: "Expenses:Zq:Groceries"
+  review-formerly: "zqwas00001"
+  Assets:Zq:Wallet  -9.00 USD
+  Equity:Review:Unresolved
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    found = recompute(fresh)
+    (item,) = found.pile
+    assert (item.bank, item.plain, item.formerly) == (
+        "FOOD_AND_DRINK_GROCERIES",
+        "Expenses:Zq:Groceries",
+        ("zqwas00001",),
+    )
+    conn = fresh.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=fresh.member_ids["avery"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ACCOUNT,
+            account="Expenses:Zq:Groceries",
+            note=None,
+            rows={"zqwas00001": None},
+            says={"zqwas00001": says(WALLET, date(2025, 3, 3), Decimal("-9.00"), "USD")},
+            at=clock(),
+        )
+    finally:
+        conn.close()
+    (row,) = [
+        e
+        for e in recompute(fresh).entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == "zqnow00001"
+    ]
+    assert row.flag == "*"
+    assert row.postings[1].account == "Expenses:Zq:Groceries"
+
+
+def test_a_group_decision_leaves_a_row_it_would_break_a_check_with_waiting(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Moving the rows a page showed together to the category the ledger checks: the row it
+    would break the check with is left waiting and counted as changed, as a row that changed
+    since it was shown is, and nothing is recorded for it."""
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", ASIDE)
+    claim_all(fresh)
+    recompute(fresh)
+    conn = fresh.connect()
+    try:
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        desk = Disclosure.load(conn, viewer, fresh.bookkeeper.status).review_desk(
+            RulingStore(conn), fresh.clock
+        )
+        (item,) = [i for i in fresh.books().pile if i.review_id == "zq-aside-1"]
+        moved = desk.move_group("Unsure", "Expenses:Zq:Books", {"zq-aside-1": item.says})
+    finally:
+        conn.close()
+    assert (moved.ruling, moved.accepted, moved.changed) == (None, 0, 1)
+    assert newest(fresh) == 0

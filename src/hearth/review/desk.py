@@ -52,6 +52,9 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 
+from beancount.core.amount import Amount
+from beancount.core.data import Directive, Posting, Transaction
+
 from hearth.accounts import Account
 from hearth.clock import Clock
 from hearth.db import storable
@@ -70,7 +73,9 @@ from hearth.review.decision import (
     postable,
     split,
 )
-from hearth.review.pile import Moved, PileItem
+from hearth.review.overlay import reviewed
+from hearth.review.pile import UNRESOLVED, Moved, PileItem
+from hearth.review.proof import Checks
 from hearth.review.rulings import (
     BOOKING,
     Action,
@@ -261,6 +266,16 @@ class Fixed(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
 
     def __init__(self) -> None:
         super().__init__("this row is confirmed in Review, and changed nowhere else")
+
+
+class Checked(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A change that would break a balance check the books hold: one the household's ledger
+    checks, on a category or an account, or on an account above it (``review.proof``)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "your ledger checks this account's balance, so a change must keep every check it holds"
+        )
 
 
 class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -578,8 +593,17 @@ class ReviewDesk:
         carried: Collection[str] = (),
         currencies: Mapping[str, frozenset[str]] | None = None,
         may_amend: MayAmend,
+        entries: Sequence[Directive] = (),
     ) -> None:
         self._member = member
+        # The books as the latest recompute laid them, which every ruling is proved over
+        # before it is recorded, as the recompute proves it again (``books._proved``).
+        self._checks = Checks(entries)
+        self._booked = {
+            str(e.meta["review-id"]): e
+            for e in entries
+            if isinstance(e, Transaction) and isinstance((e.meta or {}).get("review-id"), str)
+        }
         self._may_amend = may_amend
         self._banks = frozenset(banks)
         self._carried = frozenset(carried)
@@ -728,7 +752,9 @@ class ReviewDesk:
         bound = {
             item.review_id: None
             for item in rows
-            if item.review_id in waiting and shown[item.review_id] == item.says
+            if item.review_id in waiting
+            and shown[item.review_id] == item.says
+            and not self._breaks(Action.ACCOUNT, account, (), item.review_id, None)
         }
         changed = len(rows) - len(bound)
         if not bound:
@@ -969,7 +995,12 @@ class ReviewDesk:
             for view in self._views(rows)
             if view.unreviewed and view.item.proposed is not None
         }
-        bound = {rid: account for rid, account in shown.items() if waiting.get(rid) == account}
+        bound = {
+            rid: account
+            for rid, account in shown.items()
+            if waiting.get(rid) == account
+            and not self._breaks(Action.ACCEPT, None, (), rid, account)
+        }
         changed = len(set(shown) - set(bound))
         if not bound:
             return Acceptance(None, 0, changed)
@@ -999,6 +1030,11 @@ class ReviewDesk:
         bound = None
         if shown is not None:
             bound = (shown, [i for r in rows for i in (r, *self._mine[r].formerly)])
+        if withdraws is None and any(
+            self._breaks(action, account, parts, review_id, accepted)
+            for review_id, accepted in rows.items()
+        ):
+            raise Checked
         try:
             return self._store(
                 scope, group, action, account, note, rows, withdraws, parts, words, bound
@@ -1007,6 +1043,39 @@ class ReviewDesk:
             # Another save was recorded on the row since it was shown, in the very moment
             # between asking and recording: as any save of a row changed since.
             raise Changed from None
+
+    def _breaks(
+        self,
+        action: Action,
+        account: str | None,
+        parts: Sequence[Part],
+        review_id: str,
+        accepted: str | None,
+    ) -> bool:
+        """Whether a ruling would break a balance check the books hold on one of its rows, as
+        the recompute would then set it aside (``books.CHECKED_ROW``): the row as the ruling
+        books it, in place of how the books hold it now, proved as the recompute proves it
+        (``review.proof``). Taking a decision back, or putting a row back, leaves it as
+        imported, which every check passes with."""
+        item = self._mine[review_id]
+        if action is Action.ACCEPT:
+            decision = Decision(State.REVIEWED, accepted, None, None)
+        elif action is Action.ACCOUNT:
+            decision = Decision(State.REVIEWED, account, None, None)
+        elif action is Action.SPLIT:
+            shares = split(item.amount, parts, item.currency)
+            if shares is None:
+                return False
+            decision = Decision(State.REVIEWED, None, None, None, parts=shares)
+        elif action is Action.REJECT:
+            decision = Decision(State.REJECTED, None, None, None)
+        else:
+            return False
+        booked = self._booked.get(review_id)
+        if booked is None:
+            return False
+        after = next(iter(reviewed([_imported(item)], {review_id: decision})), None)
+        return not self._checks.keeps(booked, after if isinstance(after, Transaction) else None)
 
     def _store(
         self,
@@ -1058,6 +1127,24 @@ class ReviewDesk:
             )
             for item in rows
         ]
+
+
+def _imported(item: PileItem) -> Transaction:
+    """The row as the import wrote it, its bank's posting and a proposal a ruling replaces."""
+    units = Amount(item.amount, item.currency)
+    return Transaction(
+        {"review-id": item.review_id},
+        item.date,
+        "!",
+        item.payee,
+        item.narration,
+        frozenset(),
+        frozenset(),
+        [
+            Posting(item.account, units, None, None, None, None),
+            Posting(item.proposed or UNRESOLVED, -units, None, None, None, None),
+        ],
+    )
 
 
 def _words(words: Words | None) -> Words | None:

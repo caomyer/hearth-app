@@ -596,6 +596,7 @@ class Disclosure:
             rulings=rulings,
             may_review=may_review,
             may_amend=may_amend,
+            entries=entries,
             opened={
                 e.account: (e.date, closes.get(e.account)) for e in entries if isinstance(e, Open)
             },
