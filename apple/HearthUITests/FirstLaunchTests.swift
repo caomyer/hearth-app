@@ -706,6 +706,11 @@ final class FirstLaunchTests: XCTestCase {
         let groceries = table.staticTexts["Groceries"].firstMatch
         XCTAssertTrue(groceries.waitForExistence(timeout: 30), "Groceries is not a row of the statement")
         groceries.click()
+        // The row is chosen before Return is pressed: what Return opens is the chosen row's.
+        let chosen = table.descendants(matching: .outlineRow)
+            .containing(NSPredicate(format: "label == %@ OR value == %@", "Groceries", "Groceries"))
+            .matching(NSPredicate(format: "selected == true")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10), "clicking Groceries did not choose its row")
         statements.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
             statements.buttons["Remove Groceries, in Statements"].waitForExistence(timeout: 30),

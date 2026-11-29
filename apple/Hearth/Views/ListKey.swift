@@ -4,7 +4,8 @@ import SwiftUI
 /// Keys pressed while the list or table this view is the background of has the keyboard, or
 /// nothing in its window does: Space and Return on its chosen row. A list on the Mac takes
 /// these for itself before any SwiftUI key handler or a menu's key sees them, so they are read
-/// as they reach the window, and never in a field, a button, a sheet or another list.
+/// as they reach the window, and never in a field, a sheet or another list; Return also while
+/// a control keeps the keyboard, which Space would press.
 struct ListKey: NSViewRepresentable {
     static let space: UInt16 = 49
     static let returnKey: UInt16 = 36
@@ -51,10 +52,24 @@ struct ListKey: NSViewRepresentable {
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
                 let table = tableDrawnHere()
             else { return false }
-            // The list, or anything within it, has the keyboard; or nothing in the window does.
             switch window.firstResponder {
-            case let view as NSView: return view === table || view.isDescendant(of: table)
-            case let responder: return responder === window || responder == nil
+            case let view as NSView where view === table || view.isDescendant(of: table):
+                // The list, or anything within it, has the keyboard.
+                return true
+            case let responder where responder === window || responder == nil:
+                // Nothing in the window has the keyboard.
+                return true
+            case is NSText:
+                // Typing in a field is typing.
+                return false
+            case is NSTableView:
+                // Another list has the keyboard, and the key is its own.
+                return false
+            default:
+                // A control has the keyboard, as one clicked last keeps it while a click on a
+                // table's row lands on the row's own content: Space is the control's own on
+                // the Mac, as it presses it, but Return goes to the chosen row.
+                return event.keyCode == ListKey.returnKey
             }
         }
 
