@@ -102,6 +102,8 @@ private struct ColumnHeads: View {
             Text("Last updated").frame(width: LastUpdated.width, alignment: .leading)
             Text("Balance").frame(width: 120, alignment: .trailing)
             Text("Bank balance").frame(width: 200, alignment: .leading)
+            // Where each row's chevron is, so the headings stand over their columns.
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).hidden()
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(Palette.ink3)

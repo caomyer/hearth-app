@@ -154,9 +154,9 @@ struct JournalView: View {
 /// The entries asked for so far, newest first, and more asked for at the end. Back on a
 /// journal scrolled a long way, the list is first drawn with a page of them (`FirstFill`).
 ///
-/// A row is chosen by a click, or the arrow keys once the list has the keyboard, and drawn on
-/// the accent's own background with every word in its own colour, so nothing in a chosen row
-/// goes unreadable as text on the system's selection blue did.
+/// A row is chosen by a click, or the arrow keys once the list has the keyboard, as in any list
+/// on the Mac, and drawn on the accent's own pale ground with every word in its own colour
+/// (`quietSelection`), so nothing in a chosen row goes unreadable on the system's blue.
 private struct EntryList: View {
     let model: JournalModel
     @Binding var selected: Int?
@@ -164,10 +164,9 @@ private struct EntryList: View {
     @State private var filled = false
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
-    @FocusState private var focused: Bool
 
     var body: some View {
-        List {
+        List(selection: $selected) {
             switch JournalLayout.chosen {
             case .lines:
                 ForEach(filled ? model.entries : Array(model.entries.prefix(FirstFill.rows))) { entry in
@@ -197,11 +196,7 @@ private struct EntryList: View {
         .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .background(Palette.surface)
-        .focusable()
-        .focused($focused)
-        .focusEffectDisabled()
-        .onMoveCommand(perform: move)
-        .onExitCommand { selected = nil }
+        .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil))
@@ -216,9 +211,9 @@ private struct EntryList: View {
             entry: entry, open: chosen, dated: dated, asOf: model.header?.asOf ?? entry.date,
             pinned: model.pinned
         ) {
-            selected = chosen ? nil : entry.id
-            focused = true
+            selected = entry.id
         }
+        .tag(entry.id)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
@@ -230,18 +225,6 @@ private struct EntryList: View {
             if entry.id == model.entries.last?.id {
                 Task { await model.loadMore() }
             }
-        }
-    }
-
-    /// The arrow keys move the chosen row, as in any list on the Mac.
-    private func move(_ direction: MoveCommandDirection) {
-        let entries = model.entries
-        guard !entries.isEmpty else { return }
-        let index = selected.flatMap { id in entries.firstIndex { $0.id == id } }
-        switch direction {
-        case .down: selected = entries[min((index ?? -1) + 1, entries.count - 1)].id
-        case .up: selected = entries[max((index ?? entries.count) - 1, 0)].id
-        default: break
         }
     }
 }
@@ -304,15 +287,17 @@ private struct JournalHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                PeriodMenu(model: model, choosingRange: $choosingRange)
-                    .fixedSize()
-                if let accounts, model.pinned == nil {
-                    AccountMenu(model: model, accounts: accounts)
-                        .fixedSize()
+            // On one row where it fits, the words under the menus where it does not, so the
+            // journal never asks for more room than the window gives it beside an inspector.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    menus
+                    search
                 }
-                SearchBox(text: $text, prompt: "Payee or description", identifier: "journal.search")
-                    .frame(minWidth: 160, idealWidth: 240, maxWidth: 280)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { menus }
+                    search
+                }
             }
             // As many to a line as fit, never one cut short. A chip that would leave nothing
             // is not offered, unless it is the one chosen.
@@ -346,6 +331,21 @@ private struct JournalHead: View {
                     .accessibilityIdentifier("journal.summary")
             }
         }
+    }
+
+    @ViewBuilder
+    private var menus: some View {
+        PeriodMenu(model: model, choosingRange: $choosingRange)
+            .fixedSize()
+        if let accounts, model.pinned == nil {
+            AccountMenu(model: model, accounts: accounts)
+                .fixedSize()
+        }
+    }
+
+    private var search: some View {
+        SearchBox(text: $text, prompt: "Payee or description", identifier: "journal.search")
+            .frame(minWidth: 160, idealWidth: 240, maxWidth: 280)
     }
 
     private func offered(_ show: Show) -> Bool {
@@ -502,8 +502,6 @@ private struct EntryRow: View {
             }
         }
         .padding(.vertical, 2)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: choose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("journal.entry")
     }

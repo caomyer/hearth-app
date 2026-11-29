@@ -227,12 +227,27 @@ private struct ReviewHead: View {
 
     private var tools: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // One row where it fits, two where the window is narrow.
+            // One row where it fits, two where the window is narrower, and the words on a row
+            // of their own where it is narrower still, so the queue never asks for more room
+            // than the window has.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     viewPicker
                     narrowing
+                    search
                     Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        viewPicker
+                        OrderMenu(review: review)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        filters
+                        search
+                        Spacer(minLength: 0)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -244,6 +259,7 @@ private struct ReviewHead: View {
                         filters
                         Spacer(minLength: 0)
                     }
+                    search
                 }
             }
             if queue.filtered {
@@ -307,6 +323,10 @@ private struct ReviewHead: View {
             Task { await review.apply(query) }
         }
         .accessibilityIdentifier("review.category")
+    }
+
+    /// The words the queue is narrowed to, as wide as it is given up to a comfortable width.
+    private var search: some View {
         SearchBox(text: $text, prompt: "Merchant or description", identifier: "review.search")
             .frame(minWidth: 150, idealWidth: 220, maxWidth: 260)
     }
@@ -457,14 +477,13 @@ private struct QueueList: View {
     var body: some View {
         if let queue = review.queue, !queue.rows.isEmpty {
             ScrollViewReader { proxy in
-                List {
+                List(selection: $review.selection) {
                     items(queue)
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .background(Palette.surface)
-                .focusable()
-                .focusEffectDisabled()
+                .quietSelection()
                 .focused(focused)
                 .accessibilityIdentifier("review.list")
                 .task { filled = true }
@@ -510,7 +529,7 @@ private struct QueueList: View {
     }
 }
 
-/// An item of the queue, chosen by a click and drawn on the accent's own ground when it is.
+/// An item of the queue, drawn on the accent's own pale ground when it is chosen.
 private struct Chosen: ViewModifier {
     let review: ReviewModel
     let item: ReviewItem
@@ -519,11 +538,7 @@ private struct Chosen: ViewModifier {
     func body(content: Content) -> some View {
         let chosen = review.selection == item
         content
-            .contentShape(Rectangle())
-            .onTapGesture {
-                review.selection = item
-                focused.wrappedValue = true
-            }
+            .tag(item)
             .listRowBackground(
                 RoundedRectangle(cornerRadius: 6)
                     .fill(chosen ? Palette.accentBackground : Color.clear)

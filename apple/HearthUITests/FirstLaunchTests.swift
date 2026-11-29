@@ -555,7 +555,7 @@ final class FirstLaunchTests: XCTestCase {
     /// selection blue, so its account, its "suggested" and its sides stay legible on it; this
     /// reads the pixels the window draws, in front, as the person sees it.
     @MainActor
-    func testAChosenRowStaysLegible() {
+    func testTheChosenRowStaysLegible() {
         for look in ["light", "dark"] {
             let app = sample(startingOn: "transaction:Greenleaf Market", size: "1000x640", extra: ["-appearance", look])
             let rows = app.descendants(matching: .any).matching(identifier: "journal.entry")
@@ -583,12 +583,12 @@ final class FirstLaunchTests: XCTestCase {
             let table = app.descendants(matching: .any)["statements.income"].firstMatch
             XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open at \(size)")
             let window = app.windows.firstMatch.frame
-            for heading in ["2026 so far", "Nov"] {
-                // A column's heading is a button of the table's header, named by its title.
-                let named = NSPredicate(format: "label == %@ OR title == %@ OR value == %@", heading, heading, heading)
-                let found = app.tables.firstMatch.descendants(matching: .any).matching(named).firstMatch
-                XCTAssertTrue(found.waitForExistence(timeout: 30), "no column \(heading) at \(size)")
-                XCTAssertLessThanOrEqual(found.frame.maxX, window.maxX, "\(heading) runs off the window at \(size)")
+            // Net income's total, and its latest month: November, the year's eleventh column.
+            for column in ["total", "10"] {
+                let cell = app.descendants(matching: .any)["statements.net.\(column)"].firstMatch
+                XCTAssertTrue(cell.waitForExistence(timeout: 30), "no net income in column \(column) at \(size)")
+                XCTAssertLessThanOrEqual(cell.frame.maxX, window.maxX, "\(column) runs off the window at \(size)")
+                XCTAssertGreaterThan(cell.frame.minX, window.minX, "\(column) is not in the window at \(size)")
             }
             app.terminate()
         }

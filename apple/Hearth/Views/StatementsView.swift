@@ -719,6 +719,9 @@ private struct IncomeTab: View {
         let categories = categories(row.node)
         if row.node.name == "net" || categories.isEmpty {
             Text(text).fontWeight(row.total ? .semibold : .regular).monospacedDigit().lineLimit(1)
+                // Net income's cells say which column they are, so a test can find the total
+                // and the latest month wherever the table lays them.
+                .accessibilityIdentifier(row.node.name == "net" ? "statements.net.\(index.map(String.init) ?? "total")" : "")
         } else {
             let span = index.map { statement.columns[$0] }
             Button(text) {
