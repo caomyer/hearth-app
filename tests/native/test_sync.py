@@ -340,3 +340,31 @@ def test_a_bridge_cannot_be_started_approved_to_link_or_remove(argv: list[str]) 
         cli.main(argv)
 
     assert refused.value.code == 2
+
+
+def test_the_demo_bridge_answers_as_the_member_it_is_asked_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`hearth demo --bridge --as blake` signs in as Blake, so the Mac app's snapshots can show
+    a joint account as its other owner sees it; any other name is refused, and `--as` goes only
+    with `--bridge`."""
+    from hearth import cli
+
+    signed: list[str] = []
+
+    def answer(*given: object) -> None:
+        signed_in_as = given[3]
+        assert isinstance(signed_in_as, tuple)
+        signed.append(signed_in_as[0])
+
+    monkeypatch.setattr(cli, "_answer_the_app", answer)
+    cli.main(["demo", "--bridge", "--as", "blake", "--as-of", "2026-11-20"])
+    cli.main(["demo", "--bridge", "--as-of", "2026-11-20"])
+    assert signed == ["blake", "avery"]
+
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["demo", "--bridge", "--as", "nobody", "--as-of", "2026-11-20"])
+    assert "no member nobody" in str(refused.value.code)
+    with pytest.raises(SystemExit) as refused:
+        cli.main(["demo", "--as", "blake"])
+    assert refused.value.code == 2

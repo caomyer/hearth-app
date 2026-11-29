@@ -582,6 +582,8 @@ private struct IncomeTab: View {
     private var counted: Bool { withTax && statement.scope.taxed }
     @Environment(Navigator.self) private var navigator
     @State private var closed: Set<String> = []
+    /// The row chosen with a click or the arrow keys, whose rows Return opens.
+    @State private var chosen: String?
 
     private struct ColumnRef: Identifiable {
         let id: Int
@@ -602,7 +604,7 @@ private struct IncomeTab: View {
                 .help(caption)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 10)
-            Table(rows) {
+            Table(rows, selection: $chosen) {
                 TableColumn("Account") { row in
                     Disclosed(
                         label: row.node.label, depth: row.depth, branch: row.branch, total: row.total,
@@ -625,6 +627,10 @@ private struct IncomeTab: View {
                 }
             }
             .alternatingRowBackgrounds(.disabled)
+            .quietTableSelection()
+            // Return opens the chosen row's transactions over the statement's whole period,
+            // as its total does.
+            .onKeyPress(.return) { openChosen() ? .handled : .ignored }
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
@@ -688,6 +694,18 @@ private struct IncomeTab: View {
 
     private func toggle(_ name: String) {
         if closed.contains(name) { closed.remove(name) } else { closed.insert(name) }
+    }
+
+    /// Opens the chosen row's transactions over the statement's period: what its total adds
+    /// up. A row that adds up no category, as net income does, opens nothing.
+    private func openChosen() -> Bool {
+        guard let chosen, let row = rows.first(where: { $0.node.name == chosen }) else { return false }
+        let categories = categories(row.node)
+        guard row.node.name != "net", row.node.name != Self.waiting, !categories.isEmpty else { return false }
+        navigator.show(
+            JournalFilter.StatementRows(label: row.node.label, categories: categories),
+            from: statement.period.from, to: statement.period.to)
+        return true
     }
 
     private static let waiting = "unreviewed"
@@ -783,6 +801,9 @@ private struct SheetTab: View {
     let sheet: BalanceSheet
     @Environment(Navigator.self) private var navigator
     @State private var closed: Set<String> = []
+    /// The row chosen with a click or the arrow keys: Return opens its account, or opens or
+    /// closes a group.
+    @State private var chosen: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -794,7 +815,7 @@ private struct SheetTab: View {
                 .help(caption)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 10)
-            Table(rows) {
+            Table(rows, selection: $chosen) {
                 TableColumn("Account") { row in
                     if let account = row.node.account {
                         HStack(spacing: 0) {
@@ -833,6 +854,8 @@ private struct SheetTab: View {
             }
             // No stripes run on below the last row as rows that are not there.
             .alternatingRowBackgrounds(.disabled)
+            .quietTableSelection()
+            .onKeyPress(.return) { openChosen() ? .handled : .ignored }
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
@@ -868,6 +891,19 @@ private struct SheetTab: View {
 
     private func toggle(_ id: String) {
         if closed.contains(id) { closed.remove(id) } else { closed.insert(id) }
+    }
+
+    /// Opens the chosen row's account, or opens or closes the group it heads.
+    private func openChosen() -> Bool {
+        guard let chosen, let row = rows.first(where: { $0.node.id == chosen }) else { return false }
+        if let account = row.node.account {
+            navigator.open(account)
+        } else if row.branch {
+            toggle(row.node.id)
+        } else {
+            return false
+        }
+        return true
     }
 
     private static let gainTitle = "Gain not yet realised"

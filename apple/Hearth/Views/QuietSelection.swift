@@ -43,3 +43,84 @@ private struct QuietSelection: NSViewRepresentable {
         }
     }
 }
+
+extension View {
+    /// A table's chosen row drawn on the design's pale accent ground, as a list's is, instead
+    /// of the system's saturated blue: a statement's figures keep their own colours, so on the
+    /// blue they would go unreadable. Its selection and keyboard are the table's own.
+    func quietTableSelection() -> some View {
+        background(QuietTableSelection())
+    }
+}
+
+/// Finds the table a SwiftUI table is drawn with, turns its highlight off, and paints its
+/// chosen rows itself whenever its selection changes or its rows are drawn anew.
+private struct QuietTableSelection: NSViewRepresentable {
+    func makeNSView(context: Context) -> Painter { Painter() }
+    func updateNSView(_ view: Painter, context: Context) { view.attach() }
+
+    final class Painter: NSView {
+        private weak var table: NSTableView?
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attach()
+            // The table may only be made after this view is in the window.
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        func attach() {
+            guard table == nil, let found = Self.table(near: self) else {
+                paint()
+                return
+            }
+            table = found
+            found.selectionHighlightStyle = .none
+            let centre = NotificationCenter.default
+            observers.append(
+                centre.addObserver(
+                    forName: NSTableView.selectionDidChangeNotification, object: found, queue: .main
+                ) { [weak self] _ in MainActor.assumeIsolated { self?.paint() } })
+            if let clip = found.enclosingScrollView?.contentView {
+                clip.postsBoundsChangedNotifications = true
+                observers.append(
+                    centre.addObserver(
+                        forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+                    ) { [weak self] _ in MainActor.assumeIsolated { self?.paint() } })
+            }
+            paint()
+        }
+
+        private func paint() {
+            guard let table else { return }
+            let chosen = table.selectedRowIndexes
+            let ground = NSColor(Palette.accentBackground)
+            table.enumerateAvailableRowViews { row, index in
+                row.backgroundColor = chosen.contains(index) ? ground : .clear
+            }
+        }
+
+        isolated deinit {
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        /// The nearest table above this view: the one it is the background of.
+        private static func table(near view: NSView) -> NSTableView? {
+            var level: NSView? = view.superview
+            while let view = level {
+                if let table = table(in: view) { return table }
+                level = view.superview
+            }
+            return nil
+        }
+
+        private static func table(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let found = table(in: child) { return found }
+            }
+            return nil
+        }
+    }
+}

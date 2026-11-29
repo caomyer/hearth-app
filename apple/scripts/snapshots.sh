@@ -53,7 +53,10 @@ states=(
     years               "-startScreen statements:years"
     accounts            "-startScreen accounts"
     account             "-startScreen account:Everyday_checking"
+    account-card        "-startScreen account:Rewards_card"
     account-brokerage   "-startScreen account:Individual_brokerage"
+    account-joint       "-startScreen account:Joint_checking"
+    account-joint-blake "-startScreen account:Joint_checking -sampleAs blake"
 )
 wanted=("$@")
 

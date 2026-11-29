@@ -529,8 +529,11 @@ Engine before app wherever an ask is needed.
    `tests/native/test_account_history.py` holds every new figure to what the page already shows, for every viewer and sharing: the last point and the newest running balance are the balance, a brokerage's holdings add up to it, each running balance steps by exactly what its entry moved and meets every balance check, and what rests on review is exactly the unreviewed rows the running balance runs through.
    `tests/native/test_carried.py` holds them to coverage: no point and no running balance on a day nobody holds, no month end after a ledger holds an account back, and a running balance that starts after a carried account's difference with its bank, which no entry shows, rather than step across it.
    Parallel with editing.
-6. **App: the account page as Fava's** (its chart, its running balance column, a brokerage's holdings on it).
-   Parallel with editing, as it touches `AccountsView.swift` alone.
+6. **App: the account page as Fava's** (built: its chart, its running balance column, a brokerage's holdings on it).
+   The page's head says where a carried account's running balance starts, from the imported ledger's balance on its last difference with its bank, and how much of its balance rests on rows nobody has reviewed.
+   On an account's own page a transfer between two of the viewer's accounts is signed as money out of it or into it, as its running balance steps.
+   Return opens what a list or table has chosen (an account on Accounts, a statement's row), and Space or Return shows or hides a journal entry's sides; a table's chosen row is drawn on the accent's pale ground (`quietTableSelection`).
+   `-sampleAs blake` opens the sample as another of its members (`hearth demo --as`), so a joint account is looked at as its other owner sees it.
 7. **Engine: one filter on every screen, and `filters`**.
    Tests: the doorway crawl under every filter, the invariance test, the architecture rule, and mutants that let a filter narrow a shared total or offer another member's payee.
    Touches the doorway: after editing's PR 7.

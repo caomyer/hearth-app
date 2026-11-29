@@ -58,6 +58,11 @@ struct ScreenFixtureTests {
         #expect(page.held == nil)
         #expect(page.onReview == AccountPage.OnReview(rows: 4, moved: Money(Decimal(string: "-61.30")!)))
         #expect(page.runsFrom == Day(year: 2026, month: 9, day: 2))
+        let us = Locale(identifier: "en_US")
+        #expect(page.runningStart(locale: us) == "Running balance from the imported ledger's balance on Sep 2, 2026")
+        #expect(page.reviewNote(locale: us) == "4 rows not reviewed yet moved \u{2212}61.30 of it")
+        #expect(page.hasLine)
+        #expect(!page.lineIsFloor)
     }
 
     @Test("an account's running balance decodes beside its entry, and is absent where it is not told")
@@ -69,6 +74,11 @@ struct ScreenFixtureTests {
         }
         #expect(journal.entries.map(\.balance).contains(Money(Decimal(string: "3250.40")!)))
         #expect(journal.entries.contains { $0.balance == nil })
+        // A card payment is money out of the checking account on its own page, and into the card.
+        let payment = journal.entries[2]
+        #expect(payment.moved(on: AccountRef(id: "h1LQFxEvalLFwj4a", name: "Everyday checking")) == Money(-300))
+        #expect(payment.moved(on: AccountRef(id: "eDUVDA9IScyfzS3o", name: "Rewards card")) == Money(300))
+        #expect(payment.moved(on: AccountRef(id: "elsewhere", name: "Elsewhere")) == nil)
     }
 
     @Test("an account its imported ledger holds back says how far its data reaches")
