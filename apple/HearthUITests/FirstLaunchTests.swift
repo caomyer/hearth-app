@@ -670,7 +670,9 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// Return opens what a list or a table has chosen: an account, a statement's row; Space
-    /// shows an entry's sides, and hides them again.
+    /// shows an entry's sides, and hides them again. A list has the keyboard once it is shown,
+    /// and a click anywhere in it gives it the keyboard back, wherever the keyboard was: the
+    /// window opens with the sidebar's list holding it.
     @MainActor
     func testReturnAndSpaceOpenWhatIsChosen() {
         let accounts = sample(startingOn: "accounts")
@@ -715,6 +717,22 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             statements.buttons["Remove Groceries, in Statements"].waitForExistence(timeout: 30),
             "Return did not open the chosen row's transactions")
+        statements.terminate()
+
+        // With no click at all, the statement has the keyboard once it is shown: the arrow
+        // chooses its first row, Income, never the sidebar's next place.
+        let shown = sample(startingOn: "statements:income")
+        let income = shown.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        shown.typeKey(.downArrow, modifierFlags: [])
+        let first = income.descendants(matching: .outlineRow)
+            .matching(NSPredicate(format: "selected == true")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "the arrow chose no row of the statement")
+        shown.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            shown.buttons["Remove Income, in Statements"].waitForExistence(timeout: 30),
+            "Return did not open the row the arrow chose")
     }
 
     /// The window opens wholly on its screen at its default size, however small the screen: on

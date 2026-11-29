@@ -6,12 +6,16 @@ import SwiftUI
 /// these for itself before any SwiftUI key handler or a menu's key sees them, so they are read
 /// as they reach the window, and never in a field, a sheet or another list; Return also while
 /// a control keeps the keyboard, which Space would press.
+///
+/// The list takes the keyboard when it is shown, as Accounts and Review's queue do, and again
+/// whenever a click lands in it: a click on a row's own words chooses the row but leaves the
+/// keyboard wherever it was, the sidebar's list say, and the row a person sees chosen is the
+/// one the keys act on. It never takes it from a field being typed in or from a sheet.
 struct ListKey: NSViewRepresentable {
     static let space: UInt16 = 49
     static let returnKey: UInt16 = 36
 
     let keys: Set<UInt16>
-    /// Whether the list has a chosen row for the keys to act on.
     /// Whether the list has a chosen row for the keys to act on, as SwiftUI knows it; a table
     /// whose own chosen row SwiftUI may not have been told of says so itself (`press`).
     let active: Bool
@@ -30,14 +34,21 @@ struct ListKey: NSViewRepresentable {
         var keys: Set<UInt16> = []
         var active = false
         var press: (UInt16, Int?) -> Void = { _, _ in }
-        private var monitor: Any?
+        private var monitors: [Any] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
+            for monitor in monitors { NSEvent.removeMonitor(monitor) }
+            monitors = []
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            monitors = [keyMonitor(), clickMonitor()].compactMap { $0 }
+            // Shown: the list has the keyboard once it is in, and its table may only be made
+            // after this view is in the window.
+            DispatchQueue.main.async { [weak self] in self?.takeKeyboard() }
+        }
+
+        private func keyMonitor() -> Any? {
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 // A local monitor is called on the main thread, with the event it is to pass on.
                 nonisolated(unsafe) let pressed = event
                 let taken = MainActor.assumeIsolated {
@@ -47,6 +58,37 @@ struct ListKey: NSViewRepresentable {
                     return true
                 }
                 return taken ? nil : event
+            }
+        }
+
+        /// A click in the list, wherever in it, leaves the list holding the keyboard once the
+        /// click has done what it does: chosen a row, pressed a row's button, or put the
+        /// keyboard in a field of its own, which keeps it.
+        private func clickMonitor() -> Any? {
+            NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+                nonisolated(unsafe) let clicked = event
+                MainActor.assumeIsolated {
+                    guard let self, self.lands(clicked) else { return }
+                    DispatchQueue.main.async { [weak self] in self?.takeKeyboard() }
+                }
+                return event
+            }
+        }
+
+        private func lands(_ click: NSEvent) -> Bool {
+            guard let window, click.window === window, let table = tableDrawnHere() else { return false }
+            let shown = table.enclosingScrollView ?? table
+            return shown.convert(shown.bounds, to: nil).contains(click.locationInWindow)
+        }
+
+        /// The list takes the keyboard, unless a field is being typed in, a sheet is open, or
+        /// the list or something within it has it already.
+        private func takeKeyboard() {
+            guard let window, window.attachedSheet == nil, let table = tableDrawnHere() else { return }
+            switch window.firstResponder {
+            case is NSText: return
+            case let view as NSView where isOurs(view): return
+            default: window.makeFirstResponder(table)
             }
         }
 
@@ -88,7 +130,7 @@ struct ListKey: NSViewRepresentable {
         }
 
         isolated deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
+            for monitor in monitors { NSEvent.removeMonitor(monitor) }
         }
     }
 }
