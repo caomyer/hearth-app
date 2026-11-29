@@ -34,6 +34,7 @@ from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.plaid.opening import anchors, held
 from hearth.reports.common import is_balance_sheet, root, units
+from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
 from hearth.review.pile import TRANSFER_PENDING
 from hearth.sharing import Facet
@@ -344,7 +345,11 @@ def running(h: Household, account: Account) -> Running | None:
 
 def _opening(entry: Transaction) -> bool:
     """An opening balance: hearth's, or any entry that balances an account against equity
-    outside review, as `books.unanchored` reads one."""
+    outside review, as `books.unanchored` reads one. Never what a count and the books disagree
+    by, which is a row of its account's journal, waiting in Review: every step of the running
+    balance has a row (``review.hand``)."""
+    if (entry.meta or {}).get(hand.BASIS) == hand.COUNT_DIFFERENCE:
+        return False
     return anchors(entry) or any(
         root(p.account) == "Equity" and not p.account.startswith(REVIEW_EQUITY)
         for p in entry.postings
@@ -527,10 +532,11 @@ class _Reader:
             return None
         if entry.amount.currency != self._currency or entry.amount.number is None:
             return None
+        # A count's check is a member's word of what it held, never a bank's: the books' own.
         checked = Checked.BOOKS
         if held(entry):
             checked = Checked.BROKERAGE
-        elif anchors(entry) and account not in self._reconciling:
+        elif anchors(entry) and not hand.is_count(entry) and account not in self._reconciling:
             checked = Checked.BANK
         return Entry(
             kind=Kind.BALANCE,

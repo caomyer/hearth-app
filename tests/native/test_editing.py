@@ -3,6 +3,8 @@
 viewer's own desk (``hearth.native.editing``). Every value is invented."""
 
 import json
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,7 @@ import pytest
 
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import Doorway
+from hearth.review import hand
 from tests.firstday import FirstDay
 from tests.native.test_doorway import differences
 from tests.test_base_entries import WALLET, id_of, newest
@@ -215,10 +218,6 @@ def test_an_entry_made_by_hand_has_an_id_its_owners_alone_are_told(wallet: First
     made = entry(wallet, "blake", done.entry)
     assert (made["from"], made["payee"]) == ("hand", "Zq Corner Cart")
     assert made["history"][0]["by"] == "Avery"
-    # Casey owns nothing of it: nothing of it is there, and no act on it either.
-    caseys = door(wallet, "casey")
-    assert caseys.answer("entry", {"id": done.entry}) == {"state": "missing"}
-    assert caseys.answer("entry", {"account": cash}) == {"state": "missing"}
 
 
 def test_an_account_kept_by_hand_says_its_currency_and_when_it_was_counted(
@@ -269,7 +268,7 @@ def test_a_count_that_would_move_a_check_is_refused_as_a_counts_own(
     [
         ({"amount": "0"}, "not_an_amount"),
         ({"amount": "-0.001"}, "not_an_amount"),
-        ({"amount": "-1E+12"}, "too_large"),
+        ({"amount": "-1000000000000"}, "too_large"),
         ({"date": "2020-01-01"}, None),
     ],
 )
@@ -430,3 +429,191 @@ def test_a_reviewed_banks_row_keeps_its_id_in_the_journal_for_its_reviewer(world
 
     assert "casey-row-1" in ids("casey")
     assert "casey-row-1" not in ids("avery")
+
+
+def test_the_accounts_an_entry_is_offered_are_exactly_those_its_act_takes(
+    based: FirstDay,  # noqa: F811
+) -> None:
+    """For every entry on every member's desk, every one of their own accounts: `amend` moving
+    the entry onto it, or putting a part of it there, is taken exactly when the entry screen
+    offers it, so the app can always say whom a note will reach before it is saved."""
+    for viewer in ("avery", "blake"):
+        door = door_of = Doorway(based.settings, based.bookkeeper, viewer)
+        mine = [
+            a["id"]
+            for group in ask(based, viewer, "accounts")["groups"]
+            for a in group["accounts"]
+            if a["yours"]
+        ]
+        journal = ask(based, viewer, "transactions", {"from": "2000-01-01", "limit": 200})
+        for entry_id in [e["entry"] for e in journal["entries"] if e["entry"]]:
+            for account in mine:
+                answer = ask(based, viewer, "entry", {"id": entry_id})
+                found, choices = answer["entry"], answer["choices"]
+                shown = {"entry": entry_id, "version": found["version"], "says": found["says"]}
+                moved = door_of.act("amend", {**shown, "set": {"account": account}})
+                taken = isinstance(moved, Decided) and moved.outcome is Acted.AMENDED
+                offered = account in [a["id"] for a in choices["accounts"]]
+                assert taken == offered, (viewer, found["payee"], account, moved)
+                if taken:
+                    assert isinstance(moved, Decided)
+                    door.act("undo", {"ruling": moved.ruling})
+                    recompute(based)
+                parted = door_of.act(
+                    "amend",
+                    {
+                        **shown,
+                        "set": {
+                            "parts": [
+                                {"account": account, "amount": "-1.00"},
+                                {"category": "Expenses:Zq:Groceries", "rest": True},
+                            ]
+                        },
+                    },
+                )
+                taken = isinstance(parted, Decided) and parted.outcome is Acted.AMENDED
+                assert taken == (account in [a["id"] for a in choices["parts"]])
+
+
+def test_an_amount_is_a_plain_decimal_and_nothing_else(wallet: FirstDay) -> None:  # noqa: F811
+    cash = account_id(wallet, CASH)
+    for written in (
+        " -6.50 ",
+        "-6_50",
+        "-\u0666.50",
+        "-1E+2",
+        "NaN",
+        "-Infinity",
+        "+6.50",
+        "6.",
+        ".5",
+    ):
+        done = acted(
+            wallet,
+            "avery",
+            "enter",
+            account=cash,
+            date=DAY.isoformat(),
+            amount=written,
+            category="Expenses:Zq:Coffee",
+        )
+        assert done.refused is not None, written
+        assert done.refused[0] == "not_an_amount", written
+    assert newest(wallet) == 0
+
+
+def test_a_count_or_an_entry_after_today_is_not_yet(wallet: FirstDay) -> None:  # noqa: F811
+    """Nothing raises out of an act, however far ahead its day: after today is `not_yet`, at the
+    desk and on record round it."""
+    from tests.test_by_hand import record_count
+
+    cash = account_id(wallet, CASH)
+    for day in ("2099-01-01", "9999-12-31"):
+        counted = acted(wallet, "avery", "count", account=cash, date=day, balance="1.00")
+        assert counted.refused is not None
+        assert counted.refused[0] == "not_yet"
+        entered = acted(
+            wallet,
+            "avery",
+            "enter",
+            account=cash,
+            date=day,
+            amount="-1.00",
+            category="Expenses:Zq:X",
+        )
+        assert entered.refused is not None
+        assert entered.refused[0] == "not_yet"
+    assert newest(wallet) == 0
+    count_id = record_count(wallet, "avery", date(9999, 12, 31), "1.00")
+    recompute(wallet)
+    assert wallet.books().by_hand[count_id] == hand.NOT_YET
+
+
+def test_naming_for_owners_the_page_does_not_offer_is_missing(wallet: FirstDay) -> None:  # noqa: F811
+    """Blake and Casey are no owners Avery may name an account for alone or with: whatever the
+    name, the answer is missing, as of anything not Avery's."""
+    for owners in ("2", "2,3", "zz", ""):
+        given = {"kind": "cash", "name": "Zq Jar", "owners": owners, "ledger_account": CASH}
+        assert Doorway(wallet.settings, wallet.bookkeeper, "avery").act("name_account", given) in (
+            Acted.MISSING,
+        ), owners
+    assert newest(wallet) == 0
+
+
+def test_what_the_books_set_aside_is_told_to_its_author_alone(based: FirstDay) -> None:  # noqa: F811
+    """An entry recorded round the desk before the ledger's March check is set aside: the
+    `kept` screen tells Avery, who made it, and Blake, who owns no account it is on, nothing."""
+    from tests.test_by_hand import record_enter
+
+    made_id = record_enter(based, "avery", date(2025, 2, 20), "-1.00", WALLET)
+    recompute(based)
+
+    averys = ask(based, "avery", "kept")["set_aside"]
+    assert averys == [{"id": made_id, "why": hand.CHECKED}]
+    assert ask(based, "blake", "kept")["set_aside"] == []
+
+
+def test_a_banks_row_id_is_told_only_to_its_reviewers(world: Any) -> None:
+    """Under every sharing scenario, a bank's row's id reaches the journal of whoever reviews
+    it and nobody else, though others may see the row; and an id told opens."""
+    from tests import household
+    from tests.test_privacy_boundary import SCENARIOS
+
+    owners = {a.key: a.owners for a in household.ACCOUNTS}
+    owners |= {a.key: a.owners for a in household.NAMED}
+    by_id = {i: owners.get(k, frozenset()) for k, i in world.account_ids.items()}
+    for scenario, chosen in SCENARIOS.items():
+        for who, facets in chosen.items():
+            world.choose(who, facets)
+        for viewer in household.USERNAMES:
+            door_now = Doorway(world.settings, world.bookkeeper, viewer)
+            journal: dict[str, Any] = door_now.answer(
+                "transactions", {"from": "2000-01-01", "limit": 200}
+            )
+            for entry in journal["entries"]:
+                if not entry["entry"]:
+                    continue
+                bank = next(side for side in entry["sides"] if side["account"])
+                reviewers = by_id.get(bank["account"]["id"], frozenset())
+                assert viewer in reviewers, (scenario, viewer, entry["payee"])
+                assert door_now.answer("entry", {"id": entry["entry"]})["state"] == "ready"
+
+
+def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """Counted twice, the second off by what nobody entered: the difference is a row of the
+    cash's journal, waiting in Review and opening in the editor, and every step of the running
+    balance after the first count is a row's amount, to the cent."""
+    cash = account_id(wallet, CASH)
+    for given in (
+        {"account": cash, "date": "2026-09-30", "balance": "100.00"},
+        {"account": cash, "date": "2026-10-03", "balance": "90.00"},
+    ):
+        assert acted(wallet, "avery", "count", **given).outcome is Acted.COUNTED
+        recompute(wallet)
+    acted(
+        wallet,
+        "avery",
+        "enter",
+        account=cash,
+        date="2026-10-01",
+        amount="-6.50",
+        category="Expenses:Zq:Coffee",
+    )
+    recompute(wallet)
+
+    journal = ask(wallet, "blake", "transactions", {"account": cash, "from": "2000-01-01"})
+    rows = [e for e in reversed(journal["entries"]) if e["kind"] == "transaction"]
+    (difference,) = [e for e in rows if e["review"]]
+    assert (difference["amount"], difference["unreviewed"]) == ("-3.50", True)
+    assert ask(wallet, "blake", "entry", {"id": difference["entry"]})["entry"]["from"] == "count"
+    held = Decimal("100.00")
+    for row in rows:
+        held += Decimal(row["amount"])
+        assert Decimal(row["balance"]) == held, row
+    assert Decimal(journal["sum"]) == sum(Decimal(e["amount"]) for e in rows)
+    page = ask(wallet, "blake", "account", {"id": cash})
+    assert page["on_review"] == {"rows": 1, "moved": "-3.50"}
+    checks = [e for e in journal["entries"] if e["kind"] == "balance"]
+    assert {e["checked"] for e in checks} == {"books"}

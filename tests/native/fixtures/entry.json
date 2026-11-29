@@ -98,21 +98,20 @@
     "choices": {
       "accounts": [
         {
-          "id": "Q3x35RJa5ow1HzY8",
-          "name": "Joint",
+          "id": "h7Qw",
+          "name": "Money owed to me",
           "shared_with": [
             "Blake"
           ]
-        },
+        }
+      ],
+      "parts": [
         {
-          "id": "yjHHE_oJeg3Sylu8",
-          "name": "Wallet",
-          "shared_with": []
-        },
-        {
-          "id": "iGeDcxov8gPl0LhA",
-          "name": "OldLoan",
-          "shared_with": []
+          "id": "h7Qw",
+          "name": "Money owed to me",
+          "shared_with": [
+            "Blake"
+          ]
         }
       ]
     }

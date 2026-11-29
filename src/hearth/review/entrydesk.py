@@ -121,6 +121,14 @@ class NotKeptByHand(ValueError):  # noqa: N818 - it names a refusal, as Conceale
         super().__init__(why.removeprefix("it was set aside: ").replace("it is on ", "", 1))
 
 
+class NotYet(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An entry made by hand, or a count, dated after today: the books hold what has
+    happened."""
+
+    def __init__(self) -> None:
+        super().__init__("that day has not come yet")
+
+
 class OtherCurrency(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     """An entry or a part in another currency than an account it is on is kept in
     (``hand.keeping``)."""
@@ -382,6 +390,55 @@ class EntryDesk:
         Raises `Concealed` for an entry not on the desk, `Changed` for one changed since it
         was shown, `Unbookable`, `Kept`, `Checked`, `NotTheirs` for an account that is not the
         member's, `NotOpen`, `TooMuch` and `TooManyParts`."""
+        found, action, category, parts, words, facts = self._amending(
+            entry_id, version, says, category, parts, words, facts
+        )
+        return self._record(
+            found,
+            action,
+            category,
+            parts=parts or (),
+            words=words,
+            facts=facts,
+            shown=version,
+        )
+
+    def moves(self, entry_id: str) -> list[Account]:
+        """The member's own accounts `amend` would move the entry onto, a change of its
+        account alone, as it is now: the very checks `amend` makes, so what the app offers is
+        exactly what it takes."""
+        found = self._found(entry_id)
+        version = self.version(entry_id)
+        accepted = []
+        for account in sorted(self._by_ledger.values(), key=lambda a: (a.name, a.id)):
+            if self.account(account.id) is None:
+                continue
+            try:
+                self._amending(
+                    entry_id,
+                    version,
+                    found.says,
+                    None,
+                    None,
+                    None,
+                    Facts(account=account.ledger_account),
+                )
+            except Concealed, ValueError:
+                continue
+            accepted.append(account)
+        return accepted
+
+    def _amending(
+        self,
+        entry_id: str,
+        version: int,
+        says: str,
+        category: str | None,
+        parts: Sequence[Part] | None,
+        words: Words | None,
+        facts: Facts | None,
+    ) -> tuple[Editable, Action, str | None, Sequence[Part] | None, Words | None, Facts | None]:
+        """Every check `amend` makes, raising as it does, and what it would record."""
         found = self._found(entry_id)
         if found.says != says or self.version(entry_id) != version:
             raise Changed
@@ -418,15 +475,7 @@ class EntryDesk:
             else Action.WORDS
         )
         self._prove(found, now, action, category, parts or (), words, facts)
-        return self._record(
-            found,
-            action,
-            category,
-            parts=parts or (),
-            words=words,
-            facts=facts,
-            shown=version,
-        )
+        return found, action, category, parts, words, facts
 
     def put_back(self, entry_id: str, *, version: int, says: str) -> Ruling:
         """Put one entry back as the ledger had it, or a card payment as hearth booked it:
@@ -470,6 +519,38 @@ class EntryDesk:
             if c.ruling.member_id == self._member and c.ruling.withdraws is None
         }
         return {made_id: why for made_id, why in self._by_hand.items() if made_id in mine}
+
+    @property
+    def _today(self) -> date:
+        """The household's own day, as the clock reads it where hearth runs."""
+        return self._clock().astimezone().date()
+
+    def _new_part(self, account: str, currency: str, mine: Collection[str]) -> None:
+        """Refuse a part of an entry made by hand onto `account`, as `enter` refuses one: a
+        category, or one of the member's accounts kept by hand in the entry's currency."""
+        root = account.split(":")[0]
+        if root in HELD and account not in mine:
+            raise NotTheirs
+        if root in HELD and self._keeping.currencies[account] != currency:
+            raise OtherCurrency
+        if root not in HELD | CATEGORIES:
+            raise NotTheirs
+
+    def new_parts(self, account: str) -> list[Account]:
+        """The member's own accounts a part of a new entry on `account` may go to: the very
+        check `enter` makes of each part, so what the app offers is exactly what it takes."""
+        currency = self.currency_of(account)
+        mine = self.kept_by_hand()
+        accepted = []
+        for ledger in mine:
+            try:
+                self._new_part(ledger, currency, mine)
+            except ValueError:
+                continue
+            found = self.own(ledger)
+            if found is not None:
+                accepted.append(found)
+        return accepted
 
     def ids(self) -> frozenset[str]:
         """The id of every entry on the member's desk: an entry's id is told only to whoever
@@ -545,6 +626,8 @@ class EntryDesk:
         mine = self.kept_by_hand()
         if currency != self.currency_of(account):
             raise OtherCurrency
+        if day > self._today:
+            raise NotYet
         found = bounded(number)
         places = self._precision.get(currency)
         if found is None or found == 0 or _finer_than(found, CENT, places):
@@ -565,13 +648,7 @@ class EntryDesk:
             raise OtherCurrency
         for part in parts:
             check_account(part.account)
-            root = part.account.split(":")[0]
-            if root in HELD and part.account not in mine:
-                raise NotTheirs
-            if root in HELD and self._keeping.currencies[part.account] != currency:
-                raise OtherCurrency
-            if root not in HELD | CATEGORIES:
-                raise NotTheirs
+            self._new_part(part.account, currency, mine)
             self._open(part.account, day, currency)
         if account not in self._named:
             self._open(account, day, currency)
@@ -627,6 +704,8 @@ class EntryDesk:
         open to the day after, `CountChecked` for a count that would not stand, and
         `TooLarge`."""
         currency = self.currency_of(account)
+        if day > self._today:
+            raise NotYet
         places = self._precision.get(currency)
         found = bounded(number)
         if found is None or _finer_than(found, CENT, places):

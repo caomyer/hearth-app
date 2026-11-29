@@ -167,7 +167,7 @@ Amounts are decimal strings, in the entry's own sign, and days ISO dates.
 | `refused` | Not saved, for the reason in `refused`: `{"why", "said"}`, the engine's word and a sentence in the app's words (`editing.REFUSALS`). |
 | `missing` | No such entry or account on the viewer's desk, or not theirs. |
 
-`refused.why` is one of `bank_fact`, `security`, `checked`, `count_checked` (what a count and the books disagree by would move a check), `not_yours`, `not_open` (a day the account is not open, or a category kept for another currency), `not_an_account`, `other_currency`, `not_an_amount`, `too_large`, `too_much`, `too_many_parts`, `unbookable`, `banks_account`, `not_kept` (one of the viewer's own accounts that is not kept by hand), `not_ready`, and for naming `name`, `name-too-long`, `where-too-long`, `mask` and `ledger_name`.
+`refused.why` is one of `not_yet` (a day after today), `bank_fact`, `security`, `checked`, `count_checked` (what a count and the books disagree by would move a check), `not_yours`, `not_open` (a day the account is not open, or a category kept for another currency), `not_an_account`, `other_currency`, `not_an_amount`, `too_large`, `too_much`, `too_many_parts`, `unbookable`, `banks_account`, `not_kept` (one of the viewer's own accounts that is not kept by hand), `not_ready`, and for naming `name`, `name-too-long`, `where-too-long`, `mask` and `ledger_name`.
 
 An entry or an account that is not on the viewer's desk is `missing`, exactly like one that does not exist, before anything else is said of it; every refusal is of the viewer's own.
 An act the desk refuses records nothing.
@@ -268,8 +268,11 @@ No answer repeats the words or the category it was asked for, so an answer never
 - `entry.from` is `bank`, `ledger`, `card` or `hand`; `fixed` says why its facts stay as they are, `bank` or `security`, or is null; which bank is never said.
 - A bank's row is an entry like any other, by its review id, to whoever reviews it, reviewed or not: its day, amount and account are its bank's (`fixed: "bank"`), and `amend` and `put_back` change its booking and its words through the viewer's review desk (`ReviewDesk.amend`, `ReviewDesk.put_back`), so the app opens one editor for any row with an `entry` id and never tells the kinds apart.
 - `reviewed` says whether the row is reviewed: saving a booking on one that is not reviews it.
-- Every account an entry names is the viewer's own, as only an owner of every account an entry posts to may change it, and says who else owns it (`shared_with`), as does every account a part may go to (`choices.accounts`).
-  So the app can say, before an entry with a `note` is moved onto an account others own, that they will see the note.
+- Every account an entry names is the viewer's own, as only an owner of every account an entry posts to may change it, and says who else owns it (`shared_with`).
+- `choices.accounts` are exactly the viewer's accounts `amend` would move the entry onto (`set.account`), and `choices.parts` exactly those its booking or a part may go to besides a category, each from the desk's own check (`EntryDesk.moves`, `EntryDesk.new_parts`, `ReviewDesk.targets`), each with `shared_with`.
+  So the app can say, before an entry with a `note` is moved onto an account others own, that they will see the note, and offers nothing the act would refuse.
+  `shared_with` names only other owners of an account of the viewer's own, whom the viewer already knows: it is how the accounts list names a joint account's owners.
+- What a count and the books disagree by is a row of its account's journal (`from: "count"`, `fixed: "count"`), unreviewed while it waits, opening in Review and in the editor by its review id; a count's own check is a balance check row, `checked: "books"`. So every step of an account's running balance is a row.
 - `history` names who made each change, "you" for the viewer, as an entry's owners own it together; `undoable` is the viewer's own that still stands.
 - `transactions` gives each entry on the viewer's desk its `entry` id, and each bank's row on their review desk its review id there too, reviewed or not, beside `review`; null to everyone else.
 - `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency and the day it was last counted, or null.

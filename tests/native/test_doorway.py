@@ -434,7 +434,23 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
             ("exclude", mine, {"row": review_id, "says": said}),
         ]
     # Whose each ruling is, the crawl's own decisions among them, is the desk's to say.
-    found += [("undo", frozenset(USERNAMES), {"ruling": n}) for n in range(1, 40)]
+    # A ruling on record is its author's alone to take back: an entry made by hand on the
+    # joint savings is Blake's, never Avery's, though Avery owns the account too. One made
+    # during the crawl is the viewer's own.
+    conn = world.connect()
+    try:
+        store = RulingStore(conn)
+        authors = {
+            n: next(u for u, i in world.member_ids.items() if i == found_ruling[0].member_id)
+            for n in range(1, 40)
+            if (found_ruling := store.get(n)) is not None
+        }
+    finally:
+        conn.close()
+    found += [
+        ("undo", frozenset({authors[n]}) if n in authors else frozenset(USERNAMES), {"ruling": n})
+        for n in range(1, 40)
+    ]
     # Every act on an entry, on every entry anyone may change and one in nobody's books, as it
     # was not shown: on one not on the viewer's desk, missing, and nothing recorded.
     banks = {row[0]: frozenset({OWNER[row[1]]}) for row in REVIEW_ROWS}

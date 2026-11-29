@@ -822,6 +822,22 @@ class ReviewDesk:
             if account.ledger_account in self._movable and account.ledger_account not in self._banks
         ]
 
+    def targets(self, review_id: str) -> list[Account]:
+        """The member's own accounts `amend` would book the row, or a part of it, onto: the
+        very checks it makes of each target, so what the app offers is exactly what it takes."""
+        item = self._row(review_id)
+        if item.reconciling:
+            return []
+        accepted = []
+        for account in self.movable():
+            try:
+                self._changeable(item, booking=True)
+                self._check_target(account.ledger_account, [item])
+            except ValueError:
+                continue
+            accepted.append(account)
+        return accepted
+
     def own(self, account_id: str, *, unseen: bool = False) -> Account | None:
         """One of `movable`, by its id, or with `unseen` only one the member named, which hearth
         does not see; `None` for anything else, whoever's it is."""

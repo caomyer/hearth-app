@@ -14,10 +14,11 @@ Every act is bound to what the app showed, as a review decision is: an entry as 
 is, and the app is told `changed`.
 """
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from beancount.core.amount import Amount
@@ -44,6 +45,7 @@ from hearth.native.common import (
     only,
     text_in,
 )
+from hearth.review import hand
 from hearth.review.desk import (
     LONGEST_WORDS,
     MOST_PARTS,
@@ -68,6 +70,7 @@ from hearth.review.entrydesk import (
     EntryView,
     Kept,
     NotKeptByHand,
+    NotYet,
     OtherCurrency,
     Unbookable,
 )
@@ -119,7 +122,11 @@ def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         kept = _kept(desk, account)
         if kept is None:
             raise Concealed
-        return {"entry": None, "new": kept, "choices": _choices(desk)}
+        return {
+            "entry": None,
+            "new": kept,
+            "choices": _choices(desk, [], desk.new_parts(account.ledger_account)),
+        }
     assert asked.entry is not None  # noqa: S101 - one of the two, read by `read_entry`
     try:
         found = desk.entry(asked.entry)
@@ -131,9 +138,11 @@ def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         return {
             "entry": _bank_entry(desk, reviewing, row),
             "new": None,
-            "choices": _bank_choices(desk, reviewing, row),
+            "choices": _choices(desk, [], reviewing.targets(asked.entry)),
         }
-    return {"entry": _entry(desk, found), "new": None, "choices": _choices(desk)}
+    # A part of an entry of the ledger's, or a card payment, goes to a category alone.
+    choices = _choices(desk, desk.moves(asked.entry), [])
+    return {"entry": _entry(desk, found), "new": None, "choices": choices}
 
 
 def _reviewing(view: Disclosure, around: Around) -> ReviewDesk:
@@ -170,9 +179,11 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
         if item.proposed is not None
         else []
     )
+    counted = item.group == hand.COUNTED
     return {
         "id": item.review_id,
-        "from": "bank",
+        # What a count and the books disagree by is no bank's, but follows the two of them.
+        "from": "count" if counted else "bank",
         "date": day(item.date),
         "removed": decision.state is State.REJECTED,
         "payee": words.get("payee") or item.payee or None,
@@ -198,7 +209,7 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
             "account": False,
             "put_back": not item.reconciling,
         },
-        "fixed": "bank",
+        "fixed": "count" if counted else "bank",
         "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
         "history": [],
     }
@@ -210,12 +221,6 @@ def _target(desk: EntryDesk, reviewing: ReviewDesk, name: str) -> Answer:
         own = desk.own(name)
         return {"account": _account(desk, own) if own is not None else None, "category": None}
     return {"account": None, "category": _category(name)}
-
-
-def _bank_choices(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer:
-    """The viewer's own accounts a bank's row, or a part of it, may move to."""
-    own = row.account.ledger_account if row.account is not None else None
-    return {"accounts": [_account(desk, a) for a in reviewing.movable() if a.ledger_account != own]}
 
 
 def kept_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -260,11 +265,15 @@ def _account(desk: EntryDesk, account: Owned) -> Answer:
     return {"id": account.id, "name": account.name, "shared_with": desk.shared_with(account)}
 
 
-def _choices(desk: EntryDesk) -> Answer:
-    """Where a part of an entry may go besides a category: the viewer's own accounts kept by
-    hand, money moved between them."""
-    accounts = [desk.own(ledger) for ledger in desk.kept_by_hand()]
-    return {"accounts": [_account(desk, a) for a in accounts if a is not None]}
+def _choices(desk: EntryDesk, accounts: Sequence[Owned], parts: Sequence[Owned]) -> Answer:
+    """Where the entry may go: `accounts`, the viewer's own accounts `amend` would move it onto
+    (`set.account`), and `parts`, those its booking or a part of it may go to besides a
+    category. Each is the desk's own list of what its act accepts (`EntryDesk.moves`,
+    `EntryDesk.new_parts`, `ReviewDesk.targets`), and each says who else owns it."""
+    return {
+        "accounts": [_account(desk, a) for a in accounts],
+        "parts": [_account(desk, a) for a in parts],
+    }
 
 
 def _entry(desk: EntryDesk, found: EntryView) -> Answer:
@@ -383,6 +392,7 @@ REFUSALS: Mapping[str, str] = {
     "where-too-long": "Say where it is in fewer words.",
     "mask": "The last digits are two to four digits.",
     "ledger_name": "That ledger name cannot be used. Choose another.",
+    "not_yet": "That day has not come yet. Hearth keeps what has happened, up to today.",
     "not_ready": (
         "Hearth is still working out your books, so that was not saved. Try again in a moment."
     ),
@@ -412,6 +422,8 @@ def _refusal(error: Exception) -> Decided:
             return refused("not_open")
         case OtherCurrency():
             return refused("other_currency")
+        case NotYet():
+            return refused("not_yet")
         case NotAnAmount():
             return refused("not_an_amount")
         case TooLarge():
@@ -429,6 +441,7 @@ def _refusal(error: Exception) -> Decided:
 
 REFUSED = (
     Changed,
+    NotYet,
     Checked,
     Kept,
     NotKeptByHand,
@@ -443,18 +456,19 @@ REFUSED = (
 )
 
 
+PLAIN = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+"""An amount as money crosses the wire: an optional minus, ASCII digits, and an optional point
+and more of them. Never spaces, underscores, other digits, an exponent, or no number at all."""
+
+
 def _amount(given: Given, key: str) -> Decimal | None:
-    """A decimal string, as money crosses the wire; never a float or a number."""
+    """A decimal string, as money crosses the wire; never a float or a number. Text that is not
+    a plain decimal reads as no amount at all (NaN), which the desk refuses as `not_an_amount`
+    once it has said whether what it names is the viewer's, never before."""
     text = text_in(given, key, LONGEST_AMOUNT)
     if text is None:
         return None
-    try:
-        found = Decimal(text)
-    except InvalidOperation:
-        raise Malformed from None
-    if not found.is_finite():
-        raise Malformed
-    return found
+    return Decimal(text) if PLAIN.fullmatch(text) else Decimal("NaN")
 
 
 def _day(given: Given, key: str) -> date | None:
@@ -843,6 +857,10 @@ def name(view: Disclosure, asked: object, around: Around) -> Decided:
     choose, as the naming page does (``disclosure.naming``)."""
     assert isinstance(asked, Draft)  # noqa: S101 - read by `read_name`
     namer = view.namer(around.conn)
+    # Owners the naming page would not offer are no one's to name for: missing, before
+    # anything is said of the name.
+    if asked.owners not in {choice.key for choice in namer.owner_choices()}:
+        raise Concealed
     checked = namer.check(asked)
     if checked.wrong is not None:
         return refused(checked.wrong.value)
