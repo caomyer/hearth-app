@@ -626,8 +626,10 @@ final class FirstLaunchTests: XCTestCase {
             // frame: scrolled to, as a person scrolls to it.
             let net = app.descendants(matching: .any)["statements.net.total"].firstMatch
             XCTAssertTrue(net.waitForExistence(timeout: 30), "no net income at \(size)")
-            for _ in 0..<20 where net.frame.isEmpty || net.frame.maxY > table.frame.maxY {
+            var scrolls = 0
+            while scrolls < 20, net.frame.isEmpty || net.frame.maxY > table.frame.maxY {
                 table.scroll(byDeltaX: 0, deltaY: -200)
+                scrolls += 1
             }
             // Net income's total, and its latest month: November, the year's eleventh column.
             for column in ["total", "10"] {
