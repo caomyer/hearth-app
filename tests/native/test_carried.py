@@ -252,10 +252,16 @@ def test_a_running_balance_starts_after_a_carried_accounts_difference_with_its_b
     assert page["runs_from"] == cut
     waiting = [e for e in after if e["unreviewed"]]
     assert waiting
-    assert page["on_review"] == {
-        "rows": len(waiting),
-        "moved": str(sum((moved(e, identity) for e in waiting), Decimal(0))),
-    }
+    assert page["on_review"]["rows"] == len(waiting)
+    assert Decimal(page["on_review"]["moved"]) == sum(
+        (moved(e, identity) for e in waiting), Decimal(0)
+    )
+    # Its points before the cut-over are the imported ledger's own, and those from it on fold
+    # in the difference nobody has confirmed, as its standing says of its balance.
+    assert page["account"]["reconciling"]
+    for point in page["balances"]:
+        assert point["ledger"] == (point["day"] < cut)
+        assert point["reconciling"] == (point["day"] >= cut)
 
 
 def test_an_account_its_ledger_holds_back_has_no_month_end_after_what_it_knows(

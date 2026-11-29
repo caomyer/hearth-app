@@ -16,9 +16,9 @@ import pytest
 from beancount.core.data import Directive
 
 from hearth import accounts as hearth_accounts
-from hearth import auth, books, db, ledger_import
+from hearth import auth, books, db, ledger_import, members
 from hearth.config import Settings
-from hearth.disclosure import may_learn, rulings_in
+from hearth.disclosure import Disclosure, Filter, may_learn, rulings_in
 from hearth.native.common import Decided
 from hearth.native.doorway import MOST, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
@@ -107,6 +107,10 @@ def adds_up(ask: Asker, account_id: str) -> int:
         assert page["balances"][-1]["is_floor"] == balance["is_floor"]
         days = [p["day"] for p in page["balances"]]
         assert days == sorted(set(days))
+        # The last point is dated the day the data is known through, never later.
+        assert days[-1] <= page["as_of"]
+        if page["account"]["updated"] is not None:
+            assert days[-1] <= max(page["account"]["updated"], page["account"]["checked"] or "")
         assert not [d for d in days if unseen_on(page, d)]
         held_back = page["held_back"]
         if held_back is not None:
@@ -139,10 +143,11 @@ def adds_up(ask: Asker, account_id: str) -> int:
         assert money(newer["balance"]) - money(older["balance"]) == moved(newer, account_id)
     # What rests on review is exactly its unreviewed rows among them, and what they moved.
     waiting = [e for e in told if e["unreviewed"]]
-    assert page["on_review"] == {
-        "rows": len(waiting),
-        "moved": str(sum((moved(e, account_id) for e in waiting), Decimal(0))),
-    }
+    on_review = page["on_review"]
+    assert on_review["rows"] == len(waiting)
+    assert money(on_review["moved"]) == sum((moved(e, account_id) for e in waiting), Decimal(0))
+    # To the cent, as every amount is written, never "0".
+    assert money(on_review["moved"]).as_tuple().exponent == -2
     return checked + 1
 
 
@@ -182,21 +187,70 @@ def test_what_rests_on_review_is_told_and_shrinks_as_rows_are_reviewed(world: Wo
     assert adds_up(asker(world, "casey"), checking)
 
 
-def test_balances_and_running_balances_go_only_to_whoever_may_see_them(world: World) -> None:
-    """Casey may see Avery's transactions but not their balance: no line over time, no running
-    balance; with the balance but not the transactions, a line but no running balance."""
-    world.choose("avery", DEFAULT_SHARED | {Facet.TRANSACTIONS})
-    quokka = next(a for a in accounts(world, "casey") if a["name"] == "Quokka Savings")
+@pytest.mark.parametrize(
+    ("shared", "told"),
+    [
+        (frozenset(), "nothing"),
+        (frozenset({Facet.TRANSACTIONS}), "nothing"),
+        (frozenset({Facet.ACCOUNT_BALANCES}), "today"),
+        (frozenset({Facet.NET_WORTH_TOTAL}), "nothing"),
+        (frozenset({Facet.ACCOUNT_BALANCES, Facet.NET_WORTH_TOTAL}), "today"),
+        (frozenset({Facet.ACCOUNT_BALANCES, Facet.TRANSACTIONS}), "history"),
+        (EVERYTHING, "history"),
+    ],
+    ids=["nothing", "transactions", "balances", "net worth", "balances, net worth", "both", "all"],
+)
+def test_how_a_balance_came_to_be_goes_only_with_its_transactions(
+    world: World, shared: frozenset[Facet], told: str
+) -> None:
+    """Each step of an account's past balances is what it moved, which a member shares with
+    their transactions, never with their balances alone (`access.may_see_balance_history`).
+    Casey shown Avery's balances alone sees the balance Avery's savings holds, and nothing of
+    how it came to be: no past month end, no running balance, nothing on review. Avery, its
+    owner, always sees it all."""
+    world.choose("avery", shared)
+    quokka = next(a for a in accounts(world, "avery") if a["name"] == "Quokka Savings")
+    owner = ask(world, "avery", "account", id=quokka["id"])
+    assert owner["balances"] is not None
+    assert len(owner["balances"]) > 1
+    assert owner["on_review"] is not None
+    listed = [a for a in accounts(world, "casey") if a["id"] == quokka["id"]]
+    if not listed:
+        assert told == "nothing"
+        return
     page = ask(world, "casey", "account", id=quokka["id"])
-    assert page["balances"] is None
-    assert page["held"] is None
-    assert page["on_review"] is None
-    assert all(e["balance"] is None for e in journal(world, "casey", quokka["id"]))
+    entries = journal(world, "casey", quokka["id"]) if page["account"]["transactions"] else []
+    match told:
+        case "nothing":
+            assert page["balances"] is None
+            assert page["on_review"] is None
+        case "today":
+            # The balance its page shows, and only that.
+            assert page["balances"] == owner["balances"][-1:]
+            assert page["on_review"] is None
+        case "history":
+            assert page["balances"] == owner["balances"]
+            assert page["on_review"] == owner["on_review"]
+    if told != "history":
+        assert all(e["balance"] is None for e in entries)
 
-    world.choose("avery", DEFAULT_SHARED | {Facet.ACCOUNT_BALANCES})
-    page = ask(world, "casey", "account", id=quokka["id"])
-    assert page["balances"]
-    assert page["on_review"] is None
+
+def test_a_balance_whose_data_ends_before_today_is_drawn_on_the_day_it_ends(
+    world: World,
+) -> None:
+    """Weeks on, with no sync since, the books know Avery's savings only through the day its
+    data ends: its line ends on that day, as its page says "Data ends", never on today, where a
+    stale figure would read as current; and no month end after it is drawn."""
+    world.clock.advance(timedelta(days=75))
+    world.recompute()
+    quokka = next(a for a in accounts(world, "avery") if a["name"] == "Quokka Savings")
+    page = ask(world, "avery", "account", id=quokka["id"])
+    updated = page["account"]["updated"]
+    assert updated < page["as_of"]
+    days = [p["day"] for p in page["balances"]]
+    assert days[-1] == updated
+    assert money(page["balances"][-1]["value"]) == money(page["account"]["balance"]["value"])
+    assert all(day < updated for day in days[:-1])
 
 
 def test_an_account_hearth_does_not_see_has_no_balance_over_time(world: World) -> None:
@@ -281,10 +335,15 @@ class Counted(tuple[Directive, ...]):
             yield entry
 
 
+CHECKED = date(2026, 6, 2)
+"""The day the grown household's ledger checks its account's balance at the start of: a check
+the journal shows on the day before, the last day it covers."""
+
+
 def grown(root: Path, years: int) -> tuple[Doorway, str]:
     """A household whose imported ledger holds `years` years of an invented account's history
-    and as many of another's, the same rows this year whatever the years before: its member's
-    doorway, and the account's id."""
+    and as many of another's, the same rows this year whatever the years before, and a check of
+    the account's balance on `CHECKED`: its member's doorway, and the account's id."""
     lines = [
         'option "operating_currency" "USD"',
         "2000-01-01 open Assets:Zq:Pot USD",
@@ -298,7 +357,13 @@ def grown(root: Path, years: int) -> tuple[Doorway, str]:
         "\n  Equity:Opening-Balances"
     )
     day = first
+    held = Decimal("1000000.00")
+    checked = False
     while day <= GROWN_NOW.date():
+        if not checked and day >= CHECKED:
+            lines.append(f"{CHECKED} balance Assets:Zq:Pot  {held} USD")
+            checked = True
+        held -= Decimal("2.50")
         for account in ("Pot", "Other"):
             posting = f"Assets:Zq:{account}  -2.50 USD"
             lines.append(f'{day} * "Zq Cafe" "coffee"\n  {posting}\n  Expenses:Zq:Cafe')
@@ -379,3 +444,32 @@ def test_an_accounts_journal_reads_only_the_entries_it_shows_however_long_its_hi
     assert asked[2] == asked[20]
     assert asked[2][0] == asked[2][1]
     assert walked[2] == walked[20], walked
+
+
+def test_a_journal_ending_on_a_day_holds_that_days_rows_and_the_check_shown_on_it(
+    tmp_path: Path,
+) -> None:
+    """The index finds a span's days through its last: a journal ending the day before a
+    balance check is dated shows that check, on the last day it covers, with its running
+    balance; and the newest entries of an account up to a day it has a row on start with it."""
+    door, pot = grown(tmp_path, 2)
+    shown = CHECKED - timedelta(days=1)
+    answer: dict[str, Any] = door.answer(
+        "transactions", {"account": pot, "from": "2026-01-01", "to": shown.isoformat()}
+    )
+    newest = answer["entries"][0]
+    assert (newest["kind"], newest["date"]) == ("balance", shown.isoformat())
+    assert money(newest["balance"]) == money(newest["amount"])
+
+    # A row of the account's on the last day asked, read newest first.
+    rows = [e for e in answer["entries"] if e["kind"] == "transaction"]
+    last = date.fromisoformat(rows[0]["date"])
+    conn = db.connect(door.settings.database)
+    try:
+        member = members.find(conn, "avery")
+        assert member is not None
+        view = Disclosure.load(conn, member, door.bookkeeper.status)
+    finally:
+        conn.close()
+    found = next(view.newest(Filter(start=date(2026, 1, 1), end=last, account=pot)))
+    assert found.date == last

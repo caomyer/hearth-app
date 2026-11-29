@@ -52,6 +52,13 @@ SCENARIOS: dict[str, dict[str, frozenset[Facet]]] = {
     "everyone shares everything": dict.fromkeys(household.USERNAMES, EVERYTHING),
     "everyone shares nothing": dict.fromkeys(household.USERNAMES, NOTHING),
     "blake withdraws net worth": {"blake": DEFAULT_SHARED - {Facet.NET_WORTH_TOTAL}},
+    # How a balance came to be goes with both, never with one alone.
+    "everyone shares transactions but not balances": dict.fromkeys(
+        household.USERNAMES, DEFAULT_SHARED | {Facet.TRANSACTIONS}
+    ),
+    "everyone shares balances but not transactions": dict.fromkeys(
+        household.USERNAMES, DEFAULT_SHARED | {Facet.ACCOUNT_BALANCES}
+    ),
     "blake shares detail but no totals": {
         "blake": frozenset({Facet.CATEGORY_BREAKDOWN, Facet.TRANSACTIONS, Facet.ACCOUNT_BALANCES})
     },

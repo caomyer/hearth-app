@@ -279,20 +279,35 @@ def _spans(h: Household, ledger_account: str) -> tuple[Span, ...]:
 
 @dataclass(frozen=True, slots=True)
 class BalancePoint:
-    """What an account held at the end of one day, at market value: a month end, or today."""
+    """What an account held at the end of one day, at market value: a month end, or the day
+    its data is known through."""
 
     day: date
     value: Decimal
     is_floor: bool
     """It leaves out a holding with no price, so it is at least `value`."""
+    ledger: bool = False
+    """A carried account's point before its cut-over: the imported ledger's own figure, which
+    its bank's balance has not been met against (``books.carried``)."""
+    reconciling: bool = False
+    """A carried account's point from its cut-over on, while its difference with its bank waits
+    in Review: it folds in that difference, which nobody has confirmed (``books.reconciling``),
+    as the account's page says of its balance."""
 
 
 def balance_history(h: Household, account: Account) -> Disclosed[tuple[BalancePoint, ...]]:
-    """What the account held at the end of each month the books know it through, then today,
-    for whoever may see its balance (`balance_points`)."""
-    return h.gate.disclose(
-        Facet.ACCOUNT_BALANCES, account.owners, lambda: balance_points(h, account)
-    )
+    """What the account held at the end of each month the books know it through, then on the
+    day it is known through (`balance_points`), for whoever may see its balance; to a viewer
+    who may not see how it came to be (`access.may_see_balance_history`), the last point
+    alone, the balance its page shows."""
+
+    def told() -> tuple[BalancePoint, ...]:
+        points = balance_points(h, account)
+        if h.gate.may_see_balance_history(account.owners):
+            return points
+        return points[-1:]
+
+    return h.gate.disclose(Facet.ACCOUNT_BALANCES, account.owners, told)
 
 
 def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
@@ -304,7 +319,12 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     (`books.positioned`), inside the days neither its imported ledger nor its bank holds
     (`books.unseen_between`), or after the day its data is known through (`figures.last_day`)
     or its imported ledger knows it through while it holds it back (`books.held_back`).
-    Today's point is the balance the account's page shows, so the line ends where it does."""
+    The last point is the balance the account's page shows, so the line ends where it does,
+    dated the day the books know it through: today's, unless its data ends earlier, when a
+    figure drawn as today's would be a stale one passed off as current. A carried account's
+    points before its cut-over are the imported ledger's own (`BalancePoint.ledger`), and those
+    from it on fold in its difference with its bank, marked while it is unconfirmed
+    (`BalancePoint.reconciling`)."""
     books, ledger = h.books, account.ledger_account
     if ledger in books.unseen or ledger in books.unanchored or ledger in books.awaiting:
         return ()
@@ -318,25 +338,36 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     if held_back is not None:
         through = held_back[0] if through is None else min(through, held_back[0])
     gap = books.unseen_between.get(ledger)
+    last = books.as_of if through is None else min(through, books.as_of)
+    cut_over = books.carried.get(ledger)
+    unconfirmed = ledger in books.reconciling
+
+    def point(valuation: NetWorth, day: date) -> BalancePoint:
+        held = [p for p in valuation.positions if p.holding.account == ledger]
+        before = cut_over is not None and day < cut_over
+        return BalancePoint(
+            day=day,
+            value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+            is_floor=any(p.value is None for p in held),
+            ledger=before,
+            reconciling=cut_over is not None and not before and unconfirmed,
+        )
+
     points = []
     for valuation in books.month_ends:
         day = valuation.as_of
-        if day < first or (through is not None and day > through):
+        # The last point is the day the data is known through; a month end on it is that one.
+        if day < first or day >= last:
             continue
         if gap is not None and gap[0] <= day <= gap[1]:
             continue
-        points.append(_point(valuation, ledger))
-    points.append(_point(books.today, ledger))
+        points.append(point(valuation, day))
+    points.append(point(books.today, last))
     return tuple(points)
 
 
-def _point(valuation: NetWorth, ledger: str) -> BalancePoint:
-    held = [p for p in valuation.positions if p.holding.account == ledger]
-    return BalancePoint(
-        day=valuation.as_of,
-        value=sum((p.value for p in held if p.value is not None), Decimal(0)),
-        is_floor=any(p.value is None for p in held),
-    )
+CENT = Decimal("0.01")
+"""The books' currency's smallest unit: they are kept in dollars (`books.CURRENCY`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,7 +414,8 @@ def on_review(h: Household, account: Account) -> OnReview | None:
         if mine:
             rows += 1
             moved += sum(mine, Decimal(0))
-    return OnReview(rows, moved)
+    # To the cent of the books' one currency (`books.CURRENCY`), so none reads as "0".
+    return OnReview(rows, moved.quantize(CENT))
 
 
 @dataclass(frozen=True, slots=True)

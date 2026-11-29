@@ -280,18 +280,15 @@ def newest(
 
 
 def runs(h: Household, account: Account) -> bool:
-    """Whether the account's running balance may be told: to whoever may see both its balance
-    and its transactions, of an account whose balance is money the books hold whole. Never of
-    one hearth does not see or holds no balance for (`books.unseen`, `books.unanchored`,
-    `books.awaiting`), nor of a brokerage, whose balance is what it holds, not a sum of rows."""
+    """Whether the account's running balance may be told: to whoever may see how its balance
+    came to be (`access.may_see_balance_history`), of an account whose balance is money the
+    books hold whole. Never of one hearth does not see or whose balance is not known
+    (`books.unseen`, `Household.balance_unknown`), nor of a brokerage, whose balance is what it
+    holds, not a sum of rows."""
     books, ledger = h.books, account.ledger_account
-    gate = h.gate
-    if not (
-        gate.may(Facet.ACCOUNT_BALANCES, account.owners)
-        and gate.may(Facet.TRANSACTIONS, account.owners)
-    ):
+    if not h.gate.may_see_balance_history(account.owners):
         return False
-    if ledger in books.unseen | books.unanchored | books.awaiting | books.invested:
+    if ledger in books.unseen | h.balance_unknown | books.invested:
         return False
     return all(
         p.holding.commodity == books.currency
@@ -326,20 +323,17 @@ def running(h: Household, account: Account) -> Running | None:
     """What the account held after each of its entries, when `runs` allows it: every posting
     on it in the books' currency, its opening among them, added up in the books' order, which
     puts a day's balance check before its transactions, so a check's is the balance it checks
-    (`EntryIndex`). Told after `runs_from`, and never on a day neither its imported ledger nor
+    (`EntryIndex`). Told after `runs_from`, so never on a day neither its imported ledger nor
     its bank holds (`books.unseen_between`)."""
     if not runs(h, account):
         return None
-    books, ledger = h.books, account.ledger_account
-    index = indexed(books)
-    gap = books.unseen_between.get(ledger)
-
-    def after(day: date, place: int) -> Decimal | None:
-        if gap is not None and gap[0] <= day <= gap[1]:
-            return None
-        return index.held_after(ledger, place)
-
-    return after
+    ledger = account.ledger_account
+    index = indexed(h.books)
+    # No entry of the account is dated inside the days nobody holds but its difference with its
+    # bank, on the first of them, which the running balance starts after (`runs_from`): those
+    # days are the ones neither its imported ledger nor its bank has a row on
+    # (`carrying.Carry.unseen`). So nothing there is told, with nothing more to ask.
+    return lambda _day, place: index.held_after(ledger, place)
 
 
 def _opening(entry: Transaction) -> bool:

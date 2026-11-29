@@ -60,6 +60,12 @@ public struct AccountPage: Screen {
         public let value: Money
         /// It leaves out a holding with no price, so it is at least `value`.
         public let isFloor: Bool
+        /// A carried account's point before its cut-over: the imported ledger's own figure,
+        /// which its bank's balance has not been met against.
+        public let ledger: Bool
+        /// From a carried account's cut-over on, while its difference with its bank waits in
+        /// Review: it folds in that difference, which nobody has confirmed.
+        public let reconciling: Bool
     }
 
     public struct OnReview: Decodable, Sendable, Equatable {
