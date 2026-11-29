@@ -143,7 +143,7 @@ They differ where their rules do:
 ### Why net worth changed
 
 ```
-start + saved from work + investment income + market movement + other = end
+start + first valued in this period + saved from work + investment income + market movement + other = end
 ```
 
 "Other" is never one hidden number: each part is its own line (`statements.Other`):
@@ -173,9 +173,14 @@ A period is set against the same days a year before, so part of a year is never 
 A period is `covered` when the books hold every month it touches in full, by `figures.flows_cover`.
 A figure from a period the books do not hold in full is not set against anything: its earlier figure is none, never zero.
 
-A brokerage's holdings are known from the day it reported them (`books.positioned`), and nothing says what it held before.
+A brokerage's holdings are known from the day it reported them, and an account a member named from the day it was first counted (`books.positioned`); nothing says what either held before.
 So a net worth on any day before that has no figure, and is set against nothing: net worth's start, and its end for a period that ended before; the account's start on the balance sheet; and the year in Year by year.
-Why net worth changed is then worked out without the account, and names it.
+Why net worth changed still ends where net worth and the balance sheet do, and names the account (`statements.over`).
+Its start claims nothing for the account, which comes in on its own line, "First valued in this period", at what it held at the end of the day it was first valued (`Bridge.first_valued`); its rows from the next day on are in the usual lines, and its rows before then are in what it was first valued at, so they are in no line of the summary, though the income statement counts them.
+For a period that ends before such a day there is no net worth to explain, so no why at all.
+The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it, with the day it was first valued (`valued_from`).
+
+Every amount of money a statement says is to the cent (`native.statements.CENT`), the books being kept in dollars, however finely prices value a fraction of a share; why net worth changed puts what that leaves over its lines in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written.
 
 A change is coloured only when it is both over 1,000 in the operating currency and over 10% of what it is set against (`statements.MATERIAL`, one named pair).
 The colour says whether it is good or bad for the household (`Tone`), never up or down: more spending or tax is unfavourable, more pay, saved or investment income favourable.

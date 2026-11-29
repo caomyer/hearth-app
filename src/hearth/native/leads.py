@@ -14,7 +14,8 @@ figure's own key, and is one of:
 - `parts`: the accounts a balance adds up, on a day: each account's `opening` and the journal's
   rows on it from then through that day.
 - `sheet`: the balance sheet a net worth is, asked with `sheet`, at its `start`, its `end`, or
-  its `change` between them.
+  its `change` between them; `without` the accounts it shows with no start, by id, when it
+  is a start that claims nothing for them.
 - `of`: the figures, in the same answer and named by their JSON pointer, it is made of, and how:
   their `sum` (when it says no `by`), the `difference` of the first and the rest, or a `ratio`
   of them. A pointer that
@@ -50,6 +51,9 @@ class Why(StrEnum):
     SHARED_TOTAL = "shared_total"
     """A total another part of the household shares without its transactions."""
     NOT_KNOWN = "not_known"
+    FIRST_VALUED = "first_valued"
+    """What accounts first valued inside a period held at the end of that day, by their
+    brokerage's first report or their first count, which no row and no start is."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""
@@ -95,10 +99,15 @@ def parts(accounts: Sequence[str], on: date) -> Answer:
     return {"parts": {"accounts": list(accounts), "on": _day(on)}}
 
 
-def sheet(start: date, end: date, *, market: bool, at: str) -> Answer:
-    """A net worth: the balance sheet of `start` through `end`, at its start, end or change."""
+def sheet(start: date, end: date, *, market: bool, at: str, without: Sequence[str] = ()) -> Answer:
+    """A net worth: the balance sheet of `start` through `end`, at its start, end or change;
+    `without` the accounts it shows with no start, which the figure claims nothing for, as the
+    sheet's own rows of the others add up to it."""
     asked = {**days(start, end), "valuation": "market" if market else "cost"}
-    return {"sheet": asked, "at": at}
+    found: Answer = {"sheet": asked, "at": at}
+    if without:
+        found["without"] = list(without)
+    return found
 
 
 def of(*pointers: str, by: str = "sum") -> Answer:

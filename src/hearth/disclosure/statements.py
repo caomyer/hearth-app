@@ -17,7 +17,7 @@ account's balance is not known yet, nothing that adds up balances is a figure.
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 
@@ -47,6 +47,7 @@ from hearth.reports.statements import (
     bridge,
     columns,
     movement,
+    over,
     share,
     tone,
     total,
@@ -62,6 +63,7 @@ __all__ = [
     "IncomeStatement",
     "Line",
     "Node",
+    "Other",
     "Period",
     "Scope",
     "SheetRow",
@@ -219,6 +221,9 @@ class Reading:
     late: tuple[Account, ...] = ()
     """Accounts of the scope whose holdings the books know only from a day after the period
     began (`books.positioned`): what they held at its start is not known, never nothing."""
+    first_valued: Held = field(default_factory=Held)
+    """What the accounts of `late` valued by the period's end held at the end of the day each
+    was first valued (`statements.over`)."""
 
     @property
     def start(self) -> Held:
@@ -256,18 +261,20 @@ def period_of(h: Household, s: Scope, start: date | None, end: date | None) -> P
 def read(h: Household, s: Scope, period: Period) -> Reading:
     """One period over the scope. Accounts whose holdings are known only from later than its
     start (`books.positioned`) are left out of what it compares, and named."""
-    found = ledger(h)
+    positioned = h.books.positioned
     late = tuple(
-        a for a in s.accounts if h.books.positioned.get(a.ledger_account, date.min) > period.before
+        a for a in s.accounts if positioned.get(a.ledger_account, date.min) > period.before
     )
-    held = frozenset(a.ledger_account for a in s.accounts if a not in late)
+    known_from = {a.ledger_account: positioned[a.ledger_account] for a in late}
+    found = over(ledger(h), period, s.ledger, h.books.kind, known_from)
     return Reading(
         period=period,
-        flows=found.flows(period, held, h.books.kind),
-        opening=found.held(period.before, held),
-        closing=found.held(period.end, held),
+        flows=found.flows,
+        opening=found.opening,
+        closing=found.closing,
         covered=covered(h, s, period),
         late=late,
+        first_valued=found.came,
     )
 
 
@@ -375,8 +382,11 @@ class Summary:
     valuing: Valuing
     unreviewed: Unreviewed
     late: tuple[Account, ...] = ()
-    """Accounts whose holdings the books know only from inside the period: net worth's start,
-    and why it changed, are without them, and say so."""
+    """Accounts whose holdings the books know only from inside the period: net worth's start
+    is not known, and why it changed takes each in at what it held the day it was first valued
+    (`Bridge.first_valued`)."""
+    valued_from: tuple[date, ...] = ()
+    """The day each account of `late` was first valued (`books.positioned`), in its order."""
     floor: bool = False
     """Whether net worth, as valued, leaves out something held, so is at least what it says."""
     taxed: bool = False
@@ -449,12 +459,19 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         spending=both.line(
             "spending", SPENDING, n.spending, t.spending, Better.LESS, both.of_kind(Kind.SPENDING)
         ),
-        market=movement(start, end, n) if s.known else None,
+        market=movement(start, end, n, now.first_valued) if s.known else None,
         lines=_lines(both, with_tax=False, rate=rate, pay=pay_label(h, s)),
-        bridge=bridge(start, end, n, market=market) if s.known else None,
+        # Why net worth changed adds up to its end, which is the balance sheet's: none while an
+        # account of the scope is valued only from after the period.
+        bridge=(
+            bridge(start, end, n, market=market, first_valued=now.first_valued)
+            if s.known and not _late(h, s, period.end)
+            else None
+        ),
         valuing=replace(_valuing([start, whole], market, whole), later=n.later),
         unreviewed=n.unreviewed,
         late=now.late,
+        valued_from=tuple(h.books.positioned[a.ledger_account] for a in now.late),
         floor=whole.is_floor(market),
         taxed=has_tax,
         with_tax=_with_tax(both, pay_label(h, s)) if has_tax else None,

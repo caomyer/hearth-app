@@ -269,9 +269,13 @@ private struct SummaryTab: View {
         if !summary.againstCovered {
             lines.append("The books do not hold all of the same days a year before, so nothing is set against them.")
         }
-        if !summary.late.isEmpty {
-            let named = summary.late.formatted(.list(type: .and))
-            lines.append("What \(named) held at the start is not known: it is known only from later, so net worth's start, and why it changed, are without it.")
+        for valued in summary.valuedFrom {
+            let day = Figures.day(valued.day, asOf: summary.asOf)
+            if valued.day > summary.period.to {
+                lines.append("\(valued.account) was first valued on \(day), after this period, so net worth at its end is not known.")
+            } else {
+                lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period.")
+            }
         }
         if summary.scope.awaiting > 0 {
             lines.append("A balance is not known yet, so net worth and why it changed are not shown.")
@@ -468,6 +472,9 @@ private struct WhyPanel: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                     step("Start, \(Figures.day(summary.period.from, asOf: summary.asOf))", why.start, base: true)
                     Divider().gridCellUnsizedAxes(.horizontal)
+                    if worthALine(why.firstValued) {
+                        step("First valued in this period", why.firstValued)
+                    }
                     step("Saved from work", why.saved)
                     step("Investment income", why.investmentIncome)
                     if let market = why.market {

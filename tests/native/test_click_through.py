@@ -317,6 +317,31 @@ class Crawl:
         worth = sheet["net_worth"]
         at = lead["at"]
         found = worth["change"] if at == "change" else (worth[at] or {}).get("value")
+        if "without" in lead:
+            # A start that claims nothing for the accounts the sheet shows with none: what
+            # its rows of every other account held then.
+            assert at == "start" and lead["without"], (screen, figure.at, lead)
+            rows = [
+                r
+                for top in ("assets", "liabilities")
+                for r in _rows(sheet[top])
+                if r["account"] is not None
+            ]
+            ids = {r["account"]["id"] for r in rows}
+            assert set(lead["without"]) <= ids, (screen, figure.at, lead)
+            for row in rows:
+                if row["account"]["id"] in lead["without"]:
+                    assert row["start"] is None, (screen, figure.at, row)
+            found = str(
+                sum(
+                    (
+                        Decimal(r["start"]["value"])
+                        for r in rows
+                        if r["account"]["id"] not in lead["without"] and r["start"] is not None
+                    ),
+                    Decimal(0),
+                )
+            )
         assert found is not None, (screen, figure.at, lead)
         assert Decimal(found) == figure.value, (screen, figure.at, found)
 
@@ -342,7 +367,14 @@ class Crawl:
     def _why(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
     ) -> None:
-        assert lead["why"] in {"prices", "ratio", "shared_total", "not_known", "opening"}, (
+        assert lead["why"] in {
+            "prices",
+            "ratio",
+            "shared_total",
+            "not_known",
+            "opening",
+            "first_valued",
+        }, (
             screen,
             figure.at,
         )
@@ -355,6 +387,11 @@ class Crawl:
         for figure in found:
             self.follow(screen, answer, figure)
         return len(found)
+
+
+def _rows(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """A balance sheet row and every row beneath it."""
+    return [row, *(r for child in row["children"] for r in _rows(child))]
 
 
 def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
