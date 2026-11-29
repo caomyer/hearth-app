@@ -131,13 +131,16 @@ enum Snapshot {
                 guard rect.width > 0, rect.height > 0 else { continue }
                 if glass.frame.height > 60 {
                     // The sidebar: the window's own ground under it, and its lists drawn again.
+                    // A pane of glass with no list, as an inspector, the window drew already.
+                    let lists = glass.all(NSTableView.self)
+                    guard !lists.isEmpty else { continue }
                     NSColor.windowBackgroundColor.setFill()
                     rect.fill()
-                    for list in glass.all(NSTableView.self) {
+                    let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    for list in lists {
                         let at = list.convert(list.visibleRect, to: view)
                         guard let drawn = list.bitmapImageRepForCachingDisplay(in: list.visibleRect) else { continue }
                         list.cacheDisplay(in: list.visibleRect, to: drawn)
-                        let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                         let shown = dark ? vibrant(drawn, dark: true) : drawn
                         shown.draw(in: at, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                     }
