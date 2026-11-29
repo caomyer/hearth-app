@@ -79,10 +79,22 @@ def _storable(value: object) -> bool:
 
 def serve(bridge: Bridge, lines: Iterable[str], write: Callable[[str], object]) -> None:
     """Answer each line of `lines` with one line to `write`, until `lines` ends."""
+    import time as _time  # probe only
+
     for line in lines:
         if not line.strip():
             continue
-        write(json.dumps(reply(bridge, line), separators=(",", ":")) + "\n")
+        _started = _time.perf_counter()
+        _text = json.dumps(reply(bridge, line), separators=(",", ":")) + "\n"
+        _took = _time.perf_counter() - _started
+        try:
+            _asked = json.loads(line)
+            _what = _asked.get("ask") or _asked.get("act") or "other"
+        except ValueError:
+            _what = "unreadable"
+        with open("/tmp/hearth-asks.log", "a") as _log_file:
+            _log_file.write(f"{_time.time():.3f} {_what} {len(_text)} bytes {_took * 1000:.1f} ms\n")
+        write(_text)
 
 
 def reply(bridge: Bridge, line: str) -> dict[str, object]:
