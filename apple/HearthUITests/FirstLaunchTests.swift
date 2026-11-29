@@ -684,12 +684,13 @@ final class FirstLaunchTests: XCTestCase {
             "Return did not open the chosen account")
         accounts.terminate()
 
-        let journal = sample(startingOn: "transaction:Greenleaf Market")
+        // A reviewed entry, so no review opens beside the journal to take the keyboard.
+        let journal = sample(startingOn: "transaction:Example Employer")
         let side = journal.descendants(matching: .any)["journal.side"].firstMatch
         XCTAssertTrue(side.waitForExistence(timeout: 60), "the chosen entry's sides are not shown")
         // The chosen entry clicked again, so the list has the keyboard; it stays chosen.
         journal.staticTexts.matching(identifier: "journal.payee")
-            .matching(NSPredicate(format: "value == %@ OR label == %@", "Greenleaf Market", "Greenleaf Market"))
+            .matching(NSPredicate(format: "value == %@ OR label == %@", "Example Employer", "Example Employer"))
             .firstMatch.click()
         XCTAssertTrue(side.waitForExistence(timeout: 10), "clicking the chosen entry closed it")
         journal.typeKey(" ", modifierFlags: [])

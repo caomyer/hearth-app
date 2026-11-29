@@ -28,6 +28,10 @@ private struct QuietSelection: NSViewRepresentable {
             while let view = level {
                 if let table = Self.table(in: view) {
                     table.selectionHighlightStyle = .none
+                    // The list's keys are its own (Space shows a chosen entry's sides, Review's
+                    // letters decide): typing never jumps to a row by its first letters, which
+                    // would take Space before the list ever saw it.
+                    table.allowsTypeSelect = false
                     return
                 }
                 level = view.superview
