@@ -37,6 +37,10 @@ struct RootView: View {
         .background(Palette.background)
         .toolbarBackground(Palette.background, for: .windowToolbar)
         .navigationTitle("Hearth")
+        // Here, never on the window group's content: the group's own type names the window's
+        // saved frame and its restored state, and a type private to a file is named by where it
+        // was loaded, a different name each launch, so no window would ever be restored to.
+        .keepsItsWindowOnScreen()
         .task {
             // A debug build asked for a size draws the window at it once the window is up.
             if DebugLaunch.windowSize != nil {
