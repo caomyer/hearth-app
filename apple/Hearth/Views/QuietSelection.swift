@@ -71,7 +71,7 @@ private struct QuietTableSelection: NSViewRepresentable {
         }
 
         func attach() {
-            guard table == nil, let found = Self.table(near: self) else {
+            guard table == nil, let found = tableDrawnHere() else {
                 paint()
                 return
             }
@@ -103,24 +103,6 @@ private struct QuietTableSelection: NSViewRepresentable {
 
         isolated deinit {
             for observer in observers { NotificationCenter.default.removeObserver(observer) }
-        }
-
-        /// The nearest table above this view: the one it is the background of.
-        private static func table(near view: NSView) -> NSTableView? {
-            var level: NSView? = view.superview
-            while let view = level {
-                if let table = table(in: view) { return table }
-                level = view.superview
-            }
-            return nil
-        }
-
-        private static func table(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView { return table }
-            for child in view.subviews {
-                if let found = table(in: child) { return found }
-            }
-            return nil
         }
     }
 }

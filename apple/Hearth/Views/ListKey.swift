@@ -49,7 +49,7 @@ struct ListKey: NSViewRepresentable {
             guard active, keys.contains(event.keyCode), let window, event.window === window,
                 window.attachedSheet == nil,
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
-                let table = Self.table(near: self)
+                let table = tableDrawnHere()
             else { return false }
             // The list, or anything within it, has the keyboard; or nothing in the window does.
             switch window.firstResponder {
@@ -61,23 +61,25 @@ struct ListKey: NSViewRepresentable {
         isolated deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
         }
+    }
+}
 
-        /// The nearest table above this view: the one it is the background of.
-        private static func table(near view: NSView) -> NSTableView? {
-            var level: NSView? = view.superview
-            while let view = level {
-                if let table = table(in: view) { return table }
-                level = view.superview
-            }
-            return nil
+extension NSView {
+    /// The table this view is the background of: the one drawn where it is. Found by place,
+    /// not by walking up from the view, as a search of an ancestor that holds the sidebar too
+    /// can find the sidebar's list first.
+    func tableDrawnHere() -> NSTableView? {
+        guard let root = window?.contentView else { return nil }
+        let here = convert(bounds, to: nil)
+        let centre = CGPoint(x: here.midX, y: here.midY)
+        return root.tables().first { table in
+            let shown = table.enclosingScrollView ?? table
+            return shown.convert(shown.bounds, to: nil).contains(centre)
         }
+    }
 
-        private static func table(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView { return table }
-            for child in view.subviews {
-                if let found = table(in: child) { return found }
-            }
-            return nil
-        }
+    private func tables() -> [NSTableView] {
+        if let table = self as? NSTableView { return [table] }
+        return subviews.flatMap { $0.tables() }
     }
 }
