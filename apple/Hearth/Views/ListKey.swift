@@ -49,11 +49,10 @@ struct ListKey: NSViewRepresentable {
         private func takes(_ event: NSEvent) -> Bool {
             guard active, keys.contains(event.keyCode), let window, event.window === window,
                 window.attachedSheet == nil,
-                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
-                let table = tableDrawnHere()
+                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
             else { return false }
             switch window.firstResponder {
-            case let view as NSView where view === table || view.isDescendant(of: table):
+            case let view as NSView where isOurs(view):
                 // The list, or anything within it, has the keyboard.
                 return true
             case let responder where responder === window || responder == nil:
@@ -73,6 +72,16 @@ struct ListKey: NSViewRepresentable {
             }
         }
 
+        /// Whether `view` is the table drawn under this one, or within it.
+        private func isOurs(_ view: NSView) -> Bool {
+            var level: NSView? = view
+            while let candidate = level {
+                if let table = candidate as? NSTableView { return table.isDrawn(under: self) }
+                level = candidate.superview
+            }
+            return false
+        }
+
         isolated deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
         }
@@ -85,16 +94,23 @@ extension NSView {
     /// can find the sidebar's list first.
     func tableDrawnHere() -> NSTableView? {
         guard let root = window?.contentView else { return nil }
-        let here = convert(bounds, to: nil)
-        let centre = CGPoint(x: here.midX, y: here.midY)
-        return root.tables().first { table in
-            let shown = table.enclosingScrollView ?? table
-            return shown.convert(shown.bounds, to: nil).contains(centre)
-        }
+        return root.tables().first { $0.isDrawn(under: self) }
     }
 
     private func tables() -> [NSTableView] {
+        if isHidden { return [] }
         if let table = self as? NSTableView { return [table] }
         return subviews.flatMap { $0.tables() }
+    }
+}
+
+extension NSTableView {
+    /// Whether this table is shown where `view` is: a table a hidden tab keeps, or one beside
+    /// it, never is.
+    func isDrawn(under view: NSView) -> Bool {
+        guard !isHiddenOrHasHiddenAncestor, window != nil, window === view.window else { return false }
+        let here = view.convert(view.bounds, to: nil)
+        let shown = enclosingScrollView ?? self
+        return shown.convert(shown.bounds, to: nil).contains(CGPoint(x: here.midX, y: here.midY))
     }
 }

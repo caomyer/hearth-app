@@ -628,9 +628,14 @@ private struct IncomeTab: View {
             }
             .alternatingRowBackgrounds(.disabled)
             .quietTableSelection()
-            // Return opens the chosen row's transactions over the statement's whole period,
-            // as its total does.
-            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _ in _ = openChosen() })
+            // Return, or a double click, on a chosen row: the table's own primary action, as
+            // any table on the Mac has it.
+            .contextMenu(forSelectionType: String.self, menu: { _ in EmptyView() }) { picked in
+                if let picked = picked.first {
+                    chosen = picked
+                    _ = openChosen()
+                }
+            }
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
@@ -855,7 +860,14 @@ private struct SheetTab: View {
             // No stripes run on below the last row as rows that are not there.
             .alternatingRowBackgrounds(.disabled)
             .quietTableSelection()
-            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _ in _ = openChosen() })
+            // Return, or a double click, on a chosen row: the table's own primary action, as
+            // any table on the Mac has it.
+            .contextMenu(forSelectionType: String.self, menu: { _ in EmptyView() }) { picked in
+                if let picked = picked.first {
+                    chosen = picked
+                    _ = openChosen()
+                }
+            }
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
