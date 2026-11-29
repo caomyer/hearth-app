@@ -866,7 +866,7 @@ def base_amendment_secrets() -> Iterator[Secret]:
     yield secret(
         COUNT_AMOUNT.lstrip("-"),
         "casey's count of casey's loan, which the loan holds since",
-        any_of(shared(Facet.ACCOUNT_BALANCES, casey), shared(Facet.TRANSACTIONS, casey)),
+        shared(Facet.ACCOUNT_BALANCES, casey),
     )
     # A difference waits in Review, its owners' alone until one of them rules on it. Its day
     # is the count's, which every chart of the month names too, so it is held by the row.
@@ -907,11 +907,15 @@ def base_amendment_secrets() -> Iterator[Secret]:
             "blake's entry made by hand on the joint tin, as spending detail",
             shared(Facet.TRANSACTIONS, JOINT),
         )
-    for text in (BETWEEN_PAYEE, BETWEEN_AMOUNT):
-        yield secret(
-            text,
-            "avery's entry made by hand between avery's tin and the joint one",
-            any_of(shared(Facet.TRANSACTIONS, avery), shared(Facet.TRANSACTIONS, JOINT)),
-        )
+    between = any_of(shared(Facet.TRANSACTIONS, avery), shared(Facet.TRANSACTIONS, JOINT))
+    yield secret(
+        BETWEEN_PAYEE, "avery's entry made by hand between avery's tin and the joint one", between
+    )
+    # The tin, counted empty, holds what Avery moved out of it since: its balance.
+    yield secret(
+        BETWEEN_AMOUNT,
+        "the amount avery moved from avery's tin into the joint one",
+        any_of(between, shared(Facet.ACCOUNT_BALANCES, avery)),
+    )
     for note in (*BASE_NOTES, HAND_NOTE):
         yield secret(note, "a member's note on a ledger entry", never)
