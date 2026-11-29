@@ -625,6 +625,15 @@ final class FirstLaunchTests: XCTestCase {
             for column in ["total", "10"] {
                 let cell = app.descendants(matching: .any)["statements.net.\(column)"].firstMatch
                 XCTAssertTrue(cell.waitForExistence(timeout: 30), "no net income in column \(column) at \(size)")
+                let all = app.descendants(matching: .any).matching(identifier: "statements.net.\(column)")
+                print("PROBE \(size) \(column): window \(window) now \(app.windows.firstMatch.frame) table \(table.frame) matches \(all.count)")
+                for (i, m) in all.allElementsBoundByIndex.enumerated() {
+                    print("PROBE   [\(i)] \(m.elementType.rawValue) frame \(m.frame) hittable \(m.isHittable) label \(m.label)")
+                }
+                if cell.frame.minX <= window.minX {
+                    print("PROBE TREE \(table.debugDescription.prefix(6000))")
+                    print("PROBE SCREEN \(XCUIScreen.main.screenshot().image.size) displays \(XCUIScreen.screens.count)")
+                }
                 XCTAssertLessThanOrEqual(cell.frame.maxX, window.maxX, "\(column) runs off the window at \(size)")
                 XCTAssertGreaterThan(cell.frame.minX, window.minX, "\(column) is not in the window at \(size)")
             }

@@ -89,4 +89,7 @@ jobs:
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER: ${{ env.HEARTH_FIXTURE_LEDGER }}
         run: >
           xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI
+          -only-testing:HearthUITests/FirstLaunchTests/testTheChosenRowStaysLegible
+          -only-testing:HearthUITests/FirstLaunchTests/testTheIncomeStatementShowsItsTotalAtEveryWidth
+          -test-iterations 10
           -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
