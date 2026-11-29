@@ -22,6 +22,7 @@ For any viewer, facet, and set of owners, `hearth.access.may_see` decides:
 
 Member-level facets (the totals and spending by category) have one owner: the member.
 Account-level facets (balances and transactions) have the account's owners.
+How an account's balance came to be, its past month ends and its running balance, is what it moved, so `hearth.access.may_see_balance_history` gives it only to whoever may see both its balance and its transactions: a viewer shown only an account and its balance sees the balance it holds now.
 
 A member's net worth, spending total and category breakdown cover only the accounts that member owns alone.
 No part of a joint account is ever in a member's figure, so nothing about a joint account can be worked out by subtracting what one owner shares.

@@ -355,7 +355,15 @@ def _account_history(found: AccountHistory) -> Answer:
 
 
 def _point(point: BalancePoint) -> Answer:
-    return {"day": _day(point.day), "value": _money(point.value), "is_floor": point.is_floor}
+    return {
+        "day": _day(point.day),
+        "value": _money(point.value),
+        "is_floor": point.is_floor,
+        # A carried account's point before its cut-over: the imported ledger's own figure.
+        "ledger": point.ledger,
+        # From its cut-over on, while its difference with its bank is unconfirmed.
+        "reconciling": point.reconciling,
+    }
 
 
 def _on_review(found: OnReview | None) -> Answer | None:

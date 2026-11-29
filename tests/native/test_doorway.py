@@ -438,7 +438,12 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
 
     leaked = [
         f"{secret.what}: {text!r}"
-        for secret in [*household.secrets(world.account_ids), *positions(), *ledger_secrets()]
+        for secret in [
+            *household.secrets(world.account_ids),
+            *household.history_secrets(),
+            *positions(),
+            *ledger_secrets(),
+        ]
         if not secret.visible(viewer, choices)
         for text in secret.texts
         if text.replace(",", "") in seen

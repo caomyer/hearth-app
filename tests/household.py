@@ -188,6 +188,14 @@ BALANCE = {
     "casey_card": "310.25",
     "unowned": "9,134.58",
 }
+HISTORY = {
+    "avery_solo": ("51,423.86", "51,315.97", "50,538.66", "49,227.59"),
+    "joint": ("22,109.61", "21,641.26"),
+    "blake_solo": ("35,866.03", "72,842.61"),
+    "casey_checking": ("5,211.45", "4,854.21", "4,442.04", "3,396.85"),
+}
+"""What each account held at the past month ends the books know it on, and after each of its
+rows but the newest: none of them its balance today, nor any row's amount."""
 NET_WORTH = {"avery": "64,686.77", "blake": "73,519.27", "casey": "4,505.37"}
 SPENDING = {"avery": "1,311.07", "blake": "1,927.53", "casey": "1,057.53"}
 INCOME = {"avery": "3,113.58", "blake": "2,604.19", "casey": "1,418.77"}
@@ -435,6 +443,20 @@ def plaid_secrets() -> Iterator[Secret]:
             yield secret(text, f"{p.username}'s connection: {what}", rule)
         # What Plaid sent is kept for the import; no page shows a fetched transaction.
         yield secret(p.payee, f"{p.username}'s fetched payee", never)
+
+
+def history_secrets() -> Iterator[Secret]:
+    """How each balance came to be, which only the Mac app's account page tells: what it held
+    at the past month ends and after each of its rows, each step what it moved, so it goes with
+    its transactions as well as its balance (`access.may_see_balance_history`). A part with one
+    account has those as its net worth too."""
+    for key, texts in HISTORY.items():
+        owners = owners_of(key)
+        history = all_of(shared(Facet.ACCOUNT_BALANCES, owners), shared(Facet.TRANSACTIONS, owners))
+        if key in ("blake_solo", "joint"):
+            history = any_of(history, shared(Facet.NET_WORTH_TOTAL, owners_of(key)))
+        for text in texts:
+            yield secret(text, f"{key} balance in the past", history)
 
 
 def secrets(account_ids: Mapping[str, str]) -> Iterator[Secret]:
