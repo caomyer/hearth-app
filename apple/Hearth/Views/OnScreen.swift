@@ -17,7 +17,7 @@ extension View {
     }
 }
 
-private struct OnScreen: NSViewRepresentable {
+struct OnScreen: NSViewRepresentable {
     func makeNSView(context: Context) -> Fitter { Fitter() }
     func updateNSView(_ view: Fitter, context: Context) {}
 
@@ -28,8 +28,8 @@ private struct OnScreen: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard !fitted, let window else { return }
             fitted = true
-            Self.fit(window)
-            // And once more after the window has taken any frame it restores.
+            // Once the window has taken any frame it restores, and never while its content is
+            // being laid out, as it is when this view joins it.
             DispatchQueue.main.async { [weak window] in
                 if let window { Self.fit(window) }
             }

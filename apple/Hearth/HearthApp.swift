@@ -16,7 +16,6 @@ struct HearthApp: App {
             RootView(session: session)
                 .frame(minWidth: 1000, minHeight: 560)
                 .tint(Palette.accent)
-                .keepsItsWindowOnScreen()
         }
         .defaultSize(width: 1180, height: 740)
         .commands {
