@@ -86,16 +86,17 @@ def standing[K](
     acts: Sequence[tuple[K, Sequence[tuple[Transaction | None, Transaction | None]]]],
 ) -> set[K]:
     """Which of `acts` stand, each everything one act recorded, a group decision's rows or one
-    entry's change, given in the order they were made.
+    entry's change.
 
     Acts are proved apart unless they meet a check on one account, or on one above both:
     they fall into groups by the checked accounts they touch, and nothing in one group ever
     changes what stands in another, so whether a member's decisions stand never rests on
     another member's on accounts they share no check with. In each group, every act stands
     when together they keep every check, as decisions that stood before they were proved
-    and keep the checks only together do; otherwise each stands that keeps every check with
-    those kept before it, which always add up to nothing, so each that keeps them on its own.
-    An act with a posting that is no amount never stands."""
+    and keep the checks only together do; otherwise each act stands that keeps every check
+    on its own, which is every act that keeps them with those kept, as those always add up
+    to nothing: the order acts are given in never matters. An act with a posting that is no
+    amount never stands."""
     moved: dict[K, Moves | None] = {}
     for key, changes in acts:
         total: Moves = {}

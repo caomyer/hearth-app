@@ -11,6 +11,7 @@ import pytest
 from beancount.core.data import Transaction
 
 from hearth import accounts, books, db
+from hearth.books import CHECKED_ROW
 from hearth.disclosure import Concealed, Disclosure
 from hearth.ledger_import import ImportRefused, import_ledger
 from hearth.members import MemberId, find
@@ -186,6 +187,34 @@ class Desk:
 
     def __exit__(self, *_: object) -> None:
         self.conn.close()
+
+
+def desks_agree_with_the_books(fresh: FirstDay) -> None:
+    """Every member's desks show what the books made of every row and entry: the review desk
+    each row's decision as the books proved it, and the entry desk each entry's layers as the
+    books laid them, set aside or not, with the same reasons."""
+    found = fresh.books()
+    for username in fresh.member_ids:
+        desk, conn = review_desk_of(fresh, username)
+        try:
+            for view in desk.items():
+                laid = found.decisions.get(view.item.review_id)
+                if laid is None:
+                    continue
+                shown = view.decision
+                assert (shown.state, shown.account, shown.parts, shown.reason) == (
+                    laid.state,
+                    laid.account,
+                    laid.parts,
+                    laid.reason,
+                ), (username, view.item.review_id)
+        finally:
+            conn.close()
+        with Desk(fresh, username) as entries:
+            for entry_view in entries.entries():
+                laid_entry = found.amended.get(entry_view.entry_id)
+                if laid_entry is not None:
+                    assert entry_view.amended == laid_entry, (username, entry_view.entry_id)
 
 
 def id_of(fresh: FirstDay, payee: str) -> str:
@@ -460,6 +489,7 @@ def test_undo_takes_back_one_change_and_a_split_leaning_on_its_amount_is_set_asi
         ("Expenses:Zq:Books", Decimal("5.00")),
     ]
     assert found.amended[late].reasons == (NOT_SPLIT,)
+    desks_agree_with_the_books(based)
 
 
 def test_put_back_returns_an_entry_to_what_the_ledger_holds(based: FirstDay) -> None:
@@ -547,6 +577,7 @@ def test_facts_the_app_database_holds_never_fail_a_recompute(based: FirstDay, ca
     assert entry.date == date(2025, 2, 10)
     assert found.amended[entry_id].facts is None
     assert found.amended[entry_id].reasons == (why,)
+    desks_agree_with_the_books(based)
 
 
 def test_the_recompute_proves_every_change_of_facts_in_the_order_it_was_made(
@@ -595,6 +626,7 @@ def test_a_change_its_author_may_no_longer_make_decides_nothing(based: FirstDay)
     found = recompute(based)
     assert postings(in_books(based, entry_id))[1] == ("Expenses:Zq:Groceries", Decimal("40.00"))
     assert found.amended[entry_id].reasons == (editing.SET_ASIDE_CHANGE,)
+    desks_agree_with_the_books(based)
 
 
 def test_a_ledger_inherited_where_it_is_has_no_entry_a_member_changes(
@@ -901,6 +933,7 @@ def test_an_amount_changes_only_on_an_entry_of_one_amount_on_one_account(
     found = recompute(based)
     assert postings(in_books(based, entry_id)) == postings(found.editable[entry_id].entry)
     assert found.amended[entry_id].reasons == (editing.UNSHAPED,)
+    desks_agree_with_the_books(based)
 
 
 CHECKED_CATEGORY = BASE + "\n2025-09-01 balance Expenses:Zq:Books  20.00 USD\n"
@@ -992,6 +1025,7 @@ def test_a_check_on_a_category_is_kept_at_the_desk_and_at_the_recompute(
     entry_id = id_of(fresh, "Late bookseller Zq")
     assert postings(in_books(fresh, entry_id)) == postings(found.editable[entry_id].entry)
     assert editing.CHECKED in found.amended[entry_id].reasons
+    desks_agree_with_the_books(fresh)
 
 
 def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
@@ -1038,6 +1072,7 @@ def test_a_review_ruling_that_would_break_a_category_check_waits_and_says_why(
     ]
     assert row.flag == "!"
     assert [p.account for p in row.postings] == [WALLET, "Equity:Review:Unresolved"]
+    desks_agree_with_the_books(fresh)
     assert CHECKED_ROW.startswith("a decision on it was set aside")
 
 
@@ -1992,6 +2027,20 @@ def test_a_row_of_an_act_its_bank_revised_leaves_the_rest_of_that_act_proved_wit
     finally:
         conn.close()
     assert flags(recompute(fresh)) == {"zq-in-1": "!", "zq-out-1": "!", "zq-blake-1": "*"}
+    desks_agree_with_the_books(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        views = {v.item.review_id: v for v in desk.items()}
+        assert views["zq-out-1"].unreviewed
+        assert views["zq-out-1"].decision.reason == CHECKED_ROW
+        assert views["zq-in-1"].unreviewed
+        shown = {r: views[r].item.says for r in ("zq-in-1", "zq-out-1")}
+        moved = desk.move_group("Unsure", WALLET, shown)
+    finally:
+        conn.close()
+    assert (moved.accepted, moved.checked) == (2, 0)
+    assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*", "zq-blake-1": "*"}
+    desks_agree_with_the_books(fresh)
 
 
 def test_a_currency_written_in_whole_numbers_takes_no_fraction(
@@ -2082,3 +2131,33 @@ def test_an_act_is_proved_whole_beside_one_that_breaks_the_same_check(
     finally:
         conn.close()
     assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*", "zq-odd-1": "!"}
+
+
+def test_the_desk_never_takes_an_amount_finer_than_the_app_database_reads(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A currency the books write to ten places: an amount of it to ten places is refused at
+    the desk, as the app database reads none finer than eight, which it takes."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2025-01-01 commodity ZQT
+2025-01-01 open Assets:Zq:Wallet
+2025-01-01 open Expenses:Zq:Groceries
+
+2025-02-03 * "Token shop Zq"
+  Assets:Zq:Wallet  -0.0000000123 ZQT
+  Expenses:Zq:Groceries
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    with pytest.raises(ValueError, match="eight places"):
+        amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.0000000456")))
+    amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.00000045")))
+    found = recompute(fresh)
+    entry_id = id_of(fresh, "Token shop Zq")
+    assert found.amended[entry_id].reasons == ()
+    assert postings(in_books(fresh, entry_id))[0] == (WALLET, Decimal("-0.00000045"))

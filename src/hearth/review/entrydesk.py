@@ -162,7 +162,11 @@ class EntryDesk:
         names: Mapping[MemberId, str],
         clock: Clock,
         precision: Mapping[str, int] | None = None,
+        resolved: Mapping[str, Amended] | None = None,
+        laid: Mapping[str, Amended] | None = None,
     ) -> None:
+        self._resolved = dict(resolved or {})
+        self._laid = dict(laid or {})
         self._member = member
         self._entries = tuple(entries)
         self._owners = owners_of(accounts)
@@ -417,8 +421,14 @@ class EntryDesk:
         return list(self._rulings.covering([found.entry_id], lineage))
 
     def _amended(self, found: Editable) -> Amended:
+        """The entry's layers as the rulings on record decide them, or as the books laid and
+        proved them while no ruling has been recorded on it since they were computed: one
+        source, so the desk and the books never disagree about what is decided."""
         decided = resolve({found.entry_id: found}, self._rulings, self._owners, self._may_amend)
-        return decided.get(found.entry_id, Amended())
+        now = decided.get(found.entry_id, Amended())
+        if self._resolved.get(found.entry_id, Amended()) == now:
+            return self._laid.get(found.entry_id, now)
+        return now
 
     def _facts(self, found: Editable, facts: Facts, now: Amended) -> Facts:
         """`facts` as they are recorded, the entry's accounts beside them, or a refusal."""

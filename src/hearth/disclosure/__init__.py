@@ -597,6 +597,7 @@ class Disclosure:
             may_review=may_review,
             may_amend=may_amend,
             entries=entries,
+            decided=books.decisions if books else {},
             opened={
                 e.account: (e.date, closes.get(e.account)) for e in entries if isinstance(e, Open)
             },
@@ -635,6 +636,8 @@ class Disclosure:
             fixed=books.fixed if books else frozenset(),
             opens=opens_of(books.entries) if books else {},
             precision=books.precision if books else {},
+            resolved=books.resolved if books else {},
+            laid=books.amended if books else {},
             names={m.id: m.display_name for m in self._members},
             clock=clock,
         )

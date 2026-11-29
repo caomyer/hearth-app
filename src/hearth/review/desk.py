@@ -78,6 +78,7 @@ from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
     BOOKING,
+    FINEST,
     Action,
     Covered,
     Part,
@@ -286,9 +287,10 @@ class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed doe
 
 
 def bounded(number: Decimal | None) -> Decimal | None:
-    """`number` as it is recorded, to the cent where written more coarsely; raises
-    `TooLarge` for an amount of a trillion or more, and a plain refusal for one that is no
-    finite amount."""
+    """`number` as it is recorded, written out in full; raises `TooLarge` for an amount of a
+    trillion or more, and a plain refusal for one that is no finite amount or is written
+    more finely than the app database ever reads one (``rulings.FINEST``), one bound shared
+    with the reader, so the desk never takes what the recompute would refuse."""
     if number is None:
         return None
     if not number.is_finite():
@@ -296,6 +298,9 @@ def bounded(number: Decimal | None) -> Decimal | None:
     found = amount_of(number)
     if found is None:
         raise TooLarge
+    exponent = found.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < FINEST:
+        raise ValueError("an amount is written to at most eight places")
     return found
 
 
@@ -598,8 +603,10 @@ class ReviewDesk:
         currencies: Mapping[str, frozenset[str]] | None = None,
         may_amend: MayAmend,
         entries: Sequence[Directive] = (),
+        decided: Mapping[str, Decision] | None = None,
     ) -> None:
         self._member = member
+        self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
         # before it is recorded, as the recompute proves it again (``books._proved``).
         self._checks = Checks(entries)
@@ -1141,6 +1148,16 @@ class ReviewDesk:
             shown=shown,
         )
 
+    def _as_laid(self, decision: Decision, item: PileItem) -> Decision:
+        """`decision`, or what the books made of it when they laid it: the same rulings decide
+        the row as when they were last computed, so the books' own proof of it, which may have
+        set it aside, is what the row shows, and the desk and the books never disagree about
+        what is decided. A ruling recorded on it since was proved as it was recorded."""
+        laid = self._decided.get(item.review_id)
+        if laid is not None and _ruling_ids(laid) == _ruling_ids(decision):
+            return laid
+        return decision
+
     def _views(self, items: Iterable[PileItem]) -> list[ItemView]:
         rows = list(items)
         decisions = resolve(rows, self._accounts, self._rulings, self._may_review, self._may_amend)
@@ -1149,11 +1166,14 @@ class ReviewDesk:
             ItemView(
                 item,
                 self._owners(item),
-                postable(
+                self._as_laid(
+                    postable(
+                        item,
+                        guarded(item, decisions[item.review_id], self._carried),
+                        self._opens,
+                        unknown_is_open=True,
+                    ),
                     item,
-                    guarded(item, decisions[item.review_id], self._carried),
-                    self._opens,
-                    unknown_is_open=True,
                 ),
                 account(item),
                 bank_counts=item.account in self._banks,
@@ -1161,6 +1181,13 @@ class ReviewDesk:
             )
             for item in rows
         ]
+
+
+def _ruling_ids(decision: Decision) -> tuple[int | None, int | None]:
+    return (
+        decision.ruling.id if decision.ruling is not None else None,
+        decision.worded.id if decision.worded is not None else None,
+    )
 
 
 def _imported(item: PileItem) -> Transaction:

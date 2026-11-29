@@ -192,6 +192,13 @@ class Books:
     editable: Mapping[str, editing.Editable] = field(default_factory=dict, compare=False)
     """Every entry members may change, as the books held it before any change to it, by its
     id (``hearth.review.entries``): what a change is laid on, at the desk and here."""
+    resolved: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
+    """Each entry's layers as the rulings on record decide them, before they were laid and
+    proved: what a desk holds them against, so it shows what the books made of them while no
+    ruling has been recorded on the entry since (`amended`)."""
+    decisions: Mapping[str, Decision] = field(default_factory=dict, compare=False)
+    """Each review row's decision as the books laid it, every one proved (`_proved`): what
+    Review shows of a row while no ruling has been recorded on it since."""
     amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
     """What the changes members recorded came to on each entry they changed, and why any of
     them decides nothing (``review.entries.lay``)."""
@@ -479,7 +486,8 @@ def compute(
     fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
     found = editing.editable(entries)
     precision = editing.places_of(entries)
-    laid = editing.lay(entries, found, amend(found) if found else {}, fixed, opens, precision)
+    resolved = dict(amend(found)) if found else {}
+    laid = editing.lay(entries, found, resolved, fixed, opens, precision)
     entries = laid.entries
     for check in check_balance_assertions(entries):
         if not check.agrees:
@@ -540,6 +548,8 @@ def compute(
         ledger=statements.read(entries, lookup, CURRENCY),
         editable=found,
         amended=laid.amended,
+        resolved=resolved,
+        decisions=dict(decided),
         fixed=fixed,
         precision=precision,
     )
