@@ -110,6 +110,9 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
     /// Narrowed to a statement's categories, the part of `amount` booked to them, in its sign:
     /// of a row split across categories, only what the line that opened it adds up.
     public var part: Money? = nil
+    /// Narrowed to one account whose running balance the viewer may be told, what it held
+    /// after this entry; a balance check's is the balance it checks.
+    public var balance: Money? = nil
 
     public var id: Int { position }
 

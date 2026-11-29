@@ -22,7 +22,15 @@ from hearth.audit import EventKind
 from hearth.books import Books, Failure, Status
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import statements
-from hearth.disclosure.balances import AccountGroup, AccountStanding, Failed, standing, standings
+from hearth.disclosure.balances import (
+    AccountGroup,
+    AccountHistory,
+    AccountStanding,
+    Failed,
+    history,
+    standing,
+    standings,
+)
 from hearth.disclosure.balances import visible as _visible
 from hearth.disclosure.common import (
     IDENTITY_HUES,
@@ -379,6 +387,16 @@ class Disclosure:
         if account is None or not _visible(h, account):
             raise Concealed
         return standing(h, account, self.connections(known), self._failed())
+
+    def history(self, account_id: str) -> AccountHistory:
+        """What one account the viewer may see held over time, what it holds now when that is
+        securities, and what of its balance rests on unreviewed rows: each only as far as the
+        viewer may see it (`balances.history`)."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return history(h, account, holdings(h))
 
     def journal(self, narrowed: Filter, *, offset: int, limit: int) -> Journal:
         """The entries the viewer may see that `narrowed` leaves, newest first, `limit` of them

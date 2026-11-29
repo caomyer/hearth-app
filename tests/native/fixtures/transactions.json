@@ -32,7 +32,8 @@
           {"amount": "41.90", "way": "to", "moved": "41.90", "account": null, "category": {"name": "Expenses:Shopping:Books", "label": "Books"}, "waiting": false, "elsewhere": false}
         ],
         "review": "5f0c2a9e1d",
-        "part": null
+        "part": null,
+        "balance": "3250.40"
 
       },
       {
@@ -51,7 +52,8 @@
         "amount": "3250.40",
         "sides": [],
         "review": null,
-        "part": null
+        "part": null,
+        "balance": null
       },
       {
         "position": 2,
@@ -75,7 +77,8 @@
           {"amount": "300.00", "way": "to", "moved": "300.00", "account": {"id": "eDUVDA9IScyfzS3o", "name": "Rewards card"}, "category": null, "waiting": false, "elsewhere": false}
         ],
         "review": null,
-        "part": null
+        "part": null,
+        "balance": null
 
       },
       {
@@ -97,7 +100,8 @@
           {"amount": "84.12", "way": "to", "moved": "84.12", "account": null, "category": null, "waiting": true, "elsewhere": false}
         ],
         "review": null,
-        "part": null
+        "part": null,
+        "balance": null
 
       },
       {
@@ -119,7 +123,8 @@
           {"amount": "-250.00", "way": "from", "moved": "250.00", "account": null, "category": null, "waiting": false, "elsewhere": true}
         ],
         "review": null,
-        "part": null
+        "part": null,
+        "balance": null
 
       }
     ]

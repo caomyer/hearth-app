@@ -40,6 +40,28 @@ public struct AccountPage: Screen {
     /// For an account its imported ledger holds back, how far its data reaches until the day
     /// its bank's transactions are brought in from, told with its transactions.
     public let heldBack: HeldBack?
+    /// What it held at the end of each month the books know it on, then today, the last being
+    /// its balance; nil when its balance is not the viewer's to see, empty when no day of it is
+    /// known.
+    public var balances: [Point]? = nil
+    /// What it holds, exactly as Holdings lists it; nil for an account Holdings does not list.
+    public var held: Holdings.HeldAccount? = nil
+    /// How many of the rows its running balance runs through nobody has reviewed yet, and what
+    /// they moved it by; nil wherever the journal tells it no running balance.
+    public var onReview: OnReview? = nil
+
+    /// What the account held at the end of one day, at market value.
+    public struct Point: Decodable, Sendable, Equatable {
+        public let day: Day
+        public let value: Money
+        /// It leaves out a holding with no price, so it is at least `value`.
+        public let isFloor: Bool
+    }
+
+    public struct OnReview: Decodable, Sendable, Equatable {
+        public let rows: Int
+        public let moved: Money
+    }
 
     public struct Span: Decodable, Sendable, Equatable {
         public let origin: String

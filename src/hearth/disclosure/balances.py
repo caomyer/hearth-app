@@ -19,17 +19,20 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
-from beancount.core.data import Balance
+from beancount.core.data import Balance, Transaction
 
 from hearth import figures
 from hearth.accounts import Account
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed
+from hearth.disclosure.holdings import HeldAccount, HoldingsView
+from hearth.disclosure.journal import runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.plaid.opening import anchors, held
 from hearth.reports.coverage import Span
 from hearth.sharing import Facet
+from hearth.valuation.networth import NetWorth
 
 
 class Standing(StrEnum):
@@ -262,3 +265,135 @@ def _latest_check(h: Household, ledger_account: str) -> Balance | None:
 def _spans(h: Household, ledger_account: str) -> tuple[Span, ...]:
     coverage = next((c for c in h.books.coverage if c.account == ledger_account), None)
     return coverage.spans if coverage else ()
+
+
+@dataclass(frozen=True, slots=True)
+class BalancePoint:
+    """What an account held at the end of one day, at market value: a month end, or today."""
+
+    day: date
+    value: Decimal
+    is_floor: bool
+    """It leaves out a holding with no price, so it is at least `value`."""
+
+
+def balance_history(h: Household, account: Account) -> Disclosed[tuple[BalancePoint, ...]]:
+    """What the account held at the end of each month the books know it through, then today,
+    for whoever may see its balance (`balance_points`)."""
+    return h.gate.disclose(
+        Facet.ACCOUNT_BALANCES, account.owners, lambda: balance_points(h, account)
+    )
+
+
+def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
+    """Each month end of the books' history the account's balance is known on, then today.
+
+    Never a day hearth does not know the account on: none for an account it does not see
+    (`books.unseen`) or whose balance it does not hold (`books.unanchored`, `books.awaiting`);
+    none before the account opened, before its brokerage first said what it held
+    (`books.positioned`), inside the days neither its imported ledger nor its bank holds
+    (`books.unseen_between`), or after the day its data is known through (`figures.last_day`)
+    or its imported ledger knows it through while it holds it back (`books.held_back`).
+    Today's point is the balance the account's page shows, so the line ends where it does."""
+    books, ledger = h.books, account.ledger_account
+    if ledger in books.unseen or ledger in books.unanchored or ledger in books.awaiting:
+        return ()
+    opened = next((c.opened for c in books.coverage if c.account == ledger), None)
+    known = [d for d in (opened, books.positioned.get(ledger)) if d is not None]
+    if not known:
+        return ()
+    first = max(known)
+    through = figures.last_day(books, [account])
+    held_back = books.held_back.get(ledger)
+    if held_back is not None:
+        through = held_back[0] if through is None else min(through, held_back[0])
+    gap = books.unseen_between.get(ledger)
+    points = []
+    for valuation in books.month_ends:
+        day = valuation.as_of
+        if day < first or (through is not None and day > through):
+            continue
+        if gap is not None and gap[0] <= day <= gap[1]:
+            continue
+        points.append(_point(valuation, ledger))
+    points.append(_point(books.today, ledger))
+    return tuple(points)
+
+
+def _point(valuation: NetWorth, ledger: str) -> BalancePoint:
+    held = [p for p in valuation.positions if p.holding.account == ledger]
+    return BalancePoint(
+        day=valuation.as_of,
+        value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+        is_floor=any(p.value is None for p in held),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class OnReview:
+    """What of an account's balance rests on rows nobody has reviewed yet: how many of the rows
+    its running balance runs through are unreviewed, and how much they moved it. A difference
+    with its bank waiting in Review is said by its standing (`reconciling`), not here.
+
+    A row its bank sent moves the account by the bank's amount whatever it is booked as, so
+    what waits on review is mostly where the money went; but a row may yet be moved, split or
+    ruled not a transaction, so the page says how much of the balance stands on rows nobody
+    has checked."""
+
+    rows: int
+    moved: Decimal
+    """What those rows moved the account by, in the books' currency, through today."""
+
+
+def on_review(h: Household, account: Account) -> OnReview | None:
+    """`OnReview` for whoever may see both the account's balance and its transactions, as it
+    counts rows and says how much they moved; None for anyone else, and for an account whose
+    balance is not a sum of its rows (`journal.runs`)."""
+    if not runs(h, account):
+        return None
+    ledger, books = account.ledger_account, h.books
+    gap = books.unseen_between.get(ledger)
+    start = runs_from(h, ledger)
+    rows, moved = 0, Decimal(0)
+    for index, entry in enumerate(books.entries):
+        if entry.date > books.as_of:
+            break
+        if index < start or not isinstance(entry, Transaction) or entry.flag != "!":
+            continue
+        if gap is not None and gap[0] <= entry.date <= gap[1]:
+            continue
+        mine = [
+            p.units.number
+            for p in entry.postings
+            if p.account == ledger
+            and p.units is not None
+            and p.units.currency == books.currency
+            and p.units.number is not None
+        ]
+        if mine:
+            rows += 1
+            moved += sum(mine, Decimal(0))
+    return OnReview(rows, moved)
+
+
+@dataclass(frozen=True, slots=True)
+class AccountHistory:
+    """An account's own page beyond its standing: what it held at each month end and today
+    (`balance_history`), what it holds now when that is securities (`held`), and what of its
+    balance rests on rows nobody has reviewed (`on_review`)."""
+
+    points: Disclosed[tuple[BalancePoint, ...]]
+    held: HeldAccount | None
+    """Its holdings, as Holdings lists them, for whoever may see its balance; None for anyone
+    else and for an account Holdings does not list."""
+    on_review: OnReview | None
+
+
+def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
+    """`AccountHistory` for one account the viewer may see. `listed` is what Holdings shows the
+    viewer, which already holds only accounts whose balances they may see."""
+    return AccountHistory(
+        points=balance_history(h, account),
+        held=next((a for a in listed.accounts if a.id == account.id), None),
+        on_review=on_review(h, account),
+    )

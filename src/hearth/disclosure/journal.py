@@ -32,7 +32,7 @@ from hearth.accounts import Account
 from hearth.books import REVIEW_EQUITY
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
-from hearth.plaid.opening import anchors, held
+from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.common import is_balance_sheet, root, units
 from hearth.review.pile import TRANSFER_PENDING
 from hearth.sharing import Facet
@@ -119,6 +119,10 @@ class Entry:
     part: Decimal | None = None
     """For a journal narrowed to `Filter.categories`, the part of `amount` that is theirs, in
     its sign: of an entry split across categories, only what a statement's line adds up."""
+    balance: Decimal | None = None
+    """For a journal narrowed to one account whose running balance may be told (`running`),
+    what the account held once this entry was booked; for a balance check, what it held as
+    the check's day began, which the check says too. None anywhere else."""
 
     @property
     def suggested(self) -> bool:
@@ -204,7 +208,12 @@ def journal(
             if check is not None and start <= check.date <= end:
                 found.append(((check.date, 1, index), check))
     found.sort(key=lambda pair: pair[0], reverse=True)
-    kept = [_part(e, narrowed) for _, e in found if _keeps(e, narrowed, account)]
+    balances = running(h, account, end) if account is not None and within is None else None
+    kept = [
+        _part(e if balances is None else _ran(e, balances.get(key[2])), narrowed)
+        for key, e in found
+        if _keeps(e, narrowed, account)
+    ]
     counts = Counts(
         everything=len(kept),
         unreviewed=sum(1 for e in kept if e.unreviewed),
@@ -260,6 +269,95 @@ def newest(
         for found in reversed(reader.entries(entry)):
             if _keeps(found, narrowed, account) and _shows(found, narrowed.show):
                 yield found
+
+
+def runs(h: Household, account: Account) -> bool:
+    """Whether the account's running balance may be told: to whoever may see both its balance
+    and its transactions, of an account whose balance is money the books hold whole. Never of
+    one hearth does not see or holds no balance for (`books.unseen`, `books.unanchored`,
+    `books.awaiting`), nor of a brokerage, whose balance is what it holds, not a sum of rows."""
+    books, ledger = h.books, account.ledger_account
+    gate = h.gate
+    if not (
+        gate.may(Facet.ACCOUNT_BALANCES, account.owners)
+        and gate.may(Facet.TRANSACTIONS, account.owners)
+    ):
+        return False
+    if ledger in books.unseen | books.unanchored | books.awaiting | books.invested:
+        return False
+    return all(
+        p.holding.commodity == books.currency
+        for p in books.today.positions
+        if p.holding.account == ledger
+    )
+
+
+def runs_from(h: Household, ledger: str) -> int:
+    """Where in the books an account's running balance starts: after its last difference with
+    its bank (`opening.reconciling`), or at the first entry. The difference is no entry of the
+    journal, as it is told only in its member's Review, so a running balance across it would
+    step by what no entry shows; before it, the account's history is the imported ledger's,
+    which its bank's balance does not meet."""
+    start = 0
+    for index, entry in enumerate(h.books.entries):
+        if (
+            isinstance(entry, Transaction)
+            and reconciling(entry)
+            and any(p.account == ledger for p in entry.postings)
+        ):
+            start = index + 1
+    return start
+
+
+def _ran(entry: Entry, balance: Decimal | None) -> Entry:
+    """The entry, with what its account held after it."""
+    return entry if balance is None else replace(entry, balance=balance)
+
+
+def running(h: Household, account: Account, end: date) -> dict[int, Decimal] | None:
+    """What the account held after each entry of the books through `end`, by its place in
+    them, when `runs` allows it: every posting on it in the books' currency, its opening
+    among them, added up in the books' order, which puts a day's balance check before its
+    transactions. Told from `runs_from` on, and never on a day neither its imported ledger nor
+    its bank holds (`books.unseen_between`)."""
+    if not runs(h, account):
+        return None
+    books, ledger = h.books, account.ledger_account
+    gap = books.unseen_between.get(ledger)
+    held = Decimal(0)
+    found: dict[int, Decimal] = {}
+    after = end + timedelta(days=1)
+    for index, entry in enumerate(books.entries):
+        if entry.date > after:
+            break
+        # A balance check is shown the day before its date, at the close of the day it checks.
+        shown = entry.date - timedelta(days=1) if isinstance(entry, Balance) else entry.date
+        if shown > end:
+            continue
+        if isinstance(entry, Transaction):
+            moves = False
+            for posting in entry.postings:
+                if posting.account == ledger:
+                    moves = True
+                    units = posting.units
+                    if (
+                        units is not None
+                        and units.currency == books.currency
+                        and units.number is not None
+                    ):
+                        held += units.number
+            if not moves:
+                continue
+            if reconciling(entry):
+                # Where it starts (`runs_from`): nothing before it is told.
+                found.clear()
+                continue
+        elif not (isinstance(entry, Balance) and entry.account == ledger):
+            continue
+        if gap is not None and gap[0] <= shown <= gap[1]:
+            continue
+        found[index] = held
+    return found
 
 
 def _opening(entry: Transaction) -> bool:

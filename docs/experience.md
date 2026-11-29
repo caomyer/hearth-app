@@ -525,8 +525,9 @@ Engine before app wherever an ask is needed.
 4. **App: click-through everywhere.**
    Every figure a link to its `rows`, `parts` or `of`, the destination's first line saying what it is of with its count and sum, the account page's running balance and opening line; UI tests click one of each kind of figure and read the destination's line.
    Touches the Transactions views: after editing's PR 8, or rebased onto it.
-5. **Engine: the account's balance over time and its holdings** (`account` gains `balances`, a point a month, and for a brokerage its holdings).
-   Tests: the crawl, and that the last point is the balance.
+5. **Engine: the account's balance over time and its holdings** (built: `account` gains `balances`, a point a month, `held`, a brokerage's holdings, and `on_review`; the journal narrowed to an account gains its running `balance`, brought forward from PR 3).
+   `tests/native/test_account_history.py` holds every new figure to what the page already shows, for every viewer and sharing: the last point and the newest running balance are the balance, a brokerage's holdings add up to it, each running balance steps by exactly what its entry moved and meets every balance check, and what rests on review is exactly the unreviewed rows the running balance runs through.
+   `tests/native/test_carried.py` holds them to coverage: no point and no running balance on a day nobody holds, no month end after a ledger holds an account back, and a running balance that starts after a carried account's difference with its bank, which no entry shows, rather than step across it.
    Parallel with editing.
 6. **App: the account page as Fava's** (its chart, its running balance column, a brokerage's holdings on it).
    Parallel with editing, as it touches `AccountsView.swift` alone.

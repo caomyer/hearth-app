@@ -53,6 +53,21 @@ struct ScreenFixtureTests {
         #expect(page.unseen == AccountPage.Days(from: Day(year: 2026, month: 9, day: 3), to: Day(year: 2026, month: 9, day: 24)))
         #expect(page.heldBack == nil)
         #expect(!page.account.reconciling)
+        #expect(page.balances?.map(\.day) == [Day(year: 2026, month: 9, day: 30), Day(year: 2026, month: 10, day: 15)])
+        #expect(page.balances?.last?.value == page.account.balance?.value)
+        #expect(page.held == nil)
+        #expect(page.onReview == AccountPage.OnReview(rows: 4, moved: Money(Decimal(string: "-61.30")!)))
+    }
+
+    @Test("an account's running balance decodes beside its entry, and is absent where it is not told")
+    func runningBalance() throws {
+        let reply = try replyDecoder().decode(Reply<Journal>.self, from: fixture("transactions"))
+        guard case .ready(let journal) = reply.answer else {
+            Issue.record("the fixture is a ready answer")
+            return
+        }
+        #expect(journal.entries.map(\.balance).contains(Money(Decimal(string: "3250.40")!)))
+        #expect(journal.entries.contains { $0.balance == nil })
     }
 
     @Test("an account its imported ledger holds back says how far its data reaches")

@@ -358,9 +358,10 @@ def assert_within(narrowed: dict[str, object], whole: dict[str, object]) -> None
     def rows(answer: dict[str, object]) -> list[str]:
         entries = answer["entries"]
         assert isinstance(entries, list)
-        # Where it stands, and the part of it a narrowing's categories are, say of the narrowing.
+        # Where it stands, the part of it a narrowing's categories are, and what the one account
+        # a narrowing names held after it, say of the narrowing.
         return [
-            json.dumps({k: v for k, v in e.items() if k not in ("position", "part")})
+            json.dumps({k: v for k, v in e.items() if k not in ("position", "part", "balance")})
             for e in entries
         ]
 
