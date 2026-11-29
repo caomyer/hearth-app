@@ -621,10 +621,20 @@ final class FirstLaunchTests: XCTestCase {
             let table = app.descendants(matching: .any)["statements.income"].firstMatch
             XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open at \(size)")
             let window = app.windows.firstMatch.frame
+            // Net income is the statement's line under every income and expense account, below
+            // the fold of a small window, where the table draws no row and so says it has no
+            // frame: scrolled to, as a person scrolls to it.
+            let net = app.descendants(matching: .any)["statements.net.total"].firstMatch
+            XCTAssertTrue(net.waitForExistence(timeout: 30), "no net income at \(size)")
+            for _ in 0..<20 where net.frame.isEmpty || net.frame.maxY > table.frame.maxY {
+                table.scroll(byDeltaX: 0, deltaY: -200)
+            }
             // Net income's total, and its latest month: November, the year's eleventh column.
             for column in ["total", "10"] {
                 let cell = app.descendants(matching: .any)["statements.net.\(column)"].firstMatch
                 XCTAssertTrue(cell.waitForExistence(timeout: 30), "no net income in column \(column) at \(size)")
+                XCTAssertFalse(cell.frame.isEmpty, "\(column) is not drawn at \(size)")
+                XCTAssertLessThanOrEqual(cell.frame.maxY, table.frame.maxY, "\(column) is below the table at \(size)")
                 XCTAssertLessThanOrEqual(cell.frame.maxX, window.maxX, "\(column) runs off the window at \(size)")
                 XCTAssertGreaterThan(cell.frame.minX, window.minX, "\(column) is not in the window at \(size)")
             }
