@@ -1,4 +1,5 @@
 import AppKit
+import HearthKit
 import SwiftUI
 
 extension View {
@@ -38,12 +39,7 @@ private struct OnScreen: NSViewRepresentable {
         /// own least size, moved wholly into it.
         static func fit(_ window: NSWindow) {
             guard let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
-            var frame = window.frame
-            let least = window.minSize
-            frame.size.width = max(least.width, min(frame.width, visible.width))
-            frame.size.height = max(least.height, min(frame.height, visible.height))
-            frame.origin.x = max(visible.minX, min(frame.minX, visible.maxX - frame.width))
-            frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
+            let frame = WindowFit.frame(window.frame, least: window.minSize, visible: visible)
             if frame != window.frame {
                 window.setFrame(frame, display: true)
             }
