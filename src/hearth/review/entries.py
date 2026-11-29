@@ -76,6 +76,9 @@ class Kind(StrEnum):
     """An entry of the imported base, named by its place in it."""
     PAIR = "pair"
     """A bank's payment to a card that hearth booked once (``hearth.plaid.pairing``)."""
+    HAND = "hand"
+    """An entry a member made by hand on an account kept by hand (``hearth.review.hand``),
+    changed afterwards as an entry of the base is."""
 
 
 def _root(account: str) -> str:
@@ -140,7 +143,7 @@ class Editable:
         """For a base entry whose categories may be booked again or split: its amount, what
         its categories take in the sign of its balance-sheet side, and its currency; None
         for any other entry, as one with a cost or price on a category, or none."""
-        if self.kind is not Kind.BASE:
+        if self.kind is Kind.PAIR:
             return None
         found = self.categories
         if not found or not all(_plain(p) for p in found):
@@ -158,7 +161,7 @@ class Editable:
         """Whether its amount and account may change: one balance-sheet posting and one
         category, both plain amounts in one currency, so a new amount is the category's too."""
         postings = self.entry.postings
-        if self.kind is not Kind.BASE or len(postings) != 2 or not all(map(_plain, postings)):
+        if self.kind is Kind.PAIR or len(postings) != 2 or not all(map(_plain, postings)):
             return False
         roots = sorted(_root(p.account) in HELD for p in postings)
         currencies = {p.units.currency for p in postings if isinstance(p.units, Amount)}
@@ -168,7 +171,7 @@ class Editable:
         """Whether its facts stay the ledger's: a card payment's, and a base entry's on any
         account whose balance a bank reports, connected, carried, matched, postponed or a
         brokerage's (`fixed`), or that holds a security."""
-        if self.kind is not Kind.BASE:
+        if self.kind is Kind.PAIR:
             return True
         return any(p.account in fixed or not _plain(p) for p in self.entry.postings)
 
@@ -187,7 +190,8 @@ def editable(entries: Iterable[Directive]) -> dict[str, Editable]:
             continue
         if not all(_root(p.account) in HELD | CATEGORIES for p in entry.postings):
             continue
-        kind = Kind.PAIR if entry.meta.get(ENTRY_KIND) == Kind.PAIR.value else Kind.BASE
+        said = entry.meta.get(ENTRY_KIND)
+        kind = Kind(said) if said in (Kind.PAIR.value, Kind.HAND.value) else Kind.BASE
         formerly = str(entry.meta.get(ENTRY_FORMERLY, "")).split()
         found[entry_id] = Editable(entry_id, entry, kind, tuple(formerly))
     return found

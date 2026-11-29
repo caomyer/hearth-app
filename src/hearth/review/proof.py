@@ -23,6 +23,9 @@ from decimal import Decimal
 from beancount.core.amount import Amount
 from beancount.core.data import Balance, Directive, Transaction
 
+COUNTED_BY, COUNTED = "balance", "count"
+"""What a check a count derived carries (``review.hand.BASIS``, ``review.hand.COUNT``)."""
+
 
 def _parents(account: str) -> list[str]:
     """`account` and every account above it, as a check on any of them covers it."""
@@ -34,9 +37,14 @@ class Checks:
     """The balance checks of one set of books, by account and currency, each list of days in
     order."""
 
-    def __init__(self, entries: Iterable[Directive]) -> None:
+    def __init__(self, entries: Iterable[Directive], *, counts: bool = False) -> None:
         found: defaultdict[tuple[str, str], list[date]] = defaultdict(list)
         for entry in entries:
+            # A count's check is derived after every other decision but those on its own
+            # difference, so it holds by construction whatever changes before it
+            # (``review.hand``); only a decision on a difference is proved against it.
+            if not counts and (entry.meta or {}).get(COUNTED_BY) == COUNTED:
+                continue
             if isinstance(entry, Balance) and isinstance(entry.amount, Amount):
                 found[entry.account, str(entry.amount.currency)].append(entry.date)
         self._days = {key: sorted(days) for key, days in found.items()}

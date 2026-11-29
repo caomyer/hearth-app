@@ -74,6 +74,7 @@ from hearth.review.decision import (
     split,
     written,
 )
+from hearth.review.hand import DIFFERENCE
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
@@ -613,6 +614,9 @@ class ReviewDesk:
         # The books as the latest recompute laid them, which every ruling is proved over
         # before it is recorded, as the recompute proves it again (``books._proved``).
         self._checks = Checks(entries)
+        # A difference between a count and the books is decided after the count's check is
+        # derived, so a decision on one is proved against it too (``review.hand``).
+        self._counted = Checks(entries, counts=True)
         self._booked = {
             str(e.meta["review-id"]): e
             for e in entries
@@ -1110,8 +1114,9 @@ class ReviewDesk:
             if (change := self._change(action, account, parts, review_id, accepted)) is not None
         ]
         together: dict[object, Decimal] = {}
-        for _, before, after in changes:
-            moves = self._checks.moves(before, after)
+        for review_id, before, after in changes:
+            checks = self._counted if self._mine[review_id].proposed == DIFFERENCE else self._checks
+            moves = checks.moves(before, after)
             if moves is None:
                 return False
             for check, number in moves.items():

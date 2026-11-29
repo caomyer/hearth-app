@@ -473,6 +473,11 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    `enter` and `count` at the desk; hand entries in the books with `source: "hand:<id>"`; the first count's opening, later counts' differences in Review, `books.positioned` for a counted account, and its leaving `books.unseen`.
    Tests: a wallet named, used and counted is valued from its first count and no month before it is whole; forgetting an entry shows as a difference that vanishes when it is added; a count before the base's last check is refused; an account with an entry made by hand is never matched; `test_an_account_hearth_does_not_see_never_reads_as_zero` still holds for an account never counted.
    Mutants: work the opening out without the rows before the count, or value months before it; assert a later count without its difference, which must fail a recompute in a test; let a connected account take an entry made by hand.
+   Built so (`hearth.review.hand`, `EntryDesk.enter`, `EntryDesk.count`, `docs/review.md`, "Entries made by hand, and counts"), with what building it taught:
+   an entry made by hand and a count are rulings of their own (`enter`, `count`), the ruling table rebuilt once more for them, their facts kept as any entry's (`amendment_facts`), and a count's currency is the household's;
+   a count's check is derived after every other decision, so a change to anything else on a counted account is never refused for it, and only a decision on its own difference is proved against it;
+   a count's check is the member's word, not a bank's, so rows still move into a counted account in Review;
+   naming an account hearth does not see from the app's side of the engine is the `Namer` the pages already use (`Disclosure.namer`), which the doorway (plan item 7) offers as it is.
 7. **The doorway.**
    `entry` in `SCREENS`; `amend`, `enter`, `put_back` and `count` in `ACTIONS`; `entry` in `transactions`, `kept` and `counted` in `account`; fixtures; `docs/native.md`.
    Tests: shapes against `entry.json` and `acted.json`; the crawl as above.

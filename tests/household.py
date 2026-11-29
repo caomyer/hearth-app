@@ -788,6 +788,10 @@ BASE_NOTES = (
     "Note Gannet Casey",
     "Note Tern Moved Away",
 )
+HAND_PAYEE = "Payee Gharial Interest"
+"""Casey's payee for interest Casey enters by hand on Casey's loan, once Casey has counted
+it: words of that loan's transactions."""
+HAND_NOTE = "Note Petrel By Hand"
 BASE_MOVED_AWAY_PAYEE = "Payee Noddy Private"
 """Avery's payee for the joint account's October charge once Avery moved it onto Avery's own
 account: words of Avery's account alone now."""
@@ -826,5 +830,10 @@ def base_amendment_secrets() -> Iterator[Secret]:
         "avery's payee on a joint entry avery moved onto avery's own account",
         shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
     )
-    for note in BASE_NOTES:
+    yield secret(
+        HAND_PAYEE,
+        "casey's payee on an entry made by hand on casey's counted loan",
+        shared(Facet.TRANSACTIONS, frozenset({"casey"})),
+    )
+    for note in (*BASE_NOTES, HAND_NOTE):
         yield secret(note, "a member's note on a ledger entry", never)

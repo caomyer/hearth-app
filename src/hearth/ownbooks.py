@@ -185,6 +185,10 @@ def derive(
         if anchor.day < found[anchor.account].day:
             found[anchor.account] = replace(found[anchor.account], day=anchor.day)
     first = min((o.day for o in found.values()), default=since)
+    # Entries made by hand and counts are history too: what they name opens by their day.
+    made_on = RulingStore(conn).made_on()
+    if made_on:
+        first = min(d for d in (first, *made_on.values()) if d is not None)
     if booked.carried and since is not None and (first is None or since < first):
         # A carried account's rows are dated from its cut-over, whatever day hearth's own
         # accounts open, so what they name opens from the base's first day.
@@ -264,7 +268,10 @@ def _unseen(
     named while there is no history at all, so every row a member could move into it is on
     or after the day it opens.
     """
-    ruled = RulingStore(conn).ruled_onto()
+    store = RulingStore(conn)
+    ruled = store.ruled_onto()
+    # An entry made by hand, or a count, on an account a member named is on or after its day.
+    made_on = store.made_on()
     days = {
         str(entry.meta["review-id"]): entry.date
         for entry in booked.entries
@@ -282,6 +289,7 @@ def _unseen(
         if account.named is None or account.ledger_account in taken:
             continue
         moved = [days[r] for r in ruled.get(account.ledger_account, ()) if r in days]
+        moved += [made_on[account.ledger_account]] if account.ledger_account in made_on else []
         candidates = [d for d in (first, since, min(moved, default=None)) if d is not None]
         day = min(candidates, default=account.named.named_at.astimezone().date())
         found[account.ledger_account] = Unseen(account, day)

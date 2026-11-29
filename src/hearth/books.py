@@ -42,6 +42,7 @@ from beancount.core.data import (
     Pad,
     Transaction,
     entry_sortkey,
+    new_metadata,
 )
 from beancount.core.interpolate import BalanceError
 from beancount.ops import validation
@@ -66,6 +67,7 @@ from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.entries import EntryIndex
 from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
+from hearth.review import hand as by_hands
 from hearth.review import proof
 from hearth.review.decision import Decision, State, guarded, postable, written
 from hearth.review.ids import base_entry_id
@@ -213,6 +215,14 @@ class Books:
     fixed: frozenset[str] = frozenset()
     """Every account whose balance a bank reports: connected, matched, carried on, postponed,
     or a brokerage's. No entry on one has its facts changed (``review.entries``)."""
+    counted: Mapping[str, date] = field(default_factory=dict)
+    """Each account a member named that a count anchors, with the day it was first counted:
+    valued from then, and no month before it whole for it (``review.hand``)."""
+    count_waits: frozenset[str] = frozenset()
+    """Each account kept by hand that a difference with its count waits on in Review: not
+    checked, until a member places or confirms it."""
+    by_hand: Mapping[str, str] = field(default_factory=dict)
+    """Why each entry made by hand, or count, on record decides nothing, by its id."""
 
     def kind(self, account: str) -> Kind:
         """What kind of money an income or expense account is (``hearth.categories``)."""
@@ -441,6 +451,7 @@ class Ruled:
 
     decide: Decide
     amend: editing.Amend = editing.keep_as_imported
+    hand: by_hands.Hand = by_hands.nothing_by_hand
 
 
 def compute(
@@ -450,6 +461,7 @@ def compute(
     now: datetime,
     decide: Decide,
     amend: editing.Amend = editing.keep_as_imported,
+    hand: by_hands.Hand = by_hands.nothing_by_hand,
     fed: Collection[str] = (),
     synced: Mapping[str, tuple[str, date]] | None = None,
     unknown: Mapping[str, Unknown] | None = None,
@@ -510,11 +522,40 @@ def compute(
     # Every entry a member may change, then every change laid over it, each change of facts
     # proved against the ledger's own checks, so none of them can fail the checks below.
     fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
+    named = unseen(entries)
+    # Entries members made by hand, each on an account kept by hand and keeping every check.
+    made = hand()
+    by_hand, hand_reasons = by_hands.lay_made(entries, made, fixed, opens_of(entries), CURRENCY)
+    if by_hand:
+        entries = tuple(sorted((*entries, *by_hand), key=entry_sortkey))
     found = editing.editable(entries)
     precision = editing.places_of(entries)
     resolved = dict(amend(found)) if found else {}
     laid = editing.lay(entries, found, resolved, fixed, opens, precision)
     entries = laid.entries
+    # Then each count, its opening, difference and check derived from the books as laid, the
+    # differences waiting in Review as any row does.
+    counts = by_hands.counted(entries, made.counts, named, fixed, CURRENCY)
+    count_pile: tuple[PileItem, ...] = ()
+    if counts.entries:
+        first = min(e.date for e in counts.entries)
+        opened = [
+            Open(new_metadata(by_hands.ORIGIN, 0), first, account, [], None)
+            for account in sorted(by_hands.opens_for(entries))
+        ]
+        derived = (*counts.entries, *opened)
+        count_pile = tuple(read_pile(by_hands.differences(derived)))
+        count_decisions = decide(count_pile)
+        count_opens = opens_of((*entries, *derived))
+        counted_decided = {
+            item.review_id: postable(item, count_decisions[item.review_id], count_opens)
+            for item in count_pile
+            if item.review_id in count_decisions
+        }
+        counted_decided = _proved((*entries, *derived), counted_decided, counts=True)
+        decided = {**decided, **counted_decided}
+        entries = tuple(sorted((*entries, *reviewed(derived, counted_decided)), key=entry_sortkey))
+        pile = (*pile, *count_pile)
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -522,13 +563,18 @@ def compute(
     today = now.astimezone().date()
     # What each account held before its history, and holds now by its bank's word, says
     # nothing of which days the history covers.
-    history = tuple(e for e in entries if not opening.anchors(e))
+    # A count is history for the account kept by hand it counts: nothing else says the
+    # account is whole, so its months are known from its first count to its newest entry or
+    # its latest count, whichever is later (``review.hand``).
+    history = tuple(e for e in entries if not opening.anchors(e) or by_hands.counts_history(e))
     fed = synced or {}
     held = {a: c.held_through for a, c in carried.items() if c.held_through is not None}
     vouches = vouched(history, fed, today, held)
     own = {account: fed[account][0] for account in vouches}
 
-    hidden = unseen(entries) | unfed
+    # An account a member named is valued from its first count on, as the books hold what
+    # it held from then; until then it is not seen.
+    hidden = (unseen(entries) - counts.first.keys()) | unfed
 
     def worth(day: date) -> NetWorth:
         # What moved into an account hearth does not see is not what it holds, so it is
@@ -557,7 +603,7 @@ def compute(
         unknown={**(unknown or {}), **(unproved or {})},
         unseen=hidden,
         invested=invested,
-        positioned=positioned(entries),
+        positioned={**positioned(entries), **counts.first},
         pile=pile,
         carried={account: c.cut_over for account, c in carried.items()},
         held_back=dict(held_back or {}),
@@ -579,6 +625,9 @@ def compute(
         decisions=dict(decided),
         fixed=fixed,
         precision=precision,
+        counted=dict(counts.first),
+        count_waits=by_hands.unsettled(entries),
+        by_hand={**hand_reasons, **counts.reasons},
     )
 
 
@@ -590,7 +639,9 @@ CHECKED_ROW = (
 category the ledger checks the total of (`_proved`)."""
 
 
-def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dict[str, Decision]:
+def _proved(
+    ledger: Sequence[Directive], decided: Mapping[str, Decision], *, counts: bool = False
+) -> dict[str, Decision]:
     """`decided`, each decision that would break a balance check of the ledger's set aside,
     its row waiting at its proposal and saying why: every check passes as imported.
 
@@ -619,7 +670,7 @@ def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dic
         order[act] = ruling.id if ruling is not None else 0
     ordered = sorted(acts, key=lambda act: (order[act], str(act)))
     kept = proof.standing(
-        Checks(ledger), [(act, [(e, a) for _, e, a in acts[act]]) for act in ordered]
+        Checks(ledger, counts=counts), [(act, [(e, a) for _, e, a in acts[act]]) for act in ordered]
     )
     proved = dict(decided)
     for act in ordered:
@@ -1272,6 +1323,7 @@ def from_household(
                 now=now,
                 decide=ruled.decide,
                 amend=ruled.amend,
+                hand=ruled.hand,
                 fed=household.fed,
                 synced=synced,
                 unknown=household.unknown,

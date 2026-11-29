@@ -59,6 +59,8 @@ from hearth.review.entries import (
     touched,
     with_facts,
 )
+from hearth.review.hand import last_checks, made_entry
+from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
     WORDS,
@@ -85,6 +87,18 @@ class Kept(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
         super().__init__(
             "its date, amount and account are as the bank sent them, so they stay as they are"
         )
+
+
+class BeforeChecks(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A count dated before the ledger's last balance check on its account, which a difference
+    dated then would move."""
+
+    def __init__(self, last: date) -> None:
+        super().__init__(
+            f"your ledger checks this account up to {last.isoformat()}, so a count goes after"
+            " that day"
+        )
+        self.last = last
 
 
 class Unbookable(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -178,6 +192,12 @@ class EntryDesk:
         self._names = names
         self._clock = clock
         self._held = {a.ledger_account for a in accounts}
+        self._named = {a.ledger_account for a in accounts if a.named is not None}
+        self._taken = set(editable) | {
+            str(e.meta["entry-id"])
+            for e in self._entries
+            if isinstance(e, Transaction) and "entry-id" in (e.meta or {})
+        }
         # An entry as it stands is the member's to see and change only while they own every
         # account it posts to now, as well as every one it posted to as the ledger has it.
         owned = {
@@ -376,11 +396,161 @@ class EntryDesk:
         if not self._may_amend(self._member, touched(found, self._owners, posted(now))):
             raise NotTheirs
         facts = None
-        if found.kind is Kind.BASE and not found.facts_kept(self._fixed):
+        if found.kind is Kind.HAND:
+            # An entry made by hand has no original: putting it back takes it out.
+            facts = Facts(removed=True, touches=found.held)
+        elif found.kind is Kind.BASE and not found.facts_kept(self._fixed):
             facts = Facts(touches=found.held)
         words = dict.fromkeys(field for field in WORDS if _says(found, field))
         self._prove(found, now, Action.REOPEN, None, (), words, facts)
         return self._record(found, Action.REOPEN, None, words=words, facts=facts, shown=version)
+
+    def kept_by_hand(self) -> list[str]:
+        """The member's own accounts kept by hand, which entries may be made on and counted:
+        each balance-sheet account they own whose balance no bank reports, holding no
+        security, that the books open or that they named."""
+        securities = {
+            p.account
+            for e in self._entries
+            if isinstance(e, Transaction)
+            for p in e.postings
+            if p.cost is not None
+        }
+        opened = set(self._opens) | self._named
+        return sorted(
+            account
+            for account in self._held
+            if account.split(":")[0] in HELD
+            and account in opened
+            and account not in self._fixed
+            and account not in securities
+            and self._may_amend(self._member, [self._owners(account)])
+        )
+
+    def enter(
+        self,
+        account: str,
+        *,
+        day: date,
+        number: Decimal,
+        currency: str,
+        category: str | None = None,
+        parts: Sequence[Part] | None = None,
+        words: Words | None = None,
+    ) -> tuple[Ruling, str]:
+        """Make an entry by hand on one of the member's accounts kept by hand: `number` on
+        `account` on `day`, in its own sign, the money going to one `category` or across
+        `parts`, each a category or another of the member's accounts kept by hand, one of them
+        taking the rest; with its `words`. Returns the ruling, which Undo takes back, and the
+        entry's id, which every later change names.
+
+        Raises `NotTheirs` for an account that is not the member's, `Kept` for one whose
+        balance a bank reports, `NotOpen`, `Checked`, `TooLarge`, `TooMuch` and
+        `TooManyParts`."""
+        mine = self.kept_by_hand()
+        check_account(account)
+        if account not in mine:
+            raise Kept if account in self._fixed else NotTheirs
+        found = bounded(number)
+        places = self._precision.get(currency)
+        if found is None or found == 0 or _finer_than(found, CENT, places):
+            raise ValueError("an entry's amount is other than zero, written as its currency is")
+        found = written(found, places)
+        if (category is None) == (parts is None):
+            raise ValueError("an entry made by hand goes to one category, or is split")
+        if category is not None:
+            check_account(category)
+            if category.split(":")[0] not in CATEGORIES:
+                raise NotTheirs
+            parts = [Part(category, None, currency)]
+        assert parts is not None  # noqa: S101 - a category or parts, refused otherwise
+        parts = [self._written(part) for part in parts]
+        if len(parts) > MOST_PARTS:
+            raise TooManyParts
+        if any(part.currency != currency for part in parts):
+            raise ValueError("an entry's parts are in its currency")
+        for part in parts:
+            check_account(part.account)
+            root = part.account.split(":")[0]
+            if root in HELD and part.account not in mine:
+                raise NotTheirs
+            if root not in HELD | CATEGORIES:
+                raise NotTheirs
+            self._open(part.account, day, currency)
+        if account not in self._named:
+            self._open(account, day, currency)
+        if any(_finer_than(part.number, found, places) for part in parts):
+            raise ValueError("a share is written to more decimal places than its entry")
+        if split(found, parts, currency, places) is None:
+            raise TooMuch
+        words = _words(words)
+        entry_id = hand_entry_id(self._taken)
+        facts = Facts(day, account, found, touches=(account,))
+        covered = Covered(
+            entry_id,
+            _proposed(self._member, Action.ENTER, self._clock()),
+            None,
+            None,
+            None,
+            tuple(parts),
+            words,
+            False,
+            facts,
+        )
+        entry = made_entry(covered)
+        if entry is None:
+            raise TooMuch
+        if not self._checks.keeps(None, entry):
+            raise Checked
+        made = Editable(entry_id, entry, Kind.HAND)
+        ruling = self._rulings.record(
+            member_id=self._member,
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ENTER,
+            account=None,
+            note=None,
+            rows={entry_id: None},
+            says={entry_id: made.says},
+            at=self._clock(),
+            parts=parts,
+            words=words,
+            facts=facts,
+        )
+        self._taken.add(entry_id)
+        return ruling, entry_id
+
+    def count(self, account: str, *, day: date, number: Decimal) -> Ruling:
+        """Say what one of the member's accounts kept by hand holds at the end of `day`. The
+        books are checked against it from then on; on an account the member named, the first
+        count says what it held, and after it, what the books and each count disagree by waits
+        in Review. A count on the same account and day again replaces it.
+
+        Raises `NotTheirs`, `Kept`, `BeforeChecks` for a day before the ledger's last check
+        on the account, and `TooLarge`."""
+        check_account(account)
+        if account not in self.kept_by_hand():
+            raise Kept if account in self._fixed else NotTheirs
+        found = bounded(number)
+        if found is None or _finer_than(found, CENT, self._precision.get(COUNTED_IN)):
+            raise ValueError("a count is an amount written as its currency is")
+        found = written(found, self._precision.get(COUNTED_IN))
+        last = last_checks(self._entries).get(account)
+        if last is not None and day < last:
+            raise BeforeChecks(last)
+        count_id = count_review_id(account, day)
+        return self._rulings.record(
+            member_id=self._member,
+            scope=Scope.ROW,
+            group=None,
+            action=Action.COUNT,
+            account=None,
+            note=None,
+            rows={count_id: None},
+            says={count_id: count_id},
+            at=self._clock(),
+            facts=Facts(day, account, found, touches=(account,)),
+        )
 
     def undo(self, ruling_id: int) -> Ruling:
         """Take back one of the member's own changes to an entry on their desk, once: whatever
@@ -391,6 +561,8 @@ class EntryDesk:
         if found is None:
             raise Concealed
         ruling, covered = found
+        if ruling.action in (Action.ENTER, Action.COUNT):
+            return self._take_back_made(ruling, covered)
         mine = [entry_id for entry_id in covered if entry_id in self._mine]
         mine += [
             entry_id
@@ -415,6 +587,35 @@ class EntryDesk:
         number = bounded(part.number)
         places = self._precision.get(part.currency)
         return replace(part, number=None if number is None else written(number, places))
+
+    def _take_back_made(self, ruling: Ruling, covered: Sequence[str]) -> Ruling:
+        """Take back one of the member's own entries made by hand, or counts, whether or not
+        the books hold it yet: on an account kept by hand that is still theirs."""
+        facts = self._rulings.facts(ruling.id)
+        if (
+            ruling.member_id != self._member
+            or len(covered) != 1
+            or facts is None
+            or facts.account not in self.kept_by_hand()
+            or self._rulings.withdrawn(ruling.id)
+        ):
+            raise Concealed
+        (made_id,) = covered
+        try:
+            return self._rulings.record(
+                member_id=self._member,
+                scope=Scope.ROW,
+                group=None,
+                action=Action.REOPEN,
+                account=None,
+                note=None,
+                rows={made_id: None},
+                says={made_id: made_id},
+                at=self._clock(),
+                withdraws=ruling.id,
+            )
+        except TakenBack:
+            raise Concealed from None
 
     def _found(self, entry_id: str) -> Editable:
         found = self._mine.get(entry_id)
@@ -607,6 +808,8 @@ class EntryDesk:
 
 
 CENT = Decimal("0.01")
+COUNTED_IN = "USD"
+"""The currency a count is in: the household's (``books.CURRENCY``)."""
 
 
 def _finer_than(number: Decimal | None, amount: Decimal, places: int | None) -> bool:
@@ -617,6 +820,11 @@ def _finer_than(number: Decimal | None, amount: Decimal, places: int | None) -> 
         return False
     exponent = number.as_tuple().exponent
     return not isinstance(exponent, int) or exponent < finest(amount, places)
+
+
+def _proposed(member: MemberId, action: Action, at: datetime) -> Ruling:
+    """A ruling as it would be recorded, to lay what it makes before recording it."""
+    return Ruling(0, member, Scope.ROW, None, action, None, None, at)
 
 
 """A cent: the finest an entry's amount is written by a member (``decision.finest``)."""

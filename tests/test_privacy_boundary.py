@@ -481,6 +481,25 @@ def amend_base(world: World) -> None:
         facts=Facts(account="Assets:Zq:AverySolo"),
         words={"payee": household.BASE_MOVED_AWAY_PAYEE, "note": household.BASE_NOTES[3]},
     )
+    # Casey counts the loan Casey named and enters its interest by hand.
+    conn = world.connect()
+    try:
+        casey = find(conn, "casey")
+        assert casey is not None
+        desk = Disclosure.load(conn, casey, world.bookkeeper.status).entry_desk(
+            RulingStore(conn), world.clock
+        )
+        desk.count("Liabilities:Zq:CaseyLoan", day=household.OPENED, number=Decimal("-500.00"))
+        desk.enter(
+            "Liabilities:Zq:CaseyLoan",
+            day=household.OCT,
+            number=Decimal("-4.00"),
+            currency="USD",
+            category="Expenses:Zq:Interest",
+            words={"payee": household.HAND_PAYEE, "note": household.HAND_NOTE},
+        )
+    finally:
+        conn.close()
     world.recompute()
     assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
 
@@ -551,6 +570,8 @@ DESK_OWNERS = {
     household.BASE_MOVED_AWAY_PAYEE: {"avery"},
     household.BASE_NOTES[3]: {"avery"},
     "AverySolo": {"avery"},
+    household.HAND_PAYEE: {"casey"},
+    household.HAND_NOTE: {"casey"},
 }
 """Who may be told each word of a change on their entry desk: the owners of every account
 the entry stands on now, whoever shares what; the account a joint entry was moved onto among
