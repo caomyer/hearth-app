@@ -205,7 +205,8 @@ The older connected account that gives way to a newer one is succeeded by it onl
 
 It declines, and nothing comes back, when the bank is connected again by another member, filed into another account, has no row in common with what was given way, or sends again half its old rows or fewer.
 
-Within an account so recognised, rows are told apart by four things: their day, their amount, their currency and how the bank describes them, which is their merchant by `hearth.merchants` where the bank names one, or else their words once tidied, so a row with words is never told for one without (`booking._one_to_one`).
+Within an account so recognised, rows are told apart by four things: their day, their amount, their currency and how the bank describes them, every word it gives once tidied, whole (`booking._one_to_one`, `booking._described`).
+The merchant `hearth.merchants` finds in those words is never used to make two rows one: it is the same for two stores of one chain, two payments through one app and two machines of one bank, so two transactions it names alike would hand one's decision to the other.
 Whatever order they are read in, the rule is:
 
 - a row sent again is the row sent before when the two agree on all four, and each side holds as many rows that agree with it as the other;
@@ -218,8 +219,11 @@ A row sent again with no row sent before like it is a new row, asked as any is, 
 
 A known limit: a row the bank sends again on another day, as a charge it now dates a day later, is not certainly the one decided before, so it inherits nothing and is asked afresh, with the row it could be.
 
-Measured on an invented household's year, about 900 rows of recurring merchants, a coffee of one amount most weekdays, two transit fares of one amount most weekdays, groceries, subscriptions, rent, a utility and fortnightly pay, connected again to send back the same rows under new ids: every row is held, nearly half of them as one of rows nothing tells apart, and every decided row keeps its decision where each merchant's rows were decided alike; with one row in twenty decided otherwise at random, 96 rows in a hundred keep theirs.
+Measured on an invented household's year, about 900 rows of recurring merchants, a coffee of one amount most weekdays, two transit fares of one amount most weekdays, groceries, subscriptions, rent, a utility and fortnightly pay, connected again to send back the same rows under new ids: every row is held, as it was when rows were told by their merchant, nearly half of them as one of rows nothing tells apart, and every decided row keeps its decision where each merchant's rows were decided alike; with one row in twenty decided otherwise at random, 96 rows in a hundred keep theirs.
+An account carried on from the imported ledger is succeeded the same way once its new connection is matched to it again: the cut-over, the rows the base holds and the reconciling entry are all derived from the base and the bank's rows as before, so nothing is booked twice, and a ruling on a carried row's former self decides the row sent again and keeps the match fixed (`books.begun`).
+Two connections linked at the same moment are never told apart as older and newer (`booking._next`), so neither succeeds the other.
 Rows are found by their description, amount, currency and day, so telling them apart takes time in proportion to the rows: 20,000 a side in about 0.15 s, where holding every row against every other took 37 s.
+The rulings on 20,000 rows read through their former ids take about 0.08 s, where looking each former id up in a list of them all took 2.6 s (`RulingStore.covering`).
 
 A row sent again carries the review ids it was sent under before (`review-formerly`), those it is told apart from by nothing (`review-interchangeable`), or those it could be (`review-alike`), so every reader of the books' review rows, the desk and the recompute alike, reads its decisions through them (`RulingStore.covering`): rulings, splits and words, a group's rulings among them, through any number of reconnects.
 Each is still bound to what the row says now (`ids.says`) and an accept to the bank's own category, so a decision about the row as it was sent before is no decision about it once the bank revises it, as for any revision.

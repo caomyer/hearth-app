@@ -70,14 +70,44 @@ def test_a_row_with_words_and_one_without_are_not_told_to_be_one() -> None:
 
 
 def test_the_bank_tidying_its_words_is_still_the_one_transaction() -> None:
-    """The same merchant by ``hearth.merchants``, or the same words once tidied."""
-    gone = [
-        row("a", "40.00", name="STARBUCKS #1234 SEATTLE WA"),
-        row("b", "9.00", name="Zq  Kiosk"),
-    ]
-    sent = [row("c", "40.00", name="Starbucks Store 01234"), row("d", "9.00", name="ZQ KIOSK")]
+    """The same words, whatever their case or spacing."""
+    gone = [row("a", "40.00", name="Zq  Kiosk"), row("b", "9.00", name="zq grocer", merchant="Zq")]
+    sent = [row("c", "40.00", name="ZQ KIOSK"), row("d", "9.00", name="ZQ GROCER", merchant="zq")]
 
     assert pairs(gone, sent) == [("a", "c"), ("b", "d")]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("STARBUCKS #1234 SEATTLE WA", "STARBUCKS #5678 PORTLAND OR"),
+        ("VENMO *ZQ ALDER", "VENMO *ZQ BIRCH"),
+        ("ATM WITHDRAWAL 12 MAIN ST", "ATM WITHDRAWAL 9 ELM ST"),
+        ("Starbucks Store 01234", "STARBUCKS #1234 SEATTLE WA"),
+    ],
+)
+def test_two_transactions_one_merchant_names_alike_are_never_taken_for_one(
+    first: str, second: str
+) -> None:
+    """Two stores of one chain, two payments through one app, two machines of one bank: the
+    merchant ``hearth.merchants`` finds is the same, the transactions are not, so the bank's
+    words whole tell them apart, and neither hands its decision to the other."""
+    gone = [row("one", "20.00", name=first), row("two", "20.00", name=second)]
+    sent = [row("new-two", "20.00", name=second)]
+
+    assert pairs(gone, sent) == [("two", "new-two")]
+    assert pairs([row("one", "20.00", name=first)], [row("new-two", "20.00", name=second)]) == []
+
+
+def test_rows_without_a_merchant_whose_words_differ_stay_apart() -> None:
+    """No merchant at all, and words that differ: two transactions, however alike in amount
+    and day, each held only by its own row sent again."""
+    gone = [row("a", "15.00", name="ZQ TRANSFER 4411"), row("b", "15.00", name="ZQ TRANSFER 9922")]
+    sent = [row("c", "15.00", name="ZQ TRANSFER 9922"), row("d", "15.00", name="ZQ TRANSFER 4411")]
+
+    assert pairs(gone, sent) == [("a", "d"), ("b", "c")]
+    _, _, groups = booking._one_to_one(gone, sent)
+    assert groups == {}
 
 
 def test_another_day_or_amount_or_currency_is_another_transaction() -> None:

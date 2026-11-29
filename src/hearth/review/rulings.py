@@ -348,13 +348,15 @@ class RulingStore:
         since connected again (``booking.succession``): a ruling on one of those covers it,
         as the same transaction's, and is given with its review id now. Each former id is one
         row's alone, as succession is one to one."""
+        # A set, so finding the rows a former id is not one of takes time in proportion to them.
+        asking = set(review_ids)
         now_of = {
             before: now
-            for now in review_ids
+            for now in asking
             for before in (formerly or {}).get(now, ())
-            if before not in review_ids
+            if before not in asking
         }
-        asked = set(review_ids) | set(now_of)
+        asked = asking | set(now_of)
         rows = self._db.execute(
             "SELECT r.review_id, r.account, r.says, r.bank, s.id, s.member_id, s.scope,"
             " s.group_name,"

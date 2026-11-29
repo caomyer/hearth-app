@@ -78,3 +78,36 @@ def test_the_store_records_no_amount(connection: sqlite3.Connection, rulings: Ru
     }
 
     assert not {"amount", "number", "balance"} & columns
+
+
+def test_twenty_thousand_rows_are_covered_through_their_former_ids_in_proportion_to_them(
+    connection: sqlite3.Connection, rulings: RulingStore
+) -> None:
+    """Every recompute reads the rulings on every row of a bank connected again through the
+    ids it was sent under before, so that must stay near-linear: 20,000 rows took 2.6 s when
+    each former id was looked for in a list of them all. Measured at about 0.08 s on an
+    Apple M4; the bound leaves room for slower machines."""
+    import time
+
+    count = 20_000
+    connection.execute("BEGIN")
+    connection.executemany(
+        "INSERT INTO review_rulings (id, member_id, scope, action, account, at)"
+        " VALUES (?, ?, 'row', 'account', 'Expenses:Zq:Kept', ?)",
+        [(n + 1, ALEX, AT.isoformat()) for n in range(count)],
+    )
+    connection.executemany(
+        "INSERT INTO review_ruling_rows (ruling_id, review_id, says) VALUES (?, ?, 's')",
+        [(n + 1, f"old{n:06d}") for n in range(count)],
+    )
+    connection.execute("COMMIT")
+    formerly = {f"new{n:06d}": (f"old{n:06d}",) for n in range(count)}
+
+    started = time.perf_counter()
+    found = list(rulings.covering(list(formerly), formerly))
+    took = time.perf_counter() - started
+
+    assert len(found) == count
+    assert {c.review_id for c in found} == set(formerly)
+    print(f"20,000 rows through former ids: {took:.3f}s")
+    assert took < 1.5, f"{took:.2f}s"

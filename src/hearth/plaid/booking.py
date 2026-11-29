@@ -339,11 +339,11 @@ def _key(row: Transaction) -> tuple[object, ...]:
 
 
 def _described(row: Transaction) -> str:
-    """How the bank describes a row, as rows sent twice are told by: its merchant by
-    ``hearth.merchants``, or else its words tidied (`_words_of`), so a row with words is never
-    told for one without."""
-    found = _merchant(row)
-    return f"merchant:{found}" if found is not None else f"words:{_words_of(row)}"
+    """How the bank describes a row, as rows sent twice are told by: every word it gives
+    for it, tidied (`_words_of`), whole. Never the merchant ``hearth.merchants`` finds in
+    them, which is the same for two stores of one chain, two payments through one app or two
+    machines of one bank, so two transactions it names alike are never taken for one."""
+    return _words_of(row)
 
 
 def _words_of(row: Transaction) -> str:

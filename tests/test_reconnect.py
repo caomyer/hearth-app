@@ -660,3 +660,242 @@ def test_rows_nothing_tells_apart_decided_alike_keep_their_decision(
             State.REVIEWED,
             "Expenses:Zq:Snacks",
         )
+
+
+def test_a_carried_account_connected_again_keeps_its_decisions_split_and_words(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The matching household: Avery's checking account matched to the base and carried on,
+    a row on it decided and another split and given words, the bank removed, connected again
+    an hour later and matched again. Every decision, split and word stands on the rows the bank
+    sends again, nothing is booked twice, the reconciling entry is the same entry, still to be
+    confirmed, and the match stays fixed through the rows' former ids (``books.begun``)."""
+    from hearth import books, matching
+    from hearth.disclosure import may_learn, rulings_in
+    from hearth.plaid import opening
+    from tests.test_matching import _connected, build
+
+    carried = "Assets:Zq:Checking"
+    h = build(tmp_path, clock)
+    matching.confirm(h.settings, [(h.ids["ins_zq_bank/chk"], carried)], now=clock())
+
+    def recomputed() -> books.Books:
+        keeper = books.Bookkeeper(
+            books.from_household(h.settings, rulings=rulings_in, learns=may_learn), clock
+        )
+        keeper.recompute(wait=True)
+        assert keeper.status.failure is None, keeper.status.failure
+        assert keeper.status.books is not None
+        return keeper.status.books
+
+    def on(found: books.Books) -> list[Transaction]:
+        return [
+            e
+            for e in found.entries
+            if isinstance(e, Transaction) and any(p.account == carried for p in e.postings)
+        ]
+
+    def desk() -> tuple[ReviewDesk, sqlite3.Connection]:
+        conn = h.fresh.connect()
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        keeper = books.Bookkeeper(
+            books.from_household(h.settings, rulings=rulings_in, learns=may_learn), clock
+        )
+        keeper.recompute(wait=True)
+        return Disclosure.load(conn, viewer, keeper.status).review_desk(
+            RulingStore(conn), clock
+        ), conn
+
+    review, conn = desk()
+    try:
+        rows = sorted(
+            (
+                v.item
+                for v in review.items()
+                if v.item.account == carried and not v.item.reconciling
+            ),
+            key=lambda i: (i.date, i.review_id),
+        )
+        decided, split = rows[0], rows[1]
+        review.set_account(decided.review_id, "Expenses:Zq:Kept")
+        review.amend(
+            split.review_id,
+            version=review.version(split.review_id),
+            says=split.says,
+            parts=[
+                Part(
+                    "Expenses:Zq:Treats", Decimal("-1.00") * (1 if split.amount < 0 else -1), "USD"
+                ),
+                Part("Expenses:Zq:Kept", None, "USD"),
+            ],
+            words={"payee": "Zq Tidied Payee", "note": "Zq kept note"},
+        )
+    finally:
+        conn.close()
+    before = recomputed()
+    assert carried in before.begun
+
+    def shape(found: books.Books) -> list[tuple[object, ...]]:
+        return sorted(
+            (
+                e.date,
+                e.flag,
+                e.payee,
+                tuple((p.account, p.units and p.units.number) for p in e.postings),
+            )
+            for e in on(found)
+            if not opening.anchors(e)
+        )
+
+    def reconciling(found: books.Books) -> list[tuple[object, ...]]:
+        return [
+            (e.date, e.flag, e.meta.get("review-id")) for e in on(found) if opening.reconciling(e)
+        ]
+
+    items, _ = _connected(h.fresh)
+    avery = h.fresh.signed_in("avery")
+    response = avery.post(
+        f"/connect/items/{items['ins_zq_bank']}/remove", data={"csrf": h.fresh.csrf(avery)}
+    )
+    assert response.status_code == 303
+    clock.advance(timedelta(hours=1))
+    h.fresh.link("avery", "ins_zq_bank")
+    _, ids = _connected(h.fresh)
+    matching.confirm(h.settings, [(ids["ins_zq_bank/chk"], carried)], now=clock())
+    after = recomputed()
+
+    assert shape(after) == shape(before)
+    assert reconciling(after) == reconciling(before)
+    assert reconciling(after)[0][1] == "!"
+    sources = Counter(e.meta.get("source") for e in on(after) if e.meta.get("source"))
+    assert not [s for s, n in sources.items() if n > 1]
+    assert carried in after.begun
+    assert carried in books.begun_in(h.settings, clock().astimezone().date())
+    kept = [e for e in on(after) if e.payee == "Zq Tidied Payee"]
+    assert len(kept) == 1
+    assert kept[0].meta["note"] == "Zq kept note"
+    assert FORMERLY in kept[0].meta
+
+
+def _kiosks_decided(fresh: FirstDay, clock: FakeClock, decide: object) -> list[object]:
+    """The two kiosk charges nothing tells apart, decided by `decide(desk, item, n)`, sent
+    again: what each is decided as now."""
+    connect(fresh, clock)
+    desk, conn = desk_of(fresh)
+    try:
+        kiosks = sorted(
+            (v.item for v in desk.items() if v.item.payee == "Zq Kiosk"),
+            key=lambda i: i.review_id,
+        )
+        for n, item in enumerate(kiosks):
+            decide(desk, item, n)  # type: ignore[operator]
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    remove_and_connect_again(fresh, clock)
+    desk, conn = desk_of(fresh)
+    try:
+        return [v.decision for v in desk.items() if v.item.payee == "Zq Kiosk"]
+    finally:
+        conn.close()
+
+
+def test_rows_nothing_tells_apart_decided_alike_but_for_their_words_keep_nothing(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Both kiosk charges booked to snacks, but only one given a note: which is which nobody
+    can tell, so neither keeps its decision or its words."""
+
+    def decide(desk: ReviewDesk, item: PileItem, n: int) -> None:
+        desk.amend(
+            item.review_id,
+            version=desk.version(item.review_id),
+            says=item.says,
+            category="Expenses:Zq:Snacks",
+            words={"note": "Zq the second one"} if n else None,
+        )
+
+    decided = _kiosks_decided(first_day(tmp_path, clock, institutions=(BANK,)), clock, decide)
+    assert len(decided) == 2
+    for decision in decided:
+        assert (decision.state, decision.reason, decision.words) == (  # type: ignore[attr-defined]
+            State.UNREVIEWED,
+            UNMATCHED,
+            None,
+        )
+
+
+def test_rows_nothing_tells_apart_split_differently_keep_nothing(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Both kiosk charges split between snacks and treats, but at different shares: which is
+    which nobody can tell, so neither keeps its split."""
+
+    def decide(desk: ReviewDesk, item: PileItem, n: int) -> None:
+        share = Decimal("-1.00") if n else Decimal("-2.00")
+        desk.amend(
+            item.review_id,
+            version=desk.version(item.review_id),
+            says=item.says,
+            parts=[
+                Part("Expenses:Zq:Snacks", share, "USD"),
+                Part("Expenses:Zq:Treats", None, "USD"),
+            ],
+        )
+
+    decided = _kiosks_decided(first_day(tmp_path, clock, institutions=(BANK,)), clock, decide)
+    assert len(decided) == 2
+    for decision in decided:
+        assert (decision.state, decision.reason, decision.parts) == (  # type: ignore[attr-defined]
+            State.UNREVIEWED,
+            UNMATCHED,
+            (),
+        )
+
+
+def test_a_save_from_a_row_as_shown_is_refused_once_its_former_self_changed(
+    again: FirstDay,
+) -> None:
+    """The bookshop's row sent again was shown at the newest ruling on its former self; a
+    ruling recorded since on that former id, as from a desk still holding the row as it was,
+    changes it, so the save made from the row as shown is refused, inside the transaction
+    that would have recorded it."""
+    from hearth.review.desk import Changed
+    from hearth.review.rulings import Action, Scope
+
+    desk, conn = desk_of(again)
+    try:
+        (view,) = [v for v in desk.items() if v.item.payee == "Zq Bookshop"]
+        (before,) = view.item.formerly
+        # A word on the row as it is now, so the newest ruling on its own id is the one shown.
+        desk.amend(
+            view.item.review_id,
+            version=desk.version(view.item.review_id),
+            says=view.item.says,
+            words={"note": "Zq first"},
+        )
+        shown = desk.version(view.item.review_id)
+        RulingStore(conn).record(
+            member_id=again.member_ids["avery"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.WORDS,
+            account=None,
+            note=None,
+            rows={before: None},
+            says={before: view.item.says},
+            at=again.clock(),
+            words={"note": "Zq said elsewhere"},
+        )
+        # The check inside the transaction alone, as if the desk had asked before the other.
+        desk.version = lambda review_id: shown  # type: ignore[method-assign]
+        with pytest.raises(Changed):
+            desk.amend(
+                view.item.review_id,
+                version=shown,
+                says=view.item.says,
+                words={"note": "Zq mine"},
+            )
+    finally:
+        conn.close()
