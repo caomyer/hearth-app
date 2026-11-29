@@ -8,6 +8,7 @@ struct HearthApp: App {
 
     init() {
         DebugLaunch.applyAppearance()
+        Snapshot.arrange()
     }
 
     var body: some Scene {

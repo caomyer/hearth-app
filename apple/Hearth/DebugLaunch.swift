@@ -226,6 +226,42 @@ enum StartScreen {
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }
 
+    /// Whether Review opens one by one rather than by group, from `-reviewView oneByOne`.
+    static var reviewOneByOne: Bool {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "reviewView") == "oneByOne"
+        #else
+            false
+        #endif
+    }
+
+    /// What Statements is first asked for besides its tab: `-statementsPeriod <year>`,
+    /// `-statementsValuation cost` and `-statementsColumns quarter|year`, as a person would
+    /// choose them at the top of the page.
+    static var statementsYear: Int? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "statementsPeriod").flatMap(Int.init)
+        #else
+            nil
+        #endif
+    }
+
+    static var statementsValuation: Valuation? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "statementsValuation").flatMap(Valuation.init(rawValue:))
+        #else
+            nil
+        #endif
+    }
+
+    static var statementsColumns: Columns? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "statementsColumns").flatMap(Columns.init(rawValue:))
+        #else
+            nil
+        #endif
+    }
+
     /// The tab of Statements to open on: `summary`, `income`, `balance` or `years`. Any other
     /// name opens the Summary and says so in the log.
     static var statementsTab: StatementsModel.Tab? {

@@ -30,6 +30,11 @@ struct StatementsView: View {
             guard !openedStart else { return }
             openedStart = true
             if let tab = StartScreen.statementsTab { model.tab = tab }
+            Task {
+                if let year = StartScreen.statementsYear { await model.choose(.year(year)) }
+                if let valuation = StartScreen.statementsValuation { await model.choose(valuation) }
+                if let columns = StartScreen.statementsColumns { await model.choose(columns) }
+            }
         }
     }
 

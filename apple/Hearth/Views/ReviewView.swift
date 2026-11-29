@@ -94,6 +94,12 @@ struct ReviewView: View {
     private func openStart(_ queue: ReviewQueue) {
         guard !openedStart else { return }
         openedStart = true
+        if StartScreen.reviewOneByOne { review.showOneByOne(true) }
+        if StartScreen.elsewhere, queue.elsewhere.rows == 0 {
+            // Said where whoever launched the build is looking: there is nothing to answer, so
+            // the queue is shown; the sample of a first import (`-firstReview YES`) has some.
+            FileHandle.standardError.write(Data("-startScreen review:where: nothing waits to be told where it went\n".utf8))
+        }
         if StartScreen.elsewhere, queue.elsewhere.rows > 0 {
             section = .elsewhere
         }
