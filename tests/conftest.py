@@ -206,16 +206,35 @@ def link(world: World, username: str, institution: str) -> str:
 
 
 @pytest.fixture
+def unproved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review rulings laid as they were before each was proved against the balance checks
+    (``books._proved``), so a ruling on record can still make a recompute fail: for a test of
+    what a failed recompute says and keeps, whatever made it fail. Nothing hearth allows, and
+    nothing in the app database, fails one now."""
+    monkeypatch.setattr(books, "_proved", lambda ledger, decided: dict(decided))
+
+
+@pytest.fixture
 def world(tmp_path: Path, clock: FakeClock) -> World:
     return build_world(tmp_path, clock)
 
 
-def build_world(tmp_path: Path, clock: FakeClock) -> World:
-    """The invented household, running, in `tmp_path`: for a test that compares several."""
+def build_world(
+    tmp_path: Path, clock: FakeClock, *, imported: bool = False, extra: str = ""
+) -> World:
+    """The invented household, running, in `tmp_path`: for a test that compares several.
+
+    With `imported`, its ledger, `extra` entries added, is imported as its base
+    (``hearth.ledger_import``), whose entries members may change, rather than inherited where
+    it is."""
     ledger = tmp_path / "household.beancount"
-    ledger.write_text(household.ledger_text())
-    settings = Settings.in_directory(tmp_path / "data", ledger=ledger)
+    ledger.write_text(household.ledger_text() + extra)
+    settings = Settings.in_directory(tmp_path / "data", ledger=None if imported else ledger)
     db.initialise(settings.database)
+    if imported:
+        from hearth.ledger_import import import_ledger
+
+        import_ledger(settings, ledger, now=clock())
     conn = db.connect(settings.database)
     try:
         member_ids = {}

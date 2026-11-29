@@ -39,7 +39,7 @@ from hearth.sharing import DEFAULT_SHARED, Facet
 from hearth.web.routes import ROUTERS
 from tests import household
 from tests import learned as learned_household
-from tests.conftest import World
+from tests.conftest import FakeClock, World, build_world
 
 EVERYTHING = frozenset(Facet)
 NOTHING: frozenset[Facet] = frozenset()
@@ -413,6 +413,196 @@ def test_what_a_member_changed_on_a_row_is_seen_exactly_as_the_row_is(
         if not secret.visible(viewer, choices) and present:
             leaked.append(f"{secret.what}: {present!r}")
         if secret.visible(viewer, choices) and not present:
+            missing.append(f"{secret.what}: {secret.texts!r}")
+    assert not leaked, f"{viewer} could see: {leaked}"
+    assert not missing, f"{viewer} was never shown: {missing}"
+
+
+@pytest.fixture
+def based_world(tmp_path: Path, clock: FakeClock) -> World:
+    """The invented household with its ledger imported as its base, two entries between
+    Avery's own account and the joint one added, each Avery's alone to change."""
+    return build_world(tmp_path, clock, imported=True, extra=household.BASE_MOVES)
+
+
+def amend_base(world: World) -> None:
+    """Blake gives the joint account's September entry a payee and a note and splits a
+    category off it; Avery gives an entry moving money from the joint account to Avery's own
+    a payee and a note and moves its day; Casey gives Casey's own September entry a payee,
+    a category and a note. Each through the member's own desk, as the app would."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.review.rulings import Facts
+
+    def change(username: str, payee: str, **amendment: Any) -> None:
+        conn = world.connect()
+        try:
+            viewer = find(conn, username)
+            assert viewer is not None
+            desk = Disclosure.load(conn, viewer, world.bookkeeper.status).entry_desk(
+                RulingStore(conn), world.clock
+            )
+            (view,) = [v for v in desk.entries() if v.editable.entry.payee == payee]
+            desk.amend(
+                view.entry_id,
+                version=desk.version(view.entry_id),
+                says=view.editable.says,
+                **amendment,
+            )
+        finally:
+            conn.close()
+
+    change(
+        "blake",
+        "Payee Juniper Joint",
+        parts=[
+            Part(household.BASE_JOINT_PART, Decimal("-68.35"), "USD"),
+            Part("Expenses:Junipers", None, "USD"),
+        ],
+        words={"payee": household.BASE_JOINT_PAYEE, "note": household.BASE_NOTES[0]},
+    )
+    change(
+        "avery",
+        "Payee Zq Moving Over",
+        words={"payee": household.BASE_MOVE_PAYEE, "note": household.BASE_NOTES[1]},
+        facts=Facts(day=household.OCT.replace(day=1)),
+    )
+    change(
+        "casey",
+        "Payee Cormorant Coast",
+        category=household.BASE_CASEY_CATEGORY,
+        words={"payee": household.BASE_CASEY_PAYEE, "note": household.BASE_NOTES[2]},
+    )
+    # Avery moves the joint account's October charge onto Avery's own account, and gives it
+    # words there: Blake, who owned it on the joint account, is told only that it left.
+    change(
+        "avery",
+        "Payee Zq Tern Out",
+        facts=Facts(account="Assets:Zq:AverySolo"),
+        words={"payee": household.BASE_MOVED_AWAY_PAYEE, "note": household.BASE_NOTES[3]},
+    )
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+
+
+def desk_seen(world: World, viewer: str) -> tuple[str, list[str]]:
+    """Everything `viewer`'s entry desk tells them: every entry on it, as it stands, its
+    history and what may change of it, every entry moved off their accounts, and what every
+    act on every entry the books hold, and on every ruling, answers; with what each act on an
+    entry not on their desk answered, to hold against an entry that does not exist."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.review.rulings import Facts
+
+    conn = world.connect()
+    try:
+        member = find(conn, viewer)
+        assert member is not None
+        desk = Disclosure.load(conn, member, world.bookkeeper.status).entry_desk(
+            RulingStore(conn), world.clock
+        )
+        told: list[str] = [repr(desk.entries()), repr(desk.moved_away())]
+        books_now = world.bookkeeper.status.books
+        assert books_now is not None
+        mine = {v.entry_id for v in desk.entries()}
+        newest = RulingStore(conn).newest()
+        refusals: list[str] = []
+
+        def answer(act: Any) -> str:
+            try:
+                return repr(act())
+            except Exception as error:
+                return f"{type(error).__qualname__}{error.args!r}"
+
+        acts = {
+            "entry": lambda i: desk.entry(i),
+            "history": lambda i: desk.history(i),
+            "version": lambda i: desk.version(i),
+            "amend": lambda i: desk.amend(i, version=0, says="", words={"note": "Zq forged"}),
+            "facts": lambda i: desk.amend(i, version=0, says="", facts=Facts(removed=True)),
+            "put back": lambda i: desk.put_back(i, version=0, says=""),
+        }
+        for entry_id in [*books_now.editable, "0000000000"]:
+            for name, act in acts.items():
+                said = answer(lambda act=act, entry_id=entry_id: act(entry_id))
+                told.append(said)
+                if entry_id not in mine:
+                    missing = answer(lambda act=act: act("0000000000"))
+                    if said != missing:
+                        refusals.append(f"{name} on {entry_id}: {said} against {missing}")
+        for ruling_id in range(1, newest + 2):
+            told.append(answer(lambda ruling_id=ruling_id: desk.undo(ruling_id)))
+        if not mine:
+            assert RulingStore(conn).newest() == newest, "an act off the desk recorded something"
+    finally:
+        conn.close()
+    return "\n".join(told), refusals
+
+
+DESK_OWNERS = {
+    household.BASE_JOINT_PAYEE: {"avery", "blake"},
+    "Hornbills": {"avery", "blake"},
+    household.BASE_NOTES[0]: {"avery", "blake"},
+    household.BASE_MOVE_PAYEE: {"avery"},
+    household.BASE_NOTES[1]: {"avery"},
+    household.BASE_CASEY_PAYEE: {"casey"},
+    "Petrels": {"casey"},
+    household.BASE_NOTES[2]: {"casey"},
+    household.BASE_MOVED_AWAY_PAYEE: {"avery"},
+    household.BASE_NOTES[3]: {"avery"},
+    "AverySolo": {"avery"},
+}
+"""Who may be told each word of a change on their entry desk: the owners of every account
+the entry stands on now, whoever shares what; the account a joint entry was moved onto among
+them, which Blake, who owned it on the joint account, is never told."""
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_an_entry_desk_tells_each_member_only_their_own_entries_as_they_stand(
+    based_world: World, viewer: str
+) -> None:
+    """Every entry desk, every entry, every act, by every member, after Avery moved a joint
+    entry onto Avery's own account: nothing of an entry a member may not change now reaches
+    them, an act on one answers exactly as one on an entry that does not exist, and nothing
+    is recorded by it."""
+    world = based_world
+    amend_base(world)
+
+    told, refusals = desk_seen(world, viewer)
+
+    assert not refusals, refusals
+    leaked = [t for t, owners in DESK_OWNERS.items() if t in told and viewer not in owners]
+    missing = [t for t, owners in DESK_OWNERS.items() if viewer in owners and t not in told]
+    assert not leaked, f"{viewer}'s desk told them {leaked}"
+    assert not missing, f"{viewer}'s desk never told them {missing}"
+    if viewer == "blake":
+        assert "'Assets:Zq:Joint'" in told, "Blake is told the entry left the joint account"
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_what_a_member_changed_on_a_ledger_entry_is_seen_exactly_as_the_entry_is(
+    based_world: World, scenario: str, viewer: str
+) -> None:
+    """The ledger's own entries, changed by their owners, are seen exactly as entries are: a
+    payee by whoever may see the transactions of an account the entry is on, a category as
+    spending detail, a note by nobody yet; and an entry another member sees only one side of,
+    or only the totals of, tells them nothing more for being changed. Nothing else the
+    household holds leaks for being imported rather than inherited."""
+    world = based_world
+    amend_base(world)
+    choices = share(world, scenario)
+
+    seen = everything_seen(world, world.signed_in(viewer))
+
+    leaked, missing = [], []
+    for secret in [*household.secrets(world.account_ids), *household.base_amendment_secrets()]:
+        present = [text for text in secret.texts if text in seen]
+        if not secret.visible(viewer, choices) and present:
+            leaked.append(f"{secret.what}: {present!r}")
+    for secret in household.base_amendment_secrets():
+        present = [text for text in secret.texts if text in seen]
+        if secret.must_show(viewer, choices) and not present:
             missing.append(f"{secret.what}: {secret.texts!r}")
     assert not leaked, f"{viewer} could see: {leaked}"
     assert not missing, f"{viewer} was never shown: {missing}"

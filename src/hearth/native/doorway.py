@@ -356,9 +356,12 @@ def _account_history(found: AccountHistory) -> Answer:
 
 def _point(point: BalancePoint) -> Answer:
     return {
-        "day": _day(point.day),
+        # Null to a viewer who may not see when the account last moved (`BalancePoint.day`).
+        "day": None if isinstance(point.day, Withheld) else _day(point.day),
         "value": _money(point.value),
         "is_floor": point.is_floor,
+        # The newest price day behind the value, for an account holding anything priced.
+        "priced": None if point.priced is None else _day(point.priced),
         # A carried account's point before its cut-over: the imported ledger's own figure.
         "ledger": point.ledger,
         # From its cut-over on, while its difference with its bank is unconfirmed.

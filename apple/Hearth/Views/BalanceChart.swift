@@ -26,7 +26,7 @@ struct BalanceChart: View {
                     // and a solid one from there.
                     if point.ledger || points.indices.contains(index - 1) && points[index - 1].ledger {
                         LineMark(
-                            x: .value("Month end", point.day.date()),
+                            x: .value("Month end", day(point).date()),
                             y: .value("Balance", value(point)),
                             series: .value("From", "ledger")
                         )
@@ -35,7 +35,7 @@ struct BalanceChart: View {
                     }
                     if !point.ledger {
                         LineMark(
-                            x: .value("Month end", point.day.date()),
+                            x: .value("Month end", day(point).date()),
                             y: .value("Balance", value(point)),
                             series: .value("From", "books")
                         )
@@ -45,7 +45,7 @@ struct BalanceChart: View {
                 }
                 if let last = points.last {
                     PointMark(
-                        x: .value("Month end", last.day.date()),
+                        x: .value("Month end", day(last).date()),
                         y: .value("Balance", value(last))
                     )
                     .foregroundStyle(Palette.chartLine)
@@ -65,7 +65,7 @@ struct BalanceChart: View {
             }
             .chartXAxis {
                 // From the first point, with the year wherever a new one starts (`ChartTicks`).
-                let ticks = ChartTicks.pick(points.map(\.day), most: 4)
+                let ticks = ChartTicks.pick(points.map(day), most: 4)
                 AxisMarks(values: ticks.map { $0.date() }) { value in
                     AxisValueLabel(anchor: value.index == 0 ? .topLeading : .top) {
                         Text(ChartTicks.label(ticks[value.index], isFirst: value.index == 0))
@@ -90,8 +90,8 @@ struct BalanceChart: View {
     private var title: String {
         var text = "Balance, end of each month"
         if points.contains(where: \.isFloor) { text += ", at least" }
-        if let last = points.last, last.day != asOf {
-            text += ", as of \(Figures.day(last.day, asOf: asOf))"
+        if let last = points.last, day(last) != asOf {
+            text += ", as of \(Figures.day(day(last), asOf: asOf))"
         }
         return text
     }
@@ -100,7 +100,7 @@ struct BalanceChart: View {
     private var notes: [String] {
         var notes: [String] = []
         if let first = points.first(where: { !$0.ledger }), points.contains(where: \.ledger) {
-            notes.append("Dashed, before \(Figures.day(first.day, asOf: asOf)): from your ledger.")
+            notes.append("Dashed, before \(Figures.day(day(first), asOf: asOf)): from your ledger.")
         }
         if points.contains(where: \.reconciling) {
             notes.append("It includes a difference with its bank that nobody has confirmed yet.")
@@ -113,8 +113,13 @@ struct BalanceChart: View {
         guard let first = points.first, let last = points.last else { return "No balance over time" }
         let from = Figures.cents(first.value, currency: currency)
         let to = Figures.cents(last.value, currency: currency)
-        return "Balance from \(from) on \(Figures.day(first.day)) to \(to) on \(Figures.day(last.day))"
+        return "Balance from \(from) on \(Figures.day(day(first))) to \(to) on \(Figures.day(day(last)))"
     }
+
+    /// A point's day. Only a page that draws a line draws this chart, and every point of a line
+    /// has its day (`AccountPage.hasLine`): a point without one is the lone balance of a viewer
+    /// not shown when the account last moved, which is never drawn.
+    private func day(_ point: AccountPage.Point) -> Day { point.day ?? asOf }
 
     /// A chart places marks by a binary number; the figures people read never pass through one.
     private func value(_ point: AccountPage.Point) -> Double {

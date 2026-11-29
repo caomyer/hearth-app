@@ -101,6 +101,9 @@ OUTCOMES = {
     Refusal.MOVED_INTO.value: "Transactions were moved into that account in Review, so no"
     " connection can feed it: its balance would count them beside its bank's own. Nothing was"
     " saved.",
+    Refusal.AMENDED.value: "The date or amount of a transaction your imported ledger holds on"
+    " that account was changed in Hearth, so no connection can feed it: its balance would count"
+    " its bank's own transactions beside that history. Nothing was saved.",
     Refusal.CARRY_BY_COMMAND.value: "An account Hearth keeps itself moves onto one of your"
     " imported ledger's only through hearth match-accounts, which first checks the ledger holds"
     " every transaction already brought in. Nothing was saved.",

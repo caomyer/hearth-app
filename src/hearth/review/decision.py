@@ -212,16 +212,33 @@ CENTS = -2
 amount, as a bank sends 2000 for 2000.00."""
 
 
-def finest(amount: Decimal) -> int:
+def written(number: Decimal, places: int | None) -> Decimal:
+    """`number` as the books write an amount of a currency written to `places`: padded to
+    them where it was written more coarsely, as -1.1 is -1.10 of a two-place currency and
+    -1E+1 is -10.00, so the books file never says less than its currency does; kept as it is
+    where it is as fine or finer, and as it is where the currency's places are not known.
+    The one rule both desks and the recompute write a member's amount by."""
+    if places is None or places < 0:
+        return number
+    exponent = number.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent <= -places:
+        return number
+    return number.quantize(Decimal(1).scaleb(-places))
+
+
+def finest(amount: Decimal, places: int | None = None) -> int:
     """The exponent of the finest share a row of `amount` splits into: to the cent, or as
     finely as the bank wrote the amount itself where that is finer, and never finer than
     that, so no share is written to more places than the row could ever hold."""
+    if places is not None:
+        # As finely as the books write the currency, which may be coarser than a cent.
+        return -places
     exponent = amount.as_tuple().exponent
     return min(exponent, CENTS) if isinstance(exponent, int) else CENTS
 
 
 def split(
-    amount: Decimal, parts: Sequence[Part], currency: str
+    amount: Decimal, parts: Sequence[Part], currency: str, places: int | None = None
 ) -> tuple[tuple[str, Decimal], ...] | None:
     """Each of `parts` with its share of `amount`, in `currency`, the one that takes the rest
     worked out as what the others leave; None unless there is exactly one such part, every
@@ -230,7 +247,7 @@ def split(
     `amount` exactly and each is part of it, written as the row's own amount is."""
     if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
         return None
-    places = finest(amount)
+    finest_places = finest(amount, places)
     for part in parts:
         if part.currency != currency:
             return None
@@ -240,7 +257,7 @@ def split(
         exponent = number.as_tuple().exponent
         if not number.is_finite() or not isinstance(exponent, int):
             return None
-        if exponent < places:
+        if exponent < finest_places:
             return None
     rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
     shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)

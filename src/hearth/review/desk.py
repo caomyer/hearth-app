@@ -48,9 +48,12 @@ proposes it for the next (`learned`).
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
+
+from beancount.core.amount import Amount
+from beancount.core.data import Directive, Posting, Transaction
 
 from hearth.accounts import Account
 from hearth.clock import Clock
@@ -69,10 +72,14 @@ from hearth.review.decision import (
     guarded,
     postable,
     split,
+    written,
 )
-from hearth.review.pile import Moved, PileItem
+from hearth.review.overlay import reviewed
+from hearth.review.pile import UNRESOLVED, Moved, PileItem
+from hearth.review.proof import Checks
 from hearth.review.rulings import (
     BOOKING,
+    FINEST,
     Action,
     Covered,
     Part,
@@ -82,6 +89,7 @@ from hearth.review.rulings import (
     Stale,
     TakenBack,
     Words,
+    amount_of,
     check_account,
     standing,
 )
@@ -262,6 +270,41 @@ class Fixed(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
         super().__init__("this row is confirmed in Review, and changed nowhere else")
 
 
+class Checked(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A change that would break a balance check the books hold: one the household's ledger
+    checks, on a category or an account, or on an account above it (``review.proof``)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "your ledger checks this account's balance, so a change must keep every check it holds"
+        )
+
+
+class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An amount beyond any household's: a trillion or more (``rulings.LARGEST``)."""
+
+    def __init__(self) -> None:
+        super().__init__("an amount is less than a trillion")
+
+
+def bounded(number: Decimal | None) -> Decimal | None:
+    """`number` as it is recorded, written out in full; raises `TooLarge` for an amount of a
+    trillion or more, and a plain refusal for one that is no finite amount or is written
+    more finely than the app database ever reads one (``rulings.FINEST``), one bound shared
+    with the reader, so the desk never takes what the recompute would refuse."""
+    if number is None:
+        return None
+    if not number.is_finite():
+        raise ValueError("an amount is a finite number")
+    found = amount_of(number)
+    if found is None:
+        raise TooLarge
+    exponent = found.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < FINEST:
+        raise ValueError("an amount is written to at most eight places")
+    return found
+
+
 MOST_PARTS = 20
 """The most parts a row splits into: enough for any household's split, and a bound on what one
 act may carry (``docs/editing.md``, technical decision 10)."""
@@ -309,7 +352,11 @@ class Acceptance:
     ruling: Ruling | None
     accepted: int
     changed: int
-    """Rows shown with a proposal they no longer have, or no longer waiting for this member."""
+    """Rows shown with a proposal they no longer have, or no longer waiting for this member,
+    and those left waiting because of a check (`checked`)."""
+    checked: int = 0
+    """Of those, the rows left waiting because the decision would break a balance check the
+    household's ledger holds, with the others or alone (``desk.Checked``)."""
 
 
 type Likeness = Callable[[PileItem], str]
@@ -556,8 +603,21 @@ class ReviewDesk:
         carried: Collection[str] = (),
         currencies: Mapping[str, frozenset[str]] | None = None,
         may_amend: MayAmend,
+        entries: Sequence[Directive] = (),
+        decided: Mapping[str, Decision] | None = None,
+        precision: Mapping[str, int] | None = None,
     ) -> None:
         self._member = member
+        self._precision = dict(precision or {})
+        self._decided = dict(decided or {})
+        # The books as the latest recompute laid them, which every ruling is proved over
+        # before it is recorded, as the recompute proves it again (``books._proved``).
+        self._checks = Checks(entries)
+        self._booked = {
+            str(e.meta["review-id"]): e
+            for e in entries
+            if isinstance(e, Transaction) and isinstance((e.meta or {}).get("review-id"), str)
+        }
         self._may_amend = may_amend
         self._banks = frozenset(banks)
         self._carried = frozenset(carried)
@@ -703,16 +763,18 @@ class ReviewDesk:
             raise Concealed
         self._check_target(account, rows)
         waiting = {v.item.review_id for v in self._views(rows) if v.unreviewed}
-        bound = {
+        found: dict[str, str | None] = {
             item.review_id: None
             for item in rows
             if item.review_id in waiting and shown[item.review_id] == item.says
         }
+        bound = self._holding(Action.ACCOUNT, account, found)
         changed = len(rows) - len(bound)
+        checked = len(found) - len(bound)
         if not bound:
-            return Acceptance(None, 0, changed)
+            return Acceptance(None, 0, changed, checked)
         ruling = self._record(Scope.GROUP, group, Action.ACCOUNT, account, note, bound)
-        return Acceptance(ruling, len(bound), changed)
+        return Acceptance(ruling, len(bound), changed, checked)
 
     def book_shown(self, review_id: str, says: str, account: str) -> Ruling | None:
         """`set_account`, bound to what the row said when it was shown (``PileItem.says``):
@@ -859,6 +921,15 @@ class ReviewDesk:
                 raise ValueError("a split is of two parts or more, in the row's currency")
             for part in parts:
                 self._check_target(part.account, [item])
+            parts = [
+                replace(
+                    part,
+                    number=None
+                    if (number := bounded(part.number)) is None
+                    else written(number, self._precision.get(part.currency)),
+                )
+                for part in parts
+            ]
             if any(_finer(part.number, item.amount) for part in parts):
                 raise ValueError("a share is written to more decimal places than its row")
             if split(item.amount, parts, item.currency) is None:
@@ -946,12 +1017,14 @@ class ReviewDesk:
             for view in self._views(rows)
             if view.unreviewed and view.item.proposed is not None
         }
-        bound = {rid: account for rid, account in shown.items() if waiting.get(rid) == account}
+        found = {rid: account for rid, account in shown.items() if waiting.get(rid) == account}
+        bound = self._holding(Action.ACCEPT, None, found)
         changed = len(set(shown) - set(bound))
+        checked = len(found) - len(bound)
         if not bound:
-            return Acceptance(None, 0, changed)
+            return Acceptance(None, 0, changed, checked)
         ruling = self._record(scope, group, Action.ACCEPT, None, note, dict(bound))
-        return Acceptance(ruling, len(bound), changed)
+        return Acceptance(ruling, len(bound), changed, checked)
 
     def _row(self, review_id: str) -> PileItem:
         item = self._mine.get(review_id)
@@ -976,6 +1049,8 @@ class ReviewDesk:
         bound = None
         if shown is not None:
             bound = (shown, [i for r in rows for i in (r, *self._mine[r].formerly)])
+        if withdraws is None and not self._keeps(action, account, parts, rows):
+            raise Checked
         try:
             return self._store(
                 scope, group, action, account, note, rows, withdraws, parts, words, bound
@@ -984,6 +1059,75 @@ class ReviewDesk:
             # Another save was recorded on the row since it was shown, in the very moment
             # between asking and recording: as any save of a row changed since.
             raise Changed from None
+
+    def _change(
+        self,
+        action: Action,
+        account: str | None,
+        parts: Sequence[Part],
+        review_id: str,
+        accepted: str | None,
+    ) -> tuple[Transaction, Transaction | None] | None:
+        """One row as the books hold it now and as a ruling would book it, or None for a
+        ruling that books nothing anew: taking a decision back, or putting a row back, leaves
+        it as imported, which every check passes with."""
+        item = self._mine[review_id]
+        if action is Action.ACCEPT:
+            decision = Decision(State.REVIEWED, accepted, None, None)
+        elif action is Action.ACCOUNT:
+            decision = Decision(State.REVIEWED, account, None, None)
+        elif action is Action.SPLIT:
+            shares = split(item.amount, parts, item.currency)
+            if shares is None:
+                return None
+            decision = Decision(State.REVIEWED, None, None, None, parts=shares)
+        elif action is Action.REJECT:
+            decision = Decision(State.REJECTED, None, None, None)
+        else:
+            return None
+        booked = self._booked.get(review_id)
+        if booked is None:
+            return None
+        # As the import wrote it: the ruling replaces whatever books its proposal now, a split
+        # on record or another decision, and leaves its bank's posting as it is.
+        after = next(iter(reviewed([_imported(item)], {review_id: decision})), None)
+        return booked, after if isinstance(after, Transaction) else None
+
+    def _keeps(
+        self,
+        action: Action,
+        account: str | None,
+        parts: Sequence[Part],
+        rows: Mapping[str, str | None],
+    ) -> bool:
+        """Whether every balance check the books hold still passes with every one of `rows`
+        booked as the ruling books them, proved together as one change (``review.proof``), as
+        the recompute proves what was decided: so rows that keep a check only together may be
+        decided together."""
+        changes = [
+            (review_id, *change)
+            for review_id, accepted in rows.items()
+            if (change := self._change(action, account, parts, review_id, accepted)) is not None
+        ]
+        together: dict[object, Decimal] = {}
+        for _, before, after in changes:
+            moves = self._checks.moves(before, after)
+            if moves is None:
+                return False
+            for check, number in moves.items():
+                together[check] = together.get(check, Decimal(0)) + number
+        return not any(together.values())
+
+    def _holding(
+        self, action: Action, account: str | None, rows: Mapping[str, str | None]
+    ) -> dict[str, str | None]:
+        """The rows of a decision on several that may be recorded: all of them when together
+        they keep every check; otherwise those that keep every check on their own, when
+        together they do too; none when not even those do."""
+        if self._keeps(action, account, (), rows):
+            return dict(rows)
+        alone = {r: a for r, a in rows.items() if self._keeps(action, account, (), {r: a})}
+        return alone if self._keeps(action, account, (), alone) else {}
 
     def _store(
         self,
@@ -1015,6 +1159,16 @@ class ReviewDesk:
             shown=shown,
         )
 
+    def _as_laid(self, decision: Decision, item: PileItem) -> Decision:
+        """`decision`, or what the books made of it when they laid it: the same rulings decide
+        the row as when they were last computed, so the books' own proof of it, which may have
+        set it aside, is what the row shows, and the desk and the books never disagree about
+        what is decided. A ruling recorded on it since was proved as it was recorded."""
+        laid = self._decided.get(item.review_id)
+        if laid is not None and _ruling_ids(laid) == _ruling_ids(decision):
+            return laid
+        return decision
+
     def _views(self, items: Iterable[PileItem]) -> list[ItemView]:
         rows = list(items)
         decisions = resolve(rows, self._accounts, self._rulings, self._may_review, self._may_amend)
@@ -1023,11 +1177,14 @@ class ReviewDesk:
             ItemView(
                 item,
                 self._owners(item),
-                postable(
+                self._as_laid(
+                    postable(
+                        item,
+                        guarded(item, decisions[item.review_id], self._carried),
+                        self._opens,
+                        unknown_is_open=True,
+                    ),
                     item,
-                    guarded(item, decisions[item.review_id], self._carried),
-                    self._opens,
-                    unknown_is_open=True,
                 ),
                 account(item),
                 bank_counts=item.account in self._banks,
@@ -1035,6 +1192,31 @@ class ReviewDesk:
             )
             for item in rows
         ]
+
+
+def _ruling_ids(decision: Decision) -> tuple[int | None, int | None]:
+    return (
+        decision.ruling.id if decision.ruling is not None else None,
+        decision.worded.id if decision.worded is not None else None,
+    )
+
+
+def _imported(item: PileItem) -> Transaction:
+    """The row as the import wrote it, its bank's posting and a proposal a ruling replaces."""
+    units = Amount(item.amount, item.currency)
+    return Transaction(
+        {"review-id": item.review_id},
+        item.date,
+        "!",
+        item.payee,
+        item.narration,
+        frozenset(),
+        frozenset(),
+        [
+            Posting(item.account, units, None, None, None, None),
+            Posting(item.proposed or UNRESOLVED, -units, None, None, None, None),
+        ],
+    )
 
 
 def _words(words: Words | None) -> Words | None:

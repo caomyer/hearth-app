@@ -80,6 +80,23 @@ struct ScreenFixtureTests {
         #expect(payment.moved(on: AccountRef(id: "elsewhere", name: "Elsewhere")) == nil)
     }
 
+    @Test("a balance told without its day is a figure, never a line")
+    func balanceWithoutItsDay() throws {
+        let json = """
+            {"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD",
+             "recomputing":false,"account":\(AccountWordsTests.json(.unchecked, reconciling: false)),"history":[],
+             "unseen":null,"held_back":null,
+             "balances":[{"day":null,"value":"3250.40","is_floor":false,"priced":null,"ledger":false,"reconciling":false}],
+             "held":null,"on_review":null,"runs_from":null}
+            """
+        guard case .ready(let page) = try decode(json, as: AccountPage.self) else {
+            Issue.record("a ready answer")
+            return
+        }
+        #expect(page.balances?.first?.day == nil)
+        #expect(!page.hasLine)
+    }
+
     @Test("an account its imported ledger holds back says how far its data reaches")
     func heldBack() throws {
         let json = """

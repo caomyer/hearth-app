@@ -119,6 +119,9 @@ class Acted(StrEnum):
     NOT_OPEN = "not_open"
     """The books hold that category, but close it before a row's day or keep it for another
     currency, so no row may be booked there (``desk.NotOpen``)."""
+    CHECKED = "checked"
+    """The household's ledger checks the balance of an account the decision would change,
+    so it was not saved and the row waits (``desk.Checked``)."""
     MATCHED = "matched"
     """The connected account is matched to the imported ledger's account chosen."""
     REFUSED = "refused"

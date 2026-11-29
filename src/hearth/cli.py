@@ -674,7 +674,7 @@ def _compare(ledger: Path, cycles: Path | None, *, monthly: bool, accounts: list
                     household.entries,
                     pricetable.none(),
                     now=now,
-                    decide=rulings_in(conn),
+                    decide=rulings_in(conn).decide,
                     unknown=household.unknown,
                     carried=household.carried,
                     unproved=household.unproved,

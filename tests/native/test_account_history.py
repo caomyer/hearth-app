@@ -225,8 +225,9 @@ def test_how_a_balance_came_to_be_goes_only_with_its_transactions(
             assert page["balances"] is None
             assert page["on_review"] is None
         case "today":
-            # The balance its page shows, and only that.
-            assert page["balances"] == owner["balances"][-1:]
+            # The balance its page shows, and only that: not even the day it last moved.
+            (point,) = page["balances"]
+            assert point == {**owner["balances"][-1], "day": None}
             assert page["on_review"] is None
         case "history":
             assert page["balances"] == owner["balances"]
@@ -340,10 +341,11 @@ CHECKED = date(2026, 6, 2)
 the journal shows on the day before, the last day it covers."""
 
 
-def grown(root: Path, years: int) -> tuple[Doorway, str]:
+def grown(root: Path, years: int, until: date | None = None) -> tuple[Doorway, str]:
     """A household whose imported ledger holds `years` years of an invented account's history
     and as many of another's, the same rows this year whatever the years before, and a check of
-    the account's balance on `CHECKED`: its member's doorway, and the account's id."""
+    the account's balance on `CHECKED`, the rows ending on `until` when it is given, with one on
+    it: its member's doorway, and the account's id."""
     lines = [
         'option "operating_currency" "USD"',
         "2000-01-01 open Assets:Zq:Pot USD",
@@ -359,7 +361,8 @@ def grown(root: Path, years: int) -> tuple[Doorway, str]:
     day = first
     held = Decimal("1000000.00")
     checked = False
-    while day <= GROWN_NOW.date():
+    last = until or GROWN_NOW.date()
+    while day <= last:
         if not checked and day >= CHECKED:
             lines.append(f"{CHECKED} balance Assets:Zq:Pot  {held} USD")
             checked = True
@@ -368,6 +371,9 @@ def grown(root: Path, years: int) -> tuple[Doorway, str]:
             posting = f"Assets:Zq:{account}  -2.50 USD"
             lines.append(f'{day} * "Zq Cafe" "coffee"\n  {posting}\n  Expenses:Zq:Cafe')
         day += timedelta(days=3)
+    if until is not None:
+        posting = "Assets:Zq:Pot  -2.50 USD"
+        lines.append(f'{until} * "Zq Cafe" "coffee"\n  {posting}\n  Expenses:Zq:Cafe')
     (root / "led").mkdir(parents=True)
     (root / "led" / "main.beancount").write_text("\n".join(lines) + "\n")
     settings = Settings.in_directory(root / "data")
@@ -473,3 +479,56 @@ def test_a_journal_ending_on_a_day_holds_that_days_rows_and_the_check_shown_on_i
         conn.close()
     found = next(view.newest(Filter(start=date(2026, 1, 1), end=last, account=pot)))
     assert found.date == last
+
+
+def test_a_balance_known_through_a_month_end_is_drawn_once_on_it(tmp_path: Path) -> None:
+    """The account's data ends on Oct 31, a month end: the line ends there once, as the day
+    its data is known through, never twice, as a month end and as its last day."""
+    door, pot = grown(tmp_path, 2, until=date(2026, 10, 31))
+    page: dict[str, Any] = door.answer("account", {"id": pot})
+    days = [p["day"] for p in page["balances"]]
+    assert days[-1] == "2026-10-31"
+    assert days == sorted(set(days))
+    assert "2026-11-22" not in days
+
+
+def test_the_lone_point_a_balances_only_viewer_is_told_has_no_day(world: World) -> None:
+    """The last point's day is the day the account's data is known through, which the page's
+    `updated` withholds from anyone not shown its transactions: Casey, shown Avery's balances
+    alone, is told the balance of Avery's savings and not the day it last moved; shown its
+    transactions too, the day.
+
+    Days are not among the doorway crawl's secrets (`household.history_secrets`): every
+    account of the invented household last moved on the same day, which each member's own
+    accounts show them, so no day there tells one account from another."""
+    quokka = next(a for a in accounts(world, "avery") if a["name"] == "Quokka Savings")
+    owner = ask(world, "avery", "account", id=quokka["id"])
+    world.choose("avery", DEFAULT_SHARED | {Facet.ACCOUNT_BALANCES})
+    page = ask(world, "casey", "account", id=quokka["id"])
+    assert page["account"]["updated"] is None
+    (point,) = page["balances"]
+    assert point["day"] is None
+    assert point["value"] == owner["balances"][-1]["value"]
+    world.choose("avery", DEFAULT_SHARED | {Facet.ACCOUNT_BALANCES, Facet.TRANSACTIONS})
+    page = ask(world, "casey", "account", id=quokka["id"])
+    assert page["balances"][-1]["day"] == page["account"]["updated"] == owner["balances"][-1]["day"]
+
+
+def test_a_securities_balance_over_time_says_the_prices_it_is_valued_at(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The last point of a brokerage's line is its page's balance, valued at the prices the
+    page says it is: priced as of the day the page's `priced` says, whatever day it is dated."""
+    fresh = connected(tmp_path, clock)
+    conn = fresh.connect()
+    try:
+        brokerage = next(
+            a.id for a in hearth_accounts.all_accounts(conn) if a.ledger_account == BROKERAGE
+        )
+    finally:
+        conn.close()
+    page: dict[str, Any] = Doorway(fresh.settings, fresh.bookkeeper, "avery").answer(
+        "account", {"id": brokerage}
+    )
+    assert page["account"]["priced"] is not None
+    assert page["balances"][-1]["priced"] == page["account"]["priced"]

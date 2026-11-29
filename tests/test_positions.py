@@ -526,6 +526,7 @@ def test_no_ruling_moves_a_row_onto_a_brokerage_whose_holdings_it_reports(
 
 def test_money_moved_onto_it_before_its_holdings_came_fails_the_check_and_says_so(
     fresh: FirstDay,
+    unproved: None,
 ) -> None:
     """A ruling made before the desk refused it, when the account was not the brokerage's to
     fill: the books would count the transfer twice, so they do not add up to what it reported,

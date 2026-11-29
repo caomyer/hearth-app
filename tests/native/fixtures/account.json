@@ -33,8 +33,8 @@
     "unseen": {"from": "2026-09-03", "to": "2026-09-24"},
     "held_back": null,
     "balances": [
-      {"day": "2026-09-30", "value": "2876.12", "is_floor": false, "ledger": false, "reconciling": false},
-      {"day": "2026-10-15", "value": "3250.40", "is_floor": false, "ledger": false, "reconciling": false}
+      {"day": "2026-09-30", "value": "2876.12", "is_floor": false, "priced": null, "ledger": false, "reconciling": false},
+      {"day": "2026-10-15", "value": "3250.40", "is_floor": false, "priced": null, "ledger": false, "reconciling": false}
     ],
     "held": null,
     "on_review": {"rows": 4, "moved": "-61.30"},

@@ -13,6 +13,8 @@ import pytest
 from hearth import accounts
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import SCREENS, Doorway
+from hearth.plaid.fake import FakeTransaction
+from hearth.plaid.opening import reconciling
 from hearth.plaid.registry import Registry
 from hearth.review.ids import plaid_review_id, reconciling_review_id
 from hearth.review.pile import LEDGER_BANK, RECONCILING
@@ -27,6 +29,7 @@ from tests.test_carrying import (
     CHECKING_HELD,
     EARLY,
     NOW,
+    PAYMENT,
     Household,
     _reconciling,
     _record,
@@ -274,3 +277,36 @@ def test_an_account_its_ledger_holds_back_has_no_month_end_after_what_it_knows(
     page = ready(door(household).answer("account", {"id": identity}))
     assert [p["day"] for p in page["balances"][:-1]] == ["2026-08-31"]
     assert adds_up(asks(household), identity) == 2
+
+
+def test_no_entry_of_a_carried_account_falls_in_the_days_nobody_holds_but_its_difference(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Why the running balance asks nothing of the days nobody holds (`journal.running`): the
+    only entry of the account dated in them is its difference with its bank, on the first of
+    them, which the running balance starts after. Even a card payment its card's bank sent on
+    one of those days, with the card claimed and carried too, puts no leg of the checking
+    account there: the checking account's rows come from its own bank alone."""
+    household = build(tmp_path, clock, match=("chk", "card"), base=EARLY, claims=(CHECKING, CARD))
+    household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
+    household.add(
+        "card",
+        FakeTransaction("Payment Thank You", Decimal("-111.00"), date(2026, 6, 10), PAYMENT),
+    )
+    found = household.sync()
+    gap = found.unseen_between[CHECKING]
+    assert CARD in found.carried
+    inside = [
+        e
+        for e in found.entries
+        if (
+            gap[0] <= e.date <= gap[1]
+            and any(getattr(p, "account", None) == CHECKING for p in getattr(e, "postings", ()))
+        )
+        or (getattr(e, "account", None) == CHECKING and gap[0] < e.date <= gap[1])
+    ]
+    assert [(e.date, reconciling(e)) for e in inside] == [(gap[0], True)]
+    identity = account_id(household, CHECKING)
+    told = [e for e in entries_of(asks(household), identity) if e["balance"] is not None]
+    assert told
+    assert all(e["date"] > gap[1].isoformat() for e in told)

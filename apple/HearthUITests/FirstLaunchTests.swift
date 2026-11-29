@@ -712,6 +712,23 @@ final class FirstLaunchTests: XCTestCase {
             "Return did not open the chosen row's transactions")
     }
 
+    /// The window opens wholly on its screen at its default size, however small the screen: on
+    /// a 1024-point screen a window wider than it once opened centred, its sidebar under the
+    /// leading edge and its toolbar's last control past the trailing one.
+    @MainActor
+    func testTheWindowOpensWhollyOnItsScreen() {
+        let app = sample(startingOn: "overview")
+        let sidebar = app.descendants(matching: .any)["sidebar.overview"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 60), "the books did not open")
+        let screen = XCUIScreen.main.screenshot().image.size
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(window.minX, 0, "the window hangs off the leading edge: \(window)")
+        XCTAssertLessThanOrEqual(window.maxX, screen.width, "the window hangs off the trailing edge: \(window)")
+        XCTAssertLessThanOrEqual(window.maxY, screen.height, "the window hangs off the bottom: \(window)")
+        XCTAssertTrue(sidebar.isHittable, "the sidebar cannot be clicked")
+        XCTAssertTrue(app.buttons["sync.settings"].isHittable, "the toolbar's last control cannot be clicked")
+    }
+
     /// The day the sample stands on for the tests that work its Review. The sample is drawn
     /// back from the day it is opened, so what waits in it changes from day to day; on this day
     /// Avery's queue is Kibble Co, a group of one, and Greenleaf Market, a guess.

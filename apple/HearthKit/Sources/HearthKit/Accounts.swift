@@ -56,8 +56,12 @@ public struct AccountPage: Screen {
 
     /// What the account held at the end of one day, at market value.
     public struct Point: Decodable, Sendable, Equatable {
-        public let day: Day
+        /// Nil to a viewer who may not see when the account last moved: the lone point they
+        /// are told is its balance, without the day its data is known through.
+        public let day: Day?
         public let value: Money
+        /// The newest price day behind `value`, for an account holding anything priced.
+        public let priced: Day?
         /// It leaves out a holding with no price, so it is at least `value`.
         public let isFloor: Bool
         /// A carried account's point before its cut-over: the imported ledger's own figure,

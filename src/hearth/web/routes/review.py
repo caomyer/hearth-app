@@ -25,6 +25,7 @@ from hearth.review.desk import (
     FREE,
     BanksAccount,
     BanksRow,
+    Checked,
     NotOneDecision,
     NotOpen,
     NotTheirs,
@@ -76,6 +77,10 @@ OUTCOMES = {
     "not-open": "That transaction is still waiting. Your books close that category before the"
     " day of this transaction, or keep it for another currency, so it cannot be booked there."
     " Choose a category that is open on its day.",
+    "checked": "That transaction is still waiting. Your ledger checks the balance of an account"
+    " booking it there would change, so it was not saved: choose another category.",
+    "checked-some": "Some of those were left waiting: your ledger checks the balance of an"
+    " account accepting them would change. The rest were accepted.",
     "reminder-saved": "Reminder saved.",
     "not-one-decision": "That group is not one kind of transaction, so it cannot be accepted"
     " all at once. Its transactions are waiting for a look one by one.",
@@ -255,7 +260,7 @@ def accept_group(
         return _to(_back(back), "not-one-decision", focus)
     if accepted.accepted:
         _ruled(app)
-    outcome = "changed" if accepted.changed else "accepted"
+    outcome = "checked-some" if accepted.checked else "changed" if accepted.changed else "accepted"
     return _to(_back(back), outcome, focus, accepted.ruling)
 
 
@@ -289,6 +294,8 @@ def book_row(
         return _to(where, "banks-account", review_id)
     except NotOpen:
         return _to(where, "not-open", review_id)
+    except Checked:
+        return _to(where, "checked", review_id)
     except ValueError:
         return _to(where, "not-an-account", review_id)
     _ruled(app)
@@ -309,6 +316,8 @@ def reject_row(
         ruling = _desk(app, conn, view).reject(review_id)
     except BanksRow:
         return _to(_back(back), "banks-row", review_id)
+    except Checked:
+        return _to(_back(back), "checked", review_id)
     _ruled(app)
     return _to(_back(back), "rejected", focus, ruling)
 

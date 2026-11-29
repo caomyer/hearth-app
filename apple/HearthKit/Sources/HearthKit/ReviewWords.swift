@@ -62,6 +62,11 @@ public enum ReviewWords {
                 text:
                     "That transaction is still waiting. Its bank counts it in the balance it reports for this account, so Hearth cannot leave it out without disagreeing with the bank. Here it can go to any spending or income category.",
                 tone: .problem)
+        case .checked:
+            return Notice(
+                text:
+                    "That transaction is still waiting. Your ledger checks the balance of an account booking it there would change, so it was not saved: choose another category.",
+                tone: .problem)
         case .notOpen:
             if case .moveGroup = decision {
                 return Notice(

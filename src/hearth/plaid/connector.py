@@ -116,6 +116,9 @@ class Refusal(StrEnum):
     MOVED_INTO = "moved-into"
     """Rows were moved into the imported ledger's account in Review, so no connection feeds
     it: carried on, its balance could never agree with its bank's (``hearth.matching``)."""
+    AMENDED = "amended"
+    """A member changed the date, amount or account of an entry the imported ledger holds on
+    the account, so no connection feeds it (``hearth.matching``, ``hearth.review.entries``)."""
     CARRY_BY_COMMAND = "carry-by-command"
     """An account hearth keeps itself is moved onto one of the imported ledger's only by
     ``hearth match-accounts``, which first checks the ledger holds every row it took in."""
@@ -989,12 +992,15 @@ class Connector:
         by_id = {a.id: a.ledger_account for a in self._accounts}
         base = self._inherited | self._carried
         rulings = RulingStore(self._db)
+        amended = rulings.amended_facts()
         for row in chosen:
             linked = self._registry.account(row.account.account_id)
             current = by_id.get(linked.hearth_account or "") if linked is not None else None
             chosen_at = row.chosen.ledger_account
             if chosen_at in base and chosen_at != current and chosen_at in self._moved_into:
                 raise Refused(Refusal.MOVED_INTO)
+            if chosen_at in base and chosen_at != current and chosen_at in amended:
+                raise Refused(Refusal.AMENDED)
             if current is None or current == chosen_at:
                 continue
             ids = self._carried_rows.get(current, ())

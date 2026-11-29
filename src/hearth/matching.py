@@ -453,6 +453,9 @@ class Refusal(StrEnum):
     RULED_ONTO = "ruled_onto"
     """Rows were moved into the account hearth keeps it as, in Review, and those rulings name
     it."""
+    AMENDED = "amended"
+    """A member changed the date, amount or account of an entry of the imported ledger on the
+    account, which no bank's rows may then be held beside (``hearth.review.entries``)."""
     OTHER_OWNERS = "other_owners"
     """The account is claimed with other owners than the one hearth keeps it as."""
     WOULD_LOSE = "would_lose"
@@ -508,6 +511,10 @@ class Survey:
     unsure: str | None = None
     """Why hearth cannot tell whether carrying has begun on any account, when it cannot: the
     books could not be derived. No match may be changed meanwhile."""
+    amended: frozenset[str] = frozenset()
+    """Every account of the base an amendment of an entry's facts touches, whether or not it
+    still stands (``RulingStore.amended_facts``): no connection is matched to one, as carried
+    on it would hold the bank's rows beside history a member changed."""
 
     def find(self, account_id: str) -> Surveyed | None:
         return next(
@@ -540,9 +547,10 @@ def _survey(settings: Settings, today: date | None = None) -> tuple[Survey, Held
     try:
         with Feed.open(settings.feed_database) as fed:
             found = tuple(_surveyed(conn, fed, held, begun, today))
+        amended = frozenset(RulingStore(conn).amended_facts())
     finally:
         conn.close()
-    return Survey(frozen, found, _moved_onto(settings, today), unsure), held
+    return Survey(frozen, found, _moved_onto(settings, today), unsure, amended), held
 
 
 def _moved_onto(settings: Settings, today: date) -> dict[str, tuple[PileItem, ...]]:
@@ -936,6 +944,13 @@ def _target(found: Survey, one: Surveyed, held: Held, account_id: str, chosen: s
             + ". Decide them again in Review, onto another account or a category, and"
             " match it then.",
             Refusal.MOVED_INTO,
+        )
+    if target in found.amended and target != one.matched:
+        raise MatchRefused(
+            f"A member changed the date, amount or account of an entry the imported ledger holds"
+            f" on {target}, so no connection is matched to it: carried on, it would hold its"
+            " bank's transactions beside history a member changed.",
+            Refusal.AMENDED,
         )
     return target
 

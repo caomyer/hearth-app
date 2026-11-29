@@ -19,6 +19,9 @@ extension AccountPage {
         return "\(rows) not reviewed yet moved \(Figures.amount(onReview.moved, signed: false, locale: locale)) of it"
     }
 
-    /// Whether the page has a line over time to draw: two points or more.
-    public var hasLine: Bool { (balances?.count ?? 0) >= 2 }
+    /// Whether the page has a line over time to draw: two points or more, each with its day.
+    public var hasLine: Bool {
+        guard let balances, balances.count >= 2 else { return false }
+        return balances.allSatisfy { $0.day != nil }
+    }
 }
