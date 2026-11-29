@@ -54,6 +54,8 @@ OUTCOMES = {
     "not-open": "That was not saved. Your books close that category before the day of a"
     " transaction here, or keep it for another currency. Choose a category that is open then.",
     "undone": "Taken back. Those transactions are waiting for an answer again.",
+    "checked": "Some of those were left waiting: your ledger checks the balance of an account"
+    " answering them so would change. The rest were saved.",
 }
 """Fixed messages for what an answer did; the query names one, it never carries text."""
 
@@ -64,10 +66,12 @@ ONE_OUTCOMES = OUTCOMES | {
     "undone": "Taken back. That transaction is waiting for an answer again.",
     "named-waiting": "Account added. That transaction changed since the page showed it, so it"
     " was left waiting.",
+    "checked": "That one was left waiting: your ledger checks the balance of an account"
+    " answering it so would change.",
 }
 """The same, said of the one row a member answered on its own."""
 
-UNDOABLE = frozenset({"moved", "booked", "changed"})
+UNDOABLE = frozenset({"moved", "booked", "changed", "checked"})
 
 
 def _desk(app: App, conn: Conn, view: Disclosure) -> ReviewDesk:
@@ -182,8 +186,16 @@ def move(
         return _to("not-yours", focus=group)
     if moved.accepted:
         app.bookkeeper.recompute_in_background()
-    outcome = "changed" if moved.changed else "booked" if answer != "account" else "moved"
-    return _to(outcome, moved.ruling, n=moved.changed)
+    outcome = (
+        "checked"
+        if moved.checked
+        else "changed"
+        if moved.changed
+        else "booked"
+        if answer != "account"
+        else "moved"
+    )
+    return _to(outcome, moved.ruling, n=moved.checked or moved.changed)
 
 
 @router.get("/one")
@@ -444,4 +456,5 @@ def name_account(
         app.bookkeeper.recompute_in_background()
         return _to("named")
     app.bookkeeper.recompute_in_background()
-    return _to("changed" if moved.changed else "moved", moved.ruling, n=moved.changed)
+    outcome = "checked" if moved.checked else "changed" if moved.changed else "moved"
+    return _to(outcome, moved.ruling, n=moved.checked or moved.changed)

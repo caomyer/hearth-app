@@ -14,6 +14,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
 
 from hearth.review.decision import Decision, State
+from hearth.review.rulings import Ruling, Words
 
 REVIEWED_FLAG = "*"
 
@@ -78,6 +79,11 @@ def _worded(entry: Transaction, decision: Decision) -> Transaction:
     words, ruling = decision.words, decision.worded
     if not words or ruling is None:
         return entry
+    return lay_words(entry, words, ruling)
+
+
+def lay_words(entry: Transaction, words: Words, ruling: Ruling) -> Transaction:
+    """`entry` with the `words` `ruling` gives it, its own kept beside them."""
     meta = dict(entry.meta or {})
     payee, narration = entry.payee, entry.narration
     if words.get("payee") is not None and words["payee"] != entry.payee:

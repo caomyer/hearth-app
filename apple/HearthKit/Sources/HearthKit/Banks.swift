@@ -103,6 +103,9 @@ public enum ActOutcome: String, Sendable, CaseIterable {
     /// The books hold that category, but close it before a row's day or keep it for another
     /// currency, so no row may be booked there.
     case notOpen = "not_open"
+    /// The household's ledger checks the balance of an account the decision would change, so
+    /// it was not saved.
+    case checked
     /// The connected account is matched to the ledger's account chosen.
     case matched
     /// The match was refused by the check that offered it, as something changed since; or an

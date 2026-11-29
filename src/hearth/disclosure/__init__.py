@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
-from hearth.books import Books, Failure, Status, indexed
+from hearth.books import Books, Failure, Ruled, Status, indexed
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import statements
 from hearth.disclosure.balances import (
@@ -81,13 +81,14 @@ if TYPE_CHECKING:
     # they are used.
     from pathlib import Path
 
-    from hearth.books import Decide
     from hearth.clock import Clock
     from hearth.config import Settings
     from hearth.disclosure.ledger import LedgerDesk
     from hearth.plaid.connector import Connector, Runner
     from hearth.plaid.setup import PlaidSetup
     from hearth.review.desk import Decision, ReviewDesk
+    from hearth.review.entries import Amended, Editable
+    from hearth.review.entrydesk import EntryDesk
     from hearth.review.pile import PileItem
     from hearth.review.rulings import RulingStore
     from hearth.valuation.pricestore import PriceStore
@@ -613,6 +614,9 @@ class Disclosure:
             rulings=rulings,
             may_review=may_review,
             may_amend=may_amend,
+            entries=entries,
+            decided=books.decisions if books else {},
+            precision=books.precision if books else {},
             opened={
                 e.account: (e.date, closes.get(e.account)) for e in entries if isinstance(e, Open)
             },
@@ -630,6 +634,31 @@ class Disclosure:
             clock=clock,
             moves=moved,
             carried=books.carried if books else (),
+        )
+
+    def entry_desk(self, rulings: RulingStore, clock: Clock) -> EntryDesk:
+        """The viewer's own desk of entries to change: the entries of the household's own
+        ledger, and the card payments hearth booked, that ``may_amend`` gives them, as the
+        latest books hold them. Its history names each change's author to the entry's other
+        owners, as they own it together."""
+        from hearth.books import opens_of
+        from hearth.review.entrydesk import EntryDesk
+
+        books = self.books
+        return EntryDesk(
+            self._viewer.id,
+            entries=books.entries if books else (),
+            editable=books.editable if books else {},
+            accounts=self._accounts,
+            rulings=rulings,
+            may_amend=may_amend,
+            fixed=books.fixed if books else frozenset(),
+            opens=opens_of(books.entries) if books else {},
+            precision=books.precision if books else {},
+            resolved=books.resolved if books else {},
+            laid=books.amended if books else {},
+            names={m.id: m.display_name for m in self._members},
+            clock=clock,
         )
 
     def connector(
@@ -809,9 +838,24 @@ def _moved_into(books: Books | None) -> frozenset[str]:
     )
 
 
-def rulings_in(conn: sqlite3.Connection) -> Decide:
-    """How the rulings recorded in `conn` decide review rows, for a recompute of the books."""
+def rulings_in(conn: sqlite3.Connection) -> Ruled:
+    """How the rulings recorded in `conn` decide review rows and the entries members change,
+    for a recompute of the books."""
     from hearth.review.rulings import RulingStore
 
     accounts, store = all_accounts(conn), RulingStore(conn)
-    return lambda pile: review_decisions(pile, accounts, store)
+    return Ruled(
+        decide=lambda pile: review_decisions(pile, accounts, store),
+        amend=lambda found: entry_decisions(found, accounts, store),
+    )
+
+
+def entry_decisions(
+    found: Mapping[str, Editable], accounts: Sequence[Account], rulings: RulingStore
+) -> dict[str, Amended]:
+    """How the rulings on record change every entry members may change, for the books to lay.
+    Never rendered. A ruling counts only while ``may_amend`` still lets its author make it."""
+    from hearth.review.desk import owners_of
+    from hearth.review.entries import resolve
+
+    return resolve(found, rulings, owners_of(accounts), may_amend)

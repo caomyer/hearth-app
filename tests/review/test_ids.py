@@ -48,3 +48,23 @@ def test_every_part_of_the_content_changes_the_id(changed: int, value: object) -
     row[changed] = value
 
     assert review_id(*row) != base  # type: ignore[arg-type]
+
+
+def test_a_base_entry_is_named_by_its_base_its_file_and_its_line() -> None:
+    """Another base, another file or another line names another entry: an entry of one base
+    is never taken for the entry at the same place of another (``ids.base_entry_id``)."""
+    from hearth.review.ids import base_entry_id
+
+    named = base_entry_id("a" * 64, "main.beancount", 12)
+    assert named == base_entry_id("a" * 64, "main.beancount", 12)
+    assert named != base_entry_id("b" * 64, "main.beancount", 12)
+    assert named != base_entry_id("a" * 64, "years/2025.beancount", 12)
+    assert named != base_entry_id("a" * 64, "main.beancount", 13)
+
+
+def test_a_card_payment_is_named_by_both_its_rows_in_order() -> None:
+    from hearth.review.ids import pair_entry_id
+
+    assert pair_entry_id("bank", "card") == pair_entry_id("bank", "card")
+    assert pair_entry_id("bank", "card") != pair_entry_id("card", "bank")
+    assert pair_entry_id("bank", "card") != pair_entry_id("bank", "other")

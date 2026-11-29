@@ -23,6 +23,7 @@ from hearth.config import DATA_DIR_VARIABLE, LEDGER_VARIABLE, Settings
 from hearth.disclosure import may_learn, rulings_in
 from hearth.ledger_import import _priced, describe, import_ledger
 from hearth.plaid import feed
+from hearth.review.entries import ENTRY_ID
 from hearth.review.rulings import Action, RulingStore, Scope
 from tests import ledgers
 from tests.books_file import balances, holds_the_books, kinds
@@ -122,9 +123,13 @@ def _tree(folder: Path) -> dict[str, tuple[int, int, bytes]]:
 
 def _shape(entries: tuple[Directive, ...], folder: Path | None = None) -> list[str]:
     """The entries as beancount prints them, with each document's file named relative to
-    `folder`, the one the ledger was opened from, as its text names it."""
+    `folder`, the one the ledger was opened from, as its text names it, and without the id an
+    imported base names each of its entries by, which a ledger inherited where it is has none
+    of (``books._named_entries``)."""
     shaped = []
     for entry in entries:
+        if isinstance(entry, Transaction) and ENTRY_ID in (entry.meta or {}):
+            entry = entry._replace(meta={k: v for k, v in entry.meta.items() if k != ENTRY_ID})
         if isinstance(entry, Document) and folder is not None:
             entry = entry._replace(filename=os.path.relpath(entry.filename, folder))
         shaped.append(printer.format_entry(entry))

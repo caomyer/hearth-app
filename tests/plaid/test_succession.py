@@ -241,3 +241,29 @@ def test_twenty_thousand_rows_a_side_are_told_apart_in_time_in_proportion_to_the
 def test_a_row_with_no_currency_is_held_by_its_amount_and_day(currency: str | None) -> None:
     gone = [row("old", "40.00", currency=currency)]  # type: ignore[arg-type]
     assert pairs(gone, [row("new", "40.00", currency=currency)]) == [("old", "new")]  # type: ignore[arg-type]
+
+
+def test_a_card_payment_keeps_its_former_names_only_through_rows_told_apart() -> None:
+    """A card payment sent again keeps the names it was booked under before, every pair of
+    the ids its two sides were sent under; but a side held as one of several rows nothing
+    tells apart passes nothing on, as the payment may not have been the one that side was."""
+    from hearth.plaid import pairing
+    from hearth.review.ids import pair_entry_id, plaid_review_id
+
+    bank, card = row("bank-now", "300.00"), row("card-now", "-300.00")
+    found = pairing.Pair(bank, card)
+    now_bank, now_card = plaid_review_id("bank-now"), plaid_review_id("card-now")
+    was_bank, was_card = plaid_review_id("bank-was"), plaid_review_id("card-was")
+    told = booking.Succession(formerly={now_bank: (was_bank,), now_card: (was_card,)})
+
+    assert set(booking._paired_before(found, told)) == {
+        pair_entry_id(was_bank, was_card),
+        pair_entry_id(was_bank, now_card),
+        pair_entry_id(now_bank, was_card),
+    }
+
+    alike = booking.Succession(
+        formerly={now_bank: (was_bank,), now_card: (was_card,)},
+        interchangeable={now_card: (was_card, plaid_review_id("card-other"))},
+    )
+    assert booking._paired_before(found, alike) == (pair_entry_id(was_bank, now_card),)

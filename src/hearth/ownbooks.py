@@ -102,6 +102,10 @@ class Derived:
     postponed: Mapping[str, date] = field(default_factory=dict)
     """Each account of the base matched to a connection whose cut-over has not come yet,
     with it (``carrying.postponed``)."""
+    fed: frozenset[str] = frozenset()
+    """Each ledger account a confirmed connection feeds, whether hearth books its rows or
+    leaves them to an inherited ledger: its balance is its bank's, so no entry on it has its
+    facts changed (``hearth.review.entries``)."""
 
 
 def derive(
@@ -148,9 +152,12 @@ def derive(
     registry = Registry(conn)
     named = {account.id: account for account in all_accounts(conn)}
     found: dict[str, Opened] = {}
+    fed: set[str] = set()
     for linked in registry.confirmed():
         account = named.get(linked.hearth_account or "")
         item = registry.item(linked.item_id)
+        if account is not None:
+            fed.add(account.ledger_account)
         if account is None or item is None or account.ledger_account in opened:
             continue
         day = item.requested_from
@@ -209,6 +216,7 @@ def derive(
         carried,
         dict(proved.unknown),
         dict(booked.postponed),
+        frozenset(fed),
     )
 
 
