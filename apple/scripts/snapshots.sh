@@ -40,7 +40,6 @@ states=(
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
     edit                "-startScreen edit:Greenleaf_Market"
-    edit-reviewed       "-startScreen edit:Example_Employer"
     edit-split          "-startScreen edit:Greenleaf_Market -editState split"
     edit-warning        "-startScreen edit:Kibble_Co -editState warning"
     edit-refused        "-startScreen edit:Greenleaf_Market -editState refused"
