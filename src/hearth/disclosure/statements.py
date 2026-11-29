@@ -378,7 +378,7 @@ class Summary:
     """Accounts whose holdings the books know only from inside the period: net worth's start,
     and why it changed, are without them, and say so."""
     floor: bool = False
-    """Whether net worth leaves out holdings with no price, so is at least what it says."""
+    """Whether net worth, as valued, leaves out something held, so is at least what it says."""
     taxed: bool = False
     """Whether the scope's books hold any tax (`taxed`)."""
     with_tax: WithTax | None = None
@@ -455,7 +455,7 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         valuing=replace(_valuing([start, whole], market, whole), later=n.later),
         unreviewed=n.unreviewed,
         late=now.late,
-        floor=market and whole.is_floor,
+        floor=whole.is_floor(market),
         taxed=has_tax,
         with_tax=_with_tax(both, pay_label(h, s)) if has_tax else None,
     )

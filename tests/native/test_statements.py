@@ -587,7 +587,7 @@ def test_the_balance_sheet_says_the_net_worth_overview_does(
             floor = any(w.is_floor for w in worths if isinstance(w, Worth))
             assert sheet.net_worth.end is not None
             assert sheet.net_worth.end.market == known, (viewer, sources)
-            assert sheet.net_worth.end.is_floor == floor
+            assert sheet.net_worth.end.is_floor(market=True) == floor
             assert floor == (sources == ())
     finally:
         conn.close()
@@ -1068,3 +1068,43 @@ def test_pay_booked_both_ways_is_called_pay(world: World) -> None:
     august = ask(world, "avery", "statement_summary", **{"from": "2026-08-01", "to": "2026-08-31"})
     assert line(august, "pay")["label"] == "Pay"
     assert summary["savings_rate"]["label"] == "Savings rate, after tax"
+
+
+EURO_WALLET = (
+    "2026-08-01 open Assets:Zq:Wallet\n2026-08-01 open Equity:Zq:Euros EUR\n"
+    '2026-08-02 * "Zq" "Wallet in"\n  Assets:Zq:Wallet  50.00 USD\n  Equity:Zq:Opening\n\n'
+    '2026-08-03 * "Zq" "Wallet euros"\n  Assets:Zq:Wallet  40.00 EUR\n  Equity:Zq:Euros\n\n'
+)
+"""A wallet the imported ledger keeps in dollars and euros, nothing pricing the euros."""
+
+
+def test_an_account_holding_what_nothing_prices_is_at_least_its_value_on_the_balance_sheet(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Forty euros nothing prices: the wallet's page says its balance is at least 50.00, and
+    the balance sheet's line for it, and the total it is in, say the same, never that 50.00 is
+    all it holds."""
+    from tests.native.test_carried import account_id, door, ready
+    from tests.test_carrying import BROKERAGE, CARD, CHECKING, build
+
+    claims = (CHECKING, CARD, BROKERAGE, "Assets:Zq:Wallet")
+    household = build(tmp_path, clock, extra=EURO_WALLET, claims=claims)
+    household.books()
+    identity = account_id(household, "Assets:Zq:Wallet")
+    page = ready(door(household).answer("account", {"id": identity}))
+    assert page["account"]["balance"]["is_floor"]
+    sheet = ready(door(household).answer("balance_sheet", {}))
+
+    def rows(node: dict[str, Any]) -> list[dict[str, Any]]:
+        return [node, *(r for child in node.get("children", []) for r in rows(child))]
+
+    (wallet,) = [r for r in rows(sheet["assets"]) if (r["account"] or {}).get("id") == identity]
+    assert wallet["end"]["value"] == "50.00"
+    assert wallet["end"]["is_floor"]
+    assert sheet["assets"]["end"]["is_floor"]
+    assert sheet["net_worth"]["end"]["is_floor"]
+    # At cost the euros are left out as well: nothing says what they cost.
+    at_cost = ready(door(household).answer("balance_sheet", {"valuation": "cost"}))
+    assert at_cost["net_worth"]["end"]["is_floor"]
+    summary = ready(door(household).answer("statement_summary", {}))
+    assert summary["is_floor"]
