@@ -80,16 +80,19 @@ def test_the_store_records_no_amount(connection: sqlite3.Connection, rulings: Ru
     assert not {"amount", "number", "balance"} & columns
 
 
-def test_twenty_thousand_rows_are_covered_through_their_former_ids_in_proportion_to_them(
+def test_rows_are_covered_through_their_former_ids_in_time_in_proportion_to_them(
     connection: sqlite3.Connection, rulings: RulingStore
 ) -> None:
     """Every recompute reads the rulings on every row of a bank connected again through the
     ids it was sent under before, so that must stay near-linear: 20,000 rows took 2.6 s when
-    each former id was looked for in a list of them all. Measured at about 0.08 s on an
-    Apple M4; the bound leaves room for slower machines."""
+    each former id was looked for in a list of them all, against about 0.08 s now on an Apple
+    M4. Sixteen times the rows must take a quarter of the 256 times as long a lookup of every
+    id among all of them would, four times what linear time takes: compared on one machine at
+    one moment, best of five each, so a loaded or slower machine slows both alike, with room
+    either way for the noise a busy machine makes of a few milliseconds."""
     import time
 
-    count = 20_000
+    count = 40_000
     connection.execute("BEGIN")
     connection.executemany(
         "INSERT INTO review_rulings (id, member_id, scope, action, account, at)"
@@ -103,11 +106,16 @@ def test_twenty_thousand_rows_are_covered_through_their_former_ids_in_proportion
     connection.execute("COMMIT")
     formerly = {f"new{n:06d}": (f"old{n:06d}",) for n in range(count)}
 
-    started = time.perf_counter()
-    found = list(rulings.covering(list(formerly), formerly))
-    took = time.perf_counter() - started
+    def took(rows: int) -> float:
+        asked = dict(list(formerly.items())[:rows])
+        best = float("inf")
+        for _ in range(5):
+            started = time.perf_counter()
+            found = list(rulings.covering(list(asked), asked))
+            best = min(best, time.perf_counter() - started)
+            assert {c.review_id for c in found} == set(asked)
+        return best
 
-    assert len(found) == count
-    assert {c.review_id for c in found} == set(formerly)
-    print(f"20,000 rows through former ids: {took:.3f}s")
-    assert took < 1.5, f"{took:.2f}s"
+    small, large = took(count // 16), took(count)
+    print(f"{count // 16:,} rows: {small:.3f}s; {count:,} rows: {large:.3f}s")
+    assert large < 64 * small, f"{large / small:.1f} times as long for sixteen times the rows"
