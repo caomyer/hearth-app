@@ -292,8 +292,16 @@ def _without_charts(page: str) -> str:
     return re.sub(r"<svg.*?</svg>|<details.*?</details>", "", page, flags=re.DOTALL)
 
 
-@pytest.fixture
-def visits(fresh: FirstDay) -> list[Visit]:
+@pytest.fixture(scope="module")
+def visits(tmp_path_factory: pytest.TempPathFactory) -> list[Visit]:
+    """Every page of the first day's walk, walked once for the module: each test reads what
+    the walk was shown, which nothing changes, so building the household and walking it again
+    for each would be the same work seven times over."""
+    from tests import household
+    from tests.conftest import FakeClock
+    from tests.firstday import first_day
+
+    fresh = first_day(tmp_path_factory.mktemp("first-day"), FakeClock(household.NOW))
     return list(first_day_steps(fresh))
 
 

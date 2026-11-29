@@ -29,6 +29,7 @@ dev = [
     "hypothesis>=6.100",
     "mypy>=2.4.0",
     "pytest>=9.1.1",
+    "pytest-xdist>=3.8",
     "ruff>=0.17.1",
 ]
 
@@ -49,6 +50,8 @@ mypy_path = "src"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "--strict-config", "-ra"]
+# The suite runs across every core (pytest-xdist): each test is its own process's, with its
+# own temporary directory, and none shares a port, a file outside it or a clock.
+addopts = ["--strict-markers", "--strict-config", "-ra", "--numprocesses=auto"]
 xfail_strict = true
 filterwarnings = ["error"]

@@ -90,3 +90,14 @@ jobs:
         run: >
           xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI
           -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+      - name: When the app stopped answering, what it was doing
+        # A UI test that times out on every query and then cannot quit the app has met an app
+        # that crashed or hung: its crash or hang report says where, which the test log never does.
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for report in ~/Library/Logs/DiagnosticReports/Hearth* /Library/Logs/DiagnosticReports/Hearth*; do
+            echo "::group::$report"
+            head -c 200000 "$report"
+            echo "::endgroup::"
+          done

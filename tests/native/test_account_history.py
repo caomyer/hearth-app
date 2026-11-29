@@ -317,22 +317,25 @@ GROWN_NOW = datetime(2026, 11, 22, 12, tzinfo=UTC)
 
 
 class Counted(tuple[Directive, ...]):
-    """The books' entries, counting every one read: by its place, or by walking them."""
+    """The books' entries, counting every one read: by its place, or by walking them. Each
+    household's own, so no test shares a count with another."""
 
-    reads = 0
+    reads: int
 
     def __getitem__(self, at):  # type: ignore[no-untyped-def]
-        Counted.reads += 1 if isinstance(at, int) else len(range(*at.indices(len(self))))
+        self.reads = getattr(self, "reads", 0) + (
+            1 if isinstance(at, int) else len(range(*at.indices(len(self))))
+        )
         return super().__getitem__(at)
 
     def __iter__(self) -> Iterator[Directive]:
         for entry in super().__iter__():
-            Counted.reads += 1
+            self.reads = getattr(self, "reads", 0) + 1
             yield entry
 
     def __reversed__(self) -> Iterator[Directive]:
         for entry in super().__reversed__():
-            Counted.reads += 1
+            self.reads = getattr(self, "reads", 0) + 1
             yield entry
 
 
@@ -435,10 +438,13 @@ def test_an_accounts_journal_reads_only_the_entries_it_shows_however_long_its_hi
     for years in (2, 20):
         door, pot = grown(tmp_path / str(years), years)
         read.clear()
-        Counted.reads = 0
+        books_now = door.bookkeeper.status.books
+        assert books_now is not None
+        assert isinstance(books_now.entries, Counted)
+        books_now.entries.reads = 0
         answer: dict[str, Any] = door.answer("transactions", {"account": pot, "limit": MOST})
         this_year = len(read)
-        walked[years] = Counted.reads
+        walked[years] = books_now.entries.reads
         assert answer["entries"][0]["balance"] is not None
         read.clear()
         whole: dict[str, Any] = door.answer(

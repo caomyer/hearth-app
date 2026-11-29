@@ -332,12 +332,29 @@ def appears(text: str, seen: str) -> bool:
     in "demo3e5528fa", "15528" or "0.5528", and is in "mask=5528", "(5528)" and "-5528.00". An
     end that is neither, as in "&nbsp;5528" or '"10"', is found as it stands.
     """
-    pattern = re.escape(text)
-    if text[:1].isalnum():
-        pattern = ("(?<![0-9A-Za-z.])" if text[0].isdigit() else "(?<![0-9A-Za-z])") + pattern
-    if text[-1:].isalnum():
-        pattern += "(?![0-9A-Za-z])"
-    return re.search(pattern, seen) is not None
+    # Found as plain text first, which is fast, then held to its ends only where it is there:
+    # a crawl searches megabytes for every secret, and most are absent.
+    start = seen.find(text)
+    if start < 0:
+        return False
+    before = _BEFORE_DIGIT if text[:1].isdigit() else _BEFORE
+    check_start, check_end = text[:1].isalnum(), text[-1:].isalnum()
+    while start >= 0:
+        end = start + len(text)
+        clear_start = not check_start or start == 0 or seen[start - 1] not in before
+        clear_end = not check_end or end == len(seen) or seen[end] not in _ALNUM
+        if clear_start and clear_end:
+            return True
+        start = seen.find(text, start + 1)
+    return False
+
+
+_ALNUM = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+"""The characters that run into a figure or a word, as the pattern ``[0-9A-Za-z]`` names."""
+_BEFORE = _ALNUM
+_BEFORE_DIGIT = _ALNUM | {"."}
+"""What may not stand just before a secret that starts with a digit: a letter, a digit, or a
+point, which would make it the end of another figure."""
 
 
 class Seen:
