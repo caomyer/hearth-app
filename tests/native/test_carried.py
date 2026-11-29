@@ -248,6 +248,8 @@ def test_a_running_balance_starts_after_a_carried_accounts_difference_with_its_b
     assert [e for e in entries if e["date"] <= cut and e["balance"] is not None] == []
     after = [e for e in entries if e["date"] > cut]
     page = ready(door(differing).answer("account", {"id": identity}))
+    # The page says where it starts, so its first balance is not a number from nowhere.
+    assert page["runs_from"] == cut
     waiting = [e for e in after if e["unreviewed"]]
     assert waiting
     assert page["on_review"] == {

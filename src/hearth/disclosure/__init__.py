@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
-from hearth.books import Books, Failure, Status
+from hearth.books import Books, Failure, Status, indexed
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import statements
 from hearth.disclosure.balances import (
@@ -649,7 +649,7 @@ class Disclosure:
         from hearth.plaid.connector import Connector
 
         books = self.books
-        ledger = {e.account for e in books.entries if isinstance(e, Open)} if books else set()
+        ledger = set(indexed(books).opened) if books else set()
         own = (
             {e.account for e in ownbooks.own(books.entries) if isinstance(e, Open)}
             if books
@@ -677,16 +677,12 @@ class Disclosure:
     def namer(self, conn: sqlite3.Connection) -> Namer:
         """The viewer's way to name an account hearth does not see, owned by them alone or with
         others they choose (see ``access.may_feed``)."""
-        from beancount.core.data import Open
-
         books = self.books
         return Namer(
             self._gate,
             household=self._members,
             accounts=self._accounts,
-            ledger_accounts={e.account for e in books.entries if isinstance(e, Open)}
-            if books
-            else set(),
+            ledger_accounts=set(indexed(books).opened) if books else set(),
             conn=conn,
         )
 

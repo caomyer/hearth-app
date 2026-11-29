@@ -37,6 +37,7 @@
       {"day": "2026-10-15", "value": "3250.40", "is_floor": false}
     ],
     "held": null,
-    "on_review": {"rows": 4, "moved": "-61.30"}
+    "on_review": {"rows": 4, "moved": "-61.30"},
+    "runs_from": "2026-09-02"
   }
 }

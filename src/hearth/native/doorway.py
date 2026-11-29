@@ -350,6 +350,7 @@ def _account_history(found: AccountHistory) -> Answer:
         "balances": None if points is None else [_point(point) for point in points],
         "held": None if found.held is None else _held_account(found.held),
         "on_review": _on_review(found.on_review),
+        "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
     }
 
 

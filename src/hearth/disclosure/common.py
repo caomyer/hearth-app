@@ -5,11 +5,9 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
-from beancount.core.data import Open
-
 from hearth import figures
 from hearth.accounts import Account
-from hearth.books import Books
+from hearth.books import Books, indexed
 from hearth.disclosure.gate import Disclosed, Gate, Withheld
 from hearth.figures import Part, Unplaced
 from hearth.members import Member, MemberId
@@ -275,9 +273,7 @@ class Household:
             ownership=figures.ownership(accounts),
             books=books,
             arriving=frozenset(
-                {a.ledger_account for a in accounts}
-                - {e.account for e in books.entries if isinstance(e, Open)}
-                - books.unseen
+                {a.ledger_account for a in accounts} - indexed(books).opened - books.unseen
             ),
         )
 

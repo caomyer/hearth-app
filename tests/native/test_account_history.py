@@ -4,25 +4,32 @@ rows nobody has reviewed. Every figure must add up to what the page already show
 may be told of a day hearth does not know the account on."""
 
 import itertools
-from collections.abc import Callable
-from datetime import timedelta
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
+from beancount.core.data import Directive
 
 from hearth import accounts as hearth_accounts
+from hearth import auth, books, db, ledger_import
+from hearth.config import Settings
+from hearth.disclosure import may_learn, rulings_in
 from hearth.native.common import Decided
 from hearth.native.doorway import MOST, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import household
-from tests.conftest import FakeClock, World
+from tests.conftest import FakeClock, World, password_of
 from tests.native.test_review import CHECKING, KITE_ROWS, bridge
 from tests.test_positions import BROKERAGE, REPORTED, connected
 from tests.test_review_web import KITES, add_rows
 
 EVERYTHING = frozenset(Facet)
+journal_module = sys.modules["hearth.disclosure.journal"]
 
 Asker = Callable[..., dict[str, Any]]
 """Asks one screen of the doorway, as one viewer: `asker(screen, **given)`."""
@@ -247,3 +254,128 @@ def test_a_brokerage_has_no_balance_before_its_brokerage_first_said_what_it_held
     assert len(days) == 2
     assert days[0] >= today.isoformat()
     assert adds_up(ask, brokerage) == 2
+
+
+# What an ask costs as the books grow.
+
+GROWN_NOW = datetime(2026, 11, 22, 12, tzinfo=UTC)
+
+
+class Counted(tuple[Directive, ...]):
+    """The books' entries, counting every one read: by its place, or by walking them."""
+
+    reads = 0
+
+    def __getitem__(self, at):  # type: ignore[no-untyped-def]
+        Counted.reads += 1 if isinstance(at, int) else len(range(*at.indices(len(self))))
+        return super().__getitem__(at)
+
+    def __iter__(self) -> Iterator[Directive]:
+        for entry in super().__iter__():
+            Counted.reads += 1
+            yield entry
+
+    def __reversed__(self) -> Iterator[Directive]:
+        for entry in super().__reversed__():
+            Counted.reads += 1
+            yield entry
+
+
+def grown(root: Path, years: int) -> tuple[Doorway, str]:
+    """A household whose imported ledger holds `years` years of an invented account's history
+    and as many of another's, the same rows this year whatever the years before: its member's
+    doorway, and the account's id."""
+    lines = [
+        'option "operating_currency" "USD"',
+        "2000-01-01 open Assets:Zq:Pot USD",
+        "2000-01-01 open Assets:Zq:Other USD",
+        "2000-01-01 open Expenses:Zq:Cafe USD",
+        "2000-01-01 open Equity:Opening-Balances USD",
+    ]
+    first = date(2026 - years, 1, 1)
+    lines.append(
+        f'{first} * "Opening"\n  Assets:Zq:Pot  1000000.00 USD\n  Assets:Zq:Other  1000000.00 USD'
+        "\n  Equity:Opening-Balances"
+    )
+    day = first
+    while day <= GROWN_NOW.date():
+        for account in ("Pot", "Other"):
+            posting = f"Assets:Zq:{account}  -2.50 USD"
+            lines.append(f'{day} * "Zq Cafe" "coffee"\n  {posting}\n  Expenses:Zq:Cafe')
+        day += timedelta(days=3)
+    (root / "led").mkdir(parents=True)
+    (root / "led" / "main.beancount").write_text("\n".join(lines) + "\n")
+    settings = Settings.in_directory(root / "data")
+    db.initialise(settings.database)
+    ledger_import.import_ledger(settings, root / "led" / "main.beancount", now=GROWN_NOW)
+    conn = db.connect(settings.database)
+    try:
+        member, _ = auth.create_member(
+            conn,
+            actor=None,
+            username="avery",
+            display_name="Avery",
+            is_admin=True,
+            password=password_of("avery"),
+            now=GROWN_NOW,
+        )
+        pot = hearth_accounts.claim(
+            conn, ledger_account="Assets:Zq:Pot", name="Pot", owners=[member.id], now=GROWN_NOW
+        )
+        hearth_accounts.claim(
+            conn, ledger_account="Assets:Zq:Other", name="Other", owners=[member.id], now=GROWN_NOW
+        )
+    finally:
+        conn.close()
+    keeper = books.Bookkeeper(
+        books.from_household(settings, rulings=rulings_in, learns=may_learn), FakeClock(GROWN_NOW)
+    )
+    keeper.recompute(wait=True)
+    found = keeper.status.books
+    assert found is not None, keeper.status.failure
+    # Every read of the books' entries counted, as the index was built from them.
+    keeper._state = replace(keeper.status, books=replace(found, entries=Counted(found.entries)))
+    return Doorway(settings, keeper, "avery"), pot.id
+
+
+def test_an_accounts_journal_reads_only_the_entries_it_shows_however_long_its_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The books' entries are indexed by day and by account once a recompute
+    (`hearth.reports.entries`): this year's journal of an account, its running balance with
+    it, reads this year's entries of that account alone, as many with two years behind it as
+    with twenty, and its whole history reads its own entries, never another account's."""
+    read: list[object] = []
+    walked: dict[int, int] = {}
+    entries = journal_module._Reader.entries
+    checks = journal_module._Reader.check
+
+    def counted_entries(self: object, entry: object) -> object:
+        read.append(entry)
+        return entries(self, entry)
+
+    def counted_check(self: object, entry: object) -> object:
+        read.append(entry)
+        return checks(self, entry)
+
+    monkeypatch.setattr(journal_module._Reader, "entries", counted_entries)
+    monkeypatch.setattr(journal_module._Reader, "check", counted_check)
+    asked: dict[int, tuple[int, int]] = {}
+    for years in (2, 20):
+        door, pot = grown(tmp_path / str(years), years)
+        read.clear()
+        Counted.reads = 0
+        answer: dict[str, Any] = door.answer("transactions", {"account": pot, "limit": MOST})
+        this_year = len(read)
+        walked[years] = Counted.reads
+        assert answer["entries"][0]["balance"] is not None
+        read.clear()
+        whole: dict[str, Any] = door.answer(
+            "transactions", {"account": pot, "limit": 1, "from": "2000-01-01"}
+        )
+        assert len(read) == whole["total"], "the whole history read another account's entries"
+        asked[years] = (this_year, answer["total"])
+    # As many read with twenty years behind this year as with two, and only what is shown.
+    assert asked[2] == asked[20]
+    assert asked[2][0] == asked[2][1]
+    assert walked[2] == walked[20], walked

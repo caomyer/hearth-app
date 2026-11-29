@@ -257,6 +257,7 @@ An `account` also says what it held over time, what it holds, and what of its ba
   It is empty for an account hearth does not see, holds no balance for yet (`books.unseen`, `books.unanchored`, `books.awaiting`), and it never has a point before the account opened or its brokerage first said what it held (`books.positioned`), inside the days nobody holds (`books.unseen_between`), or after the day its data is known through (`figures.last_day`) or its ledger holds it back to (`books.held_back`).
 - `held`, with its balance, is a brokerage's or any account's holdings exactly as `holdings` lists it, so its `totals` add up to its balance; null for an account `holdings` does not list.
 - `on_review`, with both its balance and its transactions, says how many of the rows its running balance runs through nobody has reviewed yet (`rows`) and what they moved it by (`moved`); null wherever the running balance is. A difference with its bank waiting in Review is said by `reconciling`, never here.
+- `runs_from`, with the running balance, is the day of a carried account's last difference with its bank, which its running balance starts after, from the imported ledger's balance then, so its first balance is never a number from nowhere; null when it runs from the account's first entry.
 
 ### Holdings
 
@@ -370,6 +371,7 @@ What another member's connection answered is never in it, nor whether it had any
 
 `transactions` answers newest first, `limit` entries from `offset` (100 unless asked for fewer), with `total`, how many the whole filter leaves, `sum`, what every one of them moved in and out of the viewer's accounts, net (of the one account it is narrowed to, or, narrowed to `categories`, what their `part`s add up to; a balance check moves nothing, and a move between two of the viewer's accounts nets to nothing), and `counts`, how many each `show` would leave under the other filters.
 The engine never sends the whole journal: the app asks for the next window as the person scrolls to it, and starts again from the first when `computed_at` changes.
+It reads only the entries of the days asked, and narrowed to an account only that account's, found in the index each recompute builds of the books' entries by day and by account (`hearth.reports.entries`), so an ask costs what it shows, never the length of the books' history.
 Without `from` and `to` the journal is this year so far, and the answer says which days it covered.
 
 An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.journal`):

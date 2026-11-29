@@ -23,6 +23,7 @@ from beancount.core.data import Balance, Transaction
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.books import indexed
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed
@@ -258,8 +259,17 @@ def _latest_check(h: Household, ledger_account: str) -> Balance | None:
     """The newest balance check the books hold of the account, in their currency or, for a
     brokerage's holdings, of anything it holds. Every one passed: books that fail one are not
     books (``books.compute``)."""
-    found = [e for e in h.books.entries if isinstance(e, Balance) and e.account == ledger_account]
-    return max(found, key=lambda e: e.date, default=None)
+    books = h.books
+    latest: Balance | None = None
+    # The first of the newest day's, read from the newest back.
+    for place in reversed(indexed(books).told(ledger_account, everything=True)):
+        entry = books.entries[place]
+        if not isinstance(entry, Balance):
+            continue
+        if latest is not None and entry.date < latest.date:
+            break
+        latest = entry
+    return latest
 
 
 def _spans(h: Household, ledger_account: str) -> tuple[Span, ...]:
@@ -353,12 +363,12 @@ def on_review(h: Household, account: Account) -> OnReview | None:
         return None
     ledger, books = account.ledger_account, h.books
     gap = books.unseen_between.get(ledger)
-    start = runs_from(h, ledger)
     rows, moved = 0, Decimal(0)
-    for index, entry in enumerate(books.entries):
+    for place in indexed(books).told(ledger):
+        entry = books.entries[place]
         if entry.date > books.as_of:
             break
-        if index < start or not isinstance(entry, Transaction) or entry.flag != "!":
+        if not isinstance(entry, Transaction) or entry.flag != "!":
             continue
         if gap is not None and gap[0] <= entry.date <= gap[1]:
             continue
@@ -387,6 +397,10 @@ class AccountHistory:
     """Its holdings, as Holdings lists them, for whoever may see its balance; None for anyone
     else and for an account Holdings does not list."""
     on_review: OnReview | None
+    runs_from: date | None = None
+    """The day of the account's last difference with its bank, which its running balance
+    starts after, from the imported ledger's balance then (`journal.runs_from`); None when it
+    runs from the account's first entry, and for whoever is told no running balance."""
 
 
 def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
@@ -396,4 +410,5 @@ def history(h: Household, account: Account, listed: HoldingsView) -> AccountHist
         points=balance_history(h, account),
         held=next((a for a in listed.accounts if a.id == account.id), None),
         on_review=on_review(h, account),
+        runs_from=runs_from(h, account) if runs(h, account) else None,
     )

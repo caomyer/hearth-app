@@ -57,6 +57,7 @@ struct ScreenFixtureTests {
         #expect(page.balances?.last?.value == page.account.balance?.value)
         #expect(page.held == nil)
         #expect(page.onReview == AccountPage.OnReview(rows: 4, moved: Money(Decimal(string: "-61.30")!)))
+        #expect(page.runsFrom == Day(year: 2026, month: 9, day: 2))
     }
 
     @Test("an account's running balance decodes beside its entry, and is absent where it is not told")

@@ -49,6 +49,10 @@ public struct AccountPage: Screen {
     /// How many of the rows its running balance runs through nobody has reviewed yet, and what
     /// they moved it by; nil wherever the journal tells it no running balance.
     public var onReview: OnReview? = nil
+    /// The day of a carried account's last difference with its bank, which its running balance
+    /// starts after, from the imported ledger's balance then; nil when it runs from its first
+    /// entry, or is not told.
+    public var runsFrom: Day? = nil
 
     /// What the account held at the end of one day, at market value.
     public struct Point: Decodable, Sendable, Equatable {
