@@ -1,0 +1,119 @@
+{
+  "id": 20,
+  "answer": {
+    "state": "ready",
+    "computed_at": "2026-10-15T19:00:00Z",
+    "as_of": "2026-10-15",
+    "currency": "USD",
+    "recomputing": false,
+    "entry": {
+      "id": "fc733b954c",
+      "from": "ledger",
+      "date": "2025-02-03",
+      "removed": false,
+      "payee": "Corner Shop Zq",
+      "narration": "Weekly shop",
+      "note": "Half is Sam's",
+      "postings": [
+        {
+          "account": {
+            "id": "yjHHE_oJeg3Sylu8",
+            "name": "Wallet",
+            "shared_with": [
+              "Blake"
+            ]
+          },
+          "category": null,
+          "amount": "-20.00",
+          "currency": "USD"
+        },
+        {
+          "account": null,
+          "category": {
+            "name": "Expenses:Zq:Groceries",
+            "label": "Groceries"
+          },
+          "amount": "20.00",
+          "currency": "USD"
+        }
+      ],
+      "original": {
+        "date": "2025-02-03",
+        "payee": "Corner Shop Zq",
+        "narration": "Weekly shop",
+        "postings": [
+          {
+            "account": {
+              "id": "yjHHE_oJeg3Sylu8",
+              "name": "Wallet",
+              "shared_with": [
+                "Blake"
+              ]
+            },
+            "category": null,
+            "amount": "-20.00",
+            "currency": "USD"
+          },
+          {
+            "account": null,
+            "category": {
+              "name": "Expenses:Zq:Groceries",
+              "label": "Groceries"
+            },
+            "amount": "20.00",
+            "currency": "USD"
+          }
+        ]
+      },
+      "says": "5efb46b365",
+      "version": 41,
+      "may": {
+        "booking": true,
+        "payee": true,
+        "words": true,
+        "date": true,
+        "removed": true,
+        "amount": true,
+        "account": true,
+        "put_back": true
+      },
+      "fixed": null,
+      "set_aside": [],
+      "history": [
+        {
+          "ruling": 41,
+          "by": "you",
+          "at": "2026-11-03T09:12:00Z",
+          "set": [
+            "category",
+            "note"
+          ],
+          "standing": true,
+          "undoable": true
+        }
+      ]
+    },
+    "new": null,
+    "choices": {
+      "accounts": [
+        {
+          "id": "Q3x35RJa5ow1HzY8",
+          "name": "Joint",
+          "shared_with": [
+            "Blake"
+          ]
+        },
+        {
+          "id": "yjHHE_oJeg3Sylu8",
+          "name": "Wallet",
+          "shared_with": []
+        },
+        {
+          "id": "iGeDcxov8gPl0LhA",
+          "name": "OldLoan",
+          "shared_with": []
+        }
+      ]
+    }
+  }
+}

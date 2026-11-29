@@ -139,6 +139,39 @@ The app reads an outcome it does not know as `unknown`, says it cannot tell what
 A row, group or ruling that is not on the viewer's desk is `missing`, exactly like one that does not exist, and changes nothing.
 There is no auto-accept, and no action accepts more than one group.
 
+### Changing entries
+
+Five actions change the entries of the household's own ledger, the card payments hearth booked and the entries members made by hand, make an entry or a count on an account kept by hand, and name an account hearth does not see (`hearth.native.editing`, `docs/editing.md`).
+Each is one of the viewer's own entry desk's calls (`Disclosure.entry_desk`), or the naming page's (`Disclosure.namer`), with the viewer as the one who makes it; then the books are recomputed in the background.
+
+| Action | Takes | Does |
+|---|---|---|
+| `amend` | `entry`, `version`, `says`, `set` | Changes one entry as it was shown: `set` holds any of `category` or `parts`, `payee`, `narration`, `note`, and where its facts are free, `date`, `amount`, `account` (one of the viewer's own, by id) or `removed` (`EntryDesk.amend`). A word set to null goes back to the original's. |
+| `enter` | `account`, `date`, `amount`, `category` or `parts`, and optionally `payee`, `narration`, `note` | Makes an entry by hand on one of the viewer's accounts kept by hand, in the currency it is kept in (`EntryDesk.enter`). |
+| `put_back` | `entry`, `version`, `says` | Puts one entry back as the ledger had it, or a card payment as hearth booked it; an entry made by hand, which has no original, is taken away (`EntryDesk.put_back`). |
+| `count` | `account`, `date`, `balance` | Says what one of the viewer's accounts kept by hand holds at the end of a day (`EntryDesk.count`). |
+| `name_account` | `kind`, `name`, `owners`, and optionally `where`, `mask`, `ledger_account` | Names an account hearth does not see, owned by the viewer alone or with those `owners` names, one of the keys the `kept` screen offers (`Namer.name`). |
+| `undo` | `ruling` | Takes back one of the viewer's own changes to an entry, as it takes back a review decision. |
+
+`parts` is 2 to 20 parts, each a `category` or an `account` id, each with an `amount` but exactly one, which is `rest`: what the others leave, worked out by the engine.
+Amounts are decimal strings, in the entry's own sign, and days ISO dates.
+
+| Outcome | Meaning |
+|---|---|
+| `amended` | Saved as asked; `entry` is its id. |
+| `entered` | Made; `entry` is its id. |
+| `put_back` | Back as the ledger or the bank had it, or taken away. |
+| `counted` | The count is saved; where it and the books disagree waits in Review. |
+| `named` | Named; `account` is its id. |
+| `changed` | The entry changed since it was shown, here or by its other owner, so nothing was saved. |
+| `refused` | Not saved, for the reason in `refused`: `{"why", "said"}`, the engine's word and a sentence in the app's words (`editing.REFUSALS`). |
+| `missing` | No such entry or account on the viewer's desk, or not theirs. |
+
+`refused.why` is one of `bank_fact`, `security`, `checked`, `count_checked` (what a count and the books disagree by would move a check), `not_yours`, `not_open` (a day the account is not open, or a category kept for another currency), `not_an_account`, `other_currency`, `not_an_amount`, `too_large`, `too_much`, `too_many_parts`, `unbookable`, `banks_account`, `not_kept` (one of the viewer's own accounts that is not kept by hand), `not_ready`, and for naming `name`, `name-too-long`, `where-too-long`, `mask` and `ledger_name`.
+
+An entry or an account that is not on the viewer's desk is `missing`, exactly like one that does not exist, before anything else is said of it; every refusal is of the viewer's own.
+An act the desk refuses records nothing.
+
 ### The household's ledger
 
 Three actions bring a household's own beancount ledger into hearth, say whose its accounts are, and match them to the viewer's connected ones, each doing exactly what `hearth import-ledger`, `hearth add-account` and `hearth match-accounts` do, through the same function (`docs/real-ledger.md`, "From the Mac app").
@@ -208,6 +241,8 @@ Every ready answer says what its books are: `computed_at`, `as_of`, `currency` a
 | `ledger_check` | `path` | What a ledger file holds, read where it is and written nowhere, and why it would not be brought in, if it would not. |
 | `matching` | nothing | Each of the viewer's own connected accounts, and which of the imported ledger's accounts it is (`hearth.matching`). |
 | `ledger_owners` | nothing | To an admin alone, each of the imported ledger's accounts nobody owns yet, by name, and every member, to say whose each is. |
+| `entry` | `id`, or `account` | One entry on the viewer's own desk of entries to change, as the books hold it now and as it came, what of it may change, where its parts may go, and its history; or, asked with one of the viewer's accounts kept by hand, what a new entry on it may say (`Disclosure.entry_desk`). |
+| `kept` | nothing | The viewer's own accounts kept by hand, each with the currency it is kept in, who else owns it, and the day it was last counted; the entries made by hand and counts of theirs the books set aside, with why; and how they may name an account hearth does not see. |
 
 What an ask takes is read strictly in `hearth.native.doorway`, and anything else is answered `missing`, as a screen that is not there is:
 
@@ -227,6 +262,15 @@ Whether the viewer may see what an ask names is for `hearth.disclosure` to decid
 An account they may not see, or for `transactions` one whose transactions they may not see, is answered `missing`, exactly like an id that names nothing.
 A category or words that find nothing the viewer may see find nothing, whoever else's books hold them.
 No answer repeats the words or the category it was asked for, so an answer never carries what the app sent it.
+
+### Entries
+
+- `entry.from` is `ledger`, `card` or `hand`; `fixed` says why its facts stay as they are, `bank` or `security`, or is null; which bank is never said.
+- Every account an entry names is the viewer's own, as only an owner of every account an entry posts to may change it, and says who else owns it (`shared_with`), as does every account a part may go to (`choices.accounts`).
+  So the app can say, before an entry with a `note` is moved onto an account others own, that they will see the note.
+- `history` names who made each change, "you" for the viewer, as an entry's owners own it together; `undoable` is the viewer's own that still stands.
+- `transactions` gives each entry on the viewer's desk its `entry` id, beside `review`, and null to everyone else.
+- `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency and the day it was last counted, or null.
 
 ### Accounts
 

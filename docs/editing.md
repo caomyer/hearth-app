@@ -496,6 +496,12 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    `entry` in `SCREENS`; `amend`, `enter`, `put_back` and `count` in `ACTIONS`; `entry` in `transactions`, `kept` and `counted` in `account`; fixtures; `docs/native.md`.
    Tests: shapes against `entry.json` and `acted.json`; the crawl as above.
    Mutants: refuse before concealing; hand an entry's id to a member who may only see it; name a non-owner in its history; answer an act on another member's entry with anything but `missing`.
+   Built so for the entry desk's entries (`hearth.native.editing`, `docs/native.md`, "Changing entries"), with what building it taught:
+   the `entry` screen tells the household's own ledger's entries, the card payments hearth booked and the entries made by hand (`from`: `ledger`, `card`, `hand`); a bank's own row is changed from Review's screens for now, and joins `entry` in a later pull request;
+   every account an entry names, and every account a part may go to, says who else owns it (`shared_with`), so the app can warn before an entry with a note goes onto an account others own;
+   the accounts kept by hand, the currency each is kept in and the day it was last counted are the `kept` screen, beside the choices for naming an account hearth does not see, which `name_account` names through the naming page's own `Namer`;
+   a refusal is `refused` with `{"why", "said"}`, and `count_checked`, `not_open`, `other_currency`, `not_an_amount` and `too_large` are their own words;
+   an entry's id in the journal comes from the one function that says which entries are on a member's desk (`entrydesk.on_desk`), which reads no entry of the books, so asking the journal reads only what it shows.
 8. **The app: changing and splitting.**
    `HearthKit` types and `EntryWords`, the Transactions inspector's editor, Split, and Review's Split and Edit Details, with UI tests on the demo.
 9. **The app: entries by hand and counts.**

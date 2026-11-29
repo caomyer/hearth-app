@@ -20,7 +20,7 @@ past day is the one less what moved since. Every check the books hold passed, as
 fail one are not books (``books.compute``).
 """
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -34,6 +34,7 @@ from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.plaid.opening import anchors, held
 from hearth.reports.common import is_balance_sheet, root, units
+from hearth.review.entries import ENTRY_ID
 from hearth.review.pile import TRANSFER_PENDING
 from hearth.sharing import Facet
 
@@ -112,6 +113,9 @@ class Entry:
     review: str | None = None
     """The review id of an unreviewed row the viewer may review, which decides it from here;
     None for anyone else, and for every row nobody is waiting on."""
+    entry: str | None = None
+    """The id of an entry on the viewer's own desk of entries to change, which changes it
+    from here; None for anyone else, who may not change it (``review.entrydesk``)."""
     reconciling: bool = False
     """A check of its bank's balance that the books meet only by an entry reconciling the
     imported ledger with the bank, which nobody has confirmed yet (``books.reconciling``): it
@@ -189,14 +193,16 @@ def journal(
     limit: int,
     account: Account | None,
     within: frozenset[str] | None = None,
+    changes: Collection[str] = (),
 ) -> Journal:
     """The entries `narrowed` leaves, newest first, `limit` of them from `offset`. `account`
     is the one `narrowed` names, which the caller has made sure the viewer may see into;
-    `within`, for a journal narrowed to a statement's rows, the accounts the statement reads."""
+    `within`, for a journal narrowed to a statement's rows, the accounts the statement reads;
+    `changes`, the id of every entry on the viewer's own desk, the only ids it is told."""
     books = h.books
     start = narrowed.start or date(books.as_of.year, 1, 1)
     end = narrowed.end or books.as_of
-    reader = _Reader(h, accounts)
+    reader = _Reader(h, accounts, changes)
     found: list[tuple[tuple[date, int, int], Entry]] = []
     one = account is not None and within is None
     for index in _places(books, account if one else None, start, end + timedelta(days=1)):
@@ -393,8 +399,11 @@ def _shows(entry: Entry, show: Show) -> bool:
 class _Reader:
     """Reads the books' entries as the viewer may see them."""
 
-    def __init__(self, h: Household, accounts: Sequence[Account]) -> None:
+    def __init__(
+        self, h: Household, accounts: Sequence[Account], changes: Collection[str] = ()
+    ) -> None:
         gate = h.gate
+        self._changes = frozenset(changes)
         self._currency = h.books.currency
         self._unseen = h.books.unseen
         self._reconciling = h.books.reconciling
@@ -470,7 +479,13 @@ class _Reader:
             sides=tuple(sides),
             waiting=waiting,
             review=self._review(entry),
+            entry=self._entry_id(entry),
         )
+
+    def _entry_id(self, entry: Transaction) -> str | None:
+        """The entry's id, when it is on the viewer's own desk of entries to change."""
+        entry_id = (entry.meta or {}).get(ENTRY_ID)
+        return entry_id if isinstance(entry_id, str) and entry_id in self._changes else None
 
     def _review(self, entry: Transaction) -> str | None:
         """The row's review id, when it waits on a review the viewer may make: one of their own

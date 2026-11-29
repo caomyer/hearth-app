@@ -1,0 +1,730 @@
+"""Changing entries, for the native app: one entry on the viewer's own desk of entries to
+change, what a new entry on one of their accounts kept by hand may say, those accounts and the
+currency each is kept in, and the acts that change, make, put back and count, and name an
+account hearth does not see.
+
+Every screen here is written from the viewer's own desk (``Disclosure.entry_desk``), and every
+act is one of the desk's own calls, with the viewer as the one who makes it: nothing here
+decides who may change what. An entry, or an account, that is not on the viewer's desk is
+answered exactly as one that does not exist, `missing`, before anything else is said of it; a
+refusal is told only of what is the viewer's own.
+
+Every act is bound to what the app showed, as a review decision is: an entry as it said then
+(`says`) and the newest change on it then (`version`). One changed in between is left as it
+is, and the app is told `changed`.
+"""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from beancount.core.amount import Amount
+from beancount.core.data import Posting, Transaction
+
+from hearth.disclosure import Concealed, Disclosure
+from hearth.disclosure.naming import Draft
+from hearth.disclosure.naming import NotTheirs as NotTheirsToName
+from hearth.names import readable
+from hearth.native.common import (
+    DAY,
+    LONGEST_ID,
+    LONGEST_TEXT,
+    Acted,
+    Answer,
+    Around,
+    Decided,
+    Given,
+    Malformed,
+    count_in,
+    day,
+    moment,
+    money,
+    only,
+    text_in,
+)
+from hearth.review.desk import (
+    LONGEST_WORDS,
+    MOST_PARTS,
+    Changed,
+    Checked,
+    NotOpen,
+    NotTheirs,
+    TooLarge,
+    TooManyParts,
+    TooMuch,
+)
+from hearth.review.entries import HELD, Kind
+from hearth.review.entrydesk import (
+    CountChecked,
+    EntryDesk,
+    EntryView,
+    Kept,
+    NotAnAmount,
+    NotKeptByHand,
+    OtherCurrency,
+    Unbookable,
+)
+from hearth.review.rulings import Facts, Part, Ruling
+
+type Owned = Any
+"""One of the viewer's own accounts, as their desk gives it (``EntryDesk.account``)."""
+
+FROM = {Kind.BASE: "ledger", Kind.PAIR: "card", Kind.HAND: "hand"}
+"""Where an entry came from, as the app names it: the household's own ledger, a card payment
+hearth booked from both banks' rows, or a member's hand."""
+
+LONGEST_AMOUNT = 40
+"""The longest an amount may be written: longer than any a household's books hold."""
+
+
+def _desk(view: Disclosure, around: Around) -> EntryDesk:
+    return view.entry_desk(around.rulings, around.clock)
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """An entry by its id, or an account kept by hand by its id, for a new entry on it."""
+
+    entry: str | None
+    account: str | None
+
+
+def read_entry(given: Given) -> Asked:
+    """One entry, by its id, or one account, by its id: never both, never neither."""
+    only(given, frozenset({"id", "account"}))
+    entry = text_in(given, "id", LONGEST_ID)
+    account = text_in(given, "account", LONGEST_ID)
+    if (entry is None) == (account is None):
+        raise Malformed
+    return Asked(entry, account)
+
+
+def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
+    """One entry on the viewer's desk, as the books hold it now and as it came, what of it may
+    change, where its parts may go, and its history; or, asked of one of the viewer's accounts
+    kept by hand, what a new entry on it may say."""
+    assert isinstance(asked, Asked)  # noqa: S101 - read by `read_entry`
+    desk = _desk(view, around)
+    if asked.account is not None:
+        account = desk.account(asked.account)
+        if account is None:
+            raise Concealed
+        kept = _kept(desk, account)
+        if kept is None:
+            raise Concealed
+        return {"entry": None, "new": kept, "choices": _choices(desk)}
+    assert asked.entry is not None  # noqa: S101 - one of the two, read by `read_entry`
+    found = desk.entry(asked.entry)
+    return {"entry": _entry(desk, found), "new": None, "choices": _choices(desk)}
+
+
+def kept_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
+    """The viewer's own accounts kept by hand, each with the currency it is kept in and when it
+    was last counted, and how they may name another one hearth does not see."""
+    desk = _desk(view, around)
+    accounts = [desk.own(ledger) for ledger in desk.kept_by_hand()]
+    namer = view.namer(around.conn)
+    return {
+        "accounts": [_kept(desk, a) for a in accounts if a is not None],
+        "set_aside": [
+            {"id": made_id, "why": why} for made_id, why in sorted(desk.set_aside_by_hand().items())
+        ],
+        "naming": {
+            "kinds": [kind.value for kind in namer.kinds()],
+            "owners": [{"key": c.key, "label": c.label} for c in namer.owner_choices()],
+        },
+    }
+
+
+def kept_of(view: Disclosure, account_id: str, around: Around) -> Answer | None:
+    """Whether the viewer may make entries on one of their accounts and count it, in which
+    currency, and when they last counted it; None for any other account."""
+    desk = _desk(view, around)
+    account = desk.account(account_id)
+    return None if account is None else _kept(desk, account)
+
+
+def _kept(desk: EntryDesk, account: Owned) -> Answer | None:
+    if account.ledger_account not in desk.kept_by_hand():
+        return None
+    return {
+        **_account(desk, account),
+        "currency": desk.currency_of(account.ledger_account),
+        "counted_on": day(desk.counted_on(account.ledger_account)),
+    }
+
+
+def _account(desk: EntryDesk, account: Owned) -> Answer:
+    """One of the viewer's own accounts, and who else owns it, so the app can say, before an
+    entry with a note goes onto it, that they will see the note."""
+    return {"id": account.id, "name": account.name, "shared_with": desk.shared_with(account)}
+
+
+def _choices(desk: EntryDesk) -> Answer:
+    """Where a part of an entry may go besides a category: the viewer's own accounts kept by
+    hand, money moved between them."""
+    accounts = [desk.own(ledger) for ledger in desk.kept_by_hand()]
+    return {"accounts": [_account(desk, a) for a in accounts if a is not None]}
+
+
+def _entry(desk: EntryDesk, found: EntryView) -> Answer:
+    editable = found.editable
+    now = found.entry
+    shown = now if now is not None else editable.entry
+    words = shown.meta or {}
+    entry_id = found.entry_id
+    return {
+        "id": entry_id,
+        "from": FROM[editable.kind],
+        "date": day(shown.date),
+        "removed": now is None,
+        "payee": shown.payee or None,
+        "narration": shown.narration or None,
+        "note": words.get("note") if isinstance(words.get("note"), str) else None,
+        "postings": [_posting(desk, p) for p in shown.postings],
+        "original": {
+            "date": day(editable.entry.date),
+            "payee": editable.entry.payee or None,
+            "narration": editable.entry.narration or None,
+            "postings": [_posting(desk, p) for p in editable.entry.postings],
+        },
+        "says": editable.says,
+        "version": desk.version(entry_id),
+        "may": {
+            "booking": found.bookable,
+            "payee": editable.kind is not Kind.PAIR,
+            "words": True,
+            "date": found.facts,
+            "removed": found.facts,
+            "amount": found.amount,
+            "account": found.amount,
+            "put_back": True,
+        },
+        "fixed": None if found.facts else _fixed(editable.entry),
+        "set_aside": list(found.amended.reasons),
+        "history": [
+            {
+                "ruling": change.ruling_id,
+                "by": "you" if change.mine else change.by,
+                "at": moment(change.at),
+                "set": list(change.sets),
+                "standing": change.standing,
+                "undoable": change.mine and change.standing,
+            }
+            for change in desk.history(entry_id)
+        ],
+    }
+
+
+def _fixed(entry: Transaction) -> str:
+    """Why an entry's facts stay as they are: it holds a security, or a bank reports the
+    balance of an account it is on. Which bank is never said."""
+    return "security" if any(p.cost is not None for p in entry.postings) else "bank"
+
+
+def _posting(desk: EntryDesk, posting: Posting) -> Answer:
+    units = posting.units
+    amount = units.number if isinstance(units, Amount) else None
+    currency = str(units.currency) if isinstance(units, Amount) else None
+    if posting.account.split(":")[0] in HELD:
+        # Every balance-sheet account an entry on the viewer's desk posts to is their own.
+        account = desk.own(posting.account)
+        side: Answer = {
+            "account": _account(desk, account) if account is not None else None,
+            "category": None,
+        }
+    else:
+        side = {"account": None, "category": _category(posting.account)}
+    return {**side, "amount": money(amount), "currency": currency}
+
+
+def _category(name: str) -> Answer:
+    root, _, rest = name.partition(":")
+    if root == "Income" and rest:
+        return {"name": name, "label": ": ".join(readable(part) for part in rest.split(":"))}
+    return {"name": name, "label": readable(name.rsplit(":", 1)[-1])}
+
+
+# Acts.
+
+
+REFUSALS: Mapping[str, str] = {
+    "bank_fact": (
+        "The date, amount and account are as the bank sent them, so they stay as they are."
+    ),
+    "security": "Hearth does not change entries that buy or sell holdings yet.",
+    "checked": "That would change a balance your ledger checks, so it was not saved.",
+    "count_checked": (
+        "What your count and the books disagree by would change a balance your ledger checks,"
+        " so it was not saved. Count it on another day."
+    ),
+    "not_yours": (
+        "A part can go to a spending or income category, or to one of your own accounts that"
+        " Hearth does not see."
+    ),
+    "not_open": (
+        "Your books do not hold that account open on that day, or keep it for another"
+        " currency. Choose a day it is open."
+    ),
+    "not_an_account": "Enter a full category name, like Expenses:Groceries.",
+    "other_currency": "An entry is in the currency of the account it is on.",
+    "not_an_amount": "Enter an amount other than nothing, to the cent.",
+    "too_large": "That amount is too large for Hearth to keep.",
+    "too_much": "The parts come to more than the transaction, so nothing is left for the rest.",
+    "too_many_parts": f"A transaction splits into at most {MOST_PARTS} parts.",
+    "unbookable": "This entry has no category to change.",
+    "banks_account": (
+        "Hearth keeps this account's balance from its bank, so nothing is added to it."
+    ),
+    "not_kept": "Hearth does not keep this account by hand yet.",
+    "name": "Give the account a name.",
+    "name-too-long": "Give the account a shorter name.",
+    "where-too-long": "Say where it is in fewer words.",
+    "mask": "The last digits are two to four digits.",
+    "ledger_name": "That ledger name cannot be used. Choose another.",
+    "not_ready": (
+        "Hearth is still working out your books, so that was not saved. Try again in a moment."
+    ),
+}
+"""Every refusal an act may be told, by the engine's word, with a sentence in the app's words,
+naming no path, command or setting."""
+
+
+def refused(why: str) -> Decided:
+    return Decided(Acted.REFUSED, refused=(why, REFUSALS[why]))
+
+
+def _refusal(error: Exception) -> Decided:
+    """What a refusal of the desk's is told, every one of them of the viewer's own."""
+    match error:
+        case Changed():
+            return Decided(Acted.CHANGED, changed=1)
+        case CountChecked():
+            return refused("count_checked")
+        case Checked():
+            return refused("checked")
+        case Kept():
+            return refused("bank_fact")
+        case NotKeptByHand():
+            return refused("not_kept")
+        case NotOpen():
+            return refused("not_open")
+        case OtherCurrency():
+            return refused("other_currency")
+        case NotAnAmount():
+            return refused("not_an_amount")
+        case TooLarge():
+            return refused("too_large")
+        case TooMuch():
+            return refused("too_much")
+        case TooManyParts():
+            return refused("too_many_parts")
+        case Unbookable():
+            return refused("unbookable")
+        case NotTheirs():
+            return refused("not_yours")
+    raise error
+
+
+REFUSED = (
+    Changed,
+    Checked,
+    Kept,
+    NotKeptByHand,
+    NotOpen,
+    OtherCurrency,
+    NotAnAmount,
+    TooLarge,
+    TooMuch,
+    TooManyParts,
+    Unbookable,
+    NotTheirs,
+)
+
+
+def _amount(given: Given, key: str) -> Decimal | None:
+    """A decimal string, as money crosses the wire; never a float or a number."""
+    text = text_in(given, key, LONGEST_AMOUNT)
+    if text is None:
+        return None
+    try:
+        found = Decimal(text)
+    except InvalidOperation:
+        raise Malformed from None
+    if not found.is_finite():
+        raise Malformed
+    return found
+
+
+def _day(given: Given, key: str) -> date | None:
+    value = text_in(given, key, LONGEST_TEXT)
+    if value is None:
+        return None
+    if not DAY.fullmatch(value):
+        raise Malformed
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise Malformed from None
+
+
+def _version(given: Given) -> int:
+    """The newest change on an entry as it was shown, which an act is bound to."""
+    if "version" not in given:
+        raise Malformed
+    return count_in(given, "version", 0, 2**63 - 1, default=0)
+
+
+def _required(given: Given, key: str, longest: int) -> str:
+    found = text_in(given, key, longest)
+    if found is None:
+        raise Malformed
+    return found
+
+
+WORDS = ("payee", "narration", "note")
+
+
+def _words(given: Given) -> dict[str, str | None] | None:
+    """Each word named, its text, or null for the original's own."""
+    found: dict[str, str | None] = {}
+    for field in WORDS:
+        if field not in given:
+            continue
+        value = given[field]
+        if value is not None and not (
+            isinstance(value, str) and len(value) <= LONGEST_WORDS[field]
+        ):
+            raise Malformed
+        found[field] = value
+    return found or None
+
+
+@dataclass(frozen=True, slots=True)
+class Shared:
+    """A part as the app sent it: a category by its name or one of the viewer's own accounts by
+    its id, and its amount, or none for the one that takes the rest."""
+
+    category: str | None
+    account: str | None
+    number: Decimal | None
+
+
+def _parts(given: Given) -> list[Shared] | None:
+    if "parts" not in given:
+        return None
+    value = given["parts"]
+    if not isinstance(value, list) or not 2 <= len(value) <= MOST_PARTS:
+        raise Malformed
+    found: list[Shared] = []
+    for part in value:
+        if not isinstance(part, dict):
+            raise Malformed
+        only(part, frozenset({"category", "account", "amount", "rest"}))
+        category = text_in(part, "category", LONGEST_TEXT)
+        account = text_in(part, "account", LONGEST_ID)
+        if (category is None) == (account is None):
+            raise Malformed
+        rest = part.get("rest", False)
+        if not isinstance(rest, bool):
+            raise Malformed
+        number = _amount(part, "amount")
+        if rest == (number is not None):
+            raise Malformed
+        found.append(Shared(category, account, number))
+    return found
+
+
+def _as_parts(desk: EntryDesk, shared: Sequence[Shared], currency: str) -> list[Part] | None:
+    """The parts as the desk takes them, each account by its ledger name; None when one names
+    an account that is not the viewer's, which the desk would refuse as `not_yours`."""
+    parts = []
+    for part in shared:
+        if part.account is not None:
+            account = desk.account(part.account)
+            if account is None:
+                return None
+            parts.append(Part(account.ledger_account, part.number, currency))
+        else:
+            assert part.category is not None  # noqa: S101 - one of the two, read by `_parts`
+            parts.append(Part(part.category, part.number, currency))
+    return parts
+
+
+@dataclass(frozen=True, slots=True)
+class Amending:
+    entry: str
+    version: int
+    says: str
+    set: Given
+
+
+_SET = frozenset({"category", "parts", *WORDS, "date", "amount", "account", "removed"})
+
+
+def read_amend(given: Given) -> Amending:
+    only(given, frozenset({"entry", "version", "says", "set"}))
+    change = given.get("set")
+    if not isinstance(change, dict) or not change:
+        raise Malformed
+    only(change, _SET)
+    if "category" in change and "parts" in change:
+        raise Malformed
+    return Amending(
+        _required(given, "entry", LONGEST_ID),
+        _version(given),
+        _required(given, "says", LONGEST_ID),
+        change,
+    )
+
+
+def amend(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Change one entry on the viewer's desk, as it was shown."""
+    assert isinstance(asked, Amending)  # noqa: S101 - read by `read_amend`
+    desk = _desk(view, around)
+    found = desk.entry(asked.entry)
+    change = asked.set
+    currency = _currency(found)
+    category = text_in(change, "category", LONGEST_TEXT)
+    shared = _parts(change)
+    parts = None
+    if shared is not None:
+        if currency is None:
+            return refused("unbookable")
+        parts = _as_parts(desk, shared, currency)
+        if parts is None:
+            return refused("not_yours")
+    facts = _facts(desk, change)
+    if isinstance(facts, Decided):
+        return facts
+    try:
+        ruling = desk.amend(
+            asked.entry,
+            version=asked.version,
+            says=asked.says,
+            category=category,
+            parts=parts,
+            words=_words(change),
+            facts=facts,
+        )
+    except REFUSED as error:
+        return _refusal(error)
+    except ValueError:
+        return refused("not_an_account")
+    return _done(Acted.AMENDED, ruling, asked.entry)
+
+
+def _currency(found: EntryView) -> str | None:
+    bookable = found.editable.bookable
+    return bookable[1] if bookable is not None else None
+
+
+def _facts(desk: EntryDesk, change: Given) -> Facts | Decided | None:
+    """The facts a change sets, or None where it sets none: a day, an amount, one of the
+    viewer's own accounts by its id, or that the entry is left out."""
+    keys = {"date", "amount", "account", "removed"} & change.keys()
+    if not keys:
+        return None
+    removed = change.get("removed", False)
+    if not isinstance(removed, bool):
+        raise Malformed
+    account = None
+    if "account" in change:
+        own = desk.account(_required(change, "account", LONGEST_ID))
+        if own is None:
+            return refused("not_yours")
+        account = own.ledger_account
+    return Facts(
+        day=_day(change, "date"),
+        account=account,
+        number=_amount(change, "amount"),
+        removed=removed,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Entering:
+    account: str
+    day: date
+    number: Decimal
+    category: str | None
+    parts: list[Shared] | None
+    words: dict[str, str | None] | None
+
+
+def read_enter(given: Given) -> Entering:
+    only(given, frozenset({"account", "date", "amount", "category", "parts", *WORDS}))
+    category = text_in(given, "category", LONGEST_TEXT)
+    parts = _parts(given)
+    if (category is None) == (parts is None):
+        raise Malformed
+    found_day = _day(given, "date")
+    number = _amount(given, "amount")
+    if found_day is None or number is None:
+        raise Malformed
+    return Entering(
+        _required(given, "account", LONGEST_ID), found_day, number, category, parts, _words(given)
+    )
+
+
+def enter(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Make an entry by hand on one of the viewer's accounts kept by hand, in its currency."""
+    assert isinstance(asked, Entering)  # noqa: S101 - read by `read_enter`
+    desk = _desk(view, around)
+    account = desk.account(asked.account)
+    if account is None:
+        raise Concealed
+    try:
+        currency = desk.currency_of(account.ledger_account)
+        parts = None
+        if asked.parts is not None:
+            parts = _as_parts(desk, asked.parts, currency)
+            if parts is None:
+                return refused("not_yours")
+        ruling, entry_id = desk.enter(
+            account.ledger_account,
+            day=asked.day,
+            number=asked.number,
+            currency=currency,
+            category=asked.category,
+            parts=parts,
+            words=asked.words,
+        )
+    except Kept:
+        return refused("banks_account")
+    except REFUSED as error:
+        return _refusal(error)
+    except ValueError:
+        return refused("not_an_account")
+    return _done(Acted.ENTERED, ruling, entry_id)
+
+
+@dataclass(frozen=True, slots=True)
+class PuttingBack:
+    entry: str
+    version: int
+    says: str
+
+
+def read_put_back(given: Given) -> PuttingBack:
+    only(given, frozenset({"entry", "version", "says"}))
+    return PuttingBack(
+        _required(given, "entry", LONGEST_ID),
+        _version(given),
+        _required(given, "says", LONGEST_ID),
+    )
+
+
+def put_back(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Put one entry back as the ledger had it, or a card payment as hearth booked it; an entry
+    made by hand, which has no original, is taken away."""
+    assert isinstance(asked, PuttingBack)  # noqa: S101 - read by `read_put_back`
+    desk = _desk(view, around)
+    desk.entry(asked.entry)
+    try:
+        ruling = desk.put_back(asked.entry, version=asked.version, says=asked.says)
+    except REFUSED as error:
+        return _refusal(error)
+    return _done(Acted.PUT_BACK, ruling, asked.entry)
+
+
+@dataclass(frozen=True, slots=True)
+class Counting:
+    account: str
+    day: date
+    number: Decimal
+
+
+def read_count(given: Given) -> Counting:
+    only(given, frozenset({"account", "date", "balance"}))
+    found_day = _day(given, "date")
+    number = _amount(given, "balance")
+    if found_day is None or number is None:
+        raise Malformed
+    return Counting(_required(given, "account", LONGEST_ID), found_day, number)
+
+
+def count(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Say what one of the viewer's accounts kept by hand holds at the end of a day."""
+    assert isinstance(asked, Counting)  # noqa: S101 - read by `read_count`
+    desk = _desk(view, around)
+    account = desk.account(asked.account)
+    if account is None:
+        raise Concealed
+    try:
+        ruling = desk.count(account.ledger_account, day=asked.day, number=asked.number)
+    except Kept:
+        return refused("banks_account")
+    except REFUSED as error:
+        return _refusal(error)
+    return _done(Acted.COUNTED, ruling, None)
+
+
+_NAMING = frozenset({"kind", "name", "where", "mask", "owners", "ledger_account"})
+
+
+def read_name(given: Given) -> Draft:
+    only(given, _NAMING)
+    try:
+        return Draft.of(
+            _required(given, "kind", LONGEST_TEXT),
+            text_in(given, "where", LONGEST_TEXT) or "",
+            _required(given, "name", LONGEST_TEXT),
+            text_in(given, "mask", LONGEST_TEXT) or "",
+            _required(given, "owners", LONGEST_TEXT),
+            text_in(given, "ledger_account", LONGEST_TEXT) or "",
+        )
+    except ValueError:
+        # A kind of account no naming form offers.
+        raise Malformed from None
+
+
+def name(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Name an account hearth does not see, owned by the viewer alone or with the others they
+    choose, as the naming page does (``disclosure.naming``)."""
+    assert isinstance(asked, Draft)  # noqa: S101 - read by `read_name`
+    namer = view.namer(around.conn)
+    checked = namer.check(asked)
+    if checked.wrong is not None:
+        return refused(checked.wrong.value)
+    if checked.problem is not None:
+        return refused("ledger_name")
+    try:
+        named = namer.name(checked, now=around.clock())
+    except NotTheirsToName:
+        raise Concealed from None
+    return Decided(Acted.NAMED, account=named.id)
+
+
+def _done(outcome: Acted, ruling: Ruling, entry: str | None) -> Decided:
+    return Decided(outcome, ruling.id, 1, entry=entry)
+
+
+@dataclass(frozen=True, slots=True)
+class Act:
+    """One act the app may make on an entry: how to read what it was given, and how to make it
+    through the viewer's own desk."""
+
+    read: Callable[[Given], object]
+    make: Callable[[Disclosure, object, Around], Decided]
+    changes_books: bool = True
+
+
+ACTS: Mapping[str, Act] = {
+    "amend": Act(read_amend, amend),
+    "enter": Act(read_enter, enter),
+    "put_back": Act(read_put_back, put_back),
+    "count": Act(read_count, count),
+    "name_account": Act(read_name, name),
+}
+"""Every act the app may make on an entry or an account kept by hand, by the name it asks
+with."""
+
+
+def undo(view: Disclosure, ruling_id: int, around: Around) -> Decided:
+    """Take back one of the viewer's own changes to an entry on their desk."""
+    desk = _desk(view, around)
+    desk.undo(ruling_id)
+    return Decided(Acted.UNDONE, rows=1)
