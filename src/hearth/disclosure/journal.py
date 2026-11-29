@@ -20,7 +20,7 @@ past day is the one less what moved since. Every check the books hold passed, as
 fail one are not books (``books.compute``).
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -238,6 +238,28 @@ def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
         ),
         Decimal(0),
     )
+
+
+def newest(
+    h: Household, accounts: Sequence[Account], narrowed: Filter, *, account: Account | None
+) -> Iterator[Entry]:
+    """The transactions and transfers `narrowed` leaves, newest first, read one at a time from
+    the newest, so a caller that wants only the first few never reads the whole history. No
+    balance check, and nothing narrowed to a statement's rows."""
+    books = h.books
+    start = narrowed.start or date(books.as_of.year, 1, 1)
+    end = narrowed.end or books.as_of
+    reader = _Reader(h, accounts)
+    for entry in reversed(books.entries):
+        if not isinstance(entry, Transaction) or entry.date > end:
+            continue
+        if entry.date < start:
+            return
+        if _opening(entry):
+            continue
+        for found in reversed(reader.entries(entry)):
+            if _keeps(found, narrowed, account) and _shows(found, narrowed.show):
+                yield found
 
 
 def _opening(entry: Transaction) -> bool:

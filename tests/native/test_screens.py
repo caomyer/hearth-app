@@ -262,6 +262,48 @@ def test_net_worth_says_whose_parts_it_adds_up(world: World) -> None:
     assert any(part["yours"] for part in parts)
 
 
+def test_net_worth_names_only_the_parts_it_adds_up(world: World) -> None:
+    """A part whose net worth is withheld is in `without`, never in `parts`, as it is not in the
+    figure."""
+    world.choose("avery", DEFAULT_SHARED - {Facet.NET_WORTH_TOTAL})
+
+    worth = ask(world, "casey", "overview")["net_worth"]
+
+    assert "Avery" in worth["without"]
+    assert "Avery" not in [part["name"] for part in worth["parts"]]
+    assert set(worth["without"]).isdisjoint(part["name"] for part in worth["parts"])
+
+
+def test_a_journal_narrowed_to_an_account_sums_only_that_account(world: World) -> None:
+    """A move between two of the viewer's own accounts nets to nothing across both, but
+    narrowed to one of them it is what moved in or out of that one."""
+    ids = {
+        a["name"]: a["id"] for g in ask(world, "avery", "accounts")["groups"] for a in g["accounts"]
+    }
+    for name in ("Quokka Savings", "Tamarin Savings"):
+        answer = ask(world, "avery", "transactions", account=ids[name], limit=MOST)
+        assert answer["total"] <= MOST
+        sweep = next(e for e in answer["entries"] if e["payee"] == "Payee Saki Sweep")
+        mine = sum(
+            (
+                amount(s["amount"])
+                for s in sweep["sides"]
+                if s["account"] and s["account"]["id"] == ids[name]
+            ),
+            Decimal(0),
+        )
+        assert mine != 0
+        assert amount(answer["sum"]) == sum(
+            (
+                amount(s["amount"])
+                for e in answer["entries"]
+                for s in e["sides"]
+                if s["account"] and s["account"]["id"] == ids[name]
+            ),
+            Decimal(0),
+        )
+
+
 def test_each_entry_keeps_its_cents_and_its_sign(world: World) -> None:
     entries = ask(world, "avery", "transactions")["entries"]
 

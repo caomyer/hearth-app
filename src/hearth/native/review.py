@@ -235,9 +235,6 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
 _FIRST_DAY = date(1900, 1, 1)
 """Before any day the books hold: how far back the row's account's journal is read."""
 
-_ALL = 1_000_000
-"""More entries than any account's journal holds."""
-
 
 def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[Answer]:
     """The rows from the same merchant before `found`: those on the desk, and those the books
@@ -249,13 +246,12 @@ def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[An
     if key is None or found.account is None:
         return waiting
     shown = {(answer["date"], answer["amount"]) for answer in waiting}
-    booked = view.journal(
-        JournalFilter(start=_FIRST_DAY, end=found.item.date, account=found.account.id),
-        offset=0,
-        limit=_ALL,
-    )
     held: list[Answer] = []
-    for entry in booked.window:
+    for entry in view.newest(
+        JournalFilter(start=_FIRST_DAY, end=found.item.date, account=found.account.id)
+    ):
+        if len(held) >= EARLIER:
+            break
         if entry.kind is not Kind.TRANSACTION:
             continue
         if merchant(entry.payee or None, entry.narration) != key:
@@ -271,8 +267,6 @@ def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[An
         ):
             continue
         held.append(answer)
-        if len(held) >= EARLIER:
-            break
     both = sorted(waiting + held, key=lambda answer: str(answer["date"]), reverse=True)
     return both[:EARLIER]
 
