@@ -631,8 +631,10 @@ private struct IncomeTab: View {
             // Return on the chosen row: the row the table itself has chosen, as a click on a
             // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
             .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _, row in
+                let before = chosen
                 if let row, rows.indices.contains(row) { chosen = rows[row].id }
-                _ = openChosen()
+                let opened = openChosen()
+                probe.log("income press row=\(row ?? -1, privacy: .public) rows=\(rows.count, privacy: .public) before=\(before ?? "nil", privacy: .public) chosen=\(chosen ?? "nil", privacy: .public) opened=\(opened, privacy: .public)")
             })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.

@@ -1,5 +1,8 @@
 import AppKit
 import SwiftUI
+import os
+
+let probe = Logger(subsystem: "dev.hearth.probe", category: "keys")
 
 /// Keys pressed while the list or table this view is the background of has the keyboard, or
 /// nothing in its window does: Space and Return on its chosen row. A list on the Mac takes
@@ -36,6 +39,7 @@ struct ListKey: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            probe.log("watcher \(ObjectIdentifier(self).hashValue, privacy: .public) window=\(self.window != nil, privacy: .public) keys=\(String(describing: self.keys.sorted()), privacy: .public)")
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 // A local monitor is called on the main thread, with the event it is to pass on.
@@ -51,6 +55,28 @@ struct ListKey: NSViewRepresentable {
         }
 
         private func takes(_ event: NSEvent) -> Bool {
+            let verdict = decide(event)
+            let table = tableDrawnHere()
+            let responder = window?.firstResponder
+            var chain = ""
+            var level = responder as? NSView
+            while let v = level, chain.count < 600 { chain += String(describing: type(of: v)) + ">"; level = v.superview }
+            probe.log("""
+                key \(event.keyCode, privacy: .public) watcher=\(ObjectIdentifier(self).hashValue, privacy: .public) \
+                keys=\(String(describing: self.keys.sorted()), privacy: .public) active=\(self.active, privacy: .public) \
+                table=\(table.map { String(describing: type(of: $0)) } ?? "nil", privacy: .public) \
+                selectedRow=\(table?.selectedRow ?? -2, privacy: .public) \
+                sameWindow=\(event.window === self.window, privacy: .public) key=\(self.window?.isKeyWindow ?? false, privacy: .public) \
+                sheet=\(self.window?.attachedSheet != nil, privacy: .public) \
+                hidden=\(self.isHiddenOrHasHiddenAncestor, privacy: .public) \
+                frame=\(String(describing: self.convert(self.bounds, to: nil)), privacy: .public) \
+                responder=\(responder.map { String(describing: type(of: $0)) } ?? "nil", privacy: .public) \
+                chain=\(chain, privacy: .public) verdict=\(verdict, privacy: .public)
+                """)
+            return verdict
+        }
+
+        private func decide(_ event: NSEvent) -> Bool {
             guard active || (tableDrawnHere()?.selectedRow ?? -1) >= 0,
                 keys.contains(event.keyCode), let window, event.window === window,
                 window.attachedSheet == nil,
