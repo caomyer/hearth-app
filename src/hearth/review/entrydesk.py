@@ -459,7 +459,6 @@ class EntryDesk:
     def currency_of(self, account: str) -> str:
         """The currency an entry or count on `account`, one of the member's accounts kept by
         hand, is in; raises as making an entry on it does otherwise."""
-        check_account(account)
         if account not in self.kept_by_hand():
             raise self._not_kept(account)
         return self._keeping.currencies[account]

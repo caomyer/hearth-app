@@ -592,7 +592,9 @@ def compute(
         entries=entries,
         today=worth(today),
         month_ends=tuple(worth(day) for day in month_ends(today, HISTORY_MONTHS)),
-        coverage=tuple(account_coverage(history, as_of=today)),
+        coverage=tuple(
+            account_coverage(history, as_of=today, counted=by_hands.count_days(entries))
+        ),
         account_ends=account_ends(history, today, own),
         account_reaches=account_reaches(history, today, own),
         flowing=flowing(entries),

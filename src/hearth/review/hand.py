@@ -191,6 +191,7 @@ COUNT_CHECKED = (
     " your ledger holds"
 )
 UNREADABLE = "it was set aside: what was saved of it cannot be read"
+REPLACED = "it was set aside: a later count of the same account on the same day replaces it"
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,7 +346,7 @@ def counted(
     the check a count makes passes by construction."""
     checks = Checks(entries)
     opens = opens_of(entries)
-    by_account: defaultdict[str, list[tuple[date, Decimal, Covered]]] = defaultdict(list)
+    by_account: defaultdict[str, dict[date, tuple[Decimal, Covered]]] = defaultdict(dict)
     reasons: dict[str, str] = {}
     for covered in counts:
         facts = covered.facts
@@ -366,9 +367,14 @@ def counted(
         if not _counts_on(opens, facts.account, facts.day, currency, named=named):
             reasons[covered.review_id] = NOT_OPEN_THEN
             continue
-        by_account[facts.account].append(
-            (facts.day, written(facts.number, (precision or {}).get(currency)), covered)
-        )
+        # One count of an account a day: the latest on record, as a count replaces one of
+        # the same account and day (``ids.count_review_id``), whatever the database holds.
+        on_day = by_account[facts.account]
+        if facts.day in on_day:
+            replaced = on_day[facts.day][1]
+            if replaced.review_id != covered.review_id:
+                reasons[replaced.review_id] = REPLACED
+        on_day[facts.day] = (written(facts.number, (precision or {}).get(currency)), covered)
     derived: list[Directive] = []
     first: dict[str, date] = {}
     for account, found in by_account.items():
@@ -380,7 +386,7 @@ def counted(
             totals.append(totals[-1] + number)
         adjusted = Decimal(0)
         opening = account in keeping.named
-        for day, number, covered in sorted(found, key=lambda f: f[0]):
+        for day, (number, covered) in sorted(found.items(), key=lambda f: f[0]):
             difference = number - (totals[bisect_right(days, day)] + adjusted)
             change: Transaction | None = None
             if difference:
@@ -494,6 +500,16 @@ def counts_history(entry: Directive) -> bool:
     transaction lists as every balance is, but history of the account kept by hand it counts,
     as nothing else says that account is whole through a month."""
     return (entry.meta or {}).get(BASIS) in (COUNT, COUNT_DIFFERENCE)
+
+
+def count_days(entries: Sequence[Directive]) -> list[tuple[str, date]]:
+    """Each account a count among `entries` counts, with the day it was counted: the day
+    before its check, which says what it held at the end of that day."""
+    return [
+        (e.account, e.date - timedelta(days=1))
+        for e in entries
+        if isinstance(e, Balance) and (e.meta or {}).get(BASIS) == COUNT
+    ]
 
 
 def differences(entries: Sequence[Directive]) -> list[Transaction]:

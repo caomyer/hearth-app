@@ -66,17 +66,24 @@ class AccountCoverage:
     gaps: tuple[Gap, ...]
 
 
+COUNTED = "count"
+"""The origin of a span of days a count says an account was whole through."""
+
+
 def account_coverage(
     entries: Iterable[Directive],
     *,
     as_of: date,
     origin: Origin = origin_from_source_meta,
     gap_days: int = GAP_DAYS,
+    counted: Iterable[tuple[str, date]] = (),
 ) -> list[AccountCoverage]:
     """Coverage of every Assets and Liabilities account opened by `as_of`, from entries to then.
 
     `gaps` lists every stretch of more than `gap_days` between consecutive transaction dates.
     An account with no transactions has no earliest or latest date, which is itself the answer.
+    `counted` is each day a member counted an account kept by hand, which is that account's
+    history as a transaction is, whether or not the count moved anything (``review.hand``).
     """
     opened: dict[str, date] = {}
     days: defaultdict[str, set[date]] = defaultdict(set)
@@ -89,6 +96,10 @@ def account_coverage(
             for account in {p.account for p in entry.postings}:
                 days[account].add(entry.date)
                 spans[account, source].append(entry.date)
+    for account, day in counted:
+        if day <= as_of:
+            days[account].add(day)
+            spans[account, COUNTED].append(day)
     coverage = []
     for account in sorted(opened):
         if not is_balance_sheet(account):

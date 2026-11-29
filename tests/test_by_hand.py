@@ -790,3 +790,46 @@ def test_an_account_holding_a_security_is_not_kept_by_hand(based: FirstDay) -> N
     found = recompute(based)
     assert found.by_hand[made_id] == hand.HOLDS_A_SECURITY
     assert found.by_hand[count_id] == hand.HOLDS_A_SECURITY
+
+
+def test_an_account_with_accounts_beneath_it_is_not_kept_by_hand(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A check on the account above the wallet counts the wallet too, so one count could not
+    say what it alone holds: refused at the desk, set aside on record."""
+    from hearth.review.entrydesk import NotKeptByHand
+
+    fresh = based_on(tmp_path, clock, "\n2025-01-01 open Assets:Zq\n", {"Assets:Zq": ("avery",)})
+    with Desk(fresh, "avery") as desk:
+        assert "Assets:Zq" not in desk.kept_by_hand()
+        assert WALLET in desk.kept_by_hand()
+        with pytest.raises(NotKeptByHand, match="beneath"):
+            desk.count("Assets:Zq", day=date(2025, 9, 1), number=Decimal("1.00"))
+    made_id = record_enter(fresh, "avery", date(2025, 9, 1), "-1.00", "Assets:Zq")
+    count_id = record_count(fresh, "avery", date(2025, 9, 1), "1.00", "Assets:Zq")
+    found = recompute(fresh)
+    assert found.by_hand[made_id] == hand.ABOVE_OTHERS
+    assert found.by_hand[count_id] == hand.ABOVE_OTHERS
+
+
+def test_a_count_on_record_for_a_day_already_counted_gives_way_to_the_later(
+    based: FirstDay,
+) -> None:
+    """Two counts of one account and day on record under different ids, as the desk never
+    records them: the later stands and the earlier says why it decides nothing."""
+    first = record_count(based, "avery", date(2025, 9, 1), "60.00", WALLET)
+    conn = based.connect()
+    try:
+        conn.execute(
+            "UPDATE review_ruling_rows SET review_id = 'zqearlier1', says = 'zqearlier1'"
+            " WHERE review_id = ?",
+            (first,),
+        )
+    finally:
+        conn.close()
+    later = record_count(based, "avery", date(2025, 9, 1), "61.00", WALLET)
+    found = recompute(based)
+    assert found.by_hand["zqearlier1"] == hand.REPLACED
+    assert later not in found.by_hand
+    (waiting,) = differences(based)
+    assert postings(waiting) == [(WALLET, Decimal("-3.00")), (hand.DIFFERENCE, Decimal("3.00"))]
