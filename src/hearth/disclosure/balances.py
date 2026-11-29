@@ -14,7 +14,7 @@ connection's holder alone.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -282,10 +282,15 @@ class BalancePoint:
     """What an account held at the end of one day, at market value: a month end, or the day
     its data is known through."""
 
-    day: date
+    day: Disclosed[date]
+    """Withheld from a viewer who may not see the account's transactions: the last point's day
+    is the day its data is known through, which goes with them, as the page's `updated` does."""
     value: Decimal
     is_floor: bool
     """It leaves out a holding with no price, so it is at least `value`."""
+    priced: date | None = None
+    """The newest price day behind `value`, for an account holding anything priced: the last
+    point is valued at today's prices, as the page's balance is, whatever day it is dated."""
     ledger: bool = False
     """A carried account's point before its cut-over: the imported ledger's own figure, which
     its bank's balance has not been met against (``books.carried``)."""
@@ -305,7 +310,13 @@ def balance_history(h: Household, account: Account) -> Disclosed[tuple[BalancePo
         points = balance_points(h, account)
         if h.gate.may_see_balance_history(account.owners):
             return points
-        return points[-1:]
+        # The balance its page shows, and nothing of when it last moved: its day goes with its
+        # transactions, as the page's `updated` does.
+        if not points:
+            return ()
+        last = points[-1]
+        day = h.gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: last.day)
+        return (replace(last, day=day),)
 
     return h.gate.disclose(Facet.ACCOUNT_BALANCES, account.owners, told)
 
@@ -349,6 +360,7 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
             day=day,
             value=sum((p.value for p in held if p.value is not None), Decimal(0)),
             is_floor=any(p.value is None for p in held),
+            priced=max((p.quote.as_of for p in held if p.quote), default=None),
             ledger=before,
             reconciling=cut_over is not None and not before and unconfirmed,
         )
