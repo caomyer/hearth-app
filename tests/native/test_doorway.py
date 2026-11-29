@@ -20,6 +20,7 @@ from hearth import accounts, books, ledger_import
 from hearth.books import LedgerError
 from hearth.disclosure import may_learn, rulings_in
 from hearth.native import doorway as asks
+from hearth.native import editing
 from hearth.native.bridge import Acted, Bridge, Outcome
 from hearth.native.common import Decided
 from hearth.native.doorway import Doorway
@@ -169,6 +170,7 @@ NARROWED = {
     "year_by_year": "with",
     "price_history": "symbol",
     "ledger_check": "path",
+    "entry": "id",
 }
 """Screens that are asked with what narrows them, which the crawl asks every way
 `narrowings` names. A screen added to `SCREENS` is asked plainly unless it is named here."""
@@ -280,7 +282,102 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("price_history", {"symbol": s}) for s in symbols]
     asked += [("ledger_check", {"path": str(path)}) for path in ledger_paths(world)]
     asked += [("ledger_check", {"path": "relative.beancount"})]
+    # Every entry the books hold that anyone may change, gathered from the books themselves,
+    # whoever's it is, invented ones, and a new entry asked of every account.
+    asked += [("entry", {"id": entry_id}) for entry_id in [*editable(world), "no-such-entry"]]
+    # And every bank's row by its review id, which opens in the same editor.
+    asked += [("entry", {"id": row[0]}) for row in REVIEW_ROWS]
+    asked += [("entry", {"account": i}) for i in ids]
     return asked
+
+
+HAND_PAYEE = "Payee Zq Gharial Doorway"
+HAND_NOTE = "Note Zq Gharial Doorway"
+JOINT_HAND_PAYEE = "Payee Zq Tamarin Doorway"
+JOINT_HAND_NOTE = "Note Zq Tamarin Doorway"
+
+
+def by_hand(world: World) -> None:
+    """Casey counts the loan Casey named and enters its interest by hand, with words of its
+    own; Blake enters spending by hand on the savings Avery and Blake named, which hearth does
+    not see. Each through the member's own desk."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+
+    def desk(username: str) -> Any:
+        conn = world.connect()
+        member = find(conn, username)
+        assert member is not None
+        view = Disclosure.load(conn, member, world.bookkeeper.status)
+        return conn, view.entry_desk(RulingStore(conn), world.clock)
+
+    conn, casey = desk("casey")
+    try:
+        casey.count("Liabilities:Zq:CaseyLoan", day=household.OPENED, number=Decimal("-500.00"))
+        casey.enter(
+            "Liabilities:Zq:CaseyLoan",
+            day=household.OCT,
+            number=Decimal("-4.00"),
+            currency="USD",
+            category="Expenses:Zq:Gavials",
+            words={"payee": HAND_PAYEE, "note": HAND_NOTE},
+        )
+    finally:
+        conn.close()
+    conn, blake = desk("blake")
+    try:
+        blake.enter(
+            "Assets:Zq:JointSavings",
+            day=household.OCT,
+            number=Decimal("-9.17"),
+            currency="USD",
+            category="Expenses:Zq:Quetzals",
+            words={"payee": JOINT_HAND_PAYEE, "note": JOINT_HAND_NOTE},
+        )
+    finally:
+        conn.close()
+    world.recompute()
+
+
+def hand_secrets() -> Iterator[household.Secret]:
+    """What the entries made by hand say: a payee with its account's transactions, or with
+    the entry itself to whoever may change it, and a note to nobody but whoever may."""
+    casey, joint = frozenset({"casey"}), household.JOINT
+    yield household.secret(
+        HAND_PAYEE,
+        "casey's payee on an entry made by hand",
+        household.any_of(household.among(casey), household.shared(Facet.TRANSACTIONS, casey)),
+    )
+    yield household.secret(
+        HAND_NOTE, "casey's note on an entry made by hand", household.among(casey)
+    )
+    yield household.secret(
+        JOINT_HAND_PAYEE,
+        "blake's payee on an entry made by hand on the joint savings",
+        household.any_of(household.among(joint), household.shared(Facet.TRANSACTIONS, joint)),
+    )
+    yield household.secret(
+        JOINT_HAND_NOTE, "blake's note on an entry made by hand", household.among(joint)
+    )
+
+
+def editable(world: World) -> list[str]:
+    """Every entry the books hold that anyone may change, by its id."""
+    found = world.bookkeeper.status.books
+    assert found is not None
+    return sorted(found.editable)
+
+
+def changers(world: World, entry_id: str) -> frozenset[str]:
+    """Who may change an entry: an owner of every account it posts to (``access.may_amend``),
+    as the household's own fixtures say who owns what."""
+    found = world.bookkeeper.status.books
+    assert found is not None
+    owners = {a.ledger_account: a.owners for a in household.ACCOUNTS}
+    owners |= {a.ledger_account: a.owners for a in household.NAMED}
+    held = found.editable[entry_id].held
+    each = [owners.get(account, frozenset()) for account in held]
+    return frozenset(u for u in USERNAMES if each and all(u in o for o in each))
 
 
 def positions() -> Iterator[household.Secret]:
@@ -337,7 +434,67 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
             ("exclude", mine, {"row": review_id, "says": said}),
         ]
     # Whose each ruling is, the crawl's own decisions among them, is the desk's to say.
-    found += [("undo", frozenset(USERNAMES), {"ruling": n}) for n in range(1, 40)]
+    # A ruling on record is its author's alone to take back: an entry made by hand on the
+    # joint savings is Blake's, never Avery's, though Avery owns the account too. One made
+    # during the crawl is the viewer's own.
+    conn = world.connect()
+    try:
+        store = RulingStore(conn)
+        authors = {
+            n: next(u for u, i in world.member_ids.items() if i == found_ruling[0].member_id)
+            for n in range(1, 40)
+            if (found_ruling := store.get(n)) is not None
+        }
+    finally:
+        conn.close()
+    found += [
+        ("undo", frozenset({authors[n]}) if n in authors else frozenset(USERNAMES), {"ruling": n})
+        for n in range(1, 40)
+    ]
+    # Every act on an entry, on every entry anyone may change and one in nobody's books, as it
+    # was not shown: on one not on the viewer's desk, missing, and nothing recorded.
+    banks = {row[0]: frozenset({OWNER[row[1]]}) for row in REVIEW_ROWS}
+    for entry_id in [*editable(world), *banks, "no-such-entry"]:
+        mine = (
+            banks[entry_id]
+            if entry_id in banks
+            else changers(world, entry_id)
+            if entry_id != "no-such-entry"
+            else frozenset()
+        )
+        shown: dict[str, object] = {"entry": entry_id, "version": 0, "says": "zq-stale"}
+        found += [
+            ("amend", mine, {**shown, "set": {"note": "Zq forged note"}}),
+            ("amend", mine, {**shown, "set": {"category": "Expenses:Kites"}}),
+            ("put_back", mine, shown),
+        ]
+    # An entry of nothing and a count of what no currency writes, on every account: on one not
+    # the viewer's own, missing; on their own, refused; on none, nothing is recorded.
+    owned = {a.key: a.owners for a in household.ACCOUNTS}
+    owned |= {a.key: a.owners for a in household.NAMED}
+    for key, account_id in [*world.account_ids.items(), ("none", "no-such-account")]:
+        mine = owned.get(key, frozenset())
+        found += [
+            (
+                "enter",
+                mine,
+                {
+                    "account": account_id,
+                    "date": household.OCT.isoformat(),
+                    "amount": "0",
+                    "category": "Expenses:Kites",
+                },
+            ),
+            (
+                "count",
+                mine,
+                {"account": account_id, "date": household.OCT.isoformat(), "balance": "1E-20"},
+            ),
+        ]
+    # Naming an account is every member's; a name of blanks is refused, naming nothing.
+    found += [
+        ("name_account", frozenset(USERNAMES), {"kind": "bank", "name": "   ", "owners": "1"})
+    ]
     # No ledger is imported to match to, and none is brought in while HEARTH_LEDGER is set: an
     # admin's import starts and is refused, and anyone else's is missing.
     found += [
@@ -379,6 +536,7 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     for username, shared in choices.items():
         world.choose(username, shared)
 
+    by_hand(world)
     # Asked as the app asks: through a bridge the viewer signed in to with their password, once
     # it has synced every member's connection, one of which needs its member to sign in again,
     # so the banks screen has every member's outcome to keep to the viewer's own.
@@ -426,6 +584,9 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
             if viewer not in desks:
                 assert done is Acted.MISSING, (action, given, done)
                 assert rulings.newest() == before
+            if action in editing.ACTS:
+                # Every act on an entry here is one the desk refuses, whoever asks.
+                assert rulings.newest() == before, (action, given, done)
             importer.wait()
     finally:
         conn.close()
@@ -443,6 +604,7 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
             *household.history_secrets(),
             *positions(),
             *ledger_secrets(),
+            *hand_secrets(),
         ]
         if not secret.visible(viewer, choices)
         for text in secret.texts

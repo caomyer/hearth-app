@@ -83,6 +83,7 @@ It answers three things that share one set of numbers, so they always agree:
 - A holding booked without a lot, as hearth books what a brokerage reports, costs what it was worth on the day it was booked.
   One booked before anything priced it, as a brokerage's report can be, stays on its own day and is converted at its first price, and so is money in a currency received before its first rate, with its income or spending in its own month; each figure that holds such an amount says how many (`Flows.later`), as a stale price is said.
   At market value such a holding is not valued until its first price, which is then said on the unpriced line.
+- A holding with neither a price nor a cost, as money in a currency nothing prices, is in neither value: it is named (`Held.unvalued`), and every value it is in, at cost and at market, is a floor.
 - Less of a holding with no lot gives up its average cost, whatever it went for; moved between two accounts in one entry, it keeps what it cost.
 - A split of a holding with no lot is an entry in one commodity, with no lot and no price, of one of two shapes alone, and it changes units and nothing else: no cost, no value, no opening (`Ledger._splits`).
   One takes the old position out of an account and puts the new one in the same account, whatever else balances it.

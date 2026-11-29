@@ -735,6 +735,37 @@ final class FirstLaunchTests: XCTestCase {
             "Return did not open the row the arrow chose")
     }
 
+    /// Words typed to narrow the journal stay typed while it narrows, the list never taking the
+    /// keyboard from the field; a click on a row it leaves then gives the list the keyboard, so
+    /// Space and Return act on that row and type nothing into the field.
+    @MainActor
+    func testAClickOnARowAfterTypingGivesTheListTheKeyboard() {
+        let app = sample(startingOn: "transactions")
+        let search = app.textFields["journal.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 60), "the journal has no field for words")
+        let market = payee("Greenleaf Market", in: app)
+        XCTAssertTrue(market.waitForExistence(timeout: 30), "the journal did not list a known row")
+        search.click()
+        search.typeText("Exam")
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: market)
+        wait(for: [gone], timeout: 30)
+        // Narrowed, and drawn anew, while the field still has the keyboard.
+        search.typeText("ple")
+        waitFor(search, toSay: "Example")
+        let employer = payee("Example Employer", in: app)
+        XCTAssertTrue(employer.waitForExistence(timeout: 30), "narrowing lost the row it was for")
+        employer.click()
+        let side = app.descendants(matching: .any)["journal.side"].firstMatch
+        XCTAssertTrue(side.waitForExistence(timeout: 30), "clicking the row did not choose it")
+        app.typeKey(" ", modifierFlags: [])
+        let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: side)
+        wait(for: [hidden], timeout: 30)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(side.waitForExistence(timeout: 30), "Return did not show the row's sides again")
+        // Neither key was typed into the field.
+        waitFor(search, toSay: "Example")
+    }
+
     /// The arrows in the sidebar move through the places and keep the keyboard there, as in
     /// Mail, Finder and Notes: no screen passed through takes it, not even one whose list
     /// takes it on arriving any other way (Review, Transactions, Statements, Accounts).

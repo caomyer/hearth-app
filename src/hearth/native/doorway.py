@@ -48,7 +48,7 @@ from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side
 from hearth.names import readable
-from hearth.native import leads, ledger, review, statements
+from hearth.native import editing, leads, ledger, review, statements
 from hearth.native.common import (
     CATEGORY,
     DAY,
@@ -189,6 +189,7 @@ class Doorway:
             self.settings,
             self.importer,
             self.viewer,
+            conn,
         )
 
     def act(self, action: str, given: Given | None = None) -> Done:
@@ -201,6 +202,8 @@ class Doorway:
             self.worker.forget(self.viewer)
         if action in LEDGER_ACTIONS:
             return self._ledger(action, given or {})
+        if action in editing.ACTS:
+            return self._edit(action, given or {})
         decision = review.DECISIONS.get(action)
         if decision is None:
             return Acted.MISSING
@@ -217,11 +220,46 @@ class Doorway:
             try:
                 done = decision.make(view.review_desk(RulingStore(conn), self.clock), asked)
             except Concealed:
-                return Acted.MISSING
+                if action != "undo":
+                    return Acted.MISSING
+                # Not a review decision of the viewer's: one of their changes to an entry, or
+                # nothing of theirs at all.
+                try:
+                    assert isinstance(asked, int)  # noqa: S101 - read by `review._read_undo`
+                    done = editing.undo(view, asked, self._around(conn))
+                except Concealed:
+                    return Acted.MISSING
         finally:
             conn.close()
         if done.rows:
             # A ruling changes the books, so they are recomputed, behind the app.
+            self.bookkeeper.recompute_in_background()
+        return done
+
+    def _edit(self, action: str, given: Given) -> Done:
+        """Change, make, put back or count an entry, or name an account, as the viewer, through
+        their own desk of entries and nothing else; then recompute the books behind it."""
+        act = editing.ACTS[action]
+        try:
+            asked = act.read(given)
+        except Malformed:
+            return Acted.MISSING
+        conn = db.connect(self.settings.database)
+        try:
+            member = members.find(conn, self.viewer)
+            if member is None:
+                return Acted.MISSING
+            view = Disclosure.load(conn, member, self.bookkeeper.status)
+            if view.books is None:
+                # Proved over the latest books, so none is taken before there are any.
+                return editing.refused("not_ready")
+            try:
+                done = act.make(view, asked, self._around(conn))
+            except Malformed, Concealed:
+                return Acted.MISSING
+        finally:
+            conn.close()
+        if done.ruling is not None or done.outcome is Acted.NAMED:
             self.bookkeeper.recompute_in_background()
         return done
 
@@ -394,6 +432,9 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         # bank's transactions are brought in only from `from`, the ledger's entry ahead.
         "held_back": None if held is None else {"through": _day(held[0]), "from": _day(held[1])},
         **_account_history(history, figures),
+        # Whether the viewer keeps it by hand, so may make entries on it and count it, in
+        # which currency, and when they last counted it.
+        "kept": editing.kept_of(view, asked, around),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
     }
@@ -582,7 +623,13 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
     words Review gives it (``review.reasons``): only those, which the journal marks with their
     review id, as a reason says what their owners decided before."""
     assert isinstance(asked, Window)  # noqa: S101 - read by `window`
-    found = view.journal(asked.narrowed, offset=asked.offset, limit=asked.limit)
+    found = view.journal(
+        asked.narrowed,
+        offset=asked.offset,
+        limit=asked.limit,
+        rulings=around.rulings,
+        clock=around.clock,
+    )
     why = review.reasons(view, around, {e.review for e in found.window if e.review is not None})
     counts = found.counts
     return {
@@ -686,6 +733,8 @@ SCREENS: Mapping[str, Screen] = {
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
     "year_by_year": Screen(statements.read_years, statements.years_screen),
     "holdings": Screen(_nothing, holdings),
+    "entry": Screen(editing.read_entry, editing.entry_screen),
+    "kept": Screen(_nothing, editing.kept_screen),
     "price_history": Screen(_symbol, price_history),
     "ledger": Screen(_nothing, ledger.ledger_screen, of_books=False),
     "ledger_check": Screen(
@@ -861,6 +910,8 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         "amount": _money(entry.amount),
         "sides": [_side(side) for side in entry.sides],
         "review": entry.review,
+        # An entry on the viewer's own desk of entries to change, which changes it from here.
+        "entry": entry.entry,
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
         "part": _money(entry.part),
         # Narrowed to an account whose running balance may be told, what it held after this.

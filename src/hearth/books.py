@@ -529,7 +529,8 @@ def compute(
     fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
     named = unseen(entries)
     # Entries members made by hand, each on an account kept by hand and keeping every check.
-    made = hand()
+    # Nothing made by hand, and no count, is dated after the household's own day.
+    made = by_hands.until(hand(), now.astimezone().date())
     keeping = by_hands.keeping(entries, named, fixed, CURRENCY)
     by_hand, hand_reasons = by_hands.lay_made(
         entries, made, keeping, opens_of(entries), editing.places_of(entries)

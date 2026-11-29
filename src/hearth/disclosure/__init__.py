@@ -400,10 +400,19 @@ class Disclosure:
             raise Concealed
         return history(h, account, holdings(h))
 
-    def journal(self, narrowed: Filter, *, offset: int, limit: int) -> Journal:
+    def journal(
+        self,
+        narrowed: Filter,
+        *,
+        offset: int,
+        limit: int,
+        rulings: RulingStore | None = None,
+        clock: Clock | None = None,
+    ) -> Journal:
         """The entries the viewer may see that `narrowed` leaves, newest first, `limit` of them
         from `offset`. An account it names that the viewer may not see the transactions of is
-        not there."""
+        not there. Given the rulings on record, each entry on the viewer's own desk of entries
+        to change says its id (`entry_desk`), and no other does."""
         h = self._household()
         account = None
         if narrowed.account is not None:
@@ -411,8 +420,24 @@ class Disclosure:
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
         within = statements.within(h) if narrowed.statement else None
+        changes: frozenset[str] = frozenset()
+        if rulings is not None and h.books is not None:
+            from hearth.review.desk import owners_of
+            from hearth.review.entrydesk import on_desk
+
+            mine, _ = on_desk(
+                self._viewer.id, h.books.editable, owners_of(self._accounts), rulings, may_amend
+            )
+            changes = frozenset(mine)
         return journal(
-            h, self._accounts, narrowed, offset=offset, limit=limit, account=account, within=within
+            h,
+            self._accounts,
+            narrowed,
+            offset=offset,
+            limit=limit,
+            account=account,
+            within=within,
+            changes=changes,
         )
 
     def newest(self, narrowed: Filter) -> Iterator[Entry]:

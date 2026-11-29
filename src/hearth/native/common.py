@@ -6,6 +6,7 @@ or one out of range is `Malformed`, never guessed at, and answered as missing.
 """
 
 import re
+import sqlite3
 from collections.abc import Callable, Hashable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -56,6 +57,8 @@ class Around:
     importer: Importer | None
     viewer: str
     """The username of the member signed in."""
+    conn: sqlite3.Connection
+    """The household's database, as the viewer's view was loaded from it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +129,20 @@ class Acted(StrEnum):
     """The connected account is matched to the imported ledger's account chosen."""
     REFUSED = "refused"
     """The match, or whose an account is, was refused since it was offered, as things changed:
-    ask again."""
+    ask again. Or a change to an entry, an entry made, a count or an account named was not
+    saved, for the reason its `refused` says (``hearth.native.editing.REFUSALS``)."""
     ASSIGNED = "assigned"
     """Each of the ledger's accounts named is now owned by the members said."""
+    AMENDED = "amended"
+    """The entry is changed as asked."""
+    ENTERED = "entered"
+    """The entry is made; `entry` is its id."""
+    PUT_BACK = "put_back"
+    """The entry is back as the ledger or the bank had it, or, made by hand, taken away."""
+    COUNTED = "counted"
+    """The count is saved; where it and the books disagree waits in Review."""
+    NAMED = "named"
+    """The account is named; `account` is its id."""
     FAILED = "failed"
     """It stopped on an error hearth did not expect; nothing of the error is said
     (``hearth.native.stdio``)."""
@@ -143,14 +157,27 @@ class Decided:
     ruling: int | None = None
     rows: int = 0
     changed: int = 0
+    entry: str | None = None
+    """The entry an act made or changed, by its id."""
+    account: str | None = None
+    """The account an act named, by its id."""
+    refused: tuple[str, str] | None = None
+    """Why it was not saved: the engine's word, and a sentence in the app's words."""
 
     def wire(self) -> Answer:
-        return {
+        told: Answer = {
             "outcome": self.outcome.value,
             "ruling": self.ruling,
             "rows": self.rows,
             "changed": self.changed,
         }
+        if self.entry is not None:
+            told["entry"] = self.entry
+        if self.account is not None:
+            told["account"] = self.account
+        if self.refused is not None:
+            told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
+        return told
 
 
 type Done = Acted | Decided

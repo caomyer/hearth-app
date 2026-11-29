@@ -220,7 +220,8 @@ def test_the_sheets_value_each_holding_at_cost_and_at_its_latest_price(
     broker = held["Assets:Broker"]
     assert (broker.cost, broker.market) == (Decimal("300.00"), Decimal("400.00"))
     assert broker.unpriced == {"BBB"}
-    assert broker.is_floor
+    assert broker.is_floor(market=True)
+    assert not broker.is_floor(market=False)
     # Three CCC booked at 100 each, the day they were reported; one sold at its average cost.
     plaid = held["Assets:Plaid"]
     assert (plaid.cost, plaid.market) == (Decimal("200.00"), Decimal("240.00"))
@@ -905,6 +906,9 @@ def test_what_nothing_can_price_is_left_out_and_named() -> None:
     held = ledger.held(date(2025, 1, 31), frozenset({"Assets:Euro"}))["Assets:Euro"]
     assert held.unvalued == {"EUR"}
     assert (held.cost, held.market) == (Decimal(0), Decimal(0))
+    # Left out of both values, so each is at least what it says.
+    assert held.is_floor(market=True)
+    assert held.is_floor(market=False)
     moved = ledger.flows(FIRST_QUARTER, frozenset({"Assets:Euro"}), kind)
     assert moved.unconverted == 2
     assert bridge(Held(), held, moved, market=True).difference == 0
