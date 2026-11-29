@@ -288,6 +288,15 @@ class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed doe
         super().__init__("an amount is less than a trillion")
 
 
+class NotAnAmount(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An amount of nothing where an entry's must be something, one that is no finite amount,
+    or one written more finely than its currency is, than its entry's amount, or than the app
+    database ever reads one (``rulings.FINEST``)."""
+
+    def __init__(self) -> None:
+        super().__init__("an amount other than zero, written as its currency is")
+
+
 def bounded(number: Decimal | None) -> Decimal | None:
     """`number` as it is recorded, written out in full; raises `TooLarge` for an amount of a
     trillion or more, and a plain refusal for one that is no finite amount or is written
@@ -296,13 +305,13 @@ def bounded(number: Decimal | None) -> Decimal | None:
     if number is None:
         return None
     if not number.is_finite():
-        raise ValueError("an amount is a finite number")
+        raise NotAnAmount
     found = amount_of(number)
     if found is None:
         raise TooLarge
     exponent = found.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < FINEST:
-        raise ValueError("an amount is written to at most eight places")
+        raise NotAnAmount
     return found
 
 

@@ -31,6 +31,7 @@ from hearth import auth, db, members, sessions
 from hearth.books import Bookkeeper
 from hearth.config import Settings
 from hearth.native.doorway import LEDGER_ACTIONS, Acted, Answer, Done, Doorway, Given
+from hearth.native.editing import ACTS as EDITING
 from hearth.native.importer import Importer
 from hearth.native.review import DECISIONS
 from hearth.native.worker import Worker
@@ -59,9 +60,10 @@ class Outcome(StrEnum):
     SIGNED_OUT = "signed_out"
 
 
-ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS})
+ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING})
 """Everything the app may ask hearth to do, by the name it asks with: sync, the review
-decisions, and bringing in and matching the household's ledger."""
+decisions, bringing in and matching the household's ledger, and changing, making and counting
+entries and naming an account."""
 
 
 @dataclass(frozen=True, slots=True)

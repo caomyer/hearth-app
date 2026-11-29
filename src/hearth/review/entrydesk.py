@@ -32,6 +32,7 @@ from hearth.review.desk import (
     MOST_PARTS,
     Changed,
     Checked,
+    NotAnAmount,
     NotOpen,
     NotTheirs,
     TooManyParts,
@@ -126,14 +127,6 @@ class OtherCurrency(ValueError):  # noqa: N818 - it names a refusal, as Conceale
 
     def __init__(self) -> None:
         super().__init__("an entry is in the currency each account it is on is kept in")
-
-
-class NotAnAmount(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
-    """An amount of nothing where an entry's must be something, or one written more finely
-    than its currency is, or than its entry's amount."""
-
-    def __init__(self) -> None:
-        super().__init__("an amount other than zero, written as its currency is")
 
 
 class Unbookable(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
