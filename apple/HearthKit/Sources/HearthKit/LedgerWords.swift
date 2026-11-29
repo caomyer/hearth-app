@@ -202,6 +202,7 @@ public enum LedgerWords {
         case "not_yours": return "It is not yours."
         case "not_carried": return "Hearth does not carry an account of its kind on from a ledger yet."
         case "ruled_onto": return "Transactions were moved into the account Hearth keeps it as, in Review."
+        case "amended": return "A transaction your ledger holds on it was changed in Hearth, so no bank can feed it."
         case "other_owners": return "It belongs to other people than the account Hearth keeps it as."
         case "would_lose":
             let count = refused.count ?? 0

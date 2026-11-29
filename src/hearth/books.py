@@ -64,7 +64,9 @@ from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
 from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.statements import Ledger
+from hearth.review import entries as editing
 from hearth.review.decision import Decision, guarded, postable
+from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, PileItem, read_pile
 from hearth.review.rulings import RulingStore
@@ -185,6 +187,15 @@ class Books:
     price_sources: tuple[str, ...] = PRICE_SOURCES
     """The sources the stored prices it was valued at were taken from (`stored_prices`), so
     that a price's history is read from exactly those."""
+    editable: Mapping[str, editing.Editable] = field(default_factory=dict, compare=False)
+    """Every entry members may change, as the books held it before any change to it, by its
+    id (``hearth.review.entries``): what a change is laid on, at the desk and here."""
+    amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
+    """What the changes members recorded came to on each entry they changed, and why any of
+    them decides nothing (``review.entries.lay``)."""
+    fixed: frozenset[str] = frozenset()
+    """Every account whose balance a bank reports: connected, matched, carried on, postponed,
+    or a brokerage's. No entry on one has its facts changed (``review.entries``)."""
 
     def kind(self, account: str) -> Kind:
         """What kind of money an income or expense account is (``hearth.categories``)."""
@@ -377,12 +388,24 @@ type Decide = Callable[[Sequence[PileItem]], Mapping[str, Decision]]
 """Every review row's decision, as the rulings members may make on it decide it."""
 
 
+@dataclass(frozen=True, slots=True)
+class Ruled:
+    """How the rulings recorded in an app database decide the books: every review row
+    (`decide`) and every entry members may change (`amend`), each as the access policy lets
+    each ruling's author make it (``hearth.disclosure``)."""
+
+    decide: Decide
+    amend: editing.Amend = editing.keep_as_imported
+
+
 def compute(
     ledger: Sequence[Directive],
     lookup: PriceTable,
     *,
     now: datetime,
     decide: Decide,
+    amend: editing.Amend = editing.keep_as_imported,
+    fed: Collection[str] = (),
     synced: Mapping[str, tuple[str, date]] | None = None,
     unknown: Mapping[str, Unknown] | None = None,
     invested: frozenset[str] = frozenset(),
@@ -402,6 +425,11 @@ def compute(
     income or expense account a person said the kind of (``hearth.categories``); and
     `price_sources`, the sources `lookup` reads stored prices from.
 
+    `amend` decides how members changed each entry they may change (``hearth.review.entries``),
+    laid after the rulings; `fed`, each account a confirmed connection feeds, with `carried`,
+    `held_back` and `invested`, are the accounts whose balance a bank reports, on which no
+    entry's facts change.
+
     Raises `LedgerError` when a balance assertion disagrees with the postings, because every
     figure downstream would inherit the error.
     """
@@ -410,13 +438,19 @@ def compute(
     decisions = decide(pile)
     # No ruling on record may put a posting on a carried account its bank never sent.
     # Nor may one lay a row on an account the books do not hold open for it on its day.
-    opens = _opens(ledger)
+    opens = opens_of(ledger)
     decided = {
         item.review_id: postable(item, guarded(item, decisions[item.review_id], carried), opens)
         for item in pile
         if item.review_id in decisions
     }
     entries = tuple(reviewed(ledger, decided))
+    # Every entry a member may change, then every change laid over it, each change of facts
+    # proved against the ledger's own checks, so none of them can fail the checks below.
+    fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
+    found = editing.editable(entries)
+    laid = editing.lay(entries, found, amend(found) if found else {}, fixed, opens)
+    entries = laid.entries
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -474,6 +508,9 @@ def compute(
         prices=lookup,
         price_sources=tuple(price_sources),
         ledger=statements.read(entries, lookup, CURRENCY),
+        editable=found,
+        amended=laid.amended,
+        fixed=fixed,
     )
 
 
@@ -1079,8 +1116,9 @@ _UNNOTED: Hashable = object()
 _UNKNOWN: Hashable = object()
 """Where things stand could not be read; never equal to anything but itself."""
 
-type Rulings = Callable[[sqlite3.Connection], Decide]
-"""How the rulings recorded in a database decide review rows (``hearth.disclosure``)."""
+type Rulings = Callable[[sqlite3.Connection], Ruled]
+"""How the rulings recorded in a database decide review rows and the entries members change
+(``hearth.disclosure``)."""
 
 
 def from_household(
@@ -1112,11 +1150,14 @@ def from_household(
         conn = db.connect(settings.database)
         try:
             prices = remembered_prices(PriceStore(conn), commodities(household.entries), sources)
+            ruled = rulings(conn)
             books = compute(
                 household.entries,
                 prices,
                 now=now,
-                decide=rulings(conn),
+                decide=ruled.decide,
+                amend=ruled.amend,
+                fed=household.fed,
                 synced=synced,
                 unknown=household.unknown,
                 unproved=household.unproved,
@@ -1210,9 +1251,12 @@ class Entries:
     """The beancount options of the ledger the entries go on top of, or beancount's defaults:
     what the books file needs to say its entries mean what they meant here
     (``ownbooks.render``)."""
+    fed: frozenset[str] = frozenset()
+    """Each ledger account a confirmed connection feeds, whether hearth books its rows or
+    leaves them to the ledger: its balance is its bank's (``ownbooks.Derived.fed``)."""
 
 
-def _opens(entries: Sequence[Directive]) -> Opens:
+def opens_of(entries: Sequence[Directive]) -> Opens:
     """Each account `entries` open: the day it opens, the day it closes, if it does, and the
     currencies it takes, if it names any."""
     found: dict[str, tuple[date, date | None, frozenset[str] | None]] = {}
@@ -1294,13 +1338,15 @@ def household_entries(
                 base=held,
                 today=today,
                 learns=learns,
-                opens=_opens(theirs),
+                opens=opens_of(theirs),
             )
     except booking.Refused as refused:
         raise LedgerError(str(refused)) from refused
     finally:
         conn.close()
     own = derived.entries
+    if isinstance(ledger, Base):
+        theirs = _named_entries(theirs, ledger)
     entries = tuple(sorted((*theirs, *own), key=entry_sortkey))
     if own:
         # Beancount checks a name's spelling only as it parses a file, which these never were.
@@ -1330,4 +1376,37 @@ def household_entries(
         derived.unproved,
         held_back,
         options_map,
+        derived.fed,
     )
+
+
+def _named_entries(entries: Sequence[Directive], frozen: Base) -> tuple[Directive, ...]:
+    """The base's entries, each a member may change named by its place in the base
+    (``ids.base_entry_id``): the base's digest, the file's path within it and the entry's
+    line. A row the base set aside for review is named by its review id already; an entry a
+    plugin made, as `pad`'s, and any two at one place, have no place of their own."""
+    directory = os.path.normpath(frozen.directory)
+    places: dict[tuple[str, int], list[int]] = {}
+    for n, entry in enumerate(entries):
+        if not isinstance(entry, Transaction) or not isinstance(entry.meta, dict):
+            continue
+        meta = entry.meta
+        if entry.flag == "P" or "review-id" in meta:
+            continue
+        filename, line = meta.get("filename"), meta.get("lineno")
+        if not isinstance(filename, str) or not isinstance(line, int):
+            continue
+        path = os.path.relpath(os.path.normpath(filename), directory)
+        if path.startswith(".."):
+            continue
+        places.setdefault((Path(path).as_posix(), line), []).append(n)
+    named = list(entries)
+    for (path, line), found in places.items():
+        if len(found) != 1:
+            continue
+        (n,) = found
+        entry = named[n]
+        assert isinstance(entry, Transaction)  # noqa: S101 - only transactions have places
+        meta = {**entry.meta, editing.ENTRY_ID: base_entry_id(frozen.digest, path, line)}
+        named[n] = entry._replace(meta=meta)
+    return tuple(named)

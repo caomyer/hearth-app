@@ -191,6 +191,34 @@ A member can only take back their own decisions.
 
 There is deliberately no auto-accept, after a delay or otherwise: it would mark as checked transactions nobody looked at, which is exactly what the flag exists to prevent.
 
+### Changing an entry of the household's own ledger, or a card payment
+
+An entry of the imported base, and a card payment hearth booked once from a bank's row and a card's (`hearth.plaid.pairing`), is changed at its own desk, `EntryDesk`, which `Disclosure.entry_desk` builds from the latest books (`hearth.review.entries`, `hearth.review.entrydesk`, `docs/editing.md`).
+Each is named so a change to it holds on every recompute: a base entry by its place, a hash of the base's digest, its file's path within the base and its line (`ids.base_entry_id`), which lasts because the base can no longer change once anything rests on it; a card payment by both rows' review ids (`ids.pair_entry_id`), and by the pairs it was booked as before its bank or card was connected again (`entry-formerly`), so a word given before a reconnect still holds, except on a side held as one of several rows nothing tells apart.
+A row the base set aside for review keeps its review id and is changed in Review, as above; an entry a plugin made, `pad`'s among them, two entries at one place, an entry that posts to equity, and every entry of a ledger inherited where it is (`HEARTH_LEDGER`), which may still be growing, have no lasting name and are changed by nobody.
+
+What may change, in one ruling that one Undo takes back whole:
+
+- **its categories**, booked again to one category or split across two to twenty, keeping their total exactly, for a base entry whose categories are plain amounts in one currency; never onto a balance-sheet account, and never for a card payment, which has nothing in it that is a guess (`Unbookable`);
+- **its words**, a payee, a description and a note, as for a row; a card payment's payee only ever says it is one, so it takes a description and a note;
+- **its facts**, its day, and the account and amount of its one balance-sheet posting, or that it is left out of the books, only for a base entry no bank reports any account of: not one on an account a confirmed connection feeds, carried on, matched, postponed or a brokerage's, nor one holding a security, all of which keep their facts (`Kept`), as the owner decided a bank's date or amount is never changed where the bank reports the balance.
+  An amount and an account change only on an entry of one amount on one account against one category, which takes the new amount too; the account must be the member's own, under Assets or Liabilities, and open on the day.
+
+A change of facts is proved before it is stored, over the latest books in memory, by the function the recompute lays it with: the base's own balance checks on every account it touches, the old and the new, must still pass exactly (`entries.keeps_checks`), so a change inside a stretch a `pad` filled, which the base fixed when it was loaded, is refused, `Checked`.
+The recompute lays every change after the review rulings (`books.compute`, `entries.lay`): facts first, in the order they were made, each proved again given those before it, then each entry's categories and words on the entry as its facts made it.
+Whatever no longer holds decides nothing and says why (`Amended.reasons`): a change round the ownership rule, facts on an account a bank reports now, facts the app database cannot read as facts, facts that would break a check, and a split whose entry's amount changed since, as once the change of amount it leaned on is taken back; nothing in the app database can fail a recompute.
+Changes of facts on different entries add up, each having kept every check on its own, so taking one back never breaks a check; one that does break one reached the app database round the desk, and is set aside.
+Saving a change on an entry the ledger flagged `!` reviews it, as the owner decided.
+The books keep the ledger's own beside every change (`was-date`, `was-account`, `was-amount`, `was-payee`, `was-narration`), and every ruling that changed the entry as `amended`.
+
+An entry is on a member's desk only when they own every balance-sheet account it touches as the ledger has it (`access.may_amend`), so an entry from the joint account to Blake's own is Blake's alone to change, and one from Avery's account and Blake's together is nobody's; anyone else is told exactly what they would be told of an entry that does not exist (`Concealed`), for the entry, its history and every act.
+Every other account the change posts to, and every one its standing facts post to, must be the member's too, at the desk and at the recompute, as for a row.
+Every act is bound to what the entry said when it was shown and to the newest ruling on it then, checked again inside the transaction that records it (`EntryDesk.version`, `Changed`).
+An entry's history (`EntryDesk.history`) says who made each change, by name, when, and what it set; only whoever may change the entry is told it, and the other owners of a joint account are told each other's names there, as they own it together.
+Putting an entry back (`EntryDesk.put_back`) sets its categories, words and facts to the ledger's own in one ruling, which Undo takes back.
+
+A base entry's categories as changed do not teach suggestions yet: what the ledger teaches is read from the base before any ruling is laid (`booking._proposer`), and teaching from a member's change is left for when suggestions are read from the books as laid over.
+
 ### A bank connected again
 
 A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).

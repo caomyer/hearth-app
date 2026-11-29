@@ -210,12 +210,22 @@ def world(tmp_path: Path, clock: FakeClock) -> World:
     return build_world(tmp_path, clock)
 
 
-def build_world(tmp_path: Path, clock: FakeClock) -> World:
-    """The invented household, running, in `tmp_path`: for a test that compares several."""
+def build_world(
+    tmp_path: Path, clock: FakeClock, *, imported: bool = False, extra: str = ""
+) -> World:
+    """The invented household, running, in `tmp_path`: for a test that compares several.
+
+    With `imported`, its ledger, `extra` entries added, is imported as its base
+    (``hearth.ledger_import``), whose entries members may change, rather than inherited where
+    it is."""
     ledger = tmp_path / "household.beancount"
-    ledger.write_text(household.ledger_text())
-    settings = Settings.in_directory(tmp_path / "data", ledger=ledger)
+    ledger.write_text(household.ledger_text() + extra)
+    settings = Settings.in_directory(tmp_path / "data", ledger=None if imported else ledger)
     db.initialise(settings.database)
+    if imported:
+        from hearth.ledger_import import import_ledger
+
+        import_ledger(settings, ledger, now=clock())
     conn = db.connect(settings.database)
     try:
         member_ids = {}

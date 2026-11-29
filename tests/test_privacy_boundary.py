@@ -39,7 +39,7 @@ from hearth.sharing import DEFAULT_SHARED, Facet
 from hearth.web.routes import ROUTERS
 from tests import household
 from tests import learned as learned_household
-from tests.conftest import World
+from tests.conftest import FakeClock, World, build_world
 
 EVERYTHING = frozenset(Facet)
 NOTHING: frozenset[Facet] = frozenset()
@@ -405,6 +405,94 @@ def test_what_a_member_changed_on_a_row_is_seen_exactly_as_the_row_is(
         present = [text for text in secret.texts if text in seen]
         if not secret.visible(viewer, choices) and present:
             leaked.append(f"{secret.what}: {present!r}")
+        if secret.visible(viewer, choices) and not present:
+            missing.append(f"{secret.what}: {secret.texts!r}")
+    assert not leaked, f"{viewer} could see: {leaked}"
+    assert not missing, f"{viewer} was never shown: {missing}"
+
+
+@pytest.fixture
+def based_world(tmp_path: Path, clock: FakeClock) -> World:
+    """The invented household with its ledger imported as its base, two entries between
+    Avery's own account and the joint one added, each Avery's alone to change."""
+    return build_world(tmp_path, clock, imported=True, extra=household.BASE_MOVES)
+
+
+def amend_base(world: World) -> None:
+    """Blake gives the joint account's September entry a payee and a note and splits a
+    category off it; Avery gives an entry moving money from the joint account to Avery's own
+    a payee and a note and moves its day; Casey gives Casey's own September entry a payee,
+    a category and a note. Each through the member's own desk, as the app would."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.review.rulings import Facts
+
+    def change(username: str, payee: str, **amendment: Any) -> None:
+        conn = world.connect()
+        try:
+            viewer = find(conn, username)
+            assert viewer is not None
+            desk = Disclosure.load(conn, viewer, world.bookkeeper.status).entry_desk(
+                RulingStore(conn), world.clock
+            )
+            (view,) = [v for v in desk.entries() if v.editable.entry.payee == payee]
+            desk.amend(
+                view.entry_id,
+                version=desk.version(view.entry_id),
+                says=view.editable.says,
+                **amendment,
+            )
+        finally:
+            conn.close()
+
+    change(
+        "blake",
+        "Payee Juniper Joint",
+        parts=[
+            Part(household.BASE_JOINT_PART, Decimal("-68.35"), "USD"),
+            Part("Expenses:Junipers", None, "USD"),
+        ],
+        words={"payee": household.BASE_JOINT_PAYEE, "note": household.BASE_NOTES[0]},
+    )
+    change(
+        "avery",
+        "Payee Zq Moving Over",
+        words={"payee": household.BASE_MOVE_PAYEE, "note": household.BASE_NOTES[1]},
+        facts=Facts(day=household.OCT.replace(day=1)),
+    )
+    change(
+        "casey",
+        "Payee Cormorant Coast",
+        category=household.BASE_CASEY_CATEGORY,
+        words={"payee": household.BASE_CASEY_PAYEE, "note": household.BASE_NOTES[2]},
+    )
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_what_a_member_changed_on_a_ledger_entry_is_seen_exactly_as_the_entry_is(
+    based_world: World, scenario: str, viewer: str
+) -> None:
+    """The ledger's own entries, changed by their owners, are seen exactly as entries are: a
+    payee by whoever may see the transactions of an account the entry is on, a category as
+    spending detail, a note by nobody yet; and an entry another member sees only one side of,
+    or only the totals of, tells them nothing more for being changed. Nothing else the
+    household holds leaks for being imported rather than inherited."""
+    world = based_world
+    amend_base(world)
+    choices = share(world, scenario)
+
+    seen = everything_seen(world, world.signed_in(viewer))
+
+    leaked, missing = [], []
+    for secret in [*household.secrets(world.account_ids), *household.base_amendment_secrets()]:
+        present = [text for text in secret.texts if text in seen]
+        if not secret.visible(viewer, choices) and present:
+            leaked.append(f"{secret.what}: {present!r}")
+    for secret in household.base_amendment_secrets():
+        present = [text for text in secret.texts if text in seen]
         if secret.visible(viewer, choices) and not present:
             missing.append(f"{secret.what}: {secret.texts!r}")
     assert not leaked, f"{viewer} could see: {leaked}"

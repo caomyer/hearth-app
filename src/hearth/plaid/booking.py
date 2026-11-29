@@ -75,7 +75,8 @@ from hearth.proposals import (
 )
 from hearth.proposals import group_of as proposal_group
 from hearth.review import reasons
-from hearth.review.ids import plaid_review_id
+from hearth.review.entries import ENTRY_FORMERLY, ENTRY_ID
+from hearth.review.ids import pair_entry_id, plaid_review_id
 from hearth.review.pile import (
     ALIKE,
     BANK,
@@ -423,7 +424,10 @@ def book(
                     card, card_account = feeds[found.card.account_id]
                     entries.append(
                         _transfer(
-                            found, (linked.item_id, ledger_account), (card.item_id, card_account)
+                            found,
+                            (linked.item_id, ledger_account),
+                            (card.item_id, card_account),
+                            _paired_before(found, succeeded),
                         )
                     )
                 booked.append(row)
@@ -882,13 +886,41 @@ CARD_PAYMENT = "Card payment"
 so it repeats neither bank's own words for it, which are that account's transaction detail."""
 
 
-def _transfer(found: pairing.Pair, bank: tuple[str, str], card: tuple[str, str]) -> Entry:
+def _paired_before(found: pairing.Pair, succeeded: Succession) -> tuple[str, ...]:
+    """The ids a card payment was booked under before, its bank or its card connected again
+    since (``ids.pair_entry_id``): every pair of the ids each side was sent under, either
+    side's own now included, but never a side held as one of several rows nothing tells
+    apart, which keeps nothing of a pair it may not have been part of."""
+    sides = []
+    for row in (found.bank, found.card):
+        now = plaid_review_id(row.transaction_id)
+        before = () if now in succeeded.interchangeable else succeeded.formerly.get(now, ())
+        sides.append((now, *before))
+    banks, cards = sides
+    now = pair_entry_id(banks[0], cards[0])
+    return tuple(sorted({pair_entry_id(b, c) for b in banks for c in cards} - {now}))
+
+
+def _transfer(
+    found: pairing.Pair,
+    bank: tuple[str, str],
+    card: tuple[str, str],
+    formerly: tuple[str, ...] = (),
+) -> Entry:
     """A bank's payment to a card, booked once, on the day the card received it, as beancount
     _nextgen books it. Each side says which connection's row it is, so a card on a connection
-    of its own is vouched for by its own connection's row, not the bank's."""
+    of its own is vouched for by its own connection's row, not the bank's.
+
+    It is named by both rows (``ids.pair_entry_id``), so a member may give it words, and by
+    the pairs it was booked as before (`formerly`), so words given then still hold."""
     (bank_item, bank_account), (card_item, card_account) = bank, card
     meta = new_metadata(ORIGIN, 0)
     meta["source"] = plaid_source(bank_item, found.bank.transaction_id)
+    meta[ENTRY_ID] = pair_entry_id(
+        plaid_review_id(found.bank.transaction_id), plaid_review_id(found.card.transaction_id)
+    )
+    if formerly:
+        meta[ENTRY_FORMERLY] = " ".join(formerly)
     sides = (
         (bank_account, found.bank, bank_item),
         (card_account, found.card, card_item),
