@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -200,7 +201,6 @@ private struct EntryList: View {
     @State private var width: CGFloat = 0
     /// The chosen entry, closed again with Space or Return: chosen, an entry opens.
     @State private var closed: Int?
-    @FocusState private var focused: Bool
 
     /// Whether the journal tells a running balance: an account's own, to whoever may see it.
     private var runs: Bool { model.entries.contains { $0.balance != nil } }
@@ -243,30 +243,20 @@ private struct EntryList: View {
         .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
-        // Space (View > Show Sides) or Return shows the chosen entry's sides, or hides them.
-        .focused($focused)
-        .focusedSceneValue(\.journalCommands, commands)
+        // Space or Return shows the chosen entry's sides, or hides them again, while the list
+        // has the keyboard (`SpaceKey`).
+        .background(SpaceKey(active: selected != nil, press: toggle))
         .onKeyPress(.return) {
             guard selected != nil else { return .ignored }
             toggle()
             return .handled
         }
-        .onChange(of: selected) { _, chosen in
-            closed = nil
-            // An entry chosen, by a click or from elsewhere, gives the list the keyboard.
-            if chosen != nil { focused = true }
-        }
+        .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
         // The width the window gives the list, never what the list would like to be.
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    }
-
-    /// The journal's command while its list has the keyboard and an entry is chosen.
-    private var commands: JournalCommands? {
-        guard focused, let selected else { return nil }
-        return JournalCommands(open: closed != selected, toggle: toggle)
     }
 
     private func toggle() {
@@ -342,15 +332,76 @@ enum JournalFit {
     var categoryColumn: Bool { self != .narrow }
 }
 
-/// View > Show Sides, offered while the journal's list has the keyboard.
-struct JournalCommands {
-    /// Whether the chosen entry's sides are shown.
-    let open: Bool
-    let toggle: () -> Void
-}
+/// Space pressed while the list this view is the background of has the keyboard. A list on the
+/// Mac takes Space for itself before any SwiftUI handler or a menu's key sees it, so it is read
+/// as it reaches the window, and only while that list's table is the window's first responder:
+/// never in a field, a button or another list.
+struct SpaceKey: NSViewRepresentable {
+    static let space: UInt16 = 49
 
-extension FocusedValues {
-    @Entry var journalCommands: JournalCommands?
+    let active: Bool
+    let press: () -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+
+    func updateNSView(_ view: Watcher, context: Context) {
+        view.active = active
+        view.press = press
+    }
+
+    final class Watcher: NSView {
+        var active = false
+        var press: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                // A local monitor is called on the main thread, with the event it is to pass on.
+                nonisolated(unsafe) let pressed = event
+                let taken = MainActor.assumeIsolated {
+                    guard let self, self.takes(pressed) else { return false }
+                    self.press()
+                    return true
+                }
+                return taken ? nil : event
+            }
+        }
+
+        private func takes(_ event: NSEvent) -> Bool {
+            guard active, event.keyCode == SpaceKey.space, let window, event.window === window,
+                window.attachedSheet == nil,
+                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+                let table = Self.table(near: self)
+            else { return false }
+            return window.firstResponder === table
+        }
+
+        isolated deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        /// The nearest table above this view: the one it is the background of.
+        private static func table(near view: NSView) -> NSTableView? {
+            var level: NSView? = view.superview
+            while let view = level {
+                if let table = table(in: view) { return table }
+                level = view.superview
+            }
+            return nil
+        }
+
+        private static func table(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            for child in view.subviews {
+                if let found = table(in: child) { return found }
+            }
+            return nil
+        }
+    }
 }
 
 extension EnvironmentValues {

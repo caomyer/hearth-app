@@ -291,7 +291,7 @@ private struct AccountTop: View {
     }
 
     private func chart(_ points: [AccountPage.Point], height: CGFloat) -> some View {
-        BalanceChart(points: points, currency: page.currency, floor: page.lineIsFloor, height: height)
+        BalanceChart(points: points, currency: page.currency, asOf: page.asOf, height: height)
     }
 }
 

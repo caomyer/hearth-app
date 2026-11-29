@@ -21,7 +21,4 @@ extension AccountPage {
 
     /// Whether the page has a line over time to draw: two points or more.
     public var hasLine: Bool { (balances?.count ?? 0) >= 2 }
-
-    /// Whether any point leaves out a holding with no price, so the line is at least that.
-    public var lineIsFloor: Bool { balances?.contains(where: \.isFloor) ?? false }
 }

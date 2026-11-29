@@ -62,7 +62,6 @@ struct ScreenFixtureTests {
         #expect(page.runningStart(locale: us) == "Running balance from the imported ledger's balance on Sep 2, 2026")
         #expect(page.reviewNote(locale: us) == "4 rows not reviewed yet moved \u{2212}61.30 of it")
         #expect(page.hasLine)
-        #expect(!page.lineIsFloor)
     }
 
     @Test("an account's running balance decodes beside its entry, and is absent where it is not told")

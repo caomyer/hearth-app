@@ -2,32 +2,51 @@ import Charts
 import HearthKit
 import SwiftUI
 
-/// What one account held at the end of each month the books know it on, ending today, as its
-/// page shows it: the line ends on the balance written above it. The title says what the chart
-/// is of; the line is the data and carries no colour of its own.
+/// What one account held at the end of each month the books know it on, ending on the day its
+/// data is known through, as its page shows it: the line ends on the balance written above it.
+/// The title says what the chart is of and, when that last day is not today, the day it is as
+/// of; the line is the data and carries no colour of its own. A carried account's months before
+/// its cut-over are its imported ledger's own figures, drawn dashed and said so.
 struct BalanceChart: View {
     let points: [AccountPage.Point]
     let currency: String
-    /// Some point leaves out a holding with no price, so the line is at least what it shows.
-    let floor: Bool
+    /// The books' own day: a line ending before it says the day it is as of.
+    let asOf: Day
     var height: CGFloat = 140
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(floor ? "Balance, end of each month, at least" : "Balance, end of each month")
+            Text(title)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.ink3)
-            Chart(points, id: \.day) { point in
-                LineMark(
-                    x: .value("Month end", point.day.date()),
-                    y: .value("Balance", value(point))
-                )
-                .foregroundStyle(Palette.chartLine)
-                .lineStyle(StrokeStyle(lineWidth: 2))
-                if point.day == points.last?.day {
+                .accessibilityIdentifier("account.history.title")
+            Chart {
+                ForEach(Array(points.enumerated()), id: \.offset) { index, point in
+                    // A dashed line from the ledger's own months up to the first of the bank's,
+                    // and a solid one from there.
+                    if point.ledger || points.indices.contains(index - 1) && points[index - 1].ledger {
+                        LineMark(
+                            x: .value("Month end", point.day.date()),
+                            y: .value("Balance", value(point)),
+                            series: .value("From", "ledger")
+                        )
+                        .foregroundStyle(Palette.chartLine)
+                        .lineStyle(StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                    }
+                    if !point.ledger {
+                        LineMark(
+                            x: .value("Month end", point.day.date()),
+                            y: .value("Balance", value(point)),
+                            series: .value("From", "books")
+                        )
+                        .foregroundStyle(Palette.chartLine)
+                        .lineStyle(StrokeStyle(lineWidth: 2))
+                    }
+                }
+                if let last = points.last {
                     PointMark(
-                        x: .value("Month end", point.day.date()),
-                        y: .value("Balance", value(point))
+                        x: .value("Month end", last.day.date()),
+                        y: .value("Balance", value(last))
                     )
                     .foregroundStyle(Palette.chartLine)
                     .symbolSize(40)
@@ -57,7 +76,36 @@ struct BalanceChart: View {
             .frame(height: height)
             .accessibilityLabel(summary)
             .accessibilityIdentifier("account.history")
+            ForEach(notes, id: \.self) { note in
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// "Balance, end of each month", with "at least" where a holding has no price, and the day
+    /// it is as of where that is not today.
+    private var title: String {
+        var text = "Balance, end of each month"
+        if points.contains(where: \.isFloor) { text += ", at least" }
+        if let last = points.last, last.day != asOf {
+            text += ", as of \(Figures.day(last.day, asOf: asOf))"
+        }
+        return text
+    }
+
+    /// What the line's marks mean, where any is drawn.
+    private var notes: [String] {
+        var notes: [String] = []
+        if let first = points.first(where: { !$0.ledger }), points.contains(where: \.ledger) {
+            notes.append("Dashed, before \(Figures.day(first.day, asOf: asOf)): from your ledger.")
+        }
+        if points.contains(where: \.reconciling) {
+            notes.append("It includes a difference with its bank that nobody has confirmed yet.")
+        }
+        return notes
     }
 
     /// What the line says, for whoever cannot see it: where it starts and where it ends.
