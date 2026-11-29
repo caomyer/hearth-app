@@ -249,6 +249,8 @@ Nothing is cut off where the README promises it fits, and each list folds its co
 ### Every flaw, ranked
 
 Ranked by what each costs the owner in a day of use, worst first.
+Plan item 1 fixes every one of them but three, each said where it stands: 25, the sample's accounts not checked against a bank, is the invented household's books, which inherit a ledger whose accounts no bank anchors (`docs/books.md`), and is left to a change of the sample of its own, as the suite pins its figures; 32 was not a flaw, as the snapshots magnified a continuous capsule's ends; and 35's units, which fold under a holding's name while its price is open beside the list, fold as the design has a narrow list do.
+36 is the sample's day, not the app: on an ordinary day nothing waits to be told where it went, a debug build says so when asked for it, and the snapshots draw it on the first import.
 
 1. Transactions, an account's page and Review's lists: a selected row's secondary text (account, "suggested", category, sides, green amounts) is unreadable on the active accent blue.
 2. An account's page for a brokerage: a dead end, "0 entries" and "Nothing matches. Remove a filter to see more." with no filter set, and none of its holdings.
