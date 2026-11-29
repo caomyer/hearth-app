@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from beancount.core.data import Directive, Transaction
 
@@ -73,3 +74,27 @@ def test_origin_is_the_source_metadata_before_its_first_colon(entries: list[Dire
     assert origin_from_source_meta(first) == "statement-a"
     assert origin_from_source_meta(first._replace(meta={})) == UNLABELLED
     assert origin_from_source_meta(first._replace(meta={"source": ""})) == UNLABELLED
+
+
+def test_only_a_counts_own_check_is_a_count_day() -> None:
+    """A count's check says what its account held the day before it; a bank's anchor and a
+    ledger's own check are balances too, but no count, so neither is a day of history."""
+    from beancount.core.amount import Amount
+    from beancount.core.data import Balance
+
+    from hearth.review import hand
+
+    def check(day: date, basis: str | None) -> Balance:
+        meta: dict[str, object] = {"filename": "<zq>", "lineno": 0}
+        if basis is not None:
+            meta["balance"] = basis
+        return Balance(meta, day, "Assets:Zq:Wallet", Amount(Decimal(5), "USD"), None, None)
+
+    entries = [
+        check(date(2026, 9, 2), hand.COUNT),
+        check(date(2026, 9, 5), "current"),
+        check(date(2026, 9, 9), None),
+        check(date(2026, 9, 12), hand.COUNT_DIFFERENCE),
+    ]
+
+    assert hand.count_days(entries) == [("Assets:Zq:Wallet", date(2026, 9, 1))]

@@ -30,7 +30,8 @@
             "mask": null,
             "attention": false,
             "unseen_kind": null,
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           },
           {
             "id": "Ae06jAUHXgyYIk8D",
@@ -51,7 +52,8 @@
             "mask": null,
             "attention": true,
             "unseen_kind": null,
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           }
         ]
       },
@@ -78,7 +80,8 @@
             "mask": null,
             "attention": false,
             "unseen_kind": null,
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           }
         ]
       },
@@ -105,7 +108,8 @@
             "mask": null,
             "attention": false,
             "unseen_kind": null,
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           }
         ]
       },
@@ -132,7 +136,8 @@
             "mask": "2208",
             "attention": false,
             "unseen_kind": "Loan",
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           }
         ]
       },
@@ -159,7 +164,8 @@
             "mask": null,
             "attention": false,
             "unseen_kind": null,
-            "reconciling": false
+            "reconciling": false,
+            "counting": false
           }
         ]
       }

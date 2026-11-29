@@ -1043,3 +1043,35 @@ def test_no_page_shows_a_category_a_suggestion_could_have_carried(
     # What reaches Casey, who owns nothing, is only what every owner of it shares.
     if viewer == "casey" and Facet.TRANSACTIONS in choices["avery"]:
         assert "Marzipan" in seen
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_a_difference_waiting_on_a_count_is_told_only_with_the_balance(
+    based_world: World, scenario: str, viewer: str
+) -> None:
+    """Casey's loan, counted again and disagreeing with the books, waits on that difference:
+    told as `counting` to whoever may see its balance, and to nobody else."""
+    from hearth.connections import RegisteredConnections
+    from hearth.disclosure import Concealed, Disclosure
+    from hearth.members import find
+
+    world = based_world
+    amend_base(world)
+    choices = share(world, scenario)
+    conn = world.connect()
+    try:
+        member = find(conn, viewer)
+        assert member is not None
+        view = Disclosure.load(conn, member, world.bookkeeper.status)
+        try:
+            found = view.standing(
+                world.account_ids["casey_named"], RegisteredConnections(world.settings.database)
+            )
+            counting = found.counting
+        except Concealed:
+            counting = False
+    finally:
+        conn.close()
+    sees = household.shared(Facet.ACCOUNT_BALANCES, frozenset({"casey"}))(viewer, choices)
+    assert counting == sees

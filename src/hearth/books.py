@@ -1317,31 +1317,50 @@ def from_household(
         # Each sync is noted before the feed is read, never after: a sync that finishes in
         # between then vouches for rows the books hold, not for rows they do not hold yet.
         synced = synced_through(known)
-        household = household_entries(settings, now.astimezone().date(), learns=learns)
-        if household.frozen is not None:
-            synced = vouched_over_base(synced, household.frozen, household.carried)
         conn = db.connect(settings.database)
         try:
-            prices = remembered_prices(PriceStore(conn), commodities(household.entries), sources)
             ruled = rulings(conn)
-            books = compute(
-                household.entries,
-                prices,
-                now=now,
-                decide=ruled.decide,
-                amend=ruled.amend,
-                hand=ruled.hand,
-                fed=household.fed,
-                synced=synced,
-                unknown=household.unknown,
-                unproved=household.unproved,
-                invested=household.invested,
-                unfed=household.unfed,
-                carried=household.carried,
-                held_back=household.held_back,
-                kinds=categories.stored(conn),
-                price_sources=sources,
-            )
+            made = ruled.hand()
+            # An account a member named opens by the first day of the entries made by hand
+            # and counts on it that stand. Whether one stands rests on the books, which rest on
+            # that day: so the day is first taken from every record that stands as its author
+            # may make it, and, should the books set any of those aside for another reason, once
+            # more without them. Nothing they set aside depends on the day an account opens
+            # once every record left is on or after it, so the second laying is the last.
+            without: set[str] = set()
+            for _ in range(2):
+                days = by_hands.made_on(made, without)
+                household = household_entries(
+                    settings, now.astimezone().date(), learns=learns, made_on=days
+                )
+                noted = synced
+                if household.frozen is not None:
+                    noted = vouched_over_base(synced, household.frozen, household.carried)
+                prices = remembered_prices(
+                    PriceStore(conn), commodities(household.entries), sources
+                )
+                books = compute(
+                    household.entries,
+                    prices,
+                    now=now,
+                    decide=ruled.decide,
+                    amend=ruled.amend,
+                    hand=lambda: made,
+                    fed=household.fed,
+                    synced=noted,
+                    unknown=household.unknown,
+                    unproved=household.unproved,
+                    invested=household.invested,
+                    unfed=household.unfed,
+                    carried=household.carried,
+                    held_back=household.held_back,
+                    kinds=categories.stored(conn),
+                    price_sources=sources,
+                )
+                dropped = {made_id for made_id in books.by_hand if made_id not in without}
+                if by_hands.made_on(made, without | dropped) == days:
+                    break
+                without |= dropped
         finally:
             conn.close()
         written = ownbooks.render(
@@ -1453,7 +1472,11 @@ def inherited(settings: Settings) -> Path | Base | None:
 
 
 def household_entries(
-    settings: Settings, today: date | None = None, *, learns: MayLearn = learn_nothing
+    settings: Settings,
+    today: date | None = None,
+    *,
+    learns: MayLearn = learn_nothing,
+    made_on: Mapping[str, date] | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1467,6 +1490,9 @@ def household_entries(
     Each row hearth books is suggested a category from what `learns` lets its owners learn
     (``hearth.proposals``); by default from nothing, which suits a reader of the books that
     shows no suggestion, such as a command that only needs which accounts there are.
+
+    `made_on` is the earliest day of the entries made by hand and counts that stand on each
+    account they name (``review.hand.made_on``), by which an account a member named opens.
     """
     today = today or datetime.now().astimezone().date()
     ledger = inherited(settings)
@@ -1493,6 +1519,7 @@ def household_entries(
                 today=today,
                 learns=learns,
                 opens=opens_of(theirs),
+                made_on=made_on,
             )
     except booking.Refused as refused:
         raise LedgerError(str(refused)) from refused

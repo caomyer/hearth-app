@@ -708,26 +708,6 @@ class RulingStore:
             if c.ruling.action in (Action.ENTER, Action.COUNT) or c.ruling.withdraws is not None
         ]
 
-    def made_on(self) -> dict[str, date]:
-        """Each account an entry made by hand or a count names, with the earliest day any of
-        them does, whether or not it still stands: an account a member named opens by then,
-        so a ruling is never refused for a day before it opened (``ownbooks._unseen``)."""
-        found: dict[str, date] = {}
-        for row in self._db.execute(
-            "SELECT f.account, f.day FROM amendment_facts AS f"
-            " JOIN review_rulings AS s ON s.id = f.ruling_id WHERE s.action IN (?, ?)",
-            (Action.ENTER, Action.COUNT),
-        ):
-            account, day = row["account"], row["day"]
-            if not self._readable(account) or not isinstance(day, str) or not DAY.fullmatch(day):
-                continue
-            try:
-                found_day = date.fromisoformat(day)
-            except ValueError:
-                continue
-            found[account] = min(found_day, found.get(account, found_day))
-        return found
-
     def amended_facts(self) -> set[str]:
         """Every balance-sheet account the standing change of an entry's facts touches, as the
         ledger has the entry or as the change moves it: an account whose history rests on one

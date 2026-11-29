@@ -30,7 +30,7 @@ this module knows nothing of it.
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -134,6 +134,25 @@ def resolve(covering: Sequence[Covered], owners: OwnersOf, may_amend: MayAmend) 
     return Made(tuple(entries), tuple(counts), reasons)
 
 
+def made_on(made: Made, without: Collection[str] = ()) -> dict[str, date]:
+    """Each account the entries made by hand and counts in `made` name, those `without`
+    names left out, with the earliest day any of them is dated: what an account a member named
+    opens by (``ownbooks._unseen``). Only records that stand, by an author who may make them
+    (`resolve`), and only on the accounts each names itself, so one member's record never moves
+    another's account, and one taken back moves nothing."""
+    found: dict[str, date] = {}
+    for covered in (*made.entries, *made.counts):
+        facts = covered.facts
+        if covered.review_id in without or covered.damaged or facts is None:
+            continue
+        if facts.day is None or facts.account is None:
+            continue
+        named = [facts.account, *(p.account for p in covered.parts if _root(p.account) in HELD)]
+        for account in named:
+            found[account] = min(facts.day, found.get(account, facts.day))
+    return found
+
+
 def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> Transaction | None:
     """The entry an `Action.ENTER` ruling makes, or None for one the app database holds that
     cannot be an entry: no readable facts, parts that do not add up to its amount, or one in
@@ -209,6 +228,22 @@ class Keeping:
     why_not: Mapping[str, str] = field(default_factory=dict)
     """Each other account of the balance sheet the books open, with why it is not kept by
     hand."""
+    household: str = ""
+    """The household's currency, which an account holding nothing yet is kept in."""
+
+    def with_named(self, named: Collection[str]) -> Keeping:
+        """This, with each account in `named` the books do not open yet kept by hand in the
+        household's currency: one named since the books were last computed, which holds
+        nothing, has no account beneath it (``disclosure.naming`` refuses a name at, under or
+        above any the books know) and no bank reports, as the recompute will keep it."""
+        new = [a for a in named if a not in self.currencies and a not in self.why_not]
+        if not new or not self.household:
+            return self
+        return replace(
+            self,
+            currencies={**self.currencies, **dict.fromkeys(new, self.household)},
+            named=self.named | frozenset(new),
+        )
 
 
 def keeping(
@@ -251,7 +286,7 @@ def keeping(
             why_not[account] = MANY_CURRENCIES
         else:
             (currencies[account],) = found
-    return Keeping(currencies, frozenset(named), why_not)
+    return Keeping(currencies, frozenset(named), why_not, household)
 
 
 def _kept(keeping: Keeping, entry: Transaction) -> str | None:
@@ -431,10 +466,13 @@ def _counts_on(opens: Opens, account: str, day: date, currency: str, *, named: b
     (``ownbooks._unseen``), so only its equity side is asked of."""
     found = opens.get(account)
     if found is None:
-        return False
-    opened, closed, _ = found
-    if not named and (day < opened or (closed is not None and closed <= day)):
-        return False
+        # An account a member named opens with the records on it (``ownbooks._unseen``).
+        if not named:
+            return False
+    elif not named:
+        opened, closed, _ = found
+        if day < opened or (closed is not None and closed <= day):
+            return False
     return all(
         _open(opens, equity, day, currency) for equity in (OPENING, DIFFERENCE) if equity in opens
     )
@@ -501,13 +539,19 @@ def counts_history(entry: Directive) -> bool:
     return (entry.meta or {}).get(BASIS) in (COUNT, COUNT_DIFFERENCE)
 
 
+def is_count(entry: Directive) -> bool:
+    """Whether `entry` is the check a count makes: a member's word of what an account held,
+    never a bank's."""
+    return isinstance(entry, Balance) and (entry.meta or {}).get(BASIS) == COUNT
+
+
 def count_days(entries: Sequence[Directive]) -> list[tuple[str, date]]:
     """Each account a count among `entries` counts, with the day it was counted: the day
     before its check, which says what it held at the end of that day."""
     return [
         (e.account, e.date - timedelta(days=1))
         for e in entries
-        if isinstance(e, Balance) and (e.meta or {}).get(BASIS) == COUNT
+        if isinstance(e, Balance) and is_count(e)
     ]
 
 

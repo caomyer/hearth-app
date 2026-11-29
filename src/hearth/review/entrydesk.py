@@ -193,7 +193,8 @@ class EntryDesk:
         counts: Sequence[Covered] = (),
     ) -> None:
         self._by_hand = dict(by_hand or {})
-        self._keeping = keeping or Keeping()
+        named_now = {a.ledger_account for a in accounts if a.named is not None}
+        self._keeping = (keeping or Keeping()).with_named(named_now - set(opens))
         self._counts = tuple(counts)
         self._resolved = dict(resolved or {})
         self._laid = dict(laid or {})

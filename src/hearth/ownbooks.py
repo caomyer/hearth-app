@@ -119,6 +119,7 @@ def derive(
     today: date | None = None,
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
+    made_on: Mapping[str, date] | None = None,
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -185,15 +186,13 @@ def derive(
         if anchor.day < found[anchor.account].day:
             found[anchor.account] = replace(found[anchor.account], day=anchor.day)
     first = min((o.day for o in found.values()), default=since)
-    # Entries made by hand and counts are history too: what they name opens by their day.
-    made_on = RulingStore(conn).made_on()
-    if made_on:
-        first = min(d for d in (first, *made_on.values()) if d is not None)
     if booked.carried and since is not None and (first is None or since < first):
         # A carried account's rows are dated from its cut-over, whatever day hearth's own
         # accounts open, so what they name opens from the base's first day.
         first = since
-    unseen = _unseen(conn, named.values(), booked, set(opened) | found.keys(), first, since)
+    unseen = _unseen(
+        conn, named.values(), booked, set(opened) | found.keys(), first, since, made_on or {}
+    )
     equity = {opening.EQUITY} if openings.anchors else set()
     if any(proof.difference for proof in proved.proofs):
         equity.add(LEDGER_BANK)
@@ -202,8 +201,14 @@ def derive(
     entries: list[Directive] = [o.entry(0) for o in ordered]
     named_first = sorted(unseen.values(), key=lambda u: (u.day, u.ledger_account))
     entries += [u.entry(0) for u in named_first]
-    if first is not None:
-        entries += [Open(new_metadata(ORIGIN, 0), first, a, [], None) for a in sorted(extra)]
+    # A category or an equity account is nobody's: it opens by the first day of the household's
+    # history, or of an entry made by hand or a count that stands, whichever is earlier, so
+    # every row or entry that books to it is on or after the day it opens.
+    categories_from = min((d for d in (first, *(made_on or {}).values()) if d), default=None)
+    if categories_from is not None:
+        entries += [
+            Open(new_metadata(ORIGIN, 0), categories_from, a, [], None) for a in sorted(extra)
+        ]
     entries += _securities(openings, declared)
     entries += [entry for anchor in openings.anchors for entry in anchor.entries()]
     entries += [entry for proof in proved.proofs for entry in proof.entries()]
@@ -260,6 +265,7 @@ def _unseen(
     taken: Collection[str],
     first: date | None,
     since: date | None,
+    made_on: Mapping[str, date],
 ) -> dict[str, Unseen]:
     """An `open` for each account a member named, that no ledger and no connection holds.
 
@@ -270,8 +276,6 @@ def _unseen(
     """
     store = RulingStore(conn)
     ruled = store.ruled_onto()
-    # An entry made by hand, or a count, on an account a member named is on or after its day.
-    made_on = store.made_on()
     days = {
         str(entry.meta["review-id"]): entry.date
         for entry in booked.entries

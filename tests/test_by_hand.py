@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from beancount.core.data import Balance, Transaction
+from beancount.core.data import Balance, Open, Transaction
 
 from hearth import accounts
 from hearth.disclosure import Concealed
@@ -918,3 +918,135 @@ def test_an_entry_of_nothing_on_record_decides_nothing(wallet: FirstDay) -> None
     found = recompute(wallet)
     assert found.by_hand[entry_id] == hand.UNREADABLE
     assert in_books(wallet, entry_id) is None
+
+
+PURSE = "Assets:Avery:Zq:Purse"
+LONG_AGO = date(2019, 1, 1)
+
+
+def name(fresh: FirstDay, ledger_account: str, owners: tuple[str, ...] = ("avery",)) -> None:
+    conn = fresh.connect()
+    try:
+        accounts.name_account(
+            conn,
+            ledger_account=ledger_account,
+            name=ledger_account.rsplit(":", 1)[1],
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids[o] for o in owners],
+            by=fresh.member_ids[owners[0]],
+            now=fresh.clock(),
+        )
+    finally:
+        conn.close()
+
+
+def opened(fresh: FirstDay) -> dict[str, date]:
+    return {e.account: e.date for e in fresh.books().entries if isinstance(e, Open)}
+
+
+def test_a_record_that_does_not_stand_moves_no_account_open(wallet: FirstDay) -> None:
+    """Blake, who does not own Avery's purse, records round the desk a count of it years back:
+    it decides nothing, and neither the purse nor any other account opens any earlier."""
+    name(wallet, PURSE)
+    recompute(wallet)
+    count(wallet, "avery", DAY, "10.00", account=PURSE)
+    recompute(wallet)
+    before, written = opened(wallet), wallet.settings.books_file.read_text()
+
+    count_id = record_count(wallet, "blake", LONG_AGO, "1.00", PURSE)
+    found = recompute(wallet)
+
+    assert found.by_hand[count_id] == hand.SET_ASIDE
+    assert opened(wallet) == before
+    assert wallet.settings.books_file.read_text() == written
+
+
+def test_a_count_taken_back_moves_no_open_day_for_good(wallet: FirstDay) -> None:
+    """Avery mistypes a count's year and takes it back: the books, and the books file, are
+    byte for byte as they were before it."""
+    name(wallet, PURSE)
+    recompute(wallet)
+    count(wallet, "avery", DAY, "10.00", account=PURSE)
+    recompute(wallet)
+    before, written = opened(wallet), wallet.settings.books_file.read_text()
+
+    mistyped = count(wallet, "avery", LONG_AGO, "10.00", account=PURSE)
+    recompute(wallet)
+    assert opened(wallet)[PURSE] == LONG_AGO
+    with Desk(wallet, "avery") as desk:
+        desk.undo(mistyped)
+    recompute(wallet)
+
+    assert opened(wallet) == before
+    assert wallet.settings.books_file.read_text() == written
+
+
+def test_a_count_the_books_set_aside_moves_no_open_day(tmp_path: Path, clock: FakeClock) -> None:
+    """On the cash Avery named, a first count would post an opening the ledger's check on the
+    opening balances meets, so the books set it aside: it opens the cash no earlier."""
+    fresh = based_on(
+        tmp_path,
+        clock,
+        "\n2025-01-01 open Equity:Opening-Balances\n"
+        "2025-09-01 balance Equity:Opening-Balances  0.00 USD\n",
+    )
+    name(fresh, CASH)
+    recompute(fresh)
+    count(fresh, "avery", date(2025, 9, 10), "30.00")
+    recompute(fresh)
+    before = opened(fresh)
+
+    count_id = record_count(fresh, "avery", date(2025, 8, 10), "30.00")
+    found = recompute(fresh)
+
+    assert found.by_hand[count_id] == hand.COUNT_CHECKED
+    assert opened(fresh)[CASH] == before[CASH]
+
+
+def test_an_account_named_just_now_is_counted_before_any_recompute(wallet: FirstDay) -> None:
+    name(wallet, PURSE)
+    with Desk(wallet, "avery") as desk:
+        assert PURSE in desk.kept_by_hand()
+        assert desk.currency_of(PURSE) == "USD"
+        desk.count(PURSE, day=DAY, number=Decimal("12.00"))
+    found = recompute(wallet)
+    assert found.counted[PURSE] == DAY
+
+
+def test_a_difference_waiting_on_review_is_told_with_the_balance(wallet: FirstDay) -> None:
+    """Counted twice, disagreeing, the cash reads unchecked with `counting` to its owners; once
+    the difference is confirmed it reads checked. Casey, who may not see it, is told nothing."""
+    from hearth.connections import RegisteredConnections
+    from hearth.disclosure import Disclosure
+    from hearth.disclosure.balances import Standing
+    from hearth.members import find
+    from tests.test_base_entries import review_desk_of
+
+    count(wallet, "avery", DAY, "100.00")
+    count(wallet, "avery", DAY + timedelta(days=7), "94.00")
+    recompute(wallet)
+
+    def standing(username: str) -> tuple[Standing, bool]:
+        conn = wallet.connect()
+        try:
+            viewer = find(conn, username)
+            assert viewer is not None
+            view = Disclosure.load(conn, viewer, wallet.bookkeeper.status)
+            (cash,) = [a for a in accounts.all_accounts(conn) if a.ledger_account == CASH]
+            found = view.standing(cash.id, RegisteredConnections(wallet.settings.database))
+        finally:
+            conn.close()
+        return found.standing, found.counting
+
+    assert standing("avery") == (Standing.UNCHECKED, True)
+    assert standing("blake") == (Standing.UNCHECKED, True)
+    (waiting,) = differences(wallet)
+    desk, conn = review_desk_of(wallet, "avery")
+    try:
+        desk.set_account(str(waiting.meta["review-id"]), "Expenses:Zq:Lost")
+    finally:
+        conn.close()
+    recompute(wallet)
+    assert standing("blake") == (Standing.CHECKED, False)

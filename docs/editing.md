@@ -231,6 +231,11 @@ A member may say what an account kept by hand holds on a day: a count, as of a w
   A count agreeing with the books moves nothing, so it may be dated before a check.
   The counts on one account are proved in the order of their days, each against what those before it that stand made of the books, so a count set aside changes no other's difference; the desk also refuses a count that would leave another count standing now set aside.
   A count is on a day its account is open, to the day after, which its check is dated: from the day it opens, and before the day it closes.
+- **When an account a member named opens.**
+  It opens by the first day of the entries made by hand and counts on it that stand, each by an author who may make it, and only those on the account itself (`hand.made_on`): one member's record never moves another account's open day, nor the household's first day, and one set aside or taken back moves nothing.
+  Whether a record stands rests on the books, and the books rest on the day the account opens, so the circle is broken in two layings at most (`books.from_household`): the day is first taken from every record that stands as its author may make it, which is every test that does not ask when the account opens, and if the books then set any of those aside for another reason, once more without them.
+  The second laying is the last: every record left is on or after the day it gives, so no record is set aside for being before the account opens.
+  An account named since the books were last computed is kept by hand at once, in the household's currency, as the recompute will keep it (`hand.Keeping.with_named`), so it is counted without waiting for one.
   So no count, on record or at the desk, fails a recompute.
 - Removing a count is an Undo of it, or a withdrawal from its history; the differences either side of it are derived again.
 
