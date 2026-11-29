@@ -21,6 +21,7 @@ import importlib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -34,7 +35,9 @@ from hearth.review.rulings import Action, Part, RulingStore, Scope
 from hearth.sharing import DEFAULT_SHARED
 from tests import household
 from tests.conftest import World
+from tests.firstday import FirstDay
 from tests.native.test_doorway import STATEMENT_PERIODS
+from tests.test_by_hand import DAY, count, enter, wallet  # noqa: F401
 from tests.test_privacy_boundary import SCENARIOS
 
 journal = importlib.import_module("hearth.disclosure.journal")
@@ -554,3 +557,39 @@ def test_the_crawl_holds_a_balance_to_its_opening(
 
     monkeypatch.setattr("hearth.disclosure.balances.opening", from_nothing)
     assert caught(world, "avery", pages)
+
+
+def test_a_counted_accounts_balance_leads_to_its_rows_and_its_counts_difference(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """An account kept by hand opens at its first count, and a later count the books disagree
+    with is a row of its journal (`review.hand`): its balance is that opening and its rows,
+    the difference among them, and every figure of every screen still leads to what makes it
+    up for both its owners."""
+    count(wallet, "avery", date(2026, 9, 1), "100.00")
+    enter(wallet, "avery", date(2026, 9, 15), "-6.50")
+    count(wallet, "avery", DAY, "80.00")
+    wallet.bookkeeper.recompute(wait=True)
+    assert wallet.bookkeeper.status.failure is None, wallet.bookkeeper.status.failure
+    period = {"from": "2026-09-01", "to": DAY.isoformat()}
+    for viewer in ("avery", "blake"):
+        door = Doorway(wallet.settings, wallet.bookkeeper, viewer)
+        crawl = Crawl(door)
+        (identity,) = crawl.ids
+        page = ask(door, "account", {"id": identity})
+        balance = page["account"]["balance"]
+        assert (balance["value"], page["opening"]["value"]) == ("80.00", "100.00"), page
+        assert "parts" in balance["leads"]["value"], balance["leads"]
+        rows = crawl.journal({"account": identity, "from": "2026-09-01"})
+        moved = sorted(Decimal(e["amount"]) for e in rows if e["kind"] == "transaction")
+        assert moved == [Decimal("-13.50"), Decimal("-6.50")], rows
+        for screen, given in [
+            ("account", {"id": identity}),
+            ("overview", {}),
+            ("holdings", {}),
+            ("statement_summary", period),
+            ("income_statement", period),
+            ("balance_sheet", period),
+            ("year_by_year", {}),
+        ]:
+            crawl.crawl(screen, given)

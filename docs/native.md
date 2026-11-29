@@ -238,6 +238,8 @@ Whether a figure leads to rows or to a shared total follows from what its own pa
 Narrowed to a `category`, the journal says each entry's `part` booked to it or beneath it and sums those, as an income statement's row adds them up.
 
 `account` also says its `opening`: what it held before the first entry its running balance runs through, and the day it came to hold it, so its balance at the end of any day since is that and its rows from then; null wherever the running balance is.
+An account kept by hand opens at its first count, and what a later count and the books disagree by is one of its rows, so its balance leads to its parts as any other's does.
+The `entry` and `kept` screens add nothing up: an entry's amounts are the entry itself, and they carry no leads.
 
 ## The screens
 
