@@ -141,7 +141,8 @@ def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> 
     facts = covered.facts
     if covered.damaged or facts is None or facts.day is None or facts.account is None:
         return None
-    if facts.number is None or facts.number == 0 or not covered.parts:
+    # An amount of zero splits into no shares (``decision.split``), so it is no entry.
+    if facts.number is None or not covered.parts:
         return None
     currencies = {p.currency for p in covered.parts}
     if len(currencies) != 1:
