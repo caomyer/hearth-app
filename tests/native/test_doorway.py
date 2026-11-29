@@ -285,6 +285,8 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     # Every entry the books hold that anyone may change, gathered from the books themselves,
     # whoever's it is, invented ones, and a new entry asked of every account.
     asked += [("entry", {"id": entry_id}) for entry_id in [*editable(world), "no-such-entry"]]
+    # And every bank's row by its review id, which opens in the same editor.
+    asked += [("entry", {"id": row[0]}) for row in REVIEW_ROWS]
     asked += [("entry", {"account": i}) for i in ids]
     return asked
 
@@ -435,8 +437,15 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
     found += [("undo", frozenset(USERNAMES), {"ruling": n}) for n in range(1, 40)]
     # Every act on an entry, on every entry anyone may change and one in nobody's books, as it
     # was not shown: on one not on the viewer's desk, missing, and nothing recorded.
-    for entry_id in [*editable(world), "no-such-entry"]:
-        mine = changers(world, entry_id) if entry_id != "no-such-entry" else frozenset()
+    banks = {row[0]: frozenset({OWNER[row[1]]}) for row in REVIEW_ROWS}
+    for entry_id in [*editable(world), *banks, "no-such-entry"]:
+        mine = (
+            banks[entry_id]
+            if entry_id in banks
+            else changers(world, entry_id)
+            if entry_id != "no-such-entry"
+            else frozenset()
+        )
         shown: dict[str, object] = {"entry": entry_id, "version": 0, "says": "zq-stale"}
         found += [
             ("amend", mine, {**shown, "set": {"note": "Zq forged note"}}),

@@ -497,7 +497,7 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    Tests: shapes against `entry.json` and `acted.json`; the crawl as above.
    Mutants: refuse before concealing; hand an entry's id to a member who may only see it; name a non-owner in its history; answer an act on another member's entry with anything but `missing`.
    Built so for the entry desk's entries (`hearth.native.editing`, `docs/native.md`, "Changing entries"), with what building it taught:
-   the `entry` screen tells the household's own ledger's entries, the card payments hearth booked and the entries made by hand (`from`: `ledger`, `card`, `hand`); a bank's own row is changed from Review's screens for now, and joins `entry` in a later pull request;
+   the `entry` screen tells every row a member may change behind one shape: a bank's row by its review id through the review desk, the household's own ledger's entries, the card payments hearth booked and the entries made by hand (`from`: `bank`, `ledger`, `card`, `hand`), so the app never tells them apart;
    every account an entry names, and every account a part may go to, says who else owns it (`shared_with`), so the app can warn before an entry with a note goes onto an account others own;
    the accounts kept by hand, the currency each is kept in and the day it was last counted are the `kept` screen, beside the choices for naming an account hearth does not see, which `name_account` names through the naming page's own `Namer`;
    a refusal is `refused` with `{"why", "said"}`, and `count_checked`, `not_open`, `other_currency`, `not_an_amount` and `too_large` are their own words;

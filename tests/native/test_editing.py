@@ -366,3 +366,67 @@ def test_an_act_recomputes_the_books_behind_the_app(wallet: FirstDay) -> None:  
     while (books := wallet.bookkeeper.status.books) is None or done.entry not in books.editable:
         assert time.monotonic() < deadline, "the act never reached the books"
         time.sleep(0.05)
+
+
+def test_a_banks_row_opens_in_the_same_editor_with_its_facts_fixed(world: Any) -> None:
+    """Casey's bank row waiting in Review is an entry like any other: the bank's day, amount
+    and account fixed, its words and booking Casey's to change, missing to everyone else."""
+    caseys = Doorway(world.settings, world.bookkeeper, "casey")
+    answer: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})
+    assert answer["state"] == "ready", answer
+    found = answer["entry"]
+    assert (found["from"], found["fixed"], found["reviewed"]) == ("bank", "bank", False)
+    assert found["may"]["date"] is False
+    assert found["may"]["booking"] is True
+    assert found["postings"][0]["amount"] == "-23.45"
+    for other in ("avery", "blake"):
+        door_of = Doorway(world.settings, world.bookkeeper, other)
+        assert door_of.answer("entry", {"id": "casey-row-1"}) == {"state": "missing"}
+        assert (
+            door_of.act(
+                "amend",
+                {"entry": "casey-row-1", "version": 0, "says": found["says"], "set": {"note": "x"}},
+            )
+            is Acted.MISSING
+        )
+
+    shown = {"entry": "casey-row-1", "version": found["version"], "says": found["says"]}
+    fact = caseys.act("amend", {**shown, "set": {"date": "2026-10-01"}})
+    assert isinstance(fact, Decided)
+    assert fact.refused is not None
+    assert fact.refused[0] == "bank_fact"
+    done = caseys.act("amend", {**shown, "set": {"note": "Zq a note of Casey's"}})
+    assert isinstance(done, Decided)
+    assert (done.outcome, done.entry) == (Acted.AMENDED, "casey-row-1")
+    world.bookkeeper.recompute(wait=True)
+    now: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
+    assert now["note"] == "Zq a note of Casey's"
+    back = caseys.act(
+        "put_back", {"entry": "casey-row-1", "version": now["version"], "says": now["says"]}
+    )
+    assert isinstance(back, Decided)
+    assert back.outcome is Acted.PUT_BACK
+
+
+def test_a_reviewed_banks_row_keeps_its_id_in_the_journal_for_its_reviewer(world: Any) -> None:
+    caseys = Doorway(world.settings, world.bookkeeper, "casey")
+    found: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
+    caseys.act(
+        "amend",
+        {
+            "entry": "casey-row-1",
+            "version": found["version"],
+            "says": found["says"],
+            "set": {"category": "Expenses:Kites"},
+        },
+    )
+    world.bookkeeper.recompute(wait=True)
+
+    def ids(viewer: str) -> set[object]:
+        answer: dict[str, Any] = Doorway(world.settings, world.bookkeeper, viewer).answer(
+            "transactions", {"limit": 200}
+        )
+        return {e["entry"] for e in answer.get("entries", [])}
+
+    assert "casey-row-1" in ids("casey")
+    assert "casey-row-1" not in ids("avery")

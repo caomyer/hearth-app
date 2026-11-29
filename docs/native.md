@@ -265,11 +265,13 @@ No answer repeats the words or the category it was asked for, so an answer never
 
 ### Entries
 
-- `entry.from` is `ledger`, `card` or `hand`; `fixed` says why its facts stay as they are, `bank` or `security`, or is null; which bank is never said.
+- `entry.from` is `bank`, `ledger`, `card` or `hand`; `fixed` says why its facts stay as they are, `bank` or `security`, or is null; which bank is never said.
+- A bank's row is an entry like any other, by its review id, to whoever reviews it, reviewed or not: its day, amount and account are its bank's (`fixed: "bank"`), and `amend` and `put_back` change its booking and its words through the viewer's review desk (`ReviewDesk.amend`, `ReviewDesk.put_back`), so the app opens one editor for any row with an `entry` id and never tells the kinds apart.
+- `reviewed` says whether the row is reviewed: saving a booking on one that is not reviews it.
 - Every account an entry names is the viewer's own, as only an owner of every account an entry posts to may change it, and says who else owns it (`shared_with`), as does every account a part may go to (`choices.accounts`).
   So the app can say, before an entry with a `note` is moved onto an account others own, that they will see the note.
 - `history` names who made each change, "you" for the viewer, as an entry's owners own it together; `undoable` is the viewer's own that still stands.
-- `transactions` gives each entry on the viewer's desk its `entry` id, beside `review`, and null to everyone else.
+- `transactions` gives each entry on the viewer's desk its `entry` id, and each bank's row on their review desk its review id there too, reviewed or not, beside `review`; null to everyone else.
 - `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency and the day it was last counted, or null.
 
 ### Accounts

@@ -483,9 +483,16 @@ class _Reader:
         )
 
     def _entry_id(self, entry: Transaction) -> str | None:
-        """The entry's id, when it is on the viewer's own desk of entries to change."""
+        """The entry's id, when it is on the viewer's own desk of entries to change, or a
+        bank's row's review id, reviewed or not, when it is on their own review desk: what
+        opens it in the one editor either way."""
         entry_id = (entry.meta or {}).get(ENTRY_ID)
-        return entry_id if isinstance(entry_id, str) and entry_id in self._changes else None
+        if isinstance(entry_id, str) and entry_id in self._changes:
+            return entry_id
+        review_id = (entry.meta or {}).get("review-id")
+        if isinstance(review_id, str) and entry.postings:
+            return review_id if entry.postings[0].account in self._reviews else None
+        return None
 
     def _review(self, entry: Transaction) -> str | None:
         """The row's review id, when it waits on a review the viewer may make: one of their own

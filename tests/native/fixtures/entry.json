@@ -67,6 +67,7 @@
       },
       "says": "5efb46b365",
       "version": 41,
+      "reviewed": true,
       "may": {
         "booking": true,
         "payee": true,

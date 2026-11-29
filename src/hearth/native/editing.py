@@ -47,11 +47,16 @@ from hearth.native.common import (
 from hearth.review.desk import (
     LONGEST_WORDS,
     MOST_PARTS,
+    BanksAccount,
     Changed,
     Checked,
+    Fixed,
+    ItemView,
     NotAnAmount,
     NotOpen,
     NotTheirs,
+    ReviewDesk,
+    State,
     TooLarge,
     TooManyParts,
     TooMuch,
@@ -116,8 +121,101 @@ def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
             raise Concealed
         return {"entry": None, "new": kept, "choices": _choices(desk)}
     assert asked.entry is not None  # noqa: S101 - one of the two, read by `read_entry`
-    found = desk.entry(asked.entry)
+    try:
+        found = desk.entry(asked.entry)
+    except Concealed:
+        # Not an entry of the ledger's, a card payment or one made by hand: a bank's row on
+        # the viewer's own review desk, or nothing of theirs at all.
+        reviewing = _reviewing(view, around)
+        row = reviewing.item(asked.entry)
+        return {
+            "entry": _bank_entry(desk, reviewing, row),
+            "new": None,
+            "choices": _bank_choices(desk, reviewing, row),
+        }
     return {"entry": _entry(desk, found), "new": None, "choices": _choices(desk)}
+
+
+def _reviewing(view: Disclosure, around: Around) -> ReviewDesk:
+    return view.review_desk(around.rulings, around.clock)
+
+
+def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer:
+    """A bank's row on the viewer's review desk, in the shape of every other entry: its day,
+    amount and account are the bank's, so only its booking and its words change."""
+    item = row.item
+    decision = row.decision
+    words = decision.words or {}
+    account = _account(desk, row.account) if row.account is not None else None
+    side: Answer = {"account": account, "category": None, "amount": money(item.amount)}
+    side["currency"] = item.currency
+    booked: list[tuple[str, Decimal]]
+    if decision.parts:
+        booked = list(decision.parts)
+    else:
+        target = decision.account or item.proposed
+        booked = [(target, item.amount)] if target is not None else []
+    postings = [side] + [
+        {**_target(desk, reviewing, name), "amount": money(-share), "currency": item.currency}
+        for name, share in booked
+    ]
+    proposed = (
+        [
+            {
+                **_target(desk, reviewing, item.proposed),
+                "amount": money(-item.amount),
+                "currency": item.currency,
+            }
+        ]
+        if item.proposed is not None
+        else []
+    )
+    return {
+        "id": item.review_id,
+        "from": "bank",
+        "date": day(item.date),
+        "removed": decision.state is State.REJECTED,
+        "payee": words.get("payee") or item.payee or None,
+        "narration": words.get("narration") or item.narration or None,
+        "note": words.get("note"),
+        "postings": postings,
+        "original": {
+            "date": day(item.date),
+            "payee": item.payee or None,
+            "narration": item.narration or None,
+            "postings": [side, *proposed],
+        },
+        "says": item.says,
+        "version": reviewing.version(item.review_id),
+        "reviewed": not row.unreviewed,
+        "may": {
+            "booking": not item.reconciling,
+            "payee": True,
+            "words": not item.reconciling,
+            "date": False,
+            "removed": False,
+            "amount": False,
+            "account": False,
+            "put_back": not item.reconciling,
+        },
+        "fixed": "bank",
+        "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
+        "history": [],
+    }
+
+
+def _target(desk: EntryDesk, reviewing: ReviewDesk, name: str) -> Answer:
+    """Where a bank's row is booked: a category, or one of the viewer's own accounts."""
+    if name.split(":")[0] in HELD:
+        own = desk.own(name)
+        return {"account": _account(desk, own) if own is not None else None, "category": None}
+    return {"account": None, "category": _category(name)}
+
+
+def _bank_choices(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer:
+    """The viewer's own accounts a bank's row, or a part of it, may move to."""
+    own = row.account.ledger_account if row.account is not None else None
+    return {"accounts": [_account(desk, a) for a in reviewing.movable() if a.ledger_account != own]}
 
 
 def kept_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -192,6 +290,7 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
         },
         "says": editable.says,
         "version": desk.version(entry_id),
+        "reviewed": True,
         "may": {
             "booking": found.bookable,
             "payee": editable.kind is not Kind.PAIR,
@@ -481,10 +580,15 @@ def read_amend(given: Given) -> Amending:
 
 
 def amend(view: Disclosure, asked: object, around: Around) -> Decided:
-    """Change one entry on the viewer's desk, as it was shown."""
+    """Change one entry on the viewer's desk, as it was shown: an entry of the ledger's, a card
+    payment or one made by hand through their desk of entries, a bank's row through their
+    review desk, behind one act."""
     assert isinstance(asked, Amending)  # noqa: S101 - read by `read_amend`
     desk = _desk(view, around)
-    found = desk.entry(asked.entry)
+    try:
+        found = desk.entry(asked.entry)
+    except Concealed:
+        return _amend_bank(desk, _reviewing(view, around), asked)
     change = asked.set
     currency = _currency(found)
     category = text_in(change, "category", LONGEST_TEXT)
@@ -509,6 +613,47 @@ def amend(view: Disclosure, asked: object, around: Around) -> Decided:
             words=_words(change),
             facts=facts,
         )
+    except REFUSED as error:
+        return _refusal(error)
+    except ValueError:
+        return refused("not_an_account")
+    return _done(Acted.AMENDED, ruling, asked.entry)
+
+
+def _amend_bank(desk: EntryDesk, reviewing: ReviewDesk, asked: Amending) -> Decided:
+    """Change a bank's row on the viewer's review desk: its booking and its words. Its day,
+    amount and account are its bank's."""
+    row = reviewing.item(asked.entry)
+    change = asked.set
+    if {"date", "amount", "account", "removed"} & change.keys():
+        return refused("bank_fact")
+    category = text_in(change, "category", LONGEST_TEXT)
+    shared = _parts(change)
+    parts = None
+    if shared is not None:
+        parts = []
+        for part in shared:
+            if part.account is not None:
+                own = reviewing.own(part.account, unseen=True) or reviewing.own(part.account)
+                if own is None:
+                    return refused("not_yours")
+                parts.append(Part(own.ledger_account, part.number, row.item.currency))
+            else:
+                assert part.category is not None  # noqa: S101 - one of the two
+                parts.append(Part(part.category, part.number, row.item.currency))
+    try:
+        ruling = reviewing.amend(
+            asked.entry,
+            version=asked.version,
+            says=asked.says,
+            category=category,
+            parts=parts,
+            words=_words(change),
+        )
+    except BanksAccount:
+        return refused("banks_account")
+    except Fixed:
+        return refused("bank_fact")
     except REFUSED as error:
         return _refusal(error)
     except ValueError:
@@ -622,7 +767,19 @@ def put_back(view: Disclosure, asked: object, around: Around) -> Decided:
     made by hand, which has no original, is taken away."""
     assert isinstance(asked, PuttingBack)  # noqa: S101 - read by `read_put_back`
     desk = _desk(view, around)
-    desk.entry(asked.entry)
+    try:
+        desk.entry(asked.entry)
+    except Concealed:
+        # A bank's row on the viewer's review desk: back as its bank sent it, at its suggestion.
+        reviewing = _reviewing(view, around)
+        reviewing.item(asked.entry)
+        try:
+            ruling = reviewing.put_back(asked.entry, version=asked.version, says=asked.says)
+        except Fixed:
+            return refused("bank_fact")
+        except REFUSED as error:
+            return _refusal(error)
+        return _done(Acted.PUT_BACK, ruling, asked.entry)
     try:
         ruling = desk.put_back(asked.entry, version=asked.version, says=asked.says)
     except REFUSED as error:
