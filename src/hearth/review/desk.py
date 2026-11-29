@@ -72,6 +72,7 @@ from hearth.review.decision import (
     guarded,
     postable,
     split,
+    written,
 )
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
@@ -604,8 +605,10 @@ class ReviewDesk:
         may_amend: MayAmend,
         entries: Sequence[Directive] = (),
         decided: Mapping[str, Decision] | None = None,
+        precision: Mapping[str, int] | None = None,
     ) -> None:
         self._member = member
+        self._precision = dict(precision or {})
         self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
         # before it is recorded, as the recompute proves it again (``books._proved``).
@@ -918,7 +921,15 @@ class ReviewDesk:
                 raise ValueError("a split is of two parts or more, in the row's currency")
             for part in parts:
                 self._check_target(part.account, [item])
-            parts = [replace(part, number=bounded(part.number)) for part in parts]
+            parts = [
+                replace(
+                    part,
+                    number=None
+                    if (number := bounded(part.number)) is None
+                    else written(number, self._precision.get(part.currency)),
+                )
+                for part in parts
+            ]
             if any(_finer(part.number, item.amount) for part in parts):
                 raise ValueError("a share is written to more decimal places than its row")
             if split(item.amount, parts, item.currency) is None:

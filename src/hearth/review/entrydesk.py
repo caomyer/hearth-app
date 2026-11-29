@@ -26,7 +26,7 @@ from hearth.accounts import Account
 from hearth.clock import Clock
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, finest, split
+from hearth.review.decision import NOT_OPEN, finest, split, written
 from hearth.review.desk import (
     MOST_PARTS,
     Changed,
@@ -326,7 +326,7 @@ class EntryDesk:
             raise ValueError("an entry is booked against one category or split, not both")
         words = _words(words)
         if parts is not None:
-            parts = [replace(part, number=bounded(part.number)) for part in parts]
+            parts = [self._written(part) for part in parts]
         if words is not None and found.kind is Kind.PAIR and words.get("payee") is not None:
             raise ValueError("a card payment's payee says it is one, on both accounts")
         now = self._amended(found)
@@ -410,6 +410,12 @@ class EntryDesk:
         except TakenBack:
             raise Concealed from None
 
+    def _written(self, part: Part) -> Part:
+        """`part` as it is recorded: within the bound, and written as its currency is."""
+        number = bounded(part.number)
+        places = self._precision.get(part.currency)
+        return replace(part, number=None if number is None else written(number, places))
+
     def _found(self, entry_id: str) -> Editable:
         found = self._mine.get(entry_id)
         if found is None:
@@ -440,7 +446,9 @@ class EntryDesk:
                 raise NotTheirs
             if facts.account in self._fixed:
                 raise Kept
-        facts = replace(facts, number=bounded(facts.number))
+        number = bounded(facts.number)
+        places = places_for(found, self._precision)
+        facts = replace(facts, number=None if number is None else written(number, places))
         if (facts.account is not None or facts.number is not None) and not found.shaped:
             raise ValueError("only an entry of one amount on one account changes either")
         # Written as finely as a share of the entry's own amount may be: to the cent, or as
@@ -462,13 +470,13 @@ class EntryDesk:
         """The entry as its facts will be once this change is laid, or None for one left out;
         as the ledger has it when the change sets no facts and none stand."""
         if facts is not None:
-            return with_facts(found, facts)
+            return with_facts(found, facts, self._precision)
         standing = now.facts.facts if now.facts is not None else None
         if (
             standing is not None
             and fits(found, standing, self._fixed, self._opens, self._precision) is None
         ):
-            return with_facts(found, standing)
+            return with_facts(found, standing, self._precision)
         return found.entry
 
     def _booking(

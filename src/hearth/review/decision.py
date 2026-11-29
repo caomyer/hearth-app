@@ -212,6 +212,20 @@ CENTS = -2
 amount, as a bank sends 2000 for 2000.00."""
 
 
+def written(number: Decimal, places: int | None) -> Decimal:
+    """`number` as the books write an amount of a currency written to `places`: padded to
+    them where it was written more coarsely, as -1.1 is -1.10 of a two-place currency and
+    -1E+1 is -10.00, so the books file never says less than its currency does; kept as it is
+    where it is as fine or finer, and as it is where the currency's places are not known.
+    The one rule both desks and the recompute write a member's amount by."""
+    if places is None or places < 0:
+        return number
+    exponent = number.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent <= -places:
+        return number
+    return number.quantize(Decimal(1).scaleb(-places))
+
+
 def finest(amount: Decimal, places: int | None = None) -> int:
     """The exponent of the finest share a row of `amount` splits into: to the cent, or as
     finely as the bank wrote the amount itself where that is finer, and never finer than

@@ -39,12 +39,12 @@ from beancount.core.amount import Amount
 from beancount.core.data import Balance, Directive, Posting, Transaction, entry_sortkey
 
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, finest, split
+from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, finest, split, written
 from hearth.review.ids import ID_LENGTH
 from hearth.review.overlay import AMENDED, REVIEWED_FLAG, lay_words
 from hearth.review.proof import Checks
 from hearth.review.proof import standing as proved_standing
-from hearth.review.rulings import Action, Covered, Facts, Ruling, RulingStore, Words
+from hearth.review.rulings import FINEST, Action, Covered, Facts, Ruling, RulingStore, Words
 
 ENTRY_ID = "entry-id"
 """The metadata an editable entry carries its id in (`Editable`)."""
@@ -381,7 +381,9 @@ def _currency(posting: Posting) -> str | None:
     return units.currency if isinstance(units, Amount) else None
 
 
-def with_facts(found: Editable, facts: Facts) -> Transaction | None:
+def with_facts(
+    found: Editable, facts: Facts, precision: Precision | None = None
+) -> Transaction | None:
     """`found` as `facts` set it, the ledger's own kept beside what changed; None for one
     left out of the books. Facts are checked to fit first (`fits`)."""
     if facts.removed:
@@ -398,7 +400,11 @@ def with_facts(found: Editable, facts: Facts) -> Transaction | None:
         (category,) = (p for p in postings if _root(p.account) in CATEGORIES)
         was, currency = _number(held), str(_currency(held))
         account = facts.account or held.account
-        number = facts.number if facts.number is not None else was
+        number = (
+            written(facts.number, (precision or {}).get(currency))
+            if facts.number is not None
+            else was
+        )
         if account != held.account:
             meta[WAS_ACCOUNT] = held.account
         if number != was:
@@ -425,7 +431,7 @@ is (`places_of`): what an amount a member gives in it is written no more finely 
 
 def places_of(entries: Iterable[Directive]) -> dict[str, int]:
     """How many places each currency is written to in `entries`: the most any amount of it
-    has, a currency written in whole numbers having none."""
+    has, a currency written in whole numbers having none, and never more than eight."""
     found: dict[str, int] = {}
     for entry in entries:
         amounts: list[object] = []
@@ -440,7 +446,8 @@ def places_of(entries: Iterable[Directive]) -> dict[str, int]:
             if isinstance(exponent, int):
                 currency = str(units.currency)
                 found[currency] = max(found.get(currency, 0), -exponent)
-    return found
+    # Never finer than the app database reads an amount (``rulings.FINEST``): one bound.
+    return {currency: min(places, -FINEST) for currency, places in found.items()}
 
 
 def places_for(found: Editable, precision: Precision | None) -> int | None:
@@ -577,7 +584,7 @@ def laid(
     """`found` as its layers make it, its facts, then its booking, then its words; None for
     one left out of the books. Facts are checked to fit before (`fits`)."""
     facts = layered.facts.facts if layered.facts is not None else None
-    entry = found.entry if facts is None or facts.original else with_facts(found, facts)
+    entry = found.entry if facts is None or facts.original else with_facts(found, facts, precision)
     if entry is None:
         return None, layered
     entry, layered = _booked(found, entry, layered, opens, precision)
@@ -633,7 +640,8 @@ def booked_as(
         found_shares = split(amount, covered.parts, currency, (precision or {}).get(currency))
         if found_shares is None:
             return None, NOT_SPLIT
-        shares = found_shares
+        places = (precision or {}).get(currency)
+        shares = tuple((account, written(share, places)) for account, share in found_shares)
     if not all(_open(opens, account, entry.date, currency) for account, _ in shares):
         return None, NOT_OPEN
     first = now.categories[0]

@@ -1231,7 +1231,7 @@ def test_an_amount_written_coarsely_is_written_to_the_cent(based: FirstDay) -> N
     recompute(based)
     entry = in_books(based, id_of(based, "Late bookseller Zq"))
     assert postings(entry)[0] == (WALLET, Decimal("-10.00"))
-    assert "-10 USD" in based.settings.books_file.read_text()
+    assert "-10.00 USD" in based.settings.books_file.read_text()
     _, errors, _ = loader.load_string(based.settings.books_file.read_text())
     assert not errors
 
@@ -2161,3 +2161,98 @@ def test_the_desk_never_takes_an_amount_finer_than_the_app_database_reads(
     entry_id = id_of(fresh, "Token shop Zq")
     assert found.amended[entry_id].reasons == ()
     assert postings(in_books(fresh, entry_id))[0] == (WALLET, Decimal("-0.00000045"))
+
+
+PLACES = """option "operating_currency" "USD"
+2025-01-01 commodity JPY
+2025-01-01 commodity ZQD
+2025-01-01 open Assets:Zq:Wallet
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Expenses:Zq:Books
+
+2025-02-03 * "Dollar shop Zq"
+  Assets:Zq:Wallet  -12.50 USD
+  Expenses:Zq:Groceries
+
+2025-02-04 * "Yen shop Zq"
+  Assets:Zq:Wallet  -600 JPY
+  Expenses:Zq:Groceries
+
+2025-02-05 * "Dinar shop Zq"
+  Assets:Zq:Wallet  -1.250 ZQD
+  Expenses:Zq:Groceries
+"""
+"""A wallet holding a two-place, a zero-place and a three-place currency."""
+
+
+def test_every_amount_a_member_gives_is_written_as_its_currency_is(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """An amount or a share typed more coarsely than its currency is written in the books is
+    written to the currency's own places, at the desk, in the books and in the books file:
+    -1.1 dollars is -1.10, -1E+1 is -10.00, yen stay whole, three-place dinars take three; and
+    the recompute writes one the app database holds coarsely the same way."""
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", PLACES)
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    amend(fresh, "avery", "Dollar shop Zq", facts=Facts(number=Decimal("-1.1")))
+    amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-650")))
+    amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.5")))
+    recompute(fresh)
+    amend(
+        fresh,
+        "avery",
+        "Dollar shop Zq",
+        parts=[
+            Part("Expenses:Zq:Books", Decimal("-1E-1"), "USD"),
+            Part("Expenses:Zq:Groceries", None, "USD"),
+        ],
+    )
+    found = recompute(fresh)
+    dollars = in_books(fresh, id_of(fresh, "Dollar shop Zq"))
+    assert [str(p.units.number) for p in dollars.postings] == ["-1.10", "0.10", "1.00"]  # type: ignore[union-attr]
+    assert str(postings(in_books(fresh, id_of(fresh, "Yen shop Zq")))[0][1]) == "-650"
+    assert str(postings(in_books(fresh, id_of(fresh, "Dinar shop Zq")))[0][1]) == "-1.500"
+    text = fresh.settings.books_file.read_text()
+    for written in ("-1.10 USD", "0.10 USD", "-650 JPY", "-1.500 ZQD"):
+        assert written in text, written
+    assert found.precision == {"USD": 2, "JPY": 0, "ZQD": 3}
+
+    # Written round the desk, as typed: the recompute writes it the same way.
+    conn = fresh.connect()
+    try:
+        conn.execute("UPDATE amendment_facts SET number = '-2.2' WHERE number = '-1.10'")
+    finally:
+        conn.close()
+    recompute(fresh)
+    dollars = in_books(fresh, id_of(fresh, "Dollar shop Zq"))
+    assert str(postings(dollars)[0][1]) == "-2.20"
+
+
+def test_a_rows_share_is_written_as_its_currency_is_too(tmp_path: Path, clock: FakeClock) -> None:
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", ASIDE)
+    claim_all(fresh)
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        desk.amend(
+            "zq-aside-1",
+            version=desk.version("zq-aside-1"),
+            says=desk.item("zq-aside-1").item.says,
+            parts=[
+                Part("Expenses:Zq:Groceries", Decimal("-1.5"), "USD"),
+                Part("Expenses:Zq:Garden", None, "USD"),
+            ],
+        )
+        (stored,) = conn.execute("SELECT number FROM amendment_parts WHERE number IS NOT NULL")
+    finally:
+        conn.close()
+    assert stored[0] == "-1.50"
+    (row,) = [
+        e
+        for e in recompute(fresh).entries
+        if isinstance(e, Transaction) and e.meta.get("review-id") == "zq-aside-1"
+    ]
+    assert [str(p.units.number) for p in row.postings] == ["-2.00", "1.50", "0.50"]  # type: ignore[union-attr]

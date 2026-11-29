@@ -25,7 +25,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -66,7 +66,7 @@ from hearth.reports.coverage import AccountCoverage, account_coverage
 from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
 from hearth.review import proof
-from hearth.review.decision import Decision, State, guarded, postable
+from hearth.review.decision import Decision, State, guarded, postable, written
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, PileItem, read_pile
@@ -478,6 +478,22 @@ def compute(
         item.review_id: postable(item, guarded(item, decisions[item.review_id], carried), opens)
         for item in pile
         if item.review_id in decisions
+    }
+    # A split's shares written as the books write their currency, whatever the app
+    # database holds (``decision.written``).
+    places = editing.places_of(ledger)
+    by_id = {item.review_id: item for item in pile}
+    decided = {
+        review_id: replace(
+            decision,
+            parts=tuple(
+                (account, written(share, places.get(by_id[review_id].currency)))
+                for account, share in decision.parts
+            ),
+        )
+        if decision.parts
+        else decision
+        for review_id, decision in decided.items()
     }
     decided = _proved(ledger, decided)
     entries = tuple(reviewed(ledger, decided))
