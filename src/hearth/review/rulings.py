@@ -212,14 +212,15 @@ currency hearth meets is written."""
 
 
 def amount_of(number: Decimal) -> Decimal | None:
-    """`number` as the books write an amount a member gives: to the cent where it was written
-    more coarsely, as "1E+1" for ten; None for one that is no finite amount below `LARGEST`."""
+    """`number` as the books write an amount a member gives: in full, as "1E+1" is ten; None
+    for one that is no finite amount below `LARGEST`."""
     # Its order of magnitude, read without any arithmetic, which an amount of a billion
     # digits would overflow.
     if not number.is_finite() or (number != 0 and number.adjusted() >= DIGITS):
         return None
     exponent = number.as_tuple().exponent
-    return number.quantize(CENT) if isinstance(exponent, int) and exponent > -2 else number
+    # Written out in full, as "1E+1" is ten: a ledger writes no exponent.
+    return number.quantize(Decimal(1)) if isinstance(exponent, int) and exponent > 0 else number
 
 
 def _facts(row: Mapping[str, object]) -> Facts | None:

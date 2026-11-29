@@ -1196,7 +1196,7 @@ def test_an_amount_written_coarsely_is_written_to_the_cent(based: FirstDay) -> N
     recompute(based)
     entry = in_books(based, id_of(based, "Late bookseller Zq"))
     assert postings(entry)[0] == (WALLET, Decimal("-10.00"))
-    assert "-10.00 USD" in based.settings.books_file.read_text()
+    assert "-10 USD" in based.settings.books_file.read_text()
     _, errors, _ = loader.load_string(based.settings.books_file.read_text())
     assert not errors
 
@@ -1905,3 +1905,180 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
     assert view.entry.meta["note"] == "Note Private While Away Zq"
     assert [(c.by, c.sets) for c in told] == [("Avery", ("account",)), ("Avery", ("amount",))]
     assert told[0].at == away.at
+
+
+BLAKES_OWN = """
+2025-01-01 open Assets:Zq:BlakeCash USD
+
+2025-01-03 * "Blake opening"
+  Assets:Zq:BlakeCash  50.00 USD
+  Equity:Opening
+
+2025-05-01 ! "Blake unsure Zq"
+  review-id: "zq-blake-1"
+  review-group: "Blake's"
+  Assets:Zq:BlakeCash  -5.00 USD
+  Equity:Review:Unresolved
+
+2025-06-01 balance Assets:Zq:BlakeCash  45.00 USD
+"""
+"""Blake's cash beside Avery's accounts, checked on its own, with a row of its own."""
+
+
+@pytest.fixture
+def pair_and_blake(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", CANCELLING + BLAKES_OWN)
+    claim_all(fresh, {WALLET: ("avery",), LOAN: ("avery",), BLAKES: ("blake",)})
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        shown = {i.review_id: i.says for i in fresh.books().pile if i.review_id != "zq-blake-1"}
+        moved = desk.move_group("Unsure", WALLET, shown)
+    finally:
+        conn.close()
+    assert moved.accepted == 2
+    recompute(fresh)
+    return fresh
+
+
+def round_the_desk(fresh: FirstDay, username: str, review_id: str, action: Action) -> None:
+    (item,) = [i for i in fresh.books().pile if i.review_id == review_id]
+    conn = fresh.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=fresh.member_ids[username],
+            scope=Scope.ROW,
+            group=None,
+            action=action,
+            account=None,
+            note=None,
+            rows={review_id: None},
+            says={review_id: item.says},
+            at=fresh.clock(),
+        )
+    finally:
+        conn.close()
+
+
+def test_another_members_ruling_on_accounts_sharing_no_check_never_unsettles_a_decision(
+    pair_and_blake: FirstDay,
+) -> None:
+    """Avery decided the cancelling pair as one act. A ruling of Blake's, round the desk, that
+    breaks the check on Blake's own cash decides nothing; Avery's act stands as it did."""
+    fresh = pair_and_blake
+    assert flags(fresh.books()) == {"zq-in-1": "*", "zq-out-1": "*", "zq-blake-1": "!"}
+    fresh.clock.advance(timedelta(minutes=1))
+    round_the_desk(fresh, "blake", "zq-blake-1", Action.REJECT)
+    assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*", "zq-blake-1": "!"}
+
+
+def test_a_row_of_an_act_its_bank_revised_leaves_the_rest_of_that_act_proved_without_it(
+    pair_and_blake: FirstDay,
+) -> None:
+    """One row of Avery's act is no longer what it said when Avery decided it, as a bank's
+    revision makes it: its ruling no longer decides it, what is left of the act is proved
+    without it, and as the other row breaks the check alone, both wait; Blake's decision on
+    his own cash, sharing no check with them, stands throughout."""
+    fresh = pair_and_blake
+    desk, conn = review_desk_of(fresh, "blake")
+    try:
+        desk.set_account("zq-blake-1", "Expenses:Zq:Groceries")
+    finally:
+        conn.close()
+    conn = fresh.connect()
+    try:
+        conn.execute("UPDATE review_ruling_rows SET says = 'revised00' WHERE review_id = 'zq-in-1'")
+    finally:
+        conn.close()
+    assert flags(recompute(fresh)) == {"zq-in-1": "!", "zq-out-1": "!", "zq-blake-1": "*"}
+
+
+def test_a_currency_written_in_whole_numbers_takes_no_fraction(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Yen are written in whole numbers in the books: a whole amount is taken, half a yen is
+    refused, as a split's share of it is."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        """option "operating_currency" "USD"
+2025-01-01 commodity JPY
+2025-01-01 open Assets:Zq:Wallet
+2025-01-01 open Expenses:Zq:Groceries
+2025-01-01 open Expenses:Zq:Books
+
+2025-02-03 * "Yen shop Zq"
+  Assets:Zq:Wallet  -600 JPY
+  Expenses:Zq:Groceries
+""",
+    )
+    claim_all(fresh, {WALLET: ("avery",)})
+    recompute(fresh)
+    with pytest.raises(ValueError, match="written as its currency is"):
+        amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
+    with pytest.raises(ValueError, match="more decimal places"):
+        amend(
+            fresh,
+            "avery",
+            "Yen shop Zq",
+            parts=[
+                Part("Expenses:Zq:Books", Decimal("-100.5"), "JPY"),
+                Part("Expenses:Zq:Groceries", None, "JPY"),
+            ],
+        )
+    amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-650")))
+    entry = in_books(fresh, id_of(fresh, "Yen shop Zq"))
+    recompute(fresh)
+    entry = in_books(fresh, id_of(fresh, "Yen shop Zq"))
+    assert postings(entry)[0] == (WALLET, Decimal("-650"))
+
+
+def test_an_act_is_proved_whole_beside_one_that_breaks_the_same_check(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery's pair decided as one act keeps the wallet's check; another decision of hers,
+    round the desk, onto the wallet breaks it: the pair stands as the one act it is, and only
+    the other waits."""
+    fresh = first_day(tmp_path, clock)
+    import_base(
+        fresh,
+        tmp_path / "kept",
+        CANCELLING.replace(
+            "2025-04-01 balance",
+            """2025-03-03 ! "Mystery odd Zq"
+  review-id: "zq-odd-1"
+  review-group: "Odd"
+  Liabilities:Zq:OldLoan  -3.00 USD
+  Equity:Review:Unresolved
+
+2025-04-01 balance""",
+        ),
+    )
+    claim_all(fresh, {WALLET: ("avery",), LOAN: ("avery",)})
+    recompute(fresh)
+    desk, conn = review_desk_of(fresh, "avery")
+    try:
+        shown = {i.review_id: i.says for i in fresh.books().pile if i.review_id != "zq-odd-1"}
+        assert desk.move_group("Unsure", WALLET, shown).accepted == 2
+    finally:
+        conn.close()
+    recompute(fresh)
+    (odd,) = [i for i in fresh.books().pile if i.review_id == "zq-odd-1"]
+    conn = fresh.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=fresh.member_ids["avery"],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ACCOUNT,
+            account=WALLET,
+            note=None,
+            rows={"zq-odd-1": None},
+            says={"zq-odd-1": odd.says},
+            at=fresh.clock(),
+        )
+    finally:
+        conn.close()
+    assert flags(recompute(fresh)) == {"zq-in-1": "*", "zq-out-1": "*", "zq-odd-1": "!"}

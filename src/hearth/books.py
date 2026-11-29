@@ -195,6 +195,9 @@ class Books:
     amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
     """What the changes members recorded came to on each entry they changed, and why any of
     them decides nothing (``review.entries.lay``)."""
+    precision: Mapping[str, int] = field(default_factory=dict)
+    """How many places each currency is written to in the books (``entries.places_of``): an
+    amount a member gives an entry is written no more finely."""
     fixed: frozenset[str] = frozenset()
     """Every account whose balance a bank reports: connected, matched, carried on, postponed,
     or a brokerage's. No entry on one has its facts changed (``review.entries``)."""
@@ -475,7 +478,8 @@ def compute(
     # proved against the ledger's own checks, so none of them can fail the checks below.
     fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
     found = editing.editable(entries)
-    laid = editing.lay(entries, found, amend(found) if found else {}, fixed, opens)
+    precision = editing.places_of(entries)
+    laid = editing.lay(entries, found, amend(found) if found else {}, fixed, opens, precision)
     entries = laid.entries
     for check in check_balance_assertions(entries):
         if not check.agrees:
@@ -537,6 +541,7 @@ def compute(
         editable=found,
         amended=laid.amended,
         fixed=fixed,
+        precision=precision,
     )
 
 
@@ -550,14 +555,16 @@ category the ledger checks the total of (`_proved`)."""
 
 def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dict[str, Decision]:
     """`decided`, each decision that would break a balance check of the ledger's set aside,
-    its row waiting at its proposal and saying why: every check passes as imported. All of
-    them stand when together they keep every check, as they did before decisions were proved,
-    so nothing decided then comes back to Review; otherwise each in turn, in the order the
-    rulings were made, while every check holds with it and those kept before it
-    (``review.proof.standing``)."""
-    changes: list[tuple[str, Transaction | None, Transaction | None]] = []
-    order: list[tuple[int, str]] = []
-    rows: dict[str, Transaction] = {}
+    its row waiting at its proposal and saying why: every check passes as imported.
+
+    The unit of proof is the act: every row one ruling decides, a group decision's rows
+    together, is one change. Acts are proved by the checked accounts they share, each group
+    on its own (``review.proof.standing``): all of a group's acts stand when together they
+    keep every check, as they did before decisions were proved, and otherwise each in the
+    order it was made that keeps them. A row whose bank has revised it is no longer decided
+    by its ruling, so what is left of that act is proved without it."""
+    acts: dict[object, list[tuple[str, Transaction, Transaction | None]]] = {}
+    order: dict[object, int] = {}
     for entry in ledger:
         if not isinstance(entry, Transaction) or entry.flag != "!":
             continue
@@ -567,18 +574,21 @@ def _proved(ledger: Sequence[Directive], decided: Mapping[str, Decision]) -> dic
         decision = decided.get(review_id)
         if decision is None or decision.state is State.UNREVIEWED:
             continue
-        rows[review_id] = entry
-        order.append((decision.ruling.id if decision.ruling is not None else 0, review_id))
-    for _, review_id in sorted(order):
-        entry = rows[review_id]
-        laid = list(reviewed([entry], {review_id: decided[review_id]}))
+        ruling = decision.ruling
+        act: object = ruling.id if ruling is not None else ("row", review_id)
+        laid = list(reviewed([entry], {review_id: decision}))
         after = laid[0] if laid and isinstance(laid[0], Transaction) else None
-        changes.append((review_id, entry, after))
-    kept = proof.standing(Checks(ledger), changes)
+        acts.setdefault(act, []).append((review_id, entry, after))
+        order[act] = ruling.id if ruling is not None else 0
+    ordered = sorted(acts, key=lambda act: (order[act], str(act)))
+    kept = proof.standing(
+        Checks(ledger), [(act, [(e, a) for _, e, a in acts[act]]) for act in ordered]
+    )
     proved = dict(decided)
-    for review_id, _, _ in changes:
-        if review_id not in kept:
-            proved[review_id] = decided[review_id].set_aside(CHECKED_ROW)
+    for act in ordered:
+        if act not in kept:
+            for review_id, _, _ in acts[act]:
+                proved[review_id] = decided[review_id].set_aside(CHECKED_ROW)
     return proved
 
 

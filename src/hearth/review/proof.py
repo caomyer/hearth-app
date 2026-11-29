@@ -47,11 +47,12 @@ class Checks:
         them None for an entry added or left out: exactly when the change adds up to nothing
         before each check on every account it touches, and the accounts above them."""
         found = self.moves(before, after)
-        return found is not None and not found
+        return found is not None and not any(found.values())
 
     def moves(self, before: Transaction | None, after: Transaction | None) -> Moves | None:
-        """What a change moves each check it meets by, those it moves by nothing left out;
-        None for a change with a posting that is no amount."""
+        """What a change moves each check it meets by, every check on an account it touches
+        or one above it named, those it moves by nothing among them; None for a change with a
+        posting that is no amount."""
         moved: defaultdict[tuple[str, str], list[tuple[date, Decimal]]] = defaultdict(list)
         for entry, sign in ((before, -1), (after, 1)):
             if entry is None:
@@ -73,42 +74,77 @@ class Checks:
                     # Every check dated after the posting sees it; one on its own day does not.
                     for checked in days[bisect_right(days, day) :]:
                         totals[parent, currency, checked] += number
-        return {key: total for key, total in totals.items() if total != 0}
+        return dict(totals)
 
 
 type Moves = dict[tuple[str, str, date], Decimal]
-"""What a change moves each check by, by account, currency and day, the checks it moves by
-nothing left out."""
+"""What a change moves each check it meets by, by account, currency and day."""
 
 
 def standing[K](
-    checks: Checks, changes: Sequence[tuple[K, Transaction | None, Transaction | None]]
+    checks: Checks,
+    acts: Sequence[tuple[K, Sequence[tuple[Transaction | None, Transaction | None]]]],
 ) -> set[K]:
-    """Which of `changes` stand, in the order given, the order they were made: all of them
-    when together they keep every check, as the books held them before any was proved, so
-    nothing decided before can come back for being proved; otherwise each in turn, kept
-    while every check still holds with it and those kept before it."""
-    found: dict[K, Moves] = {}
-    for key, before, after in changes:
-        moves = checks.moves(before, after)
-        if moves is not None:
-            found[key] = moves
-    together: defaultdict[tuple[str, str, date], Decimal] = defaultdict(Decimal)
-    for moves in found.values():
-        for check, number in moves.items():
-            together[check] += number
-    if len(found) == len(changes) and not any(together.values()):
-        return {key for key, _, _ in changes}
+    """Which of `acts` stand, each everything one act recorded, a group decision's rows or one
+    entry's change, given in the order they were made.
+
+    Acts are proved apart unless they meet a check on one account, or on one above both:
+    they fall into groups by the checked accounts they touch, and nothing in one group ever
+    changes what stands in another, so whether a member's decisions stand never rests on
+    another member's on accounts they share no check with. In each group, every act stands
+    when together they keep every check, as decisions that stood before they were proved
+    and keep the checks only together do; otherwise each stands that keeps every check with
+    those kept before it, which always add up to nothing, so each that keeps them on its own.
+    An act with a posting that is no amount never stands."""
+    moved: dict[K, Moves | None] = {}
+    for key, changes in acts:
+        total: Moves = {}
+        for before, after in changes:
+            moves = checks.moves(before, after)
+            if moves is None:
+                total = {}
+                moved[key] = None
+                break
+            for check, number in moves.items():
+                total[check] = total.get(check, Decimal(0)) + number
+        else:
+            moved[key] = total
+    # Acts that meet a check on one account are in one group (union by checked account).
+    parent: dict[object, object] = {}
+
+    def root(node: object) -> object:
+        while parent.setdefault(node, node) != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    for key, found_moves in moved.items():
+        for account, currency, _ in found_moves or {}:
+            parent[root(("check", account, currency))] = root(("act", key))
+        root(("act", key))
+    groups: defaultdict[object, list[K]] = defaultdict(list)
+    for key, _ in acts:
+        groups[root(("act", key))].append(key)
     kept: set[K] = set()
-    running: defaultdict[tuple[str, str, date], Decimal] = defaultdict(Decimal)
-    for key, _, _ in changes:
-        moves = found.get(key)
-        if moves is None:
+    for members in groups.values():
+        whole = all(moved[key] is not None for key in members)
+        together: dict[tuple[str, str, date], Decimal] = {}
+        for key in members:
+            for check, number in (moved[key] or {}).items():
+                together[check] = together.get(check, Decimal(0)) + number
+        if whole and not any(together.values()):
+            kept.update(members)
             continue
-        trial = dict(running)
-        for check, number in moves.items():
-            trial[check] = trial.get(check, Decimal(0)) + number
-        if not any(trial.values()):
-            running = defaultdict(Decimal, trial)
-            kept.add(key)
+        running: dict[tuple[str, str, date], Decimal] = {}
+        for key in members:
+            found = moved[key]
+            if found is None:
+                continue
+            total = found
+            trial = dict(running)
+            for check, number in total.items():
+                trial[check] = trial.get(check, Decimal(0)) + number
+            if not any(trial.values()):
+                running = trial
+                kept.add(key)
     return kept

@@ -634,6 +634,7 @@ class Disclosure:
             may_amend=may_amend,
             fixed=books.fixed if books else frozenset(),
             opens=opens_of(books.entries) if books else {},
+            precision=books.precision if books else {},
             names={m.id: m.display_name for m in self._members},
             clock=clock,
         )
