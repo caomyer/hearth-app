@@ -33,18 +33,21 @@ struct JournalView: View {
     @State private var choosingRange = false
     @State private var openedStart = false
 
+    /// A brokerage's journal that holds nothing at all: no filter to set, so none is shown, and
+    /// the page says why under the account's head.
+    private var bare: Bool {
+        invested && model.state == .ready && model.entries.isEmpty && model.tokens.isEmpty
+            && model.filter.show == .everything && model.filter.words.isEmpty
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            JournalHead(
-                model: model, accounts: accounts, text: $text, choosingRange: $choosingRange,
-                identifier: identifier
-            )
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-            Divider().overlay(Palette.line)
-            content
+            if bare {
+                NoTrades()
+                Spacer(minLength: 0)
+            } else {
+                journal
+            }
         }
         .task(id: text) {
             // Asked once typing pauses, not at every key.
@@ -77,6 +80,20 @@ struct JournalView: View {
         .onChange(of: selected) { _, selected in
             review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
         }
+    }
+
+    @ViewBuilder
+    private var journal: some View {
+        JournalHead(
+            model: model, accounts: accounts, text: $text, choosingRange: $choosingRange,
+            identifier: identifier
+        )
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+        Divider().overlay(Palette.line)
+        content
     }
 
     /// What a debug build was asked to open Transactions on: an entry by its payee, or the
@@ -132,22 +149,34 @@ struct JournalView: View {
         let narrowed = !model.tokens.isEmpty || model.filter.show != .everything
         if narrowed {
             Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.")
-        } else if invested {
-            VStack(spacing: 6) {
-                Text("No trades in Hearth yet").font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-                Text("Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.".unorphaned)
-                    .foregroundStyle(Palette.ink2)
-                Button("Show What It Holds") { navigator.place = .holdings }
-                    .padding(.top, 10)
-                    .accessibilityIdentifier("account.showHoldings")
-            }
-            .multilineTextAlignment(.center)
-            .padding(40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Unavailable(
                 title: "No transactions in this period", detail: "Choose another period above.")
         }
+    }
+}
+
+/// A brokerage's page whose journal holds nothing: what Hearth holds of it instead, and the way
+/// there, under the account's head.
+private struct NoTrades: View {
+    @Environment(Navigator.self) private var navigator
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("No trades in Hearth yet")
+                .font(.headline)
+                .foregroundStyle(Palette.ink)
+            Text("Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.")
+                .foregroundStyle(Palette.ink2)
+            Button("Show What It Holds") { navigator.place = .holdings }
+                .padding(.top, 8)
+                .accessibilityIdentifier("account.showHoldings")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.top, 18)
+        .overlay(alignment: .top) { Divider().overlay(Palette.line) }
+        .accessibilityIdentifier("account.noTrades")
     }
 }
 
@@ -289,13 +318,19 @@ private struct JournalHead: View {
         VStack(alignment: .leading, spacing: 10) {
             // On one row where it fits, the words under the menus where it does not, so the
             // journal never asks for more room than the window gives it beside an inspector.
+            // Narrower, the menus become their icons, each saying what it is set to as its help,
+            // and only narrower still do the words go under them.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
-                    menus
+                    menus(compact: false)
+                    search
+                }
+                HStack(spacing: 8) {
+                    menus(compact: true)
                     search
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { menus }
+                    HStack(spacing: 8) { menus(compact: true) }
                     search
                 }
             }
@@ -334,11 +369,11 @@ private struct JournalHead: View {
     }
 
     @ViewBuilder
-    private var menus: some View {
-        PeriodMenu(model: model, choosingRange: $choosingRange)
+    private func menus(compact: Bool) -> some View {
+        PeriodMenu(model: model, choosingRange: $choosingRange, compact: compact)
             .fixedSize()
         if let accounts, model.pinned == nil {
-            AccountMenu(model: model, accounts: accounts)
+            AccountMenu(model: model, accounts: accounts, compact: compact)
                 .fixedSize()
         }
     }
@@ -547,13 +582,21 @@ private struct EntryRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if fit.accountsColumn, pinned == nil {
+            if fit.accountsColumn, pinned == nil, entry.isOwnTransfer, fit.categoryColumn {
                 AccountsCell(accounts: entry.accounts, pinned: pinned)
-                    .frame(width: JournalFit.accounts(pinned: false), alignment: .leading)
-            }
-            if fit.categoryColumn {
-                CategoryCell(entry: entry, pinned: pinned, open: choose)
-                    .frame(width: JournalFit.category, alignment: .leading)
+                    .frame(
+                        width: JournalFit.accounts(pinned: false) + JournalFit.spacing + JournalFit.category,
+                        alignment: .leading)
+                    .help("A transfer between your own accounts")
+            } else {
+                if fit.accountsColumn, pinned == nil {
+                    AccountsCell(accounts: entry.accounts, pinned: pinned)
+                        .frame(width: JournalFit.accounts(pinned: false), alignment: .leading)
+                }
+                if fit.categoryColumn {
+                    CategoryCell(entry: entry, pinned: pinned, open: choose)
+                        .frame(width: JournalFit.category, alignment: .leading)
+                }
             }
             Text(amount)
                 .monospacedDigit()
@@ -768,6 +811,8 @@ struct ClickThrough: View {
 private struct PeriodMenu: View {
     let model: JournalModel
     @Binding var choosingRange: Bool
+    /// Its icon alone, where the window is narrow.
+    var compact = false
 
     var body: some View {
         Menu {
@@ -787,12 +832,17 @@ private struct PeriodMenu: View {
             Divider()
             Button("Custom Range…") { choosingRange = true }
         } label: {
-            Label(model.filter.period.label(asOf: asOf), systemImage: "calendar")
-                .labelStyle(.titleAndIcon)
+            if compact {
+                Label(model.filter.period.label(asOf: asOf), systemImage: "calendar")
+                    .labelStyle(.iconOnly)
+            } else {
+                Label(model.filter.period.label(asOf: asOf), systemImage: "calendar")
+                    .labelStyle(.titleAndIcon)
+            }
         }
-        .help("Period")
+        .help("Period: \(model.filter.period.label(asOf: asOf))")
         .accessibilityIdentifier("journal.period")
-        .popover(isPresented: $choosingRange, arrowEdge: .bottom) {
+        .popover(isPresented: compact ? .constant(false) : $choosingRange, arrowEdge: .bottom) {
             RangePicker(asOf: asOf) { from, to in
                 choosingRange = false
                 choose(.range(from: from, to: to))
@@ -850,6 +900,8 @@ private struct RangePicker: View {
 private struct AccountMenu: View {
     let model: JournalModel
     let accounts: Accounts
+    /// Its icon alone, where the window is narrow.
+    var compact = false
 
     var body: some View {
         Menu {
@@ -865,10 +917,15 @@ private struct AccountMenu: View {
                 }
             }
         } label: {
-            Label(model.filter.account?.name ?? "All accounts", systemImage: "building.columns")
-                .labelStyle(.titleAndIcon)
+            if compact {
+                Label(model.filter.account?.name ?? "All accounts", systemImage: "building.columns")
+                    .labelStyle(.iconOnly)
+            } else {
+                Label(model.filter.account?.name ?? "All accounts", systemImage: "building.columns")
+                    .labelStyle(.titleAndIcon)
+            }
         }
-        .help("Account")
+        .help("Account: \(model.filter.account?.name ?? "All accounts")")
         .accessibilityIdentifier("journal.account")
     }
 
