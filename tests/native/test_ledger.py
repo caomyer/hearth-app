@@ -11,6 +11,8 @@ import errno
 import fcntl
 import json
 import os
+import select
+import signal
 import stat
 import subprocess
 import sys
@@ -1271,7 +1273,7 @@ def test_a_check_that_takes_too_long_is_stopped_and_leaves_nothing(
 
     assert check(door, kept)["refused"]["why"] == "too_slow"
     # Taken away as the killed child is reaped, which need not be before the answer is read.
-    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")), within=3.0)
+    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")))
 
 
 def test_a_file_of_one_endless_line_is_refused_promptly_and_holds_nothing_up(
@@ -1472,9 +1474,9 @@ def slow(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def children(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+def children(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
     """Every child process a check or an import starts, as it is started, with what it is
-    given."""
+    given; none of them outlives the test, however it ends."""
     started: list[Any] = []
     real = subprocess.Popen
 
@@ -1485,7 +1487,11 @@ def children(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         return child
 
     monkeypatch.setattr(subprocess, "Popen", spy)
-    return started
+    try:
+        yield started
+    finally:
+        for child in started:
+            _reap(child)
 
 
 def _running(started: list[Any]) -> int:
@@ -1552,17 +1558,65 @@ def test_a_check_no_longer_wanted_is_killed_and_the_next_waits_for_it(
 
     assert match(door, {"no-such-account": "Assets:Zq:Checking"}) is Acted.MISSING
 
-    _until(lambda: _running(children) == 0, within=2.0)
+    for child in children:
+        child.wait(timeout=WAIT)
     assert children[-1].returncode == -9, "the check let go of was killed"
     # The worker takes the copy away once the child is dead, a moment after it dies.
-    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")), within=3.0)
+    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")))
 
 
-def _until(condition: Callable[[], bool], within: float = 10.0) -> None:
+WAIT = 60.0
+"""The longest a test waits on something another process does: a ceiling only, never how
+long it takes, which on a loaded machine running every suite at once is far longer than on
+an idle one."""
+
+
+def _until(condition: Callable[[], bool], within: float = WAIT) -> None:
     deadline = time.monotonic() + within
     while not condition():
         assert time.monotonic() < deadline, "it never came about"
         time.sleep(0.02)
+
+
+def _reap(child: subprocess.Popen[Any]) -> None:
+    """Kill `child` if it still runs, and wait for it, so no process outlives its test."""
+    if child.poll() is None:
+        child.kill()
+    child.wait()
+    for stream in (child.stdin, child.stdout, child.stderr):
+        if stream is not None:
+            stream.close()
+
+
+def _ends(pid: int, within: float = WAIT) -> None:
+    """Wait for the process `pid`, which is not this one's child, to exit: told by the
+    kernel when it does (a pidfd on Linux, kqueue elsewhere), never by polling a deadline."""
+    if sys.platform == "linux":
+        try:
+            fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        try:
+            ready, _, _ = select.select([fd], [], [], within)
+        finally:
+            os.close(fd)
+        assert ready, f"process {pid} was still running after {within} s"
+        return
+    queue = select.kqueue()
+    try:
+        exit_of = select.kevent(
+            pid,
+            filter=select.KQ_FILTER_PROC,
+            flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+            fflags=select.KQ_NOTE_EXIT,
+        )
+        try:
+            events = queue.control([exit_of], 1, within)
+        except ProcessLookupError:
+            return
+    finally:
+        queue.close()
+    assert events, f"process {pid} was still running after {within} s"
 
 
 def test_a_check_ends_with_the_process_that_asked_for_it_and_leaves_nothing(
@@ -1590,25 +1644,24 @@ def test_a_check_ends_with_the_process_that_asked_for_it_and_leaves_nothing(
         stdout=subprocess.PIPE,
         text=True,
     )
-    assert asking.stdout is not None
-    child = int(asking.stdout.readline())
-    data = fresh.settings.data_dir
-    _until(lambda: any(data.glob(f"{base.CHECKING}*/*/*")), within=10.0)
-
-    asking.kill()
-    asking.wait()
-    asking.stdout.close()
-
-    _until(lambda: not _alive(child), within=3.0)
-    _until(lambda: not list(data.glob(f"{base.CHECKING}*")), within=3.0)
-
-
-def _alive(pid: int) -> bool:
+    child: int | None = None
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+        assert asking.stdout is not None
+        child = int(asking.stdout.readline())
+        data = fresh.settings.data_dir
+        _until(lambda: any(data.glob(f"{base.CHECKING}*/*/*")))
+
+        asking.kill()
+        asking.wait()
+
+        _ends(child)
+        _until(lambda: not list(data.glob(f"{base.CHECKING}*")))
+    finally:
+        _reap(asking)
+        if child is not None:
+            # Not this process's child, so it is only ever signalled, never waited on.
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(child, signal.SIGKILL)
 
 
 def test_an_import_waiting_on_another_is_busy_however_long_reading_may_take(
