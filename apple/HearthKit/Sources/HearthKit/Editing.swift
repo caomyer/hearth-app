@@ -189,9 +189,12 @@ public struct EntryDraft: Sendable, Equatable {
     public var narration: String
     public var note: String
     /// Its day and amount as typed, where its facts are its owner's to change: an entry of the
-    /// ledger's or one made by hand, never a bank's.
-    public var day: String
+    /// ledger's or one made by hand, never a bank's. Each is shown as the app writes them
+    /// everywhere else, "Mar 5, 2026" and "−40.00", and read as a person types them.
+    public var dayText: String
     public var amountText: String
+    /// The viewer's own account it is on, which may change where its facts may.
+    public var account: OwnedAccount?
     /// One category for the whole row, or a split across `parts`.
     public var category: PartTarget?
     public var parts: [DraftPart]
@@ -204,9 +207,10 @@ public struct EntryDraft: Sendable, Equatable {
         payee = entry.payee ?? ""
         narration = entry.narration ?? ""
         note = entry.note ?? ""
-        day = Self.iso(entry.date)
+        dayText = Figures.date(entry.date)
         let own = entry.postings.first { $0.account != nil }
-        amountText = own?.amount.map { Self.written($0.amount, places: own?.places ?? 2) } ?? ""
+        amountText = own?.amount.map { Self.shown($0.amount, places: own?.places ?? 2) } ?? ""
+        account = entry.account
         let booked = entry.booking
         let targets = booked.map(Self.target)
         if booked.count > 1 {
@@ -222,10 +226,6 @@ public struct EntryDraft: Sendable, Equatable {
             category = targets.first ?? nil
             parts = []
         }
-    }
-
-    static func iso(_ day: Day) -> String {
-        String(format: "%04d-%02d-%02d", day.year, day.month, day.day)
     }
 
     private static func target(_ posting: EditableEntry.Posting) -> PartTarget? {
@@ -245,6 +245,49 @@ public struct EntryDraft: Sendable, Equatable {
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "\(amount)"
     }
 
+    /// An amount as the editor shows it, as the app writes amounts everywhere else: its true
+    /// minus, grouped, to the row's places: "−1,200.00".
+    public static func shown(_ amount: Decimal, places: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.groupingSize = 3
+        formatter.minimumFractionDigits = places
+        formatter.maximumFractionDigits = places
+        let text = formatter.string(from: NSDecimalNumber(decimal: abs(amount))) ?? "\(abs(amount))"
+        return amount < 0 ? "\u{2212}\(text)" : text
+    }
+
+    /// An amount as a person types it: with a hyphen or a true minus, or a plus, a currency's
+    /// sign, grouping or none. Nil for what is no amount, or one written more finely than
+    /// `places`.
+    public static func readAmount(_ text: String, places: Int) -> Decimal? {
+        var plain = text.filter { !$0.isWhitespace && $0 != "," && !"$€£¥".contains($0) }
+        plain = plain.replacingOccurrences(of: "\u{2212}", with: "-")
+        if plain.hasPrefix("+") { plain.removeFirst() }
+        guard plain.wholeMatch(of: /-?(\d+(\.\d*)?|\.\d+)/) != nil,
+            let value = Decimal(string: plain, locale: Locale(identifier: "en_US_POSIX"))
+        else { return nil }
+        if let dot = plain.firstIndex(of: "."), plain.distance(from: plain.index(after: dot), to: plain.endIndex) > places {
+            return nil
+        }
+        return value
+    }
+
+    /// The day as typed, read as `Figures.readDay` reads one; nil for one it cannot read.
+    public var typedDay: Day? { Figures.readDay(dayText, near: entry.date) }
+
+    /// The amount as typed; nil for one that is no amount in the row's places.
+    public var typedAmount: Decimal? { Self.readAmount(amountText, places: places) }
+
+    /// Whether what was typed as its day or its amount is not one, where they may change:
+    /// Save waits until it is.
+    public var factsInvalid: Bool {
+        (entry.may.date && typedDay == nil) || (entry.may.amount && typedAmount == nil)
+    }
+
     /// How many places the row's own amount is written to: its currency's, as the books keep
     /// it, which every share is written to as well.
     public var places: Int {
@@ -256,14 +299,7 @@ public struct EntryDraft: Sendable, Equatable {
     /// A share as typed, read in the row's own places; nil for one that is no amount, or is
     /// written more finely than the row.
     public func share(_ part: DraftPart) -> Decimal? {
-        let text = part.share.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
-        guard !text.isEmpty, text.wholeMatch(of: /-?\d+(\.\d+)?/) != nil,
-            let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
-        else { return nil }
-        if let dot = text.firstIndex(of: "."), text.distance(from: text.index(after: dot), to: text.endIndex) > places {
-            return nil
-        }
-        return value
+        Self.readAmount(part.share, places: places)
     }
 
     /// What the row's amount comes to, as a person reads it: what left the account, or came
@@ -346,12 +382,11 @@ public struct EntryDraft: Sendable, Equatable {
         if let payee = word(payee, entry.payee), entry.may.payee { set["payee"] = payee }
         if let narration = word(narration, entry.narration) { set["narration"] = narration }
         if let note = word(note, entry.note) { set["note"] = note }
-        let typedDay = day.trimmingCharacters(in: .whitespaces)
-        if entry.may.date, typedDay != Self.iso(entry.date), !typedDay.isEmpty { set["date"] = .text(typedDay) }
-        let own = entry.postings.first { $0.account != nil }
-        let was = own?.amount.map { Self.written($0.amount, places: own?.places ?? 2) } ?? ""
-        let typedAmount = amountText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
-        if entry.may.amount, typedAmount != was, !typedAmount.isEmpty { set["amount"] = .text(typedAmount) }
+        if entry.may.date, let day = typedDay, day != entry.date { set["date"] = .text(day.iso) }
+        if entry.may.amount, let amount = typedAmount, amount != entry.amount?.amount {
+            set["amount"] = .text(Self.written(amount, places: places))
+        }
+        if entry.may.account, let account, account.id != entry.account?.id { set["account"] = .text(account.id) }
         if entry.may.booking, bookingChanged || (!entry.reviewed && !splitting && category != nil) {
             if splitting {
                 // The last part takes what the others leave, worked out by the engine: it is
@@ -374,9 +409,10 @@ public struct EntryDraft: Sendable, Equatable {
         return set
     }
 
-    /// Whether Save does anything, and may: something changed, and a split adds up.
+    /// Whether Save does anything, and may: something changed, its day and amount are ones,
+    /// and a split adds up.
     public var canSave: Bool {
-        !changes.isEmpty && (!splitting || splitReady)
+        !changes.isEmpty && !factsInvalid && (!splitting || splitReady)
     }
 
     /// What Save says: on a row nobody has reviewed, saving reviews it too.
@@ -463,6 +499,13 @@ public final class EntryEditor {
     /// The viewer's own accounts the row, or a part of it, may go to besides a category:
     /// exactly those the engine takes.
     public var accounts: [OwnedAccount] { screen?.choices.parts ?? [] }
+
+    /// The viewer's own accounts the row may move onto, its own first: exactly those the
+    /// engine's `amend` takes as its account.
+    public var movesTo: [OwnedAccount] {
+        let own = screen?.entry?.account.map { [$0] } ?? []
+        return own + (screen?.choices.accounts ?? []).filter { $0.id != own.first?.id }
+    }
 
     /// Saves what changed. A refusal is said in place and the draft kept as typed; a row that
     /// changed since it was shown is opened again as it is now, and said so.

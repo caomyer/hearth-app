@@ -341,7 +341,7 @@ private struct EntryList: View {
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
-                .padding(.horizontal, JournalFit.margin - JournalFit.bleed)
+                .padding(JournalFit.groundInsets)
         )
         .listRowSeparator(.hidden)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -380,11 +380,24 @@ enum JournalFit {
     /// each side, and on the trailing side less a scroller that takes its own room, as one
     /// does where scroll bars always show.
     @MainActor static var rowInsets: EdgeInsets {
-        let scroller = NSScroller.preferredScrollerStyle == .legacy
-            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return EdgeInsets(
+        EdgeInsets(
             top: 4, leading: margin - listMargin, bottom: 4,
             trailing: max(0, margin - listMargin - scroller))
+    }
+
+    /// Where a chosen row's ground stops inside its row: `bleed` past its words on both sides,
+    /// so on the trailing side, as its words are, less a scroller that takes its own room.
+    @MainActor static var groundInsets: EdgeInsets {
+        EdgeInsets(
+            top: 0, leading: margin - bleed, bottom: 0,
+            trailing: max(0, margin - bleed - scroller))
+    }
+
+    /// The room a scroller takes from the rows, where scroll bars always show; none where
+    /// they float over the rows.
+    @MainActor private static var scroller: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
     }
     /// A list row's own insets, both sides together.
     static let insets: CGFloat = 2 * margin

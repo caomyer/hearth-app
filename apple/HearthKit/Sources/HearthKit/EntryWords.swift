@@ -17,14 +17,33 @@ public enum EntryWords {
         }
     }
 
-    /// One change in a row's history: "Changed by you on Nov 3: category, note.", naming the
-    /// joint account's other owner who made it, as they own it together.
+    /// One change in a row's history, as a sentence about whoever made it: "Blake changed
+    /// the note · Nov 29", "You accepted it · Nov 3", naming the joint account's other owner
+    /// who made it, as they own it together.
     public static func change(_ change: EditableEntry.Change, calendar: Calendar = .current) -> String {
-        let parts = DateComponentsFormatterDay.day(change.at, calendar: calendar)
-        let what = change.set.joined(separator: ", ")
-        let by = change.by.isEmpty ? "someone" : change.by
-        let said = "Changed by \(by) on \(parts): \(what)."
-        return change.standing ? said : "\(said) Taken back."
+        let day = DateComponentsFormatterDay.day(change.at, calendar: calendar)
+        let who = change.by == "you" ? "You" : change.by.isEmpty ? "Someone" : change.by
+        let said = "\(who) \(did(change.set)) · \(day)"
+        return change.standing ? said : "\(said) · taken back"
+    }
+
+    /// What a change did, from what the engine says it set: "changed the category and the
+    /// note", "split it".
+    static func did(_ set: [String]) -> String {
+        let acts = [
+            "accepted": "accepted it", "excluded": "excluded it", "split": "split it",
+            "left out": "left it out", "put back": "put it back", "taken back": "took back a change",
+        ]
+        var done = set.compactMap { acts[$0] }
+        let fields = set.filter { acts[$0] == nil }.map { "the \($0)" }
+        if !fields.isEmpty { done.append("changed \(joined(fields))") }
+        return done.isEmpty ? "changed it" : joined(done)
+    }
+
+    /// "a", "a and b", "a, b and c".
+    private static func joined(_ words: [String]) -> String {
+        guard words.count > 1, let last = words.last else { return words.first ?? "" }
+        return "\(words.dropLast().joined(separator: ", ")) and \(last)"
     }
 
     /// What Save did.

@@ -140,8 +140,52 @@ struct EditingTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
         let said = EntryWords.change(row.history[0], calendar: calendar)
-        #expect(said.hasPrefix("Changed by Blake on "))
-        #expect(said.hasSuffix(": note."))
+        #expect(said == "Blake changed the note · \(Figures.day(Day(year: 2026, month: 11, day: 19)))")
+        #expect(EntryWords.did(["category", "note"]) == "changed the category and the note")
+        #expect(EntryWords.did(["accepted", "description"]) == "accepted it and changed the description")
+        #expect(EntryWords.did(["put back"]) == "put it back")
+    }
+
+    @Test("an entry of the ledger shows its day and amount as the app writes them, and reads them as typed")
+    func facts() throws {
+        guard case .ready(let screen) = try replyDecoder().decode(Reply<EntryScreen>.self, from: fixture("entry")).answer,
+            let found = screen.entry
+        else {
+            Issue.record("a ready answer with an entry")
+            return
+        }
+        var draft = EntryDraft(found)
+        #expect(draft.amountText == "\u{2212}20.00")
+        #expect(draft.typedDay == found.date)
+        #expect(draft.changes.isEmpty, "nothing typed, nothing sent")
+        draft.amountText = "-1,250.5"
+        draft.dayText = "Mar 9, 2025"
+        draft.account = screen.choices.accounts[0]
+        #expect(draft.changes["amount"] == .text("-1250.50"))
+        #expect(draft.changes["date"] == .text("2025-03-09"))
+        #expect(draft.changes["account"] == .text("h7Qw"))
+        #expect(draft.canSave)
+        draft.dayText = "the ides of March"
+        #expect(draft.factsInvalid)
+        #expect(!draft.canSave)
+    }
+
+    @Test("a day and an amount are read as a person types them")
+    func reading() {
+        let near = Day(year: 2026, month: 11, day: 20)
+        let posix = Locale(identifier: "en_US_POSIX")
+        for typed in ["2026-03-05", "Mar 5, 2026", "March 5 2026", "3/5/2026", "Mar 5"] {
+            #expect(Figures.readDay(typed, near: near, locale: posix) == Day(year: 2026, month: 3, day: 5), "\(typed)")
+        }
+        #expect(Figures.readDay("Feb 30, 2026", near: near, locale: posix) == nil)
+        #expect(Figures.readDay("soon", near: near, locale: posix) == nil)
+        #expect(EntryDraft.readAmount("\u{2212}40.00", places: 2) == Decimal(-40))
+        #expect(EntryDraft.readAmount("-40", places: 2) == Decimal(-40))
+        #expect(EntryDraft.readAmount("$1,200.10", places: 2) == Decimal(string: "1200.10"))
+        #expect(EntryDraft.readAmount("+3.5", places: 2) == Decimal(string: "3.5"))
+        #expect(EntryDraft.readAmount("1.005", places: 2) == nil)
+        #expect(EntryDraft.readAmount("forty", places: 2) == nil)
+        #expect(EntryDraft.shown(Decimal(-1200), places: 2) == "\u{2212}1,200.00")
     }
 
     @Test("a refusal's own words reach the editor, and what was typed stays")

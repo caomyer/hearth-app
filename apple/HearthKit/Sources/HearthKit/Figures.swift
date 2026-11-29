@@ -55,6 +55,37 @@ public enum Figures {
         return day.date(in: Day.calendar).formatted(style.utc)
     }
 
+    /// A day with its year, as a field of it shows it: "Mar 5, 2026".
+    public static func date(_ day: Day, locale: Locale = .current) -> String {
+        day.date(in: Day.calendar).formatted(Date.FormatStyle(locale: locale).month(.abbreviated).day().year().utc)
+    }
+
+    /// The day a person typed: "Mar 5, 2026", "March 5 2026", "3/5/2026", "2026-03-05", or a
+    /// day without its year, "Mar 5", taken in the year of `near`. Nil for what names no day.
+    public static func readDay(_ text: String, near: Day, locale: Locale = .current) -> Day? {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        if let day = Day(typed) { return day }
+        let withYear = ["MMM d, yyyy", "MMMM d, yyyy", "MMM d yyyy", "MMMM d yyyy", "d MMM yyyy", "M/d/yyyy", "yyyy/M/d", "M/d/yy"]
+        let withoutYear = ["MMM d", "MMMM d", "d MMM", "M/d"]
+        let formatter = DateFormatter()
+        formatter.calendar = Day.calendar
+        formatter.timeZone = Day.calendar.timeZone
+        formatter.isLenient = false
+        for reading in [locale, Locale(identifier: "en_US_POSIX")] {
+            formatter.locale = reading
+            for (formats, dated) in [(withYear, true), (withoutYear, false)] {
+                for format in formats {
+                    formatter.dateFormat = format
+                    guard let moment = formatter.date(from: typed) else { continue }
+                    let parts = Day.calendar.dateComponents([.year, .month, .day], from: moment)
+                    guard let month = parts.month, let day = parts.day else { continue }
+                    return Day(year: dated ? parts.year ?? near.year : near.year, month: month, day: day)
+                }
+            }
+        }
+        return nil
+    }
+
     /// A day with its weekday, as one transaction's detail heads it: "Sat, Oct 3", with its
     /// year when it is not the year of `asOf`: "Fri, Oct 3, 2025".
     public static func weekday(_ day: Day, asOf: Day, locale: Locale = .current) -> String {

@@ -111,46 +111,22 @@ struct EntryEditorView: View {
 
     // MARK: What it is
 
+    /// The same headline for any row, so the eye lands in one place: its day and account, and
+    /// its amount as it stands; then, where they may change, its day, amount and account.
     private func head(_ draft: EntryDraft) -> some View {
         let entry = draft.entry
         return VStack(alignment: .leading, spacing: 6) {
-            if entry.may.date || entry.may.amount {
-                HStack(spacing: 8) {
-                    if entry.may.date {
-                        labelled("Date") {
-                            TextField("YYYY-MM-DD", text: bound.day)
-                                .modifier(FieldStyle(focused: focus == .day, invalid: false))
-                                .focused($focus, equals: .day)
-                                .frame(width: 120)
-                                .accessibilityIdentifier("editor.date")
-                        }
-                    }
-                    if entry.may.amount {
-                        labelled("Amount") {
-                            TextField("Amount", text: bound.amountText)
-                                .modifier(FieldStyle(focused: focus == .amount, invalid: false))
-                                .focused($focus, equals: .amount)
-                                .monospacedDigit()
-                                .accessibilityIdentifier("editor.amount")
-                        }
-                    }
-                }
-                Text(entry.account?.name ?? "")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-            } else {
-                Text([Figures.day(entry.date), entry.account?.name].compactMap { $0 }.joined(separator: " · "))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                if let amount = entry.amount {
-                    Text(Figures.cents(amount, currency: currency))
-                        .font(.system(size: 28, weight: .semibold))
-                        .tracking(-0.5)
-                        .monospacedDigit()
-                        .foregroundStyle(amount.amount > 0 ? Palette.favourable : Palette.ink)
-                        .textSelection(.enabled)
-                        .accessibilityIdentifier("editor.amount.fixed")
-                }
+            Text([Figures.day(entry.date, asOf: editor.screen?.asOf), entry.account?.name].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink3)
+            if let amount = entry.amount {
+                Text(Figures.cents(amount, currency: currency))
+                    .font(.system(size: 28, weight: .semibold))
+                    .tracking(-0.5)
+                    .monospacedDigit()
+                    .foregroundStyle(amount.amount > 0 ? Palette.favourable : Palette.ink)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("editor.amount.fixed")
             }
             if let fixed = EntryWords.fixed(entry) {
                 Label(fixed, systemImage: "lock")
@@ -159,13 +135,62 @@ struct EntryEditorView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("editor.fixed")
             }
+            if entry.may.date || entry.may.amount || entry.may.account {
+                facts(draft)
+                    .padding(.top, 8)
+            }
         }
+    }
+
+    /// Its day, amount and account, where they are its owner's to change.
+    private func facts(_ draft: EntryDraft) -> some View {
+        let entry = draft.entry
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                if entry.may.date {
+                    labelled("Date") {
+                        DayField(
+                            text: bound.dayText, day: draft.typedDay ?? entry.date, focus: $focus,
+                            invalid: draft.typedDay == nil)
+                    }
+                    .frame(width: 170)
+                }
+                if entry.may.amount {
+                    labelled("Amount") {
+                        TextField("", text: bound.amountText)
+                            .modifier(FieldStyle(focused: focus == .amount, invalid: draft.typedAmount == nil))
+                            .focused($focus, equals: .amount)
+                            .monospacedDigit()
+                            .multilineTextAlignment(.trailing)
+                            .onSubmit { tidyAmount() }
+                            .onChange(of: focus) { was, _ in if was == .amount { tidyAmount() } }
+                            .accessibilityIdentifier("editor.amount")
+                    }
+                }
+            }
+            labelled("Account") {
+                if entry.may.account, editor.movesTo.count > 1 {
+                    AccountMenu(account: bound.account, accounts: editor.movesTo)
+                } else {
+                    Text(draft.account?.name ?? "")
+                        .foregroundStyle(Palette.ink)
+                        .frame(height: 28, alignment: .leading)
+                        .accessibilityIdentifier("editor.account")
+                }
+            }
+        }
+    }
+
+    /// The amount as the app writes amounts, once it is one: its minus, grouping and places.
+    private func tidyAmount() {
+        guard let draft = editor.draft, let amount = draft.typedAmount else { return }
+        editor.draft?.amountText = EntryDraft.shown(amount, places: draft.places)
     }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
             labelled("Payee") {
-                TextField(editor.draft?.entry.original.payee ?? "Payee", text: bound.payee)
+                TextField(editor.draft?.entry.original.payee ?? "Shop, person or employer", text: bound.payee)
                     .modifier(FieldStyle(focused: focus == .payee, invalid: false))
                     .focused($focus, equals: .payee)
                     .disabled(editor.draft?.entry.may.payee != true)
@@ -257,11 +282,6 @@ struct EntryEditorView: View {
                 }
                 .buttonStyle(QuietButtonStyle())
             }
-            Text(EntryWords.remainder(draft, currency: currency))
-                .font(.system(size: 12, weight: draft.remainder == 0 ? .regular : .semibold))
-                .monospacedDigit()
-                .foregroundStyle(draft.remainder == 0 ? Palette.ink3 : Palette.warning)
-                .accessibilityIdentifier("editor.remainder")
         }
     }
 
@@ -273,6 +293,15 @@ struct EntryEditorView: View {
 
     private func actions(_ draft: EntryDraft) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            // What a split still has to come to is the one thing to see while splitting: it is
+            // pinned with Save, never scrolled away.
+            if draft.splitting {
+                Text(EntryWords.remainder(draft, currency: currency))
+                    .font(.system(size: 12, weight: draft.remainder == 0 ? .regular : .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(draft.remainder == 0 ? Palette.ink3 : Palette.warning)
+                    .accessibilityIdentifier("editor.remainder")
+            }
             HStack(spacing: 8) {
                 Button(draft.saveLabel) { Task { await editor.save() } }
                     .buttonStyle(PrimaryButtonStyle())
@@ -319,7 +348,8 @@ struct EntryEditorView: View {
     private func history(_ entry: EditableEntry) -> some View {
         Panel(title: "History") {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(entry.history) { change in
+                // Newest first.
+                ForEach(entry.history.sorted { $0.ruling > $1.ruling }) { change in
                     Text(EntryWords.change(change))
                         .font(.system(size: 12))
                         .foregroundStyle(change.standing ? Palette.ink2 : Palette.ink3)
@@ -337,6 +367,93 @@ struct EntryEditorView: View {
                 .foregroundStyle(Palette.ink3)
             content()
         }
+    }
+}
+
+/// A day as the app writes days, "Mar 5, 2026", which takes typing, read as a person types a
+/// day, and offers a calendar to pick one from.
+private struct DayField: View {
+    @Binding var text: String
+    let day: Day
+    var focus: FocusState<EntryEditorView.Field?>.Binding
+    let invalid: Bool
+    @State private var picking = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            TextField("", text: $text)
+                .modifier(FieldStyle(focused: focus.wrappedValue == .day, invalid: invalid))
+                .focused(focus, equals: .day)
+                .onSubmit(tidy)
+                .onChange(of: focus.wrappedValue) { was, _ in if was == .day { tidy() } }
+                .accessibilityIdentifier("editor.date")
+            Button {
+                picking = true
+            } label: {
+                Image(systemName: "calendar")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.ink3)
+            .help("Choose a day")
+            .accessibilityLabel("Choose a Day")
+            .popover(isPresented: $picking) {
+                DatePicker(
+                    "Date",
+                    selection: Binding(
+                        get: { day.date(in: Self.utc) },
+                        set: { text = Figures.date(Self.day(of: $0)) }),
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .environment(\.timeZone, Self.utc.timeZone)
+                .labelsHidden()
+                .padding(12)
+            }
+        }
+    }
+
+    /// The day as the app writes it, once it is one.
+    private func tidy() {
+        if let read = Figures.readDay(text, near: day) { text = Figures.date(read) }
+    }
+
+    private static var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return calendar
+    }
+
+    private static func day(of moment: Date) -> Day {
+        let parts = utc.dateComponents([.year, .month, .day], from: moment)
+        return Day(year: parts.year ?? 2000, month: parts.month ?? 1, day: parts.day ?? 1)
+    }
+}
+
+/// Which of the viewer's own accounts an entry is on, where it may move.
+private struct AccountMenu: View {
+    @Binding var account: OwnedAccount?
+    let accounts: [OwnedAccount]
+
+    var body: some View {
+        Menu {
+            ForEach(accounts) { choice in
+                Button(choice.sharedWith.isEmpty ? choice.name : "\(choice.name), with \(choice.sharedWith.joined(separator: ", "))") {
+                    account = choice
+                }
+            }
+        } label: {
+            Text(account?.name ?? "Choose an account")
+                .foregroundStyle(account == nil ? Palette.ink3 : Palette.ink)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
+        .accessibilityIdentifier("editor.account")
     }
 }
 
