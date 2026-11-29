@@ -664,6 +664,8 @@ class Disclosure:
             resolved=books.resolved if books else {},
             laid=books.amended if books else {},
             by_hand=books.by_hand if books else {},
+            keeping=books.keeping if books else None,
+            counts=books.counts if books else (),
             names={m.id: m.display_name for m in self._members},
             clock=clock,
         )

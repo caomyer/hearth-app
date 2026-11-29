@@ -36,7 +36,15 @@ from decimal import Decimal
 from enum import StrEnum
 
 from beancount.core.amount import Amount
-from beancount.core.data import Balance, Directive, Posting, Transaction, entry_sortkey
+from beancount.core.data import (
+    Balance,
+    Close,
+    Directive,
+    Open,
+    Posting,
+    Transaction,
+    entry_sortkey,
+)
 
 from hearth.members import MemberId
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, finest, split, written
@@ -368,6 +376,26 @@ def keep_as_imported(found: Mapping[str, Editable]) -> Mapping[str, Amended]:
 type Opens = Mapping[str, tuple[date, date | None, frozenset[str] | None]]
 
 
+def opens_of(entries: Sequence[Directive]) -> Opens:
+    """Each account `entries` open: the day it opens, the day it closes, if it does, and the
+    currencies it takes, if it names any."""
+    found: dict[str, tuple[date, date | None, frozenset[str] | None]] = {}
+    closes: dict[str, date] = {}
+    for entry in entries:
+        if isinstance(entry, Open):
+            found[entry.account] = (
+                entry.date,
+                None,
+                frozenset(entry.currencies) if entry.currencies else None,
+            )
+        elif isinstance(entry, Close):
+            closes[entry.account] = entry.date
+    return {
+        account: (opens, closes.get(account), currencies)
+        for account, (opens, _, currencies) in found.items()
+    }
+
+
 def _open(opens: Opens, account: str, day: date, currency: str | None) -> bool:
     found = opens.get(account)
     if found is None:
@@ -484,8 +512,10 @@ def fits(
         return UNSHAPED
     if facts.number is not None:
         exponent = facts.number.as_tuple().exponent
-        if not isinstance(exponent, int) or exponent < finest(
-            held_amount(found), places_for(found, precision)
+        if (
+            facts.number == 0
+            or not isinstance(exponent, int)
+            or exponent < finest(held_amount(found), places_for(found, precision))
         ):
             return UNREADABLE
     if facts.removed:

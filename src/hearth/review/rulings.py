@@ -234,7 +234,7 @@ def amount_of(number: Decimal) -> Decimal | None:
 def _facts(row: Mapping[str, object]) -> Facts | None:
     """An entry's facts as the app database holds them, or None when they cannot be facts: a
     day that is no day, an account that is no balance-sheet account's name, an amount that is
-    no finite amount other than zero, or a flag that is neither."""
+    no finite amount, or a flag that is neither."""
     day, account, number, removed = row["day"], row["account"], row["number"], row["removed"]
     found_day = None
     if day is not None:
@@ -260,9 +260,10 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
         except InvalidOperation:
             return None
         # As finely as any currency is written, and no finer: whether it is as fine as its
-        # entry's own is read where it is laid (``entries.fits``).
+        # entry's own is read where it is laid (``entries.fits``), and whether it may be zero,
+        # as only a count's may, where it is laid too (``entries.fits``, ``hand.made_entry``).
         exponent = read.as_tuple().exponent if read is not None else None
-        if read is None or read == 0 or not isinstance(exponent, int) or exponent < FINEST:
+        if read is None or not isinstance(exponent, int) or exponent < FINEST:
             return None
         found_number = read
     if removed not in (0, 1):
@@ -380,8 +381,10 @@ class RulingStore:
                 raise ValueError("facts are set beside a booking, or alone")
             if facts.account is not None:
                 check_account(facts.account)
+            # A count may be of nothing; an entry's amount never is.
             if facts.number is not None and (
-                facts.number == 0 or amount_of(facts.number) != facts.number
+                (facts.number == 0 and action is not Action.COUNT)
+                or amount_of(facts.number) != facts.number
             ):
                 raise ValueError("an entry's amount is a finite amount below a trillion, not zero")
         try:

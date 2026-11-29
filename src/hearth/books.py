@@ -34,7 +34,6 @@ from beancount import loader
 from beancount.core.account import is_valid as is_valid_account
 from beancount.core.data import (
     Balance,
-    Close,
     Commodity,
     Custom,
     Directive,
@@ -42,7 +41,6 @@ from beancount.core.data import (
     Pad,
     Transaction,
     entry_sortkey,
-    new_metadata,
 )
 from beancount.core.interpolate import BalanceError
 from beancount.ops import validation
@@ -59,7 +57,7 @@ from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
-from hearth.proposals import MayLearn, Opens, learn_nothing
+from hearth.proposals import MayLearn, learn_nothing
 from hearth.reports import statements
 from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
@@ -70,11 +68,12 @@ from hearth.review import entries as editing
 from hearth.review import hand as by_hands
 from hearth.review import proof
 from hearth.review.decision import Decision, State, guarded, postable, written
+from hearth.review.entries import opens_of as opens_of
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, PileItem, read_pile
 from hearth.review.proof import Checks
-from hearth.review.rulings import RulingStore
+from hearth.review.rulings import Covered, RulingStore
 from hearth.valuation import institution, pricetable
 from hearth.valuation.holdings import holdings_at
 from hearth.valuation.networth import NetWorth, PriceLookup, value_holdings
@@ -223,6 +222,12 @@ class Books:
     checked, until a member places or confirms it."""
     by_hand: Mapping[str, str] = field(default_factory=dict)
     """Why each entry made by hand, or count, on record decides nothing, by its id."""
+    keeping: by_hands.Keeping = field(default_factory=by_hands.Keeping, compare=False)
+    """Which accounts are kept by hand, in which currency, and why each other is not: what a
+    desk offers entries and counts on (``review.hand.keeping``)."""
+    counts: tuple[Covered, ...] = field(default=(), compare=False)
+    """Every count on record its author may make, before any was proved: what a desk proves a
+    new count beside, as the recompute does (``review.hand.counted``)."""
 
     def kind(self, account: str) -> Kind:
         """What kind of money an income or expense account is (``hearth.categories``)."""
@@ -525,8 +530,9 @@ def compute(
     named = unseen(entries)
     # Entries members made by hand, each on an account kept by hand and keeping every check.
     made = hand()
+    keeping = by_hands.keeping(entries, named, fixed, CURRENCY)
     by_hand, hand_reasons = by_hands.lay_made(
-        entries, made, fixed, opens_of(entries), CURRENCY, editing.places_of(entries)
+        entries, made, keeping, opens_of(entries), editing.places_of(entries)
     )
     if by_hand:
         entries = tuple(sorted((*entries, *by_hand), key=entry_sortkey))
@@ -537,15 +543,10 @@ def compute(
     entries = laid.entries
     # Then each count, its opening, difference and check derived from the books as laid, the
     # differences waiting in Review as any row does.
-    counts = by_hands.counted(entries, made.counts, named, fixed, CURRENCY, precision)
+    counts = by_hands.counted(entries, made.counts, keeping, precision)
     count_pile: tuple[PileItem, ...] = ()
     if counts.entries:
-        first = min(e.date for e in counts.entries)
-        opened = [
-            Open(new_metadata(by_hands.ORIGIN, 0), first, account, [], None)
-            for account in sorted(by_hands.opens_for(entries))
-        ]
-        derived = (*counts.entries, *opened)
+        derived = (*counts.entries, *by_hands.opens_for(entries, counts.entries))
         count_pile = tuple(read_pile(by_hands.differences(derived)))
         count_decisions = decide(count_pile)
         count_opens = opens_of((*entries, *derived))
@@ -630,6 +631,8 @@ def compute(
         counted=dict(counts.first),
         count_waits=by_hands.unsettled(entries),
         by_hand={**hand_reasons, **counts.reasons},
+        keeping=keeping,
+        counts=tuple(made.counts),
     )
 
 
@@ -1423,26 +1426,6 @@ class Entries:
     fed: frozenset[str] = frozenset()
     """Each ledger account a confirmed connection feeds, whether hearth books its rows or
     leaves them to the ledger: its balance is its bank's (``ownbooks.Derived.fed``)."""
-
-
-def opens_of(entries: Sequence[Directive]) -> Opens:
-    """Each account `entries` open: the day it opens, the day it closes, if it does, and the
-    currencies it takes, if it names any."""
-    found: dict[str, tuple[date, date | None, frozenset[str] | None]] = {}
-    closes: dict[str, date] = {}
-    for entry in entries:
-        if isinstance(entry, Open):
-            found[entry.account] = (
-                entry.date,
-                None,
-                frozenset(entry.currencies) if entry.currencies else None,
-            )
-        elif isinstance(entry, Close):
-            closes[entry.account] = entry.date
-    return {
-        account: (opens, closes.get(account), currencies)
-        for account, (opens, _, currencies) in found.items()
-    }
 
 
 BOTH = (

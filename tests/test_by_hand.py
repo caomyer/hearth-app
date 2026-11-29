@@ -12,8 +12,8 @@ from beancount.core.data import Balance, Transaction
 from hearth import accounts
 from hearth.disclosure import Concealed
 from hearth.review import hand
-from hearth.review.desk import Checked, NotTheirs, TooLarge
-from hearth.review.entrydesk import BeforeChecks, Kept
+from hearth.review.desk import Checked, NotOpen, NotTheirs, TooLarge
+from hearth.review.entrydesk import CountChecked, Kept
 from hearth.review.ids import count_review_id
 from hearth.review.rulings import Action, Facts, Part, RulingStore, Scope
 from tests.conftest import FakeClock
@@ -84,6 +84,30 @@ def enter(
 def count(fresh: FirstDay, username: str, day: date, number: str, account: str = CASH) -> int:
     with Desk(fresh, username) as desk:
         return desk.count(account, day=day, number=Decimal(number)).id
+
+
+def record_count(
+    fresh: FirstDay, username: str, day: date, number: str, account: str = CASH
+) -> str:
+    """A count recorded round the desk, as nothing the desk refuses ever is."""
+    count_id = count_review_id(account, day)
+    conn = fresh.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=fresh.member_ids[username],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.COUNT,
+            account=None,
+            note=None,
+            rows={count_id: None},
+            says={count_id: count_id},
+            at=fresh.clock(),
+            facts=Facts(day, account, Decimal(number), touches=(account,)),
+        )
+    finally:
+        conn.close()
+    return count_id
 
 
 def on(fresh: FirstDay, account: str = CASH) -> list[Transaction]:
@@ -301,32 +325,24 @@ def based(tmp_path: Path, clock: FakeClock) -> FirstDay:
     return fresh
 
 
-def test_on_an_account_the_ledger_keeps_a_count_goes_after_its_last_check(
+def test_on_an_account_the_ledger_checks_a_count_never_moves_a_check(
     based: FirstDay,
 ) -> None:
-    """The ledger checks the wallet up to July: a count before then is refused at the desk,
-    and on record round it decides nothing; one after is asserted after its difference."""
-    with pytest.raises(BeforeChecks):
+    """The ledger checks the wallet up to July: a count before then that disagrees with the
+    books would move the July check, so it is refused at the desk, and on record round it
+    decides nothing; one that agrees stands, and one after is asserted after its
+    difference."""
+    with pytest.raises(CountChecked):
         count(based, "avery", date(2025, 6, 15), "70.00", account=WALLET)
-    conn = based.connect()
-    try:
-        count_id = count_review_id(WALLET, date(2025, 6, 15))
-        RulingStore(conn).record(
-            member_id=based.member_ids["avery"],
-            scope=Scope.ROW,
-            group=None,
-            action=Action.COUNT,
-            account=None,
-            note=None,
-            rows={count_id: None},
-            says={count_id: count_id},
-            at=based.clock(),
-            facts=Facts(date(2025, 6, 15), WALLET, Decimal("70.00"), touches=(WALLET,)),
-        )
-    finally:
-        conn.close()
+    count_id = count_review_id(WALLET, date(2025, 6, 15))
+    record_count(based, "avery", date(2025, 6, 15), "70.00", WALLET)
     found = recompute(based)
-    assert found.by_hand[count_id] == hand.BEFORE_CHECKS
+    assert found.by_hand[count_id] == hand.COUNT_CHECKED
+    assert not differences(based)
+    # The ledger's July check says the wallet held 72.00 at the end of June.
+    count(based, "avery", date(2025, 6, 30), "72.00", account=WALLET)
+    found = recompute(based)
+    assert count_review_id(WALLET, date(2025, 6, 30)) not in found.by_hand
     # The wallet holds 64.00 after the last entry the ledger has of it, on August 5.
     count(based, "avery", date(2025, 9, 1), "60.00", account=WALLET)
     recompute(based)
@@ -357,6 +373,7 @@ def test_an_account_with_an_entry_made_by_hand_or_a_count_is_never_matched(
     "tampered",
     [
         "UPDATE amendment_facts SET number = 'NaN'",
+        "UPDATE amendment_facts SET number = '0'",
         "UPDATE amendment_facts SET day = 'never'",
         "UPDATE amendment_facts SET account = 'Assets:Zq:Nowhere'",
         "UPDATE amendment_facts SET account = 'Equity:Opening'",
@@ -486,3 +503,290 @@ def test_an_entry_made_round_the_desk_on_another_members_account_decides_nothing
     found = recompute(wallet)
     assert found.by_hand["zqforged01"] == hand.SET_ASIDE
     assert not on(wallet, "Assets:Blake:Zq:Jar")
+
+
+def record_enter(
+    fresh: FirstDay,
+    username: str,
+    day: date,
+    number: str,
+    account: str,
+    category: str = "Expenses:Zq:Snacks",
+    currency: str = "USD",
+    made_id: str = "zqforged02",
+) -> str:
+    """An entry made by hand recorded round the desk, as nothing the desk refuses ever is."""
+    conn = fresh.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=fresh.member_ids[username],
+            scope=Scope.ROW,
+            group=None,
+            action=Action.ENTER,
+            account=None,
+            note=None,
+            rows={made_id: None},
+            says={made_id: made_id},
+            at=fresh.clock(),
+            parts=[Part(category, None, currency)],
+            facts=Facts(day, account, Decimal(number), touches=(account,)),
+        )
+    finally:
+        conn.close()
+    return made_id
+
+
+def books_file_loads(fresh: FirstDay) -> None:
+    """The books file loads in beancount with no error."""
+    from beancount import loader
+
+    _, errors, _ = loader.load_string(fresh.settings.books_file.read_text())
+    assert not errors, [e.message for e in errors][:3]
+
+
+def based_on(
+    tmp_path: Path,
+    clock: FakeClock,
+    more: str,
+    owners: dict[str, tuple[str, ...]] | None = None,
+) -> FirstDay:
+    from tests.test_base_entries import OWNERS
+
+    fresh = first_day(tmp_path, clock)
+    import_base(fresh, tmp_path / "kept", BASE + more)
+    claim_all(fresh, {**OWNERS, **(owners or {})})
+    recompute(fresh)
+    return fresh
+
+
+@pytest.mark.parametrize(
+    "checked",
+    [
+        # The wallet's parent, which holds every dollar of the household's own accounts.
+        "\n2025-01-01 open Assets:Zq\n2025-09-01 balance Assets:Zq  532.00 USD\n",
+        "\n2025-01-01 open Equity:Count-Difference\n"
+        "2025-09-01 balance Equity:Count-Difference  0.00 USD\n",
+    ],
+    # A ledger cannot check `Equity` itself: beancount reads no account of one name alone.
+    ids=["parent", "difference"],
+)
+def test_a_count_never_moves_a_check_above_its_account_or_on_its_equity_side(
+    tmp_path: Path, clock: FakeClock, checked: str
+) -> None:
+    """The wallet holds 64.00 after August 5; counted at 50.00 on August 10, the 14.00 it and
+    the books disagree by would move a September check on the account above it, or on the
+    equity side: refused at the desk, set aside on record round it, the recompute passing."""
+    fresh = based_on(tmp_path, clock, checked)
+    with pytest.raises(CountChecked):
+        count(fresh, "avery", date(2025, 8, 10), "50.00", account=WALLET)
+    assert newest(fresh) == 0
+    count_id = record_count(fresh, "avery", date(2025, 8, 10), "50.00", WALLET)
+    found = recompute(fresh)
+    assert found.by_hand[count_id] == hand.COUNT_CHECKED
+    assert not differences(fresh)
+    # One that agrees with the books moves nothing, and stands.
+    count(fresh, "avery", date(2025, 8, 10), "64.00", account=WALLET)
+    found = recompute(fresh)
+    assert count_id not in found.by_hand
+    books_file_loads(fresh)
+
+
+def test_a_first_count_never_moves_a_check_on_the_opening_balances(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """On an account a member named, the first count's opening posts to the opening balances,
+    which the ledger checks in September: an opening before then would move it."""
+    fresh = based_on(
+        tmp_path,
+        clock,
+        "\n2025-01-01 open Equity:Opening-Balances\n"
+        "2025-09-01 balance Equity:Opening-Balances  0.00 USD\n",
+    )
+    conn = fresh.connect()
+    try:
+        accounts.name_account(
+            conn,
+            ledger_account=CASH,
+            name="Cash",
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids["avery"]],
+            by=fresh.member_ids["avery"],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    recompute(fresh)
+    with pytest.raises(CountChecked):
+        count(fresh, "avery", date(2025, 8, 10), "30.00")
+    count_id = record_count(fresh, "avery", date(2025, 8, 10), "30.00")
+    found = recompute(fresh)
+    assert found.by_hand[count_id] == hand.COUNT_CHECKED
+    assert CASH not in found.counted
+    # After the check, the opening moves nothing the ledger checks.
+    count(fresh, "avery", date(2025, 9, 10), "30.00")
+    found = recompute(fresh)
+    assert found.counted == {CASH: date(2025, 9, 10)}
+    books_file_loads(fresh)
+
+
+EUROS = "Assets:Zq:Euros"
+MIXED = "Assets:Zq:Mixed"
+CURRENCIES = f"""
+2025-01-01 open {EUROS} EUR
+2025-01-01 open {MIXED}
+2025-02-02 * "Euro opening Zq"
+  {EUROS}  100.00 EUR
+  Equity:Opening
+2025-02-03 * "Mixed opening Zq"
+  {MIXED}  10.00 EUR
+  {MIXED}  10.00 USD
+  Equity:Opening  -10.00 EUR
+  Equity:Opening  -10.00 USD
+"""
+
+
+def test_a_count_and_an_entry_are_in_the_currency_their_account_is_kept_in(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A euro account is counted in euros, and its books file loads in beancount; an entry
+    in dollars on it is refused, and on record decides nothing. An account kept in two
+    currencies is not kept by hand at all."""
+    from hearth.review.entrydesk import NotKeptByHand
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    with Desk(fresh, "avery") as desk:
+        assert EUROS in desk.kept_by_hand()
+        assert MIXED not in desk.kept_by_hand()
+        assert desk.currency_of(EUROS) == "EUR"
+        with pytest.raises(ValueError, match="currency"):
+            desk.enter(
+                EUROS,
+                day=date(2025, 9, 1),
+                number=Decimal("-1.00"),
+                currency="USD",
+                category="Expenses:Zq:Snacks",
+            )
+        with pytest.raises(NotKeptByHand, match="more than one currency"):
+            desk.count(MIXED, day=date(2025, 9, 1), number=Decimal("1.00"))
+    count(fresh, "avery", date(2025, 9, 1), "90.00", account=EUROS)
+    made_id = record_enter(fresh, "avery", date(2025, 9, 2), "-1.00", EUROS)
+    mixed = record_count(fresh, "avery", date(2025, 9, 1), "1.00", MIXED)
+    found = recompute(fresh)
+    (difference,) = differences(fresh)
+    assert [str(p.units) for p in difference.postings] == ["-10.00 EUR", "10.00 EUR"]
+    assert found.by_hand[made_id] == hand.OTHER_CURRENCY
+    assert found.by_hand[mixed] == hand.MANY_CURRENCIES
+    books_file_loads(fresh)
+
+
+TIN = "Assets:Zq:Tin"
+
+
+def test_a_count_is_within_the_days_its_account_is_open(tmp_path: Path, clock: FakeClock) -> None:
+    """The tin opens in January and closes in October: a count before it opens, or on the day
+    it closes, whose check would be dated after, is refused, and on record decides nothing;
+    a count of nothing the day before it closes stands."""
+    fresh = based_on(
+        tmp_path,
+        clock,
+        f"\n2025-01-01 open {TIN} USD\n2025-10-01 close {TIN}\n",
+        {TIN: ("avery",)},
+    )
+    early, late = date(2024, 12, 31), date(2025, 10, 1)
+    for day in (early, late):
+        with pytest.raises(NotOpen):
+            count(fresh, "avery", day, "0.00", account=TIN)
+    assert newest(fresh) == 0
+    ids = [record_count(fresh, "avery", day, "0.00", TIN) for day in (early, late)]
+    count(fresh, "avery", date(2025, 9, 30), "0", account=TIN)
+    found = recompute(fresh)
+    assert [found.by_hand[i] for i in ids] == [hand.NOT_OPEN_THEN] * 2
+    (checked,) = [e for e in found.entries if isinstance(e, Balance) and e.account == TIN]
+    assert (checked.date, str(checked.amount)) == (date(2025, 10, 1), "0.00 USD")
+    books_file_loads(fresh)
+
+
+def test_a_count_of_nothing_is_recorded_and_an_entry_of_nothing_never_is(
+    wallet: FirstDay,
+) -> None:
+    count(wallet, "avery", DAY, "0")
+    found = recompute(wallet)
+    assert found.counted == {CASH: DAY}
+    with pytest.raises(ValueError, match="not zero"):
+        record_enter(wallet, "avery", DAY, "0", CASH)
+
+
+def test_an_entry_or_count_on_a_bank_reported_account_round_the_desk_decides_nothing(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    from tests.firstday import PATHS, until_booked
+
+    fresh = first_day(tmp_path, clock)
+    fresh.link("avery", "ins_willowmere")
+    fresh.map(fresh.signed_in("avery"), {"6616": PATHS["6616"]})
+    until_booked(fresh, PATHS["6616"])
+    fresh.bookkeeper.recompute(wait=True)
+    made_id = record_enter(fresh, "avery", DAY, "-1.00", PATHS["6616"])
+    count_id = record_count(fresh, "avery", DAY, "1.00", PATHS["6616"])
+    found = recompute(fresh)
+    assert found.by_hand[made_id] == hand.NOT_KEPT_BY_HAND
+    assert found.by_hand[count_id] == hand.NOT_KEPT_BY_HAND
+    assert not [e for e in on(fresh, PATHS["6616"]) if hand.SOURCE in str(e.meta.get("source"))]
+    assert not differences(fresh)
+
+
+def test_an_entry_on_an_account_connected_afterwards_decides_nothing(based: FirstDay) -> None:
+    """Made at the desk while the wallet is kept by hand, then the wallet fed by a connection
+    round everything that refuses one (``hearth.matching``): the books set it aside."""
+    from hearth.plaid.registry import Registry
+    from tests.test_base_entries import checking_of
+
+    entry_id = enter(based, "avery", date(2025, 8, 20), "-1.00", account=WALLET)
+    assert entry_id not in recompute(based).by_hand
+    item = based.link("avery", "ins_willowmere")
+    conn = based.connect()
+    try:
+        (wallet,) = [a for a in accounts.all_accounts(conn) if a.ledger_account == WALLET]
+        Registry(conn).confirm(checking_of(based, item), wallet.id, by=None, now=based.clock())
+    finally:
+        conn.close()
+    based.bookkeeper.recompute(wait=True)
+    found = based.books()
+    assert WALLET in found.fixed
+    assert found.by_hand[entry_id] == hand.NOT_KEPT_BY_HAND
+    assert in_books(based, entry_id) is None
+
+
+def test_an_entry_round_the_desk_that_would_break_a_check_decides_nothing(
+    based: FirstDay,
+) -> None:
+    """Before the ledger's March check, an entry the desk refuses is set aside on record; both
+    desks tell what the books made of it."""
+    from tests.test_base_entries import desks_agree_with_the_books
+
+    made_id = record_enter(based, "avery", date(2025, 2, 20), "-1.00", WALLET)
+    found = recompute(based)
+    assert found.by_hand[made_id] == hand.CHECKED
+    assert in_books(based, made_id) is None
+    desks_agree_with_the_books(based)
+    with Desk(based, "avery") as desk:
+        assert desk.set_aside_by_hand() == {made_id: hand.CHECKED}
+    with Desk(based, "blake") as desk:
+        assert desk.set_aside_by_hand() == {}
+
+
+def test_an_account_holding_a_security_is_not_kept_by_hand(based: FirstDay) -> None:
+    from hearth.review.entrydesk import NotKeptByHand
+    from tests.test_base_entries import BROKERAGE
+
+    with Desk(based, "avery") as desk:
+        assert BROKERAGE not in desk.kept_by_hand()
+        with pytest.raises(NotKeptByHand, match="security"):
+            desk.count(BROKERAGE, day=date(2025, 9, 1), number=Decimal("1.00"))
+    made_id = record_enter(based, "avery", date(2025, 9, 1), "-1.00", BROKERAGE)
+    count_id = record_count(based, "avery", date(2025, 9, 1), "1.00", BROKERAGE)
+    found = recompute(based)
+    assert found.by_hand[made_id] == hand.HOLDS_A_SECURITY
+    assert found.by_hand[count_id] == hand.HOLDS_A_SECURITY

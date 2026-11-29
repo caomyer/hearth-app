@@ -59,7 +59,7 @@ from hearth.review.entries import (
     touched,
     with_facts,
 )
-from hearth.review.hand import last_checks, made_entry
+from hearth.review.hand import NOT_OPEN_THEN, Keeping, before_counts, counted, made_entry
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -89,16 +89,26 @@ class Kept(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
         )
 
 
-class BeforeChecks(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
-    """A count dated before the ledger's last balance check on its account, which a difference
-    dated then would move."""
+class CountChecked(Checked):
+    """A count that would not stand: what it and the books disagree by would break a balance
+    check the books hold, or would leave another count that stands no longer standing
+    (``review.hand.counted``)."""
 
-    def __init__(self, last: date) -> None:
-        super().__init__(
-            f"your ledger checks this account up to {last.isoformat()}, so a count goes after"
-            " that day"
+    def __init__(self) -> None:
+        ValueError.__init__(
+            self,
+            "your ledger checks a balance this count would change, so it cannot be counted on"
+            " that day",
         )
-        self.last = last
+
+
+class NotKeptByHand(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """One of the member's own accounts that is not kept by hand, though no bank reports it:
+    one above others, holding a security, or kept in more than one currency
+    (``review.hand.keeping``)."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__(why.removeprefix("it was set aside: ").replace("it is on ", "", 1))
 
 
 class Unbookable(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -179,8 +189,12 @@ class EntryDesk:
         resolved: Mapping[str, Amended] | None = None,
         laid: Mapping[str, Amended] | None = None,
         by_hand: Mapping[str, str] | None = None,
+        keeping: Keeping | None = None,
+        counts: Sequence[Covered] = (),
     ) -> None:
         self._by_hand = dict(by_hand or {})
+        self._keeping = keeping or Keeping()
+        self._counts = tuple(counts)
         self._resolved = dict(resolved or {})
         self._laid = dict(laid or {})
         self._member = member
@@ -407,11 +421,17 @@ class EntryDesk:
         self._prove(found, now, Action.REOPEN, None, (), words, facts)
         return self._record(found, Action.REOPEN, None, words=words, facts=facts, shown=version)
 
-    def _own_and_banks(self, account: str) -> bool:
-        """Whether `account` is one of the member's own whose balance a bank reports: only
-        then is a refusal to make an entry or count on it told as the bank's, so of an account
-        of anyone else's, or of none, the answer is always the same."""
-        return account in self._fixed and self._may_amend(self._member, [self._owners(account)])
+    def _not_kept(self, account: str) -> ValueError:
+        """Why the member may make no entry or count on `account`: only of one of their own is
+        it told why it is not kept by hand, so of an account of anyone else's, or of none, the
+        answer is always the same."""
+        if account in self._held and self._may_amend(self._member, [self._owners(account)]):
+            if account in self._fixed:
+                return Kept()
+            why = self._keeping.why_not.get(account)
+            if why is not None:
+                return NotKeptByHand(why)
+        return NotTheirs()
 
     def set_aside_by_hand(self) -> dict[str, str]:
         """Each of the member's own entries made by hand, and counts, that the books lay
@@ -426,25 +446,23 @@ class EntryDesk:
 
     def kept_by_hand(self) -> list[str]:
         """The member's own accounts kept by hand, which entries may be made on and counted:
-        each balance-sheet account they own whose balance no bank reports, holding no
-        security, that the books open or that they named."""
-        securities = {
-            p.account
-            for e in self._entries
-            if isinstance(e, Transaction)
-            for p in e.postings
-            if p.cost is not None
-        }
-        opened = set(self._opens) | self._named
+        each balance-sheet account they own that the books keep by hand (``Books.keeping``):
+        no bank reports its balance, it holds no security, has no account beneath it, and is
+        kept in one currency."""
         return sorted(
             account
             for account in self._held
-            if account.split(":")[0] in HELD
-            and account in opened
-            and account not in self._fixed
-            and account not in securities
+            if account in self._keeping.currencies
             and self._may_amend(self._member, [self._owners(account)])
         )
+
+    def currency_of(self, account: str) -> str:
+        """The currency an entry or count on `account`, one of the member's accounts kept by
+        hand, is in; raises as making an entry on it does otherwise."""
+        check_account(account)
+        if account not in self.kept_by_hand():
+            raise self._not_kept(account)
+        return self._keeping.currencies[account]
 
     def enter(
         self,
@@ -467,9 +485,8 @@ class EntryDesk:
         balance a bank reports, `NotOpen`, `Checked`, `TooLarge`, `TooMuch` and
         `TooManyParts`."""
         mine = self.kept_by_hand()
-        check_account(account)
-        if account not in mine:
-            raise Kept if self._own_and_banks(account) else NotTheirs
+        if currency != self.currency_of(account):
+            raise ValueError("an entry is in the currency its account is kept in")
         found = bounded(number)
         places = self._precision.get(currency)
         if found is None or found == 0 or _finer_than(found, CENT, places):
@@ -493,6 +510,8 @@ class EntryDesk:
             root = part.account.split(":")[0]
             if root in HELD and part.account not in mine:
                 raise NotTheirs
+            if root in HELD and self._keeping.currencies[part.account] != currency:
+                raise ValueError("an entry is in the currency each account it is on is kept in")
             if root not in HELD | CATEGORIES:
                 raise NotTheirs
             self._open(part.account, day, currency)
@@ -545,19 +564,31 @@ class EntryDesk:
         count says what it held, and after it, what the books and each count disagree by waits
         in Review. A count on the same account and day again replaces it.
 
-        Raises `NotTheirs`, `Kept`, `BeforeChecks` for a day before the ledger's last check
-        on the account, and `TooLarge`."""
-        check_account(account)
-        if account not in self.kept_by_hand():
-            raise Kept if self._own_and_banks(account) else NotTheirs
+        Raises `NotTheirs`, `Kept`, `NotKeptByHand`, `NotOpen` for a day the account is not
+        open to the day after, `CountChecked` for a count that would not stand, and
+        `TooLarge`."""
+        currency = self.currency_of(account)
+        places = self._precision.get(currency)
         found = bounded(number)
-        if found is None or _finer_than(found, CENT, self._precision.get(COUNTED_IN)):
+        if found is None or _finer_than(found, CENT, places):
             raise ValueError("a count is an amount written as its currency is")
-        found = written(found, self._precision.get(COUNTED_IN))
-        last = last_checks(self._entries).get(account)
-        if last is not None and day < last:
-            raise BeforeChecks(last)
+        # A count of nothing is of nothing, never of "-0".
+        found = written(abs(found) if found == 0 else found, places)
         count_id = count_review_id(account, day)
+        facts = Facts(day, account, found, touches=(account,))
+        self._stands(
+            Covered(
+                count_id,
+                _proposed(self._member, Action.COUNT, self._clock()),
+                None,
+                None,
+                None,
+                (),
+                None,
+                False,
+                facts,
+            )
+        )
         return self._rulings.record(
             member_id=self._member,
             scope=Scope.ROW,
@@ -568,8 +599,22 @@ class EntryDesk:
             rows={count_id: None},
             says={count_id: count_id},
             at=self._clock(),
-            facts=Facts(day, account, found, touches=(account,)),
+            facts=facts,
         )
+
+    def _stands(self, proposed: Covered) -> None:
+        """Refuse a count unless it stands beside every count on record, as the recompute
+        derives them over the books (``review.hand.counted``), and leaves every count that
+        stands now standing."""
+        base = before_counts(self._entries)
+        others = [c for c in self._counts if c.review_id != proposed.review_id]
+        before = counted(base, others, self._keeping, self._precision)
+        after = counted(base, [*others, proposed], self._keeping, self._precision)
+        why = after.reasons.get(proposed.review_id)
+        if why == NOT_OPEN_THEN:
+            raise NotOpen
+        if why is not None or not set(after.reasons) - {proposed.review_id} <= set(before.reasons):
+            raise CountChecked
 
     def undo(self, ruling_id: int) -> Ruling:
         """Take back one of the member's own changes to an entry on their desk, once: whatever
@@ -827,8 +872,6 @@ class EntryDesk:
 
 
 CENT = Decimal("0.01")
-COUNTED_IN = "USD"
-"""The currency a count is in: the household's (``books.CURRENCY``)."""
 
 
 def _finer_than(number: Decimal | None, amount: Decimal, places: int | None) -> bool:
