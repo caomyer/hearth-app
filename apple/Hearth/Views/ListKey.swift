@@ -79,7 +79,7 @@ struct ListKey: NSViewRepresentable {
                     holds: { [weak self] responder in
                         (responder as? NSView).map { self?.isOurs($0) ?? false } ?? false
                     }))
-            if navigator?.keepsSidebar != true { takeKeyboard() }
+            if navigator?.keepsSidebar != true { takeKeyboard(byClick: false) }
         }
 
         /// The keyboard moved in from the sidebar, onto the chosen row or the first.
@@ -105,13 +105,14 @@ struct ListKey: NSViewRepresentable {
 
         /// A click in the list, wherever in it, leaves the list holding the keyboard once the
         /// click has done what it does: chosen a row, pressed a row's button, or put the
-        /// keyboard in a field of its own, which keeps it.
+        /// keyboard in a field of its own, which keeps it. It takes it from a field outside the
+        /// list, the search field above it say: the click is the person choosing the row.
         private func clickMonitor() -> Any? {
             NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
                 nonisolated(unsafe) let clicked = event
                 MainActor.assumeIsolated {
                     guard let self, self.lands(clicked) else { return }
-                    DispatchQueue.main.async { [weak self] in self?.takeKeyboard() }
+                    DispatchQueue.main.async { [weak self] in self?.takeKeyboard(byClick: true) }
                 }
                 return event
             }
@@ -123,13 +124,15 @@ struct ListKey: NSViewRepresentable {
             return shown.convert(shown.bounds, to: nil).contains(click.locationInWindow)
         }
 
-        /// The list takes the keyboard, unless a field is being typed in, a sheet is open, or
-        /// the list or something within it has it already.
-        private func takeKeyboard() {
+        /// The list takes the keyboard, unless a sheet is open, or the list or something within
+        /// it has it already. Shown, it leaves a field being typed in alone, as narrowing the
+        /// list draws it anew while the person types; clicked, it takes it from any field
+        /// outside it.
+        private func takeKeyboard(byClick clicked: Bool) {
             guard let window, window.attachedSheet == nil, let table = tableDrawnHere() else { return }
             switch window.firstResponder {
-            case is NSText: return
             case let view as NSView where isOurs(view): return
+            case is NSText where !clicked: return
             default: window.makeFirstResponder(table)
             }
         }
