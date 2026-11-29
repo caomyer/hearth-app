@@ -260,6 +260,12 @@ A count's opening, differences and checks are balances, kept out of transaction 
 A count's check is the member's own word, not a bank's, so rows may still be moved into a counted account in Review, and its next difference takes them in.
 No connection is matched to an account with an entry made by hand or a count on it (`RulingStore.amended_facts`).
 
+### A row's history
+
+Every row on a member's desk has a history (`ReviewDesk.history`): each ruling recorded on it, oldest first, who made it, by name, and what it set (accepted, category, split, excluded, payee, description, note, put back, taken back), as an entry of the household's own ledger has one (`EntryDesk.history`).
+A joint account's owners own its rows together, so each is told the other's changes by name, as the owner decided.
+Only what was done while the member owned every account the row was on, before the change or after it, is told: a move onto another member's own account and the move back are, and nothing done to the row while it was on that account.
+
 ### A bank connected again
 
 A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).

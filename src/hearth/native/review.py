@@ -34,12 +34,12 @@ from hearth.native.common import (
     Malformed,
     count_in,
     day,
-    moment,
     money,
     only,
     table_in,
     text_in,
 )
+from hearth.native.editing import history
 from hearth.review.desk import (
     FREE,
     UNCERTAIN_GROUPS,
@@ -232,17 +232,7 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         ],
         "earlier": _before(view, found, [_earlier(other) for other in earlier]),
         # Who changed it, by name, as a joint account's owners own its rows together.
-        "history": [
-            {
-                "ruling": change.ruling_id,
-                "by": "you" if change.mine else change.by,
-                "at": moment(change.at),
-                "set": list(change.sets),
-                "standing": change.standing,
-                "undoable": change.mine and change.standing,
-            }
-            for change in desk.history(asked)
-        ],
+        "history": history(desk.history(asked)),
     }
 
 
