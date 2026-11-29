@@ -50,6 +50,22 @@ def may_read_statements(
     return all(may_see(viewer, facet, owners, sharing) for facet in STATEMENT_FACETS)
 
 
+def may_see_balance_history(
+    viewer: Member, owners: Collection[MemberId], sharing: SharingChoices
+) -> bool:
+    """Whether ``viewer`` may see how an account's balance came to be: what it held at each
+    past month end, and its running balance beside its journal.
+
+    Each step of that history is what the account moved, which a member shares with
+    `Facet.TRANSACTIONS`, never with `Facet.ACCOUNT_BALANCES` alone: a viewer shown only an
+    account and its balance sees the balance it holds now and nothing of how it moved. So an
+    owner always may, and anyone else only when every owner shares both.
+    """
+    return may_see(viewer, Facet.ACCOUNT_BALANCES, owners, sharing) and may_see(
+        viewer, Facet.TRANSACTIONS, owners, sharing
+    )
+
+
 def may_review(member: MemberId, owners: Collection[MemberId]) -> bool:
     """Whether ``member`` may review, and rule on, set-aside rows of an account ``owners`` own.
 

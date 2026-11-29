@@ -19,10 +19,18 @@ from typing import TYPE_CHECKING
 from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
-from hearth.books import Books, Failure, Ruled, Status
+from hearth.books import Books, Failure, Ruled, Status, indexed
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import statements
-from hearth.disclosure.balances import AccountGroup, AccountStanding, Failed, standing, standings
+from hearth.disclosure.balances import (
+    AccountGroup,
+    AccountHistory,
+    AccountStanding,
+    Failed,
+    history,
+    standing,
+    standings,
+)
 from hearth.disclosure.balances import visible as _visible
 from hearth.disclosure.common import (
     IDENTITY_HUES,
@@ -381,6 +389,16 @@ class Disclosure:
             raise Concealed
         return standing(h, account, self.connections(known), self._failed())
 
+    def history(self, account_id: str) -> AccountHistory:
+        """What one account the viewer may see held over time, what it holds now when that is
+        securities, and what of its balance rests on unreviewed rows: each only as far as the
+        viewer may see it (`balances.history`)."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return history(h, account, holdings(h))
+
     def journal(self, narrowed: Filter, *, offset: int, limit: int) -> Journal:
         """The entries the viewer may see that `narrowed` leaves, newest first, `limit` of them
         from `offset`. An account it names that the viewer may not see the transactions of is
@@ -660,7 +678,7 @@ class Disclosure:
         from hearth.plaid.connector import Connector
 
         books = self.books
-        ledger = {e.account for e in books.entries if isinstance(e, Open)} if books else set()
+        ledger = set(indexed(books).opened) if books else set()
         own = (
             {e.account for e in ownbooks.own(books.entries) if isinstance(e, Open)}
             if books
@@ -688,16 +706,12 @@ class Disclosure:
     def namer(self, conn: sqlite3.Connection) -> Namer:
         """The viewer's way to name an account hearth does not see, owned by them alone or with
         others they choose (see ``access.may_feed``)."""
-        from beancount.core.data import Open
-
         books = self.books
         return Namer(
             self._gate,
             household=self._members,
             accounts=self._accounts,
-            ledger_accounts={e.account for e in books.entries if isinstance(e, Open)}
-            if books
-            else set(),
+            ledger_accounts=set(indexed(books).opened) if books else set(),
             conn=conn,
         )
 

@@ -188,6 +188,14 @@ BALANCE = {
     "casey_card": "310.25",
     "unowned": "9,134.58",
 }
+HISTORY = {
+    "avery_solo": ("51,423.86", "51,315.97", "50,538.66", "49,227.59"),
+    "joint": ("22,109.61", "21,641.26"),
+    "blake_solo": ("35,866.03", "72,842.61"),
+    "casey_checking": ("5,211.45", "4,854.21", "4,442.04", "3,396.85"),
+}
+"""What each account held at the past month ends the books know it on, and after each of its
+rows but the newest: none of them its balance today, nor any row's amount."""
 NET_WORTH = {"avery": "64,686.77", "blake": "73,519.27", "casey": "4,505.37"}
 SPENDING = {"avery": "1,311.07", "blake": "1,927.53", "casey": "1,057.53"}
 INCOME = {"avery": "3,113.58", "blake": "2,604.19", "casey": "1,418.77"}
@@ -295,16 +303,22 @@ class Secret:
     texts: tuple[str, ...]
     what: str
     visible: Rule
+    shown: Rule | None = None
+    """Where a page must show it, when that is less than where it may: by default, wherever
+    it is visible."""
+
+    def must_show(self, viewer: str, choices: Choices) -> bool:
+        return (self.shown or self.visible)(viewer, choices)
 
 
-def secret(text: str, what: str, visible: Rule) -> Secret:
+def secret(text: str, what: str, visible: Rule, shown: Rule | None = None) -> Secret:
     """A secret; an amount in the thousands is also looked for in whole dollars. (A smaller
     whole number, such as "12", would match too much else to prove anything.)"""
     forms = [text]
     if re.fullmatch(r"\d{1,3}(,\d{3})+\.\d\d", text):
         whole = Decimal(text.replace(",", "")).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         forms.append(f"{whole:,}")
-    return Secret(tuple(forms), what, visible)
+    return Secret(tuple(forms), what, visible, shown)
 
 
 def appears(text: str, seen: str) -> bool:
@@ -452,6 +466,20 @@ def plaid_secrets() -> Iterator[Secret]:
             yield secret(text, f"{p.username}'s connection: {what}", rule)
         # What Plaid sent is kept for the import; no page shows a fetched transaction.
         yield secret(p.payee, f"{p.username}'s fetched payee", never)
+
+
+def history_secrets() -> Iterator[Secret]:
+    """How each balance came to be, which only the Mac app's account page tells: what it held
+    at the past month ends and after each of its rows, each step what it moved, so it goes with
+    its transactions as well as its balance (`access.may_see_balance_history`). A part with one
+    account has those as its net worth too."""
+    for key, texts in HISTORY.items():
+        owners = owners_of(key)
+        history = all_of(shared(Facet.ACCOUNT_BALANCES, owners), shared(Facet.TRANSACTIONS, owners))
+        if key in ("blake_solo", "joint"):
+            history = any_of(history, shared(Facet.NET_WORTH_TOTAL, owners_of(key)))
+        for text in texts:
+            yield secret(text, f"{key} balance in the past", history)
 
 
 def secrets(account_ids: Mapping[str, str]) -> Iterator[Secret]:
@@ -770,7 +798,15 @@ def base_amendment_secrets() -> Iterator[Secret]:
     yield secret(
         BASE_JOINT_PAYEE, "blake's payee on a joint entry", shared(Facet.TRANSACTIONS, JOINT)
     )
-    yield secret("Hornbills", "blake's split part on a joint entry", _detail("joint"))
+    # A part of a split is spending detail, which goes with the transactions as with the
+    # categories; but the pages list a split row by its payee and amount, and say what it was
+    # split into only in the category breakdown, so only there must a page show it.
+    yield secret(
+        "Hornbills",
+        "blake's split part on a joint entry",
+        _detail("joint"),
+        shown=shared(Facet.CATEGORY_BREAKDOWN, JOINT),
+    )
     yield secret(
         BASE_MOVE_PAYEE,
         "avery's payee on an entry between avery's account and the joint one",

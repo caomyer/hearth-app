@@ -358,9 +358,10 @@ def assert_within(narrowed: dict[str, object], whole: dict[str, object]) -> None
     def rows(answer: dict[str, object]) -> list[str]:
         entries = answer["entries"]
         assert isinstance(entries, list)
-        # Where it stands, and the part of it a narrowing's categories are, say of the narrowing.
+        # Where it stands, the part of it a narrowing's categories are, and what the one account
+        # a narrowing names held after it, say of the narrowing.
         return [
-            json.dumps({k: v for k, v in e.items() if k not in ("position", "part")})
+            json.dumps({k: v for k, v in e.items() if k not in ("position", "part", "balance")})
             for e in entries
         ]
 
@@ -437,7 +438,12 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
 
     leaked = [
         f"{secret.what}: {text!r}"
-        for secret in [*household.secrets(world.account_ids), *positions(), *ledger_secrets()]
+        for secret in [
+            *household.secrets(world.account_ids),
+            *household.history_secrets(),
+            *positions(),
+            *ledger_secrets(),
+        ]
         if not secret.visible(viewer, choices)
         for text in secret.texts
         if text.replace(",", "") in seen

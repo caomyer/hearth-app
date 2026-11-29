@@ -43,7 +43,7 @@ from hearth.disclosure import (
     Filter,
     Withheld,
 )
-from hearth.disclosure.balances import Standing
+from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, Standing
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.journal import Entry, Show, Side
 from hearth.names import readable
@@ -338,7 +338,41 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         # An account its imported ledger holds back: its data ends on `through`, and its
         # bank's transactions are brought in only from `from`, the ledger's entry ahead.
         "held_back": None if held is None else {"through": _day(held[0]), "from": _day(held[1])},
+        **_account_history(view.history(asked)),
     }
+
+
+def _account_history(found: AccountHistory) -> Answer:
+    """What an account held over time, what it holds, and what of its balance rests on review:
+    each null where the viewer may not see it (`Disclosure.history`)."""
+    points = None if isinstance(found.points, Withheld) else found.points
+    return {
+        "balances": None if points is None else [_point(point) for point in points],
+        "held": None if found.held is None else _held_account(found.held),
+        "on_review": _on_review(found.on_review),
+        "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
+    }
+
+
+def _point(point: BalancePoint) -> Answer:
+    return {
+        # Null to a viewer who may not see when the account last moved (`BalancePoint.day`).
+        "day": None if isinstance(point.day, Withheld) else _day(point.day),
+        "value": _money(point.value),
+        "is_floor": point.is_floor,
+        # The newest price day behind the value, for an account holding anything priced.
+        "priced": None if point.priced is None else _day(point.priced),
+        # A carried account's point before its cut-over: the imported ledger's own figure.
+        "ledger": point.ledger,
+        # From its cut-over on, while its difference with its bank is unconfirmed.
+        "reconciling": point.reconciling,
+    }
+
+
+def _on_review(found: OnReview | None) -> Answer | None:
+    if found is None:
+        return None
+    return {"rows": found.rows, "moved": _money(found.moved)}
 
 
 _TRANSACTIONS = frozenset(
@@ -690,6 +724,8 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         "review": entry.review,
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
         "part": _money(entry.part),
+        # Narrowed to an account whose running balance may be told, what it held after this.
+        "balance": _money(entry.balance),
     }
 
 

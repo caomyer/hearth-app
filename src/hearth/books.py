@@ -63,6 +63,7 @@ from hearth.reports import statements
 from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
 from hearth.reports.coverage import AccountCoverage, account_coverage
+from hearth.reports.entries import EntryIndex
 from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
 from hearth.review import proof
@@ -186,6 +187,10 @@ class Books:
     ledger: Ledger | None = field(default=None, compare=False)
     """The books as statements read them, read once here so every statement asked of them is a
     few lookups (``hearth.reports.statements``); None only for books made by hand."""
+    index: EntryIndex | None = field(default=None, compare=False)
+    """Its entries by day and by account, built once here so a journal reads only the entries
+    it shows (``hearth.reports.entries``); None only for books made by hand, which `indexed`
+    indexes when asked."""
     price_sources: tuple[str, ...] = PRICE_SOURCES
     """The sources the stored prices it was valued at were taken from (`stored_prices`), so
     that a price's history is read from exactly those."""
@@ -242,6 +247,11 @@ class Books:
     def behind(self, day: date) -> bool:
         """Whether data ending on `day` stops long enough before the recompute to say so."""
         return self.as_of - day > BEHIND_AFTER
+
+
+def indexed(books: Books) -> EntryIndex:
+    """The books' entries by day and by account, as the recompute built them once."""
+    return books.index if books.index is not None else EntryIndex.of(books.entries, books.currency)
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,6 +572,7 @@ def compute(
         prices=lookup,
         price_sources=tuple(price_sources),
         ledger=statements.read(entries, lookup, CURRENCY),
+        index=EntryIndex.of(entries, CURRENCY),
         editable=found,
         amended=laid.amended,
         resolved=resolved,

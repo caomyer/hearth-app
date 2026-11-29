@@ -13,11 +13,14 @@ import pytest
 from hearth import accounts
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import SCREENS, Doorway
+from hearth.plaid.fake import FakeTransaction
+from hearth.plaid.opening import reconciling
 from hearth.plaid.registry import Registry
 from hearth.review.ids import plaid_review_id, reconciling_review_id
 from hearth.review.pile import LEDGER_BANK, RECONCILING
 from hearth.review.queue import RECONCILING_REASON, Confidence
 from tests.conftest import FakeClock
+from tests.native.test_account_history import Asker, adds_up, entries_of, moved
 from tests.test_carrying import (
     AHEAD,
     CARD,
@@ -26,6 +29,7 @@ from tests.test_carrying import (
     CHECKING_HELD,
     EARLY,
     NOW,
+    PAYMENT,
     Household,
     _reconciling,
     _record,
@@ -205,3 +209,104 @@ def test_an_accounts_page_in_the_app_says_what_its_ledger_holds_it_back_to(
 
     assert found["held_back"] == {"through": "2026-09-01", "from": date(2027, 3, 1).isoformat()}
     assert found["unseen"] is None
+
+
+def asks(household: Household, viewer: str = "avery") -> Asker:
+    def ask(screen: str, **given: object) -> dict[str, Any]:
+        return door(household, viewer).answer(screen, given)
+
+    return ask
+
+
+def test_a_carried_accounts_balance_over_time_tells_no_day_nobody_holds(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
+    household.sync()
+    identity = account_id(household, CHECKING)
+
+    assert adds_up(asks(household), identity) == 2
+    page = ready(door(household).answer("account", {"id": identity}))
+    assert page["balances"]
+    assert not [p for p in page["balances"] if "2026-05-02" <= p["day"] <= "2026-08-02"]
+    # No entry on a day nobody holds has a running balance.
+    entries = entries_of(asks(household), identity)
+    assert [e for e in entries if e["balance"] is not None]
+    assert not [e for e in entries if e["balance"] and "2026-05-02" <= e["date"] <= "2026-08-02"]
+
+
+def test_a_running_balance_starts_after_a_carried_accounts_difference_with_its_bank(
+    differing: Household,
+) -> None:
+    """The difference is told only in its member's Review, never as an entry of the journal,
+    so the running balance starts after it rather than step by what no entry shows; before it
+    the history is the imported ledger's, which its bank does not meet."""
+    identity = account_id(differing, CHECKING)
+
+    assert adds_up(asks(differing), identity) == 2
+    entries = entries_of(asks(differing), identity)
+    cut = CHECKING_CUT.isoformat()
+    assert [e for e in entries if e["date"] > cut and e["balance"] is None] == []
+    assert [e for e in entries if e["date"] <= cut and e["balance"] is not None] == []
+    after = [e for e in entries if e["date"] > cut]
+    page = ready(door(differing).answer("account", {"id": identity}))
+    # The page says where it starts, so its first balance is not a number from nowhere.
+    assert page["runs_from"] == cut
+    waiting = [e for e in after if e["unreviewed"]]
+    assert waiting
+    assert page["on_review"]["rows"] == len(waiting)
+    assert Decimal(page["on_review"]["moved"]) == sum(
+        (moved(e, identity) for e in waiting), Decimal(0)
+    )
+    # Its points before the cut-over are the imported ledger's own, and those from it on fold
+    # in the difference nobody has confirmed, as its standing says of its balance.
+    assert page["account"]["reconciling"]
+    for point in page["balances"]:
+        assert point["ledger"] == (point["day"] < cut)
+        assert point["reconciling"] == (point["day"] >= cut)
+
+
+def test_an_account_its_ledger_holds_back_has_no_month_end_after_what_it_knows(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    household = build(tmp_path, clock, match=("chk",), extra=AHEAD, claims=(CHECKING,))
+    household.books()
+    identity = account_id(household, CHECKING)
+
+    page = ready(door(household).answer("account", {"id": identity}))
+    assert [p["day"] for p in page["balances"][:-1]] == ["2026-08-31"]
+    assert adds_up(asks(household), identity) == 2
+
+
+def test_no_entry_of_a_carried_account_falls_in_the_days_nobody_holds_but_its_difference(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Why the running balance asks nothing of the days nobody holds (`journal.running`): the
+    only entry of the account dated in them is its difference with its bank, on the first of
+    them, which the running balance starts after. Even a card payment its card's bank sent on
+    one of those days, with the card claimed and carried too, puts no leg of the checking
+    account there: the checking account's rows come from its own bank alone."""
+    household = build(tmp_path, clock, match=("chk", "card"), base=EARLY, claims=(CHECKING, CARD))
+    household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
+    household.add(
+        "card",
+        FakeTransaction("Payment Thank You", Decimal("-111.00"), date(2026, 6, 10), PAYMENT),
+    )
+    found = household.sync()
+    gap = found.unseen_between[CHECKING]
+    assert CARD in found.carried
+    inside = [
+        e
+        for e in found.entries
+        if (
+            gap[0] <= e.date <= gap[1]
+            and any(getattr(p, "account", None) == CHECKING for p in getattr(e, "postings", ()))
+        )
+        or (getattr(e, "account", None) == CHECKING and gap[0] < e.date <= gap[1])
+    ]
+    assert [(e.date, reconciling(e)) for e in inside] == [(gap[0], True)]
+    identity = account_id(household, CHECKING)
+    told = [e for e in entries_of(asks(household), identity) if e["balance"] is not None]
+    assert told
+    assert all(e["date"] > gap[1].isoformat() for e in told)

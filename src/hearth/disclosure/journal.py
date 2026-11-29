@@ -20,7 +20,7 @@ past day is the one less what moved since. Every check the books hold passed, as
 fail one are not books (``books.compute``).
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -29,7 +29,7 @@ from enum import StrEnum
 from beancount.core.data import Balance, Posting, Transaction
 
 from hearth.accounts import Account
-from hearth.books import REVIEW_EQUITY
+from hearth.books import REVIEW_EQUITY, Books, indexed
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.plaid.opening import anchors, held
@@ -119,6 +119,10 @@ class Entry:
     part: Decimal | None = None
     """For a journal narrowed to `Filter.categories`, the part of `amount` that is theirs, in
     its sign: of an entry split across categories, only what a statement's line adds up."""
+    balance: Decimal | None = None
+    """For a journal narrowed to one account whose running balance may be told (`running`),
+    what the account held once this entry was booked; for a balance check, what it held as
+    the check's day began, which the check says too. None anywhere else."""
 
     @property
     def suggested(self) -> bool:
@@ -194,7 +198,9 @@ def journal(
     end = narrowed.end or books.as_of
     reader = _Reader(h, accounts)
     found: list[tuple[tuple[date, int, int], Entry]] = []
-    for index, entry in enumerate(books.entries):
+    one = account is not None and within is None
+    for index in _places(books, account if one else None, start, end + timedelta(days=1)):
+        entry = books.entries[index]
         if isinstance(entry, Transaction) and start <= entry.date <= end and not _opening(entry):
             if within is not None and not _read_by(entry, within):
                 continue
@@ -204,23 +210,37 @@ def journal(
             if check is not None and start <= check.date <= end:
                 found.append(((check.date, 1, index), check))
     found.sort(key=lambda pair: pair[0], reverse=True)
-    kept = [_part(e, narrowed) for _, e in found if _keeps(e, narrowed, account)]
+    kept = [(key, _part(e, narrowed)) for key, e in found if _keeps(e, narrowed, account)]
     counts = Counts(
         everything=len(kept),
-        unreviewed=sum(1 for e in kept if e.unreviewed),
-        transfers=sum(1 for e in kept if e.kind is Kind.TRANSFER),
-        balance_checks=sum(1 for e in kept if e.kind is Kind.BALANCE),
+        unreviewed=sum(1 for _, e in kept if e.unreviewed),
+        transfers=sum(1 for _, e in kept if e.kind is Kind.TRANSFER),
+        balance_checks=sum(1 for _, e in kept if e.kind is Kind.BALANCE),
     )
-    shown = [e for e in kept if _shows(e, narrowed.show)]
+    shown = [(key, e) for key, e in kept if _shows(e, narrowed.show)]
+    window = shown[offset : offset + limit]
+    # Only the entries the window holds are told their running balance: one lookup each.
+    balance = running(h, account) if account is not None and one else None
     return Journal(
         start=start,
         end=end,
         counts=counts,
         total=len(shown),
         offset=offset,
-        window=tuple(shown[offset : offset + limit]),
-        sum=sum((_moved_by(e, narrowed) for e in shown), Decimal(0)),
+        window=tuple(
+            e if balance is None else _ran(e, balance(key[0], key[2])) for key, e in window
+        ),
+        sum=sum((_moved_by(e, narrowed) for _, e in shown), Decimal(0)),
     )
+
+
+def _places(books: Books, account: Account | None, start: date, end: date) -> Sequence[int]:
+    """The places in the books of the entries dated `start` through `end`: only the account's
+    own when it is given, found by day in the index, never by reading the whole history."""
+    index = indexed(books)
+    if account is None:
+        return index.between(start, end)
+    return index.on(account.ledger_account, start, end)
 
 
 def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
@@ -250,16 +270,70 @@ def newest(
     start = narrowed.start or date(books.as_of.year, 1, 1)
     end = narrowed.end or books.as_of
     reader = _Reader(h, accounts)
-    for entry in reversed(books.entries):
-        if not isinstance(entry, Transaction) or entry.date > end:
-            continue
-        if entry.date < start:
-            return
-        if _opening(entry):
+    for index in reversed(_places(books, account, start, end)):
+        entry = books.entries[index]
+        if not isinstance(entry, Transaction) or _opening(entry):
             continue
         for found in reversed(reader.entries(entry)):
             if _keeps(found, narrowed, account) and _shows(found, narrowed.show):
                 yield found
+
+
+def runs(h: Household, account: Account) -> bool:
+    """Whether the account's running balance may be told: to whoever may see how its balance
+    came to be (`access.may_see_balance_history`), of an account whose balance is money the
+    books hold whole. Never of one hearth does not see or whose balance is not known
+    (`books.unseen`, `Household.balance_unknown`), nor of a brokerage, whose balance is what it
+    holds, not a sum of rows."""
+    books, ledger = h.books, account.ledger_account
+    if not h.gate.may_see_balance_history(account.owners):
+        return False
+    if ledger in books.unseen | h.balance_unknown | books.invested:
+        return False
+    return all(
+        p.holding.commodity == books.currency
+        for p in books.today.positions
+        if p.holding.account == ledger
+    )
+
+
+def runs_from(h: Household, account: Account) -> date | None:
+    """The day of the account's last difference with its bank (`opening.reconciling`), which
+    its running balance starts after, or None when it runs from its first entry. The
+    difference is no entry of the journal, as it is told only in its member's Review, so a
+    running balance across it would step by what no entry shows; before it, the account's
+    history is the imported ledger's, which its bank's balance does not meet."""
+    own = indexed(h.books).accounts.get(account.ledger_account)
+    if own is None or own.starts == 0:
+        return None
+    return own.days[own.starts - 1]
+
+
+def _ran(entry: Entry, balance: Decimal | None) -> Entry:
+    """The entry, with what its account held after it."""
+    return entry if balance is None else replace(entry, balance=balance)
+
+
+Running = Callable[[date, int], Decimal | None]
+"""What an account held after the entry shown on a day at a place in the books, or None
+where it is not told."""
+
+
+def running(h: Household, account: Account) -> Running | None:
+    """What the account held after each of its entries, when `runs` allows it: every posting
+    on it in the books' currency, its opening among them, added up in the books' order, which
+    puts a day's balance check before its transactions, so a check's is the balance it checks
+    (`EntryIndex`). Told after `runs_from`, so never on a day neither its imported ledger nor
+    its bank holds (`books.unseen_between`)."""
+    if not runs(h, account):
+        return None
+    ledger = account.ledger_account
+    index = indexed(h.books)
+    # No entry of the account is dated inside the days nobody holds but its difference with its
+    # bank, on the first of them, which the running balance starts after (`runs_from`): those
+    # days are the ones neither its imported ledger nor its bank has a row on
+    # (`carrying.Carry.unseen`). So nothing there is told, with nothing more to ask.
+    return lambda _day, place: index.held_after(ledger, place)
 
 
 def _opening(entry: Transaction) -> bool:

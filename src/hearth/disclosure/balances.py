@@ -14,22 +14,26 @@ connection's holder alone.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
-from beancount.core.data import Balance
+from beancount.core.data import Balance, Transaction
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.books import indexed
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed
+from hearth.disclosure.holdings import HeldAccount, HoldingsView
+from hearth.disclosure.journal import runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.plaid.opening import anchors, held
 from hearth.reports.coverage import Span
 from hearth.sharing import Facet
+from hearth.valuation.networth import NetWorth
 
 
 class Standing(StrEnum):
@@ -255,10 +259,200 @@ def _latest_check(h: Household, ledger_account: str) -> Balance | None:
     """The newest balance check the books hold of the account, in their currency or, for a
     brokerage's holdings, of anything it holds. Every one passed: books that fail one are not
     books (``books.compute``)."""
-    found = [e for e in h.books.entries if isinstance(e, Balance) and e.account == ledger_account]
-    return max(found, key=lambda e: e.date, default=None)
+    books = h.books
+    latest: Balance | None = None
+    # The first of the newest day's, read from the newest back.
+    for place in reversed(indexed(books).told(ledger_account, everything=True)):
+        entry = books.entries[place]
+        if not isinstance(entry, Balance):
+            continue
+        if latest is not None and entry.date < latest.date:
+            break
+        latest = entry
+    return latest
 
 
 def _spans(h: Household, ledger_account: str) -> tuple[Span, ...]:
     coverage = next((c for c in h.books.coverage if c.account == ledger_account), None)
     return coverage.spans if coverage else ()
+
+
+@dataclass(frozen=True, slots=True)
+class BalancePoint:
+    """What an account held at the end of one day, at market value: a month end, or the day
+    its data is known through."""
+
+    day: Disclosed[date]
+    """Withheld from a viewer who may not see the account's transactions: the last point's day
+    is the day its data is known through, which goes with them, as the page's `updated` does."""
+    value: Decimal
+    is_floor: bool
+    """It leaves out a holding with no price, so it is at least `value`."""
+    priced: date | None = None
+    """The newest price day behind `value`, for an account holding anything priced: the last
+    point is valued at today's prices, as the page's balance is, whatever day it is dated."""
+    ledger: bool = False
+    """A carried account's point before its cut-over: the imported ledger's own figure, which
+    its bank's balance has not been met against (``books.carried``)."""
+    reconciling: bool = False
+    """A carried account's point from its cut-over on, while its difference with its bank waits
+    in Review: it folds in that difference, which nobody has confirmed (``books.reconciling``),
+    as the account's page says of its balance."""
+
+
+def balance_history(h: Household, account: Account) -> Disclosed[tuple[BalancePoint, ...]]:
+    """What the account held at the end of each month the books know it through, then on the
+    day it is known through (`balance_points`), for whoever may see its balance; to a viewer
+    who may not see how it came to be (`access.may_see_balance_history`), the last point
+    alone, the balance its page shows."""
+
+    def told() -> tuple[BalancePoint, ...]:
+        points = balance_points(h, account)
+        if h.gate.may_see_balance_history(account.owners):
+            return points
+        # The balance its page shows, and nothing of when it last moved: its day goes with its
+        # transactions, as the page's `updated` does.
+        if not points:
+            return ()
+        last = points[-1]
+        day = h.gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: last.day)
+        return (replace(last, day=day),)
+
+    return h.gate.disclose(Facet.ACCOUNT_BALANCES, account.owners, told)
+
+
+def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
+    """Each month end of the books' history the account's balance is known on, then today.
+
+    Never a day hearth does not know the account on: none for an account it does not see
+    (`books.unseen`) or whose balance it does not hold (`books.unanchored`, `books.awaiting`);
+    none before the account opened, before its brokerage first said what it held
+    (`books.positioned`), inside the days neither its imported ledger nor its bank holds
+    (`books.unseen_between`), or after the day its data is known through (`figures.last_day`)
+    or its imported ledger knows it through while it holds it back (`books.held_back`).
+    The last point is the balance the account's page shows, so the line ends where it does,
+    dated the day the books know it through: today's, unless its data ends earlier, when a
+    figure drawn as today's would be a stale one passed off as current. A carried account's
+    points before its cut-over are the imported ledger's own (`BalancePoint.ledger`), and those
+    from it on fold in its difference with its bank, marked while it is unconfirmed
+    (`BalancePoint.reconciling`)."""
+    books, ledger = h.books, account.ledger_account
+    if ledger in books.unseen or ledger in books.unanchored or ledger in books.awaiting:
+        return ()
+    opened = next((c.opened for c in books.coverage if c.account == ledger), None)
+    known = [d for d in (opened, books.positioned.get(ledger)) if d is not None]
+    if not known:
+        return ()
+    first = max(known)
+    through = figures.last_day(books, [account])
+    held_back = books.held_back.get(ledger)
+    if held_back is not None:
+        through = held_back[0] if through is None else min(through, held_back[0])
+    gap = books.unseen_between.get(ledger)
+    last = books.as_of if through is None else min(through, books.as_of)
+    cut_over = books.carried.get(ledger)
+    unconfirmed = ledger in books.reconciling
+
+    def point(valuation: NetWorth, day: date) -> BalancePoint:
+        held = [p for p in valuation.positions if p.holding.account == ledger]
+        before = cut_over is not None and day < cut_over
+        return BalancePoint(
+            day=day,
+            value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+            is_floor=any(p.value is None for p in held),
+            priced=max((p.quote.as_of for p in held if p.quote), default=None),
+            ledger=before,
+            reconciling=cut_over is not None and not before and unconfirmed,
+        )
+
+    points = []
+    for valuation in books.month_ends:
+        day = valuation.as_of
+        # The last point is the day the data is known through; a month end on it is that one.
+        if day < first or day >= last:
+            continue
+        if gap is not None and gap[0] <= day <= gap[1]:
+            continue
+        points.append(point(valuation, day))
+    points.append(point(books.today, last))
+    return tuple(points)
+
+
+CENT = Decimal("0.01")
+"""The books' currency's smallest unit: they are kept in dollars (`books.CURRENCY`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class OnReview:
+    """What of an account's balance rests on rows nobody has reviewed yet: how many of the rows
+    its running balance runs through are unreviewed, and how much they moved it. A difference
+    with its bank waiting in Review is said by its standing (`reconciling`), not here.
+
+    A row its bank sent moves the account by the bank's amount whatever it is booked as, so
+    what waits on review is mostly where the money went; but a row may yet be moved, split or
+    ruled not a transaction, so the page says how much of the balance stands on rows nobody
+    has checked."""
+
+    rows: int
+    moved: Decimal
+    """What those rows moved the account by, in the books' currency, through today."""
+
+
+def on_review(h: Household, account: Account) -> OnReview | None:
+    """`OnReview` for whoever may see both the account's balance and its transactions, as it
+    counts rows and says how much they moved; None for anyone else, and for an account whose
+    balance is not a sum of its rows (`journal.runs`)."""
+    if not runs(h, account):
+        return None
+    ledger, books = account.ledger_account, h.books
+    gap = books.unseen_between.get(ledger)
+    rows, moved = 0, Decimal(0)
+    for place in indexed(books).told(ledger):
+        entry = books.entries[place]
+        if entry.date > books.as_of:
+            break
+        if not isinstance(entry, Transaction) or entry.flag != "!":
+            continue
+        if gap is not None and gap[0] <= entry.date <= gap[1]:
+            continue
+        mine = [
+            p.units.number
+            for p in entry.postings
+            if p.account == ledger
+            and p.units is not None
+            and p.units.currency == books.currency
+            and p.units.number is not None
+        ]
+        if mine:
+            rows += 1
+            moved += sum(mine, Decimal(0))
+    # To the cent of the books' one currency (`books.CURRENCY`), so none reads as "0".
+    return OnReview(rows, moved.quantize(CENT))
+
+
+@dataclass(frozen=True, slots=True)
+class AccountHistory:
+    """An account's own page beyond its standing: what it held at each month end and today
+    (`balance_history`), what it holds now when that is securities (`held`), and what of its
+    balance rests on rows nobody has reviewed (`on_review`)."""
+
+    points: Disclosed[tuple[BalancePoint, ...]]
+    held: HeldAccount | None
+    """Its holdings, as Holdings lists them, for whoever may see its balance; None for anyone
+    else and for an account Holdings does not list."""
+    on_review: OnReview | None
+    runs_from: date | None = None
+    """The day of the account's last difference with its bank, which its running balance
+    starts after, from the imported ledger's balance then (`journal.runs_from`); None when it
+    runs from the account's first entry, and for whoever is told no running balance."""
+
+
+def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
+    """`AccountHistory` for one account the viewer may see. `listed` is what Holdings shows the
+    viewer, which already holds only accounts whose balances they may see."""
+    return AccountHistory(
+        points=balance_history(h, account),
+        held=next((a for a in listed.accounts if a.id == account.id), None),
+        on_review=on_review(h, account),
+        runs_from=runs_from(h, account) if runs(h, account) else None,
+    )

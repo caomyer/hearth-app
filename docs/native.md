@@ -250,6 +250,18 @@ Its bank's name is given only to the member whose connection feeds it, as is `at
 `reconciling` says an `unchecked` account's bank's balance meets the books only by a difference nobody has confirmed yet in Review, and goes with its balance.
 An `account` also says, with its transactions, the days of a carried account's history that neither its imported ledger nor its bank holds (`unseen`, `from` and `to`, `books.unseen_between`), and for a matched account its ledger holds back, the last day its data is known through (`held_back.through`) and the day its bank's transactions are brought in from (`held_back.from`, `books.held_back`).
 
+An `account` also says what it held over time, what it holds, and what of its balance rests on review (`hearth.disclosure.balances.history`), each null for a viewer who may not be told it:
+
+- `balances`, with its balance, is what it held at the end of each of the last twelve months the books know it on, and then on the day its data is known through, each a `day`, a `value` at market value, and `is_floor` where a holding with no price is left out.
+  The last is the balance the page shows, so the line ends where the page does, dated the day the books know it through: today, unless its data ends earlier, so a stale figure is never drawn as today's.
+  The month ends before it are how the balance came to be, each step what the account moved, so they go only to its owners and to whoever may also see its transactions (`access.may_see_balance_history`); a viewer shown its balances alone is told the last point and nothing more, with no `day`, as the day its data is known through goes with its transactions, as the page's `updated` does.
+  Each point is valued at the prices of its own day, the last at today's as the page's balance is, whatever day it is dated, and says the newest price day behind it (`priced`, as the page's `priced` does), null for an account holding nothing priced.
+  A carried account's points before its cut-over are the imported ledger's own (`ledger`), and those from it on are `reconciling` while its difference with its bank waits in Review, as its standing says.
+  It is empty for an account hearth does not see, holds no balance for yet (`books.unseen`, `books.unanchored`, `books.awaiting`), and it never has a point before the account opened or its brokerage first said what it held (`books.positioned`), inside the days nobody holds (`books.unseen_between`), or after the day its data is known through (`figures.last_day`) or its ledger holds it back to (`books.held_back`).
+- `held`, with its balance, is a brokerage's or any account's holdings exactly as `holdings` lists it, so its `totals` add up to its balance; null for an account `holdings` does not list.
+- `on_review`, to whoever may see how its balance came to be, says how many of the rows its running balance runs through nobody has reviewed yet (`rows`) and what they moved it by (`moved`, to the cent); null wherever the running balance is, as where its balance is not known. A difference with its bank waiting in Review is said by `reconciling`, never here.
+- `runs_from`, with the running balance, is the day of a carried account's last difference with its bank, which its running balance starts after, from the imported ledger's balance then, so its first balance is never a number from nowhere; null when it runs from the account's first entry.
+
 ### Holdings
 
 `holdings` is the net worth page's positions (`hearth.disclosure.holdings`): an account's go with its balances, so a part of the household whose balances the viewer may not see is never listed.
@@ -362,6 +374,7 @@ What another member's connection answered is never in it, nor whether it had any
 
 `transactions` answers newest first, `limit` entries from `offset` (100 unless asked for fewer), with `total`, how many the whole filter leaves, `sum`, what every one of them moved in and out of the viewer's accounts, net (of the one account it is narrowed to, or, narrowed to `categories`, what their `part`s add up to; a balance check moves nothing, and a move between two of the viewer's accounts nets to nothing), and `counts`, how many each `show` would leave under the other filters.
 The engine never sends the whole journal: the app asks for the next window as the person scrolls to it, and starts again from the first when `computed_at` changes.
+It reads only the entries of the days asked, and narrowed to an account only that account's, found in the index each recompute builds of the books' entries by day and by account (`hearth.reports.entries`): an ask costs what its days hold, not what the rest of the books' history does, and one over the whole history still reads every entry in it, for its counts and its sum.
 Without `from` and `to` the journal is this year so far, and the answer says which days it covered.
 
 An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.journal`):
@@ -371,7 +384,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
   Each side's `amount` is in the ledger's signs; `way`, `from` or `to`, and `moved`, how much, say it as a person reads it ("From Salary 7,200.00"), so the app never works a sign out itself (`docs/experience.md`, "Decisions").
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
-- An opening balance is never an entry.
+- An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).
 - A `balance` is a check the books hold, on the last day it covers, for whoever may see both the account's balance and its transactions; every check in the books passed.
 - `unreviewed` marks a row nobody has checked; `suggested` says its category is hearth's suggestion, and `waiting` what one with no category waits to be told.
 - `reason` says, in words, why an unreviewed row is suggested as it is, or why nothing is: "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant" (`docs/review.md`, "Suggestions, and why").
@@ -383,6 +396,11 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 `within: "statements"` keeps only the rows the viewer's statements read: entries every account of which is in them, so no move to an account outside them, and no balance check.
 A statement's figure opens onto exactly its rows by asking for both, with its period.
 Narrowed to `categories`, each entry also says its `part`: the part of its `amount` that is booked to them, in its sign, so the entries of a split row add up to the line that opened them; it is null on any other journal.
+
+Narrowed to one `account`, with no `within`, each entry also says its `balance`: what the account held after it, a balance check's being the balance it checks, so the newest is the account's balance today and each steps from the one before by exactly what the entry moved it.
+Narrowed further, by words, a category or a chip, it is still the account's balance after that entry, never a sum of what the filter leaves.
+It is told only to whoever may see how the account's balance came to be (`access.may_see_balance_history`), only of an account whose balance is money the books hold whole (`journal.runs`), never a brokerage's, whose balance is what it holds and not a sum of rows, and it is null on a day neither the account's imported ledger nor its bank holds (`books.unseen_between`).
+It starts after a carried account's difference with its bank (`journal.runs_from`): that is no entry of the journal, so a running balance across it would step by what no entry shows, and before it the history is the imported ledger's, which its bank does not meet.
 
 ### Statements
 

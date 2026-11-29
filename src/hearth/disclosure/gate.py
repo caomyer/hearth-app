@@ -51,6 +51,9 @@ class Gate:
     def may_read_statements(self, owners: Collection[MemberId]) -> bool:
         return access.may_read_statements(self.viewer, owners, self._choices)
 
+    def may_see_balance_history(self, owners: Collection[MemberId]) -> bool:
+        return access.may_see_balance_history(self.viewer, owners, self._choices)
+
     def may_see_review_state(self, owners: Collection[MemberId]) -> bool:
         return access.may_see_review_state(self.viewer, owners, self._choices)
 
