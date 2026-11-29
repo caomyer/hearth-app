@@ -50,12 +50,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - only: -only-testing:HearthUITests/FirstLaunchTests/testReturnAndSpaceOpenWhatIsChosen
+          - only: -only-testing:HearthUITests/FirstLaunchTests/testArrivingOtherwiseGivesTheListTheKeyboard
             times: 30
           - only: >-
+              -only-testing:HearthUITests/FirstLaunchTests/testReturnAndSpaceOpenWhatIsChosen
               -only-testing:HearthUITests/FirstLaunchTests/testArrowsInTheSidebarMoveThroughThePlaces
               -only-testing:HearthUITests/FirstLaunchTests/testTheKeyboardMovesBetweenTheSidebarAndAList
-              -only-testing:HearthUITests/FirstLaunchTests/testArrivingOtherwiseGivesTheListTheKeyboard
             times: 10
     # The Mac app (apple/README.md): its Swift core, the Python engine it carries, and the app
     # itself, in the configuration that ships as well as the one tests run in.
