@@ -25,6 +25,7 @@ from hearth.review.decision import (
     REDESCRIBED,
     REVISED,
     SET_ASIDE,
+    UNMATCHED,
     State,
 )
 from hearth.review.desk import ItemView, one_decision
@@ -83,6 +84,10 @@ class Confidence(StrEnum):
     KEPT_IN = "Excluded, but its bank now counts it in the balance it reports"
     RECONCILING = "A difference to confirm"
     SET_ASIDE = "A decision on it was set aside: it moves money on an account that is not yours"
+    UNMATCHED = (
+        "Its bank was connected again, and this could not be told for sure from what was"
+        " decided before, so it is asked afresh"
+    )
 
 
 _CAME_BACK = {
@@ -93,6 +98,7 @@ _CAME_BACK = {
     KEPT_OFF: Confidence.KEPT_OFF,
     KEPT_IN: Confidence.KEPT_IN,
     SET_ASIDE: Confidence.SET_ASIDE,
+    UNMATCHED: Confidence.UNMATCHED,
 }
 """Why a row that was decided waits again, in Review's words (``hearth.review.decision``)."""
 
@@ -264,6 +270,7 @@ class QueueGroup:
 
 _CONFIDENCE_RANK = [
     Confidence.SET_ASIDE,
+    Confidence.UNMATCHED,
     Confidence.KEPT_OFF,
     Confidence.KEPT_IN,
     Confidence.REVISED,

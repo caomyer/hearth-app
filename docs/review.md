@@ -191,6 +191,45 @@ A member can only take back their own decisions.
 
 There is deliberately no auto-accept, after a delay or otherwise: it would mark as checked transactions nobody looked at, which is exactly what the flag exists to prevent.
 
+### A bank connected again
+
+A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).
+What its member decided on those rows comes back, on the same member's same account, and only where the account and the row are recognised with confidence; anywhere else nothing is inherited, and the row is asked afresh (`booking.succession`).
+
+The older connected account that gives way to a newer one is succeeded by it only when all of these hold:
+
+- both connections are the same member's, and the member filed both accounts into the same ledger account: recognition never crosses members or ledger accounts;
+- the newer is in the same group `Registry.connected_twice` makes, the same last digits at the same institution, and is the one connection of that member's linked next after the older, two linked at the same moment being none;
+- of the older's rows from the day it gives way, a strict majority (`booking.RECOGNISED`, more than half) are sent again: the same amount in the same currency at most seven days apart (`booking.ONE_ROW_APART`).
+  The history has to agree, so the last digits and the institution's name are never enough.
+
+It declines, and nothing comes back, when the bank is connected again by another member, filed into another account, has no row in common with what was given way, or sends again half its old rows or fewer.
+
+Within an account so recognised, rows are told apart by four things: their day, their amount, their currency and how the bank describes them, every word it gives once tidied, whole (`booking._one_to_one`, `booking._described`).
+The merchant `hearth.merchants` finds in those words is never used to make two rows one: it is the same for two stores of one chain, two payments through one app and two machines of one bank, so two transactions it names alike would hand one's decision to the other.
+Whatever order they are read in, the rule is:
+
+- a row sent again is the row sent before when the two agree on all four, and each side holds as many rows that agree with it as the other;
+- rows that agree on all four are interchangeable, as which is which is nothing anyone could tell: where each side holds two or more of them, each is held as one of the other side's (`review-interchangeable`), and keeps what was decided only where those rows were all decided alike, as two rides on one day both booked to transit are; where they were decided differently, none keeps any decision;
+- where the two sides hold different numbers of rows that agree on all four, none is held;
+- a row of the same amount on another day, or described otherwise, is another transaction, and no rival: a coffee of one amount four mornings a week is four rows, each its own, and a car wash and a lunch of one amount on one day are two.
+
+Anything less inherits nothing, which is the side hearth errs on, and a row that could be one decided before waits in Review saying "Its bank was connected again, and this could not be told for sure from what was decided before, so it is asked afresh", told only to whoever reviews it, as every reason is, and only when one of those rows was decided.
+A row sent again with no row sent before like it is a new row, asked as any is, as another company's charge of the same amount on the same day is.
+
+A known limit: a row the bank sends again on another day, as a charge it now dates a day later, is not certainly the one decided before, so it inherits nothing and is asked afresh, with the row it could be.
+
+Measured on an invented household's year, about 900 rows of recurring merchants, a coffee of one amount most weekdays, two transit fares of one amount most weekdays, groceries, subscriptions, rent, a utility and fortnightly pay, connected again to send back the same rows under new ids: every row is held, as it was when rows were told by their merchant, nearly half of them as one of rows nothing tells apart, and every decided row keeps its decision where each merchant's rows were decided alike; with one row in twenty decided otherwise at random, 96 rows in a hundred keep theirs.
+An account carried on from the imported ledger is succeeded the same way once its new connection is matched to it again: the cut-over, the rows the base holds and the reconciling entry are all derived from the base and the bank's rows as before, so nothing is booked twice, and a ruling on a carried row's former self decides the row sent again and keeps the match fixed (`books.begun`).
+Two connections linked at the same moment are never told apart as older and newer (`booking._next`), so neither succeeds the other.
+Rows are found by their description, amount, currency and day, so telling them apart takes time in proportion to the rows: 20,000 a side in about 0.15 s, where holding every row against every other took 37 s.
+The rulings on 20,000 rows read through their former ids take about 0.08 s, where looking each former id up in a list of them all took 2.6 s (`RulingStore.covering`).
+
+A row sent again carries the review ids it was sent under before (`review-formerly`), those it is told apart from by nothing (`review-interchangeable`), or those it could be (`review-alike`), so every reader of the books' review rows, the desk and the recompute alike, reads its decisions through them (`RulingStore.covering`): rulings, splits and words, a group's rulings among them, through any number of reconnects.
+Each is still bound to what the row says now (`ids.says`) and an accept to the bank's own category, so a decision about the row as it was sent before is no decision about it once the bank revises it, as for any revision.
+An inherited decision is laid like any other, so it never lands a row on a carried account (`decision.guarded`), and Undo takes it back on the row sent again.
+Nothing about this is stored: it is derived afresh on every recompute from what Plaid sent, as the books are.
+
 ## The queue at a thousand rows
 
 A first import can be over a thousand rows in thirty-odd groups, most of them a few kinds of transaction.

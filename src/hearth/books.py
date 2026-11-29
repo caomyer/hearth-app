@@ -499,7 +499,10 @@ def begun_in(settings: Settings, today: date | None = None) -> frozenset[str]:
         raise LedgerError("A review row in the books cannot be ruled on.") from error
     conn = db.connect(settings.database)
     try:
-        ruled = {c.review_id for c in RulingStore(conn).covering([i.review_id for i in pile])}
+        # A row of a bank connected again is ruled on by what decided the row it was before.
+        lineage = {i.review_id: i.formerly for i in pile if i.formerly}
+        found = RulingStore(conn).covering([i.review_id for i in pile], lineage)
+        ruled = {c.review_id for c in found}
     finally:
         conn.close()
     return begun(household.entries, household.carried, ruled)

@@ -1270,7 +1270,8 @@ def test_a_check_that_takes_too_long_is_stopped_and_leaves_nothing(
     door = bridge(fresh, clock, "avery")
 
     assert check(door, kept)["refused"]["why"] == "too_slow"
-    assert not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*"))
+    # Taken away as the killed child is reaped, which need not be before the answer is read.
+    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")), within=3.0)
 
 
 def test_a_file_of_one_endless_line_is_refused_promptly_and_holds_nothing_up(
@@ -1553,7 +1554,8 @@ def test_a_check_no_longer_wanted_is_killed_and_the_next_waits_for_it(
 
     _until(lambda: _running(children) == 0, within=2.0)
     assert children[-1].returncode == -9, "the check let go of was killed"
-    assert not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*"))
+    # The worker takes the copy away once the child is dead, a moment after it dies.
+    _until(lambda: not list(fresh.settings.data_dir.glob(f"{base.CHECKING}*")), within=3.0)
 
 
 def _until(condition: Callable[[], bool], within: float = 10.0) -> None:

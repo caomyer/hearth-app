@@ -1,7 +1,7 @@
 # Editing the books
 
 Status: approved on 2026-11-28, with every technical decision below.
-Plan items 1 (the books file holds the whole books), 2 (undo withdraws) and 3 (changing a row on the review desk: booking, splits and words) are built; the rest is not.
+Plan items 1 (the books file holds the whole books), 2 (undo withdraws), 3 (changing a row on the review desk: booking, splits and words) and 4 (a bank connected again keeps its decisions) are built; the rest is not.
 
 A household brings its old beancount ledger in once, and from then on hearth's books are the truth (`docs/real-ledger.md`).
 The ledger kept outside hearth, and the fava workflow around it, can be retired only once a member can do in the Mac app what they did to their books there.
@@ -184,9 +184,9 @@ An amendment names its entry by an id that holds on every recompute:
   Hearth books no pending row (`booking.book`), so there is nothing to amend until it posts, and the posted row has its own review id from the start.
   Saying what a pending row is before it posts is not offered.
 - **A bank removed and connected again** sends every row under new transaction ids, so its rows have new review ids, and a decision on an old one decides nothing on the new one.
-  The household has decided that review decisions come back after such a reconnect, to the same member on the same account, and ask when the row cannot be recognised with confidence; that is not built yet.
-  Amendments are rulings keyed by review id, so they come back by the same means: one table of successions, an old review id to the new one, recorded when a newer connection's row on the same ledger account, with the same owners, is held one to one with a removed connection's row by the rule carrying already uses (`carrying.most_pairs`: same amount and currency, at most a week apart), and read wherever rulings are read (`RulingStore.covering`), as `RulingStore.formerly` already does for an account moved onto the base's.
-  A row held by no unique partner is asked again, never guessed.
+  The household has decided that review decisions come back after such a reconnect, to the same member on the same account, and ask when the account or the row cannot be recognised with confidence.
+  Built in plan item 4 (`docs/review.md`, "A bank connected again"): rulings and amendments come back alike, read through the review ids a row was sent under before (`RulingStore.covering`).
+  Two things differ from the design as first written: the succession is derived afresh on every recompute and kept on the row itself (`review-formerly`), never stored in a table, as nothing hearth derives is; and a row is held only by a row of the same day, amount, currency and description, never by the most pairs `carrying.most_pairs` finds, rows nothing tells apart keeping a decision only where they were all decided alike.
   It is a PR of this milestone, before the app's, since retiring the outside ledger would otherwise lose every edit at a reconnect.
 
 ## Entries made by hand, and accounts kept by hand
@@ -454,7 +454,7 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    Tests: parts add up exactly or are refused; a part onto a bank's or carried account is refused at the desk and set aside at the recompute; a bank's revision unbinds; joint owners' later save holds and a stale version is `changed`; another member's entry is concealed; `tests/test_learning.py` holds that a split and words teach nothing; the privacy crawl's household gains its amendments.
    Mutants: drop the parts' sum check; skip `guarded` for a part; let sharing grant `may_amend`; lay words on a side `may_name_other_side` keeps to its mover.
 4. **Reconnected banks keep their decisions.**
-   The succession table and its one lookup in `RulingStore.covering`, used by rulings and amendments alike, recorded by the carrying rule's one-to-one hold on the same ledger account with the same owners.
+   Built so, derived each recompute rather than recorded (`booking.succession`), read through one lookup in `RulingStore.covering` by rulings and amendments alike.
    Tests: remove and connect again in `hearth.plaid.fake`, and every ruling and amendment decides the new row; two rows of one amount a day apart, ambiguous, ask again; another member's connection never inherits.
    Mutants: match across ledger accounts; match by amount alone without the week; take the first of two candidates.
 5. **Base entries, and card payments pairing booked.**

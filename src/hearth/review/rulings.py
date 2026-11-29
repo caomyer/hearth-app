@@ -337,8 +337,26 @@ class RulingStore:
             raise RuntimeError("the ruling was not recorded")
         return ruling_id
 
-    def covering(self, review_ids: Collection[str]) -> Iterator[Covered]:
-        """Every ruling that covers one of `review_ids`, oldest first, row by row."""
+    def covering(
+        self,
+        review_ids: Collection[str],
+        formerly: Mapping[str, Collection[str]] | None = None,
+    ) -> Iterator[Covered]:
+        """Every ruling that covers one of `review_ids`, oldest first, row by row.
+
+        `formerly` is each of them with the review ids it was sent under before, by a bank
+        since connected again (``booking.succession``): a ruling on one of those covers it,
+        as the same transaction's, and is given with its review id now. Each former id is one
+        row's alone, as succession is one to one."""
+        # A set, so finding the rows a former id is not one of takes time in proportion to them.
+        asking = set(review_ids)
+        now_of = {
+            before: now
+            for now in asking
+            for before in (formerly or {}).get(now, ())
+            if before not in asking
+        }
+        asked = asking | set(now_of)
         rows = self._db.execute(
             "SELECT r.review_id, r.account, r.says, r.bank, s.id, s.member_id, s.scope,"
             " s.group_name,"
@@ -346,7 +364,7 @@ class RulingStore:
             " FROM review_ruling_rows AS r JOIN review_rulings AS s ON s.id = r.ruling_id"
             " WHERE r.review_id IN (SELECT value FROM json_each(?))"
             " ORDER BY s.id, r.review_id",
-            (json.dumps(sorted(set(review_ids))),),
+            (json.dumps(sorted(asked)),),
         ).fetchall()
         parts, words, damaged = self._amendments({row[4] for row in rows})
         for (
@@ -365,7 +383,7 @@ class RulingStore:
             withdraws,
         ) in rows:
             yield Covered(
-                review_id,
+                now_of.get(review_id, review_id),
                 Ruling(
                     ruling_id,
                     MemberId(member),

@@ -40,9 +40,11 @@ of it is the base's (`book`).
 
 import re
 import sqlite3
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
@@ -74,7 +76,16 @@ from hearth.proposals import (
 from hearth.proposals import group_of as proposal_group
 from hearth.review import reasons
 from hearth.review.ids import plaid_review_id
-from hearth.review.pile import BANK, PLAIN, TRANSFER_PENDING, UNRESOLVED, Moved
+from hearth.review.pile import (
+    ALIKE,
+    BANK,
+    FORMERLY,
+    INTERCHANGEABLE,
+    PLAIN,
+    TRANSFER_PENDING,
+    UNRESOLVED,
+    Moved,
+)
 from hearth.review.reasons import Reason
 from hearth.review.rulings import Covered, RulingStore
 
@@ -129,6 +140,216 @@ class Booked:
     postponed: Mapping[str, date] = field(default_factory=dict)
     """Each account of the base hearth would carry on but for a cut-over after today, with
     it (``carrying.postponed``)."""
+    succession: Succession = field(default_factory=lambda: Succession())
+    """Which of the rows a bank connected again sent are the rows an older connection of it
+    sent before, whose decisions they keep (`succession`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Succession:
+    """The rows of a bank connected again that are the same transactions an older connection
+    of it sent, by their review ids (``docs/review.md``, "A bank connected again").
+
+    `formerly` is each row's review id with the review ids it was sent under before, oldest
+    first, so the decisions on those decide it, bound to what it says now, as any decision
+    is. `alike` is each row of a recognised account that could be one of the rows sent before
+    but is not certainly it, with those rows: it keeps none of their decisions, and is asked
+    afresh. `interchangeable` is each row held as one of several rows sent before that nothing
+    tells apart, the same day, amount, currency and description, with all of them: it keeps
+    what was decided only where those rows were all decided alike (``review.desk.resolve``)."""
+
+    formerly: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    alike: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    interchangeable: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+
+ONE_ROW_APART = timedelta(days=7)
+"""How far apart a bank may date the one transaction when it sends it again: as carrying reads
+one row two books date apart (``carrying.APART``)."""
+
+RECOGNISED = Decimal("0.5")
+"""The share of an older connection's rows a newer one must send again, more than which
+recognises it as the same bank account: a strict majority, so an account only a mask and an
+institution say is the same, or one whose history disagrees, is never taken for it."""
+
+
+def succession(
+    registry: Registry,
+    feed: Feed,
+    feeds: Mapping[str, tuple[LinkedAccount, str]],
+    gives_way: Mapping[str, date],
+) -> Succession:
+    """Which rows of each bank connected again are the rows its older connection sent before.
+
+    Each older connected account that gives way to a newer one (`_gives_way`) is succeeded by
+    the newer connected account of the same group (`Registry.connected_twice`, the same last
+    digits at the same institution) only where all of this holds, else by none:
+
+    - the two connections are the same member's, and the member filed both into the same
+      ledger account (`feeds`), so recognition never crosses members or ledger accounts;
+    - the newer is the one connection linked next after the older among such;
+    - of the older's rows from the day it gives way, the rows the newer one sends again, the
+      same amount in the same currency at most `ONE_ROW_APART` apart, are a strict majority
+      (`RECOGNISED`): the history itself agrees, never the mask or the name alone.
+
+    Then each of those rows `_one_to_one` holds is the newer row's former self, a row held
+    as one of several told apart by nothing is `interchangeable` with them, and a row that
+    could be one sent before but is not certainly it is `alike`, and inherits nothing."""
+    found: dict[str, list[str]] = {}
+    alike: dict[str, tuple[str, ...]] = {}
+    interchangeable: dict[str, tuple[str, ...]] = {}
+    for group in registry.connected_twice():
+        items = {a.item_id: registry.item(a.item_id) for a in group}
+        for older in group:
+            since = gives_way.get(older.account_id)
+            item = items.get(older.item_id)
+            if since is None or item is None or older.account_id not in feeds:
+                continue
+            newer = _next(older, group, items, feeds)
+            if newer is None:
+                continue
+            gone = [
+                r for r in feed.transactions(older.account_id) if not r.pending and r.day >= since
+            ]
+            sent = [r for r in feed.transactions(newer.account_id) if not r.pending]
+            held, unsure, groups = _one_to_one(gone, sent)
+            # The history agrees where a row sent before is sent again, whether or not it can
+            # be told from another just like it: only the rows told apart inherit.
+            agreeing = len(held) + len({b.transaction_id for c in unsure.values() for b in c})
+            if not gone or Decimal(agreeing) <= RECOGNISED * len(gone):
+                continue
+            for was, is_now in held:
+                found.setdefault(plaid_review_id(is_now.transaction_id), []).append(
+                    plaid_review_id(was.transaction_id)
+                )
+            for row, could in unsure.items():
+                alike[plaid_review_id(row.transaction_id)] = tuple(
+                    plaid_review_id(b.transaction_id) for b in could
+                )
+            for row, rivals in groups.items():
+                interchangeable[plaid_review_id(row.transaction_id)] = tuple(
+                    plaid_review_id(b.transaction_id) for b in rivals
+                )
+    # A bank connected again more than once: a row's former self may have had one before it.
+    formerly: dict[str, tuple[str, ...]] = {}
+    for now in found:
+        chain: list[str] = []
+        waiting = list(found[now])
+        while waiting:
+            before = waiting.pop()
+            if before in chain or before == now:
+                continue
+            chain.append(before)
+            waiting += found.get(before, [])
+        formerly[now] = tuple(sorted(chain))
+    return Succession(formerly, alike, interchangeable)
+
+
+def _next(
+    older: LinkedAccount,
+    group: Collection[LinkedAccount],
+    items: Mapping[str, Item | None],
+    feeds: Mapping[str, tuple[LinkedAccount, str]],
+) -> LinkedAccount | None:
+    """The account of the connection linked next after `older`'s, among those of its group
+    the same member holds and filed into the same ledger account; None when there is none,
+    or two are linked at the same moment, which nothing could choose between."""
+    mine = items[older.item_id]
+    assert mine is not None  # noqa: S101 - asked only of an account whose connection is known
+    later = [
+        a
+        for a in group
+        if a.account_id in feeds
+        and feeds[a.account_id][1] == feeds[older.account_id][1]
+        and (theirs := items.get(a.item_id)) is not None
+        and theirs.member == mine.member
+        and theirs.linked_at > mine.linked_at
+    ]
+    if not later:
+        return None
+    first = min(_linked(items[a.item_id]) for a in later)
+    nearest = [a for a in later if _linked(items[a.item_id]) == first]
+    return nearest[0] if len(nearest) == 1 else None
+
+
+def _one_to_one(
+    gone: Collection[Transaction], sent: Collection[Transaction]
+) -> tuple[
+    list[tuple[Transaction, Transaction]],
+    dict[Transaction, list[Transaction]],
+    dict[Transaction, list[Transaction]],
+]:
+    """The rows of `sent` that are rows of `gone` sent again, those that could be but are not
+    certainly, and those held as one of several rows nothing tells apart.
+
+    A row of `sent` is a row of `gone` only when they are dated the same day, for the same
+    amount in the same currency, and the bank describes them alike (`_described`). Rows of one
+    such day, amount, currency and description are interchangeable: where `gone` and `sent`
+    hold as many of them, each is held as one of the other side's in order of their ids, and
+    returned with all of them, as which is which is nothing anyone could tell, and they keep
+    what was decided only where all of them were decided alike; where the two sides hold
+    different numbers of them, none is held. A row of the same amount on another day, or
+    described otherwise, is another transaction, and no rival.
+
+    A row of `sent` that is held by none, but has a row of `gone` described alike of its
+    amount and currency at most `ONE_ROW_APART` from it, as a charge the bank now dates a day
+    later, is returned apart with those rows, to be asked afresh. Rows are found by their
+    description, amount, currency and day, so this takes time in proportion to the rows."""
+    by_key: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
+    for row in gone:
+        by_key[_key(row)].append(row)
+    sent_by_key: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
+    for row in sent:
+        sent_by_key[_key(row)].append(row)
+    by_kind: dict[tuple[object, ...], list[Transaction]] = defaultdict(list)
+    for row in gone:
+        by_kind[_key(row)[:3]].append(row)
+    for rows in (*by_key.values(), *sent_by_key.values(), *by_kind.values()):
+        rows.sort(key=lambda r: (r.day, r.transaction_id))
+    kind_days = {kind: [r.day for r in rows] for kind, rows in by_kind.items()}
+
+    held: list[tuple[Transaction, Transaction]] = []
+    unsure: dict[Transaction, list[Transaction]] = {}
+    groups: dict[Transaction, list[Transaction]] = {}
+    for key, now_rows in sent_by_key.items():
+        was_rows = by_key.get(key, [])
+        if was_rows and len(was_rows) == len(now_rows):
+            held += zip(was_rows, now_rows, strict=True)
+            if len(was_rows) > 1:
+                groups.update(dict.fromkeys(now_rows, was_rows))
+            continue
+        if was_rows:
+            unsure.update(dict.fromkeys(now_rows, was_rows))
+            continue
+        kind, days = key[:3], kind_days.get(key[:3], [])
+        for now in now_rows:
+            low = bisect_left(days, now.day - ONE_ROW_APART)
+            high = bisect_right(days, now.day + ONE_ROW_APART)
+            if low < high:
+                unsure[now] = by_kind[kind][low:high]
+    held.sort(key=lambda pair: (pair[1].day, pair[1].transaction_id))
+    return held, unsure, groups
+
+
+def _key(row: Transaction) -> tuple[object, ...]:
+    """What tells a row from another: its description (`_described`), currency and amount,
+    and its day, in that order, so that a row's first three are what any day's rows of its
+    kind share."""
+    return (_described(row), row.currency, row.amount, row.day)
+
+
+def _described(row: Transaction) -> str:
+    """How the bank describes a row, as rows sent twice are told by: every word it gives
+    for it, tidied (`_words_of`), whole. Never the merchant ``hearth.merchants`` finds in
+    them, which is the same for two stores of one chain, two payments through one app or two
+    machines of one bank, so two transactions it names alike are never taken for one."""
+    return _words_of(row)
+
+
+def _words_of(row: Transaction) -> str:
+    """The bank's words for a row, tidied: each it gives, casefolded, spaces run together."""
+    said = [t for t in (row.merchant_name, row.name, row.original_description) if t]
+    return " ".join(" ".join(said).casefold().split())
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,9 +391,13 @@ def book(
     """
     carried = _carried(conn, opened, base, today)
     feeds, rows = taken_once(conn, feed, opened=set(opened) - carried)
+    registry = Registry(conn)
+    succeeded = succession(registry, feed, feeds, _gives_way(registry, feed))
     plans = _plans(Registry(conn), base, carried, feeds, rows)
     paired = pairing.staged(conn, rows)
-    propose = _proposer(conn, feed, feeds, rows, base, plans, learns, opens or {})
+    propose = _proposer(
+        conn, feed, feeds, rows, base, plans, learns, opens or {}, succeeded.formerly
+    )
 
     def status(row: Transaction) -> Status:
         plan = plans.get(feeds[row.account_id][1])
@@ -236,7 +461,23 @@ def book(
         for account, plan in plans.items()
     }
     later = carrying.postponed(base, feeding(conn, opened), today) if base is not None else {}
-    return Booked(tuple(entries), frozenset(accounts), fed, taken, kept, later)
+    entries = [_succeeding(entry, succeeded) for entry in entries]
+    return Booked(tuple(entries), frozenset(accounts), fed, taken, kept, later, succeeded)
+
+
+def _succeeding(entry: Entry, succeeded: Succession) -> Entry:
+    """`entry`, saying which rows sent before it is, or could be, where it is either."""
+    review_id = (entry.meta or {}).get("review-id")
+    if not isinstance(review_id, str):
+        return entry
+    meta = dict(entry.meta)
+    if review_id in succeeded.formerly:
+        meta[FORMERLY] = " ".join(succeeded.formerly[review_id])
+    if review_id in succeeded.alike:
+        meta[ALIKE] = " ".join(succeeded.alike[review_id])
+    if review_id in succeeded.interchangeable:
+        meta[INTERCHANGEABLE] = " ".join(succeeded.interchangeable[review_id])
+    return entry._replace(meta=meta) if meta != entry.meta else entry
 
 
 def _proposer(
@@ -248,6 +489,7 @@ def _proposer(
     plans: Mapping[str, Carry],
     learns: MayLearn,
     opens: Opens,
+    formerly: Mapping[str, tuple[str, ...]],
 ) -> Callable[[Transaction, str], Proposal]:
     """How each row on a ledger account is suggested a category (``hearth.proposals``): from
     the rulings on every row hearth books and every row the base set aside for review, and
@@ -277,7 +519,7 @@ def _proposer(
                     all_own(entry.accounts),
                 )
     covering: dict[str, list[Covered]] = {}
-    for covered in RulingStore(conn).covering(sources):
+    for covered in RulingStore(conn).covering(sources, formerly):
         covering.setdefault(covered.review_id, []).append(covered)
     ruled = [
         Ruled(review_id, name, day, held, tuple(covering[review_id]))

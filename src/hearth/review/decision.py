@@ -69,6 +69,13 @@ SET_ASIDE = "a decision on it was set aside: it moves money on an account that i
 """Why a row waits whose every ruling on record would change it otherwise than its author may
 (``desk.may_change``): one recorded before that rule, or round the desk."""
 SET_ASIDE_DECISION = Decision(State.UNREVIEWED, None, None, SET_ASIDE)
+UNMATCHED = (
+    "its bank was connected again, and it could not be told for sure from what was decided"
+    " before, so it is asked afresh"
+)
+"""Why a row of a bank connected again waits that could be any of several rows decided
+before (``booking.succession``): it keeps none of their decisions, rather than a guess."""
+UNMATCHED_DECISION = Decision(State.UNREVIEWED, None, None, UNMATCHED)
 PROPOSAL_CHANGED = "the import's proposal has changed since it was accepted"
 REOPENED = "a decision on it was taken back"
 REVISED = "its bank has changed it since it was reviewed"
