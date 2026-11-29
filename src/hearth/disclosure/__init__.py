@@ -89,6 +89,7 @@ if TYPE_CHECKING:
     from hearth.review.desk import Decision, ReviewDesk
     from hearth.review.entries import Amended, Editable
     from hearth.review.entrydesk import EntryDesk
+    from hearth.review.hand import Made
     from hearth.review.pile import PileItem
     from hearth.review.rulings import RulingStore
     from hearth.valuation.pricestore import PriceStore
@@ -626,7 +627,12 @@ class Disclosure:
                 if isinstance(e, Open) and e.currencies
             },
             may_move_to=self._gate.may_feed,
-            banks={e.account for e in entries if isinstance(e, Balance) and anchors(e)}
+            # A count's check is the member's own word, not a bank's: rows may still go there.
+            banks={
+                e.account
+                for e in entries
+                if isinstance(e, Balance) and anchors(e) and e.meta.get("balance") != "count"
+            }
             | {a for a, why in (books.unknown if books else {}).items() if why in PASSING}
             # A carried account's balance is its bank's, as soon as its bank reports one.
             | set(books.carried if books else ())
@@ -657,6 +663,9 @@ class Disclosure:
             precision=books.precision if books else {},
             resolved=books.resolved if books else {},
             laid=books.amended if books else {},
+            by_hand=books.by_hand if books else {},
+            keeping=books.keeping if books else None,
+            counts=books.counts if books else (),
             names={m.id: m.display_name for m in self._members},
             clock=clock,
         )
@@ -847,7 +856,17 @@ def rulings_in(conn: sqlite3.Connection) -> Ruled:
     return Ruled(
         decide=lambda pile: review_decisions(pile, accounts, store),
         amend=lambda found: entry_decisions(found, accounts, store),
+        hand=lambda: hand_decisions(accounts, store),
     )
+
+
+def hand_decisions(accounts: Sequence[Account], rulings: RulingStore) -> Made:
+    """Every entry made by hand and every count that stands, for the books to lay. Never
+    rendered. Each counts only while ``may_amend`` still lets its author make it."""
+    from hearth.review.desk import owners_of
+    from hearth.review.hand import resolve
+
+    return resolve(rulings.made(), owners_of(accounts), may_amend)
 
 
 def entry_decisions(

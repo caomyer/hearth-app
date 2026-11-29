@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 import pytest
+from beancount.core.data import Open
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
@@ -481,6 +482,109 @@ def amend_base(world: World) -> None:
         facts=Facts(account="Assets:Zq:AverySolo"),
         words={"payee": household.BASE_MOVED_AWAY_PAYEE, "note": household.BASE_NOTES[3]},
     )
+    # Avery names a tin of cash of Avery's own, and one Avery and Blake keep together, each
+    # kept by hand.
+    from hearth import accounts
+
+    conn = world.connect()
+    try:
+        avery, blake = find(conn, "avery"), find(conn, "blake")
+        assert avery is not None
+        assert blake is not None
+        for ledger_account, name, owners in (
+            (household.TIN, household.TIN_NAME, [avery.id]),
+            (household.JOINT_TIN, household.JOINT_TIN_NAME, [avery.id, blake.id]),
+        ):
+            accounts.name_account(
+                conn,
+                ledger_account=ledger_account,
+                name=name,
+                kind=accounts.Kind.CASH,
+                institution=None,
+                mask=None,
+                owners=owners,
+                by=avery.id,
+                now=world.clock(),
+            )
+    finally:
+        conn.close()
+    world.recompute()
+
+    def by_hand(username: str) -> Any:
+        conn = world.connect()
+        member = find(conn, username)
+        assert member is not None
+        return conn, Disclosure.load(conn, member, world.bookkeeper.status).entry_desk(
+            RulingStore(conn), world.clock
+        )
+
+    # Casey counts the loan Casey named, enters its interest by hand and counts it again,
+    # disagreeing with the books. Avery and Blake count their tins empty; Blake makes an
+    # entry on the joint one and Avery moves cash into it from Avery's own; Blake counts the
+    # joint tin empty again, disagreeing with both entries.
+    conn, desk = by_hand("casey")
+    try:
+        desk.count("Liabilities:Zq:CaseyLoan", day=household.OPENED, number=Decimal("-500.00"))
+        desk.enter(
+            "Liabilities:Zq:CaseyLoan",
+            day=household.OCT,
+            number=Decimal("-4.00"),
+            currency="USD",
+            category=household.HAND_CATEGORY,
+            words={"payee": household.HAND_PAYEE, "note": household.HAND_NOTE},
+        )
+    finally:
+        conn.close()
+    conn, desk = by_hand("avery")
+    try:
+        desk.count(household.TIN, day=household.OPENED, number=Decimal(0))
+    finally:
+        conn.close()
+    conn, desk = by_hand("blake")
+    try:
+        desk.count(household.JOINT_TIN, day=household.OPENED, number=Decimal(0))
+    finally:
+        conn.close()
+    world.recompute()
+    conn, desk = by_hand("casey")
+    try:
+        desk.count(
+            "Liabilities:Zq:CaseyLoan",
+            day=household.COUNT_DAY,
+            number=Decimal(household.COUNT_AMOUNT),
+        )
+    finally:
+        conn.close()
+    conn, desk = by_hand("blake")
+    try:
+        desk.enter(
+            household.JOINT_TIN,
+            day=household.OCT,
+            number=-Decimal(household.JOINT_HAND_AMOUNT),
+            currency="USD",
+            category=household.JOINT_HAND_CATEGORY,
+            words={"payee": household.JOINT_HAND_PAYEE},
+        )
+    finally:
+        conn.close()
+    conn, desk = by_hand("avery")
+    try:
+        desk.enter(
+            household.TIN,
+            day=household.OCT,
+            number=-Decimal(household.BETWEEN_AMOUNT),
+            currency="USD",
+            parts=[Part(household.JOINT_TIN, None, "USD")],
+            words={"payee": household.BETWEEN_PAYEE},
+        )
+    finally:
+        conn.close()
+    world.recompute()
+    conn, desk = by_hand("blake")
+    try:
+        desk.count(household.JOINT_TIN, day=household.COUNT_DAY, number=Decimal(0))
+    finally:
+        conn.close()
     world.recompute()
     assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
 
@@ -532,6 +636,33 @@ def desk_seen(world: World, viewer: str) -> tuple[str, list[str]]:
                         refusals.append(f"{name} on {entry_id}: {said} against {missing}")
         for ruling_id in range(1, newest + 2):
             told.append(answer(lambda ruling_id=ruling_id: desk.undo(ruling_id)))
+        # Every account kept by hand the desk names, every entry made by hand or count it
+        # says the books set aside, and an entry made and a count asked on every account the
+        # household holds: on one not the viewer's, exactly what an account of nobody's gets.
+        # Each with no amount, so nothing is recorded whatever the account.
+        told += [repr(desk.kept_by_hand()), repr(desk.set_aside_by_hand())]
+        before_made = RulingStore(conn).newest()
+        from hearth.accounts import all_accounts
+
+        # Of the viewer's own accounts the desk may say why one is not kept by hand.
+        own = {a.ledger_account for a in all_accounts(conn) if member.id in a.owners}
+        nowhere = "Assets:Zq:Nowhere"
+        made = {
+            "enter": lambda a: desk.enter(
+                a, day=household.OCT, number=Decimal(0), currency="USD", category="Expenses:Zq:X"
+            ),
+            "count": lambda a: desk.count(a, day=household.OCT, number=Decimal("1E-20")),
+        }
+        opened = {e.account for e in books_now.entries if isinstance(e, Open)}
+        for account in sorted(opened):
+            for name, act in made.items():
+                said = answer(lambda act=act, account=account: act(account))
+                told.append(said)
+                if account not in own:
+                    missing = answer(lambda act=act: act(nowhere))
+                    if said != missing:
+                        refusals.append(f"{name} on {account}: {said} against {missing}")
+        assert RulingStore(conn).newest() == before_made, "an act asked of an account recorded"
         if not mine:
             assert RulingStore(conn).newest() == newest, "an act off the desk recorded something"
     finally:
@@ -551,6 +682,14 @@ DESK_OWNERS = {
     household.BASE_MOVED_AWAY_PAYEE: {"avery"},
     household.BASE_NOTES[3]: {"avery"},
     "AverySolo": {"avery"},
+    household.HAND_PAYEE: {"casey"},
+    household.HAND_NOTE: {"casey"},
+    "Gavials": {"casey"},
+    household.JOINT_HAND_PAYEE: {"avery", "blake"},
+    "Quetzals": {"avery", "blake"},
+    household.BETWEEN_PAYEE: {"avery"},
+    "AveryTin": {"avery"},
+    "JointTin": {"avery", "blake"},
 }
 """Who may be told each word of a change on their entry desk: the owners of every account
 the entry stands on now, whoever shares what; the account a joint entry was moved onto among
@@ -904,3 +1043,35 @@ def test_no_page_shows_a_category_a_suggestion_could_have_carried(
     # What reaches Casey, who owns nothing, is only what every owner of it shares.
     if viewer == "casey" and Facet.TRANSACTIONS in choices["avery"]:
         assert "Marzipan" in seen
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_a_difference_waiting_on_a_count_is_told_only_with_the_balance(
+    based_world: World, scenario: str, viewer: str
+) -> None:
+    """Casey's loan, counted again and disagreeing with the books, waits on that difference:
+    told as `counting` to whoever may see its balance, and to nobody else."""
+    from hearth.connections import RegisteredConnections
+    from hearth.disclosure import Concealed, Disclosure
+    from hearth.members import find
+
+    world = based_world
+    amend_base(world)
+    choices = share(world, scenario)
+    conn = world.connect()
+    try:
+        member = find(conn, viewer)
+        assert member is not None
+        view = Disclosure.load(conn, member, world.bookkeeper.status)
+        try:
+            found = view.standing(
+                world.account_ids["casey_named"], RegisteredConnections(world.settings.database)
+            )
+            counting = found.counting
+        except Concealed:
+            counting = False
+    finally:
+        conn.close()
+    sees = household.shared(Facet.ACCOUNT_BALANCES, frozenset({"casey"}))(viewer, choices)
+    assert counting == sees

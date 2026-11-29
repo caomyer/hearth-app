@@ -454,6 +454,83 @@ MIGRATIONS: tuple[str, ...] = (
         touches TEXT NOT NULL
     ) STRICT;
     """,
+    """
+    -- A member may make an entry by hand, and count what an account kept by hand holds
+    -- (docs/editing.md): two more actions, so the ruling table is rebuilt once more, and every
+    -- table that names its rulings with it, the facts a ruling sets among them.
+    CREATE TABLE review_rulings_v5 (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members (id),
+        scope TEXT NOT NULL CHECK (scope IN ('row', 'group')),
+        group_name TEXT,
+        action TEXT NOT NULL CHECK (
+            action IN (
+                'accept', 'account', 'reject', 'reopen', 'split', 'words', 'facts',
+                'enter', 'count'
+            )
+        ),
+        account TEXT,
+        note TEXT,
+        at TEXT NOT NULL,
+        withdraws INTEGER REFERENCES review_rulings_v5 (id),
+        CHECK ((scope = 'group') = (group_name IS NOT NULL)),
+        CHECK ((action = 'account') = (account IS NOT NULL))
+    ) STRICT;
+    CREATE TABLE review_ruling_rows_v5 (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings_v5 (id),
+        review_id TEXT NOT NULL,
+        account TEXT,
+        says TEXT,
+        bank TEXT,
+        PRIMARY KEY (ruling_id, review_id)
+    ) STRICT;
+    CREATE TABLE amendment_words_v5 (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings_v5 (id),
+        field TEXT NOT NULL CHECK (field IN ('payee', 'narration', 'note')),
+        text TEXT,
+        PRIMARY KEY (ruling_id, field)
+    ) STRICT;
+    CREATE TABLE amendment_parts_v5 (
+        ruling_id INTEGER NOT NULL REFERENCES review_rulings_v5 (id),
+        n INTEGER NOT NULL,
+        account TEXT NOT NULL,
+        number TEXT,
+        currency TEXT NOT NULL,
+        PRIMARY KEY (ruling_id, n)
+    ) STRICT;
+    CREATE TABLE amendment_facts_v5 (
+        ruling_id INTEGER PRIMARY KEY REFERENCES review_rulings_v5 (id),
+        day TEXT,
+        account TEXT,
+        number TEXT,
+        removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
+        touches TEXT NOT NULL
+    ) STRICT;
+    INSERT INTO review_rulings_v5
+        (id, member_id, scope, group_name, action, account, note, at, withdraws)
+        SELECT id, member_id, scope, group_name, action, account, note, at, withdraws
+        FROM review_rulings;
+    INSERT INTO review_ruling_rows_v5 (ruling_id, review_id, account, says, bank)
+        SELECT ruling_id, review_id, account, says, bank FROM review_ruling_rows;
+    INSERT INTO amendment_words_v5 SELECT ruling_id, field, text FROM amendment_words;
+    INSERT INTO amendment_parts_v5 SELECT ruling_id, n, account, number, currency
+        FROM amendment_parts;
+    INSERT INTO amendment_facts_v5 SELECT ruling_id, day, account, number, removed, touches
+        FROM amendment_facts;
+    DROP TABLE amendment_facts;
+    DROP TABLE amendment_parts;
+    DROP TABLE amendment_words;
+    DROP TABLE review_ruling_rows;
+    DROP TABLE review_rulings;
+    ALTER TABLE review_rulings_v5 RENAME TO review_rulings;
+    ALTER TABLE review_ruling_rows_v5 RENAME TO review_ruling_rows;
+    ALTER TABLE amendment_words_v5 RENAME TO amendment_words;
+    ALTER TABLE amendment_parts_v5 RENAME TO amendment_parts;
+    ALTER TABLE amendment_facts_v5 RENAME TO amendment_facts;
+    CREATE INDEX review_ruling_rows_by_row ON review_ruling_rows (review_id);
+    CREATE UNIQUE INDEX review_rulings_withdrawn ON review_rulings (withdraws)
+        WHERE withdraws IS NOT NULL;
+    """,
 )
 
 

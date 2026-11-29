@@ -788,6 +788,32 @@ BASE_NOTES = (
     "Note Gannet Casey",
     "Note Tern Moved Away",
 )
+HAND_PAYEE = "Payee Gharial Interest"
+"""Casey's payee for interest Casey enters by hand on Casey's loan, once Casey has counted
+it: words of that loan's transactions."""
+HAND_NOTE = "Note Petrel By Hand"
+HAND_CATEGORY = "Expenses:Zq:Gavials"
+"""The category of Casey's interest made by hand: spending detail of Casey's loan."""
+COUNT_DAY = date(2026, 10, 9)
+COUNT_AMOUNT = "-184.26"
+COUNT_DIFFERENCE = "13.43"
+"""Casey's second count of the loan, after the loan payment moved onto it and the interest:
+the loan holds -170.83 by the books then, so it and the count disagree by 13.43."""
+TIN = "Assets:Zq:AveryTin"
+TIN_NAME = "Kinkajou Tin"
+"""A tin of cash Avery names, kept by hand."""
+JOINT_TIN = "Assets:Zq:JointTin"
+JOINT_TIN_NAME = "Margay Tin"
+"""A tin of cash Avery and Blake keep together, kept by hand."""
+JOINT_HAND_PAYEE = "Payee Caiman Jointly"
+JOINT_HAND_CATEGORY = "Expenses:Zq:Quetzals"
+JOINT_HAND_AMOUNT = "61.29"
+"""Blake's entry made by hand on the joint tin."""
+JOINT_DIFFERENCE = "35.92"
+"""What the joint tin, counted empty again, and its two entries made by hand disagree by."""
+BETWEEN_PAYEE = "Payee Jacana Between"
+BETWEEN_AMOUNT = "25.37"
+"""Avery's entry made by hand moving cash from Avery's tin into the joint one."""
 BASE_MOVED_AWAY_PAYEE = "Payee Noddy Private"
 """Avery's payee for the joint account's October charge once Avery moved it onto Avery's own
 account: words of Avery's account alone now."""
@@ -826,5 +852,70 @@ def base_amendment_secrets() -> Iterator[Secret]:
         "avery's payee on a joint entry avery moved onto avery's own account",
         shared(Facet.TRANSACTIONS, owners_of("avery_solo")),
     )
-    for note in BASE_NOTES:
+    yield secret(
+        HAND_PAYEE,
+        "casey's payee on an entry made by hand on casey's counted loan",
+        shared(Facet.TRANSACTIONS, frozenset({"casey"})),
+    )
+    casey = frozenset({"casey"})
+    yield secret(
+        HAND_CATEGORY.rsplit(":", 1)[1],
+        "casey's category on an entry made by hand on casey's loan",
+        any_of(shared(Facet.TRANSACTIONS, casey), shared(Facet.CATEGORY_BREAKDOWN, casey)),
+    )
+    yield secret(
+        COUNT_AMOUNT.lstrip("-"),
+        "casey's count of casey's loan, which the loan holds since",
+        shared(Facet.ACCOUNT_BALANCES, casey),
+    )
+    # A difference waits in Review, its owners' alone until one of them rules on it. Its day
+    # is the count's, which every chart of the month names too, so it is held by the row.
+    yield secret(COUNT_DIFFERENCE, "what casey's count and the books disagree by", among(casey))
+    yield secret(
+        JOINT_DIFFERENCE, "what the joint tin's count and the books disagree by", among(JOINT)
+    )
+    yield secret(
+        "Where your count and the books disagree",
+        "the review group a difference with a count waits in, each member with one",
+        among(casey | JOINT),
+    )
+    avery = frozenset({"avery"})
+    yield secret(
+        TIN_NAME,
+        "avery's tin's name",
+        any_of(shared(Facet.ACCOUNT_BALANCES, avery), shared(Facet.TRANSACTIONS, avery)),
+    )
+    # A ledger name is shown only where its owner files a connection into it, and no
+    # connection is filed into either tin.
+    yield secret(TIN, "avery's tin's ledger name", never)
+    yield secret(
+        JOINT_TIN_NAME,
+        "the joint tin's name",
+        any_of(shared(Facet.ACCOUNT_BALANCES, JOINT), shared(Facet.TRANSACTIONS, JOINT)),
+    )
+    yield secret(JOINT_TIN, "the joint tin's ledger name", never)
+    yield secret(
+        JOINT_HAND_PAYEE,
+        "blake's payee on an entry made by hand on the joint tin",
+        shared(Facet.TRANSACTIONS, JOINT),
+    )
+    # No breakdown of the joint line's October is drawn for anyone, its owners included, so
+    # what it was spent on reaches a viewer only with its transactions.
+    for text in (JOINT_HAND_CATEGORY.rsplit(":", 1)[1], JOINT_HAND_AMOUNT):
+        yield secret(
+            text,
+            "blake's entry made by hand on the joint tin, as spending detail",
+            shared(Facet.TRANSACTIONS, JOINT),
+        )
+    between = any_of(shared(Facet.TRANSACTIONS, avery), shared(Facet.TRANSACTIONS, JOINT))
+    yield secret(
+        BETWEEN_PAYEE, "avery's entry made by hand between avery's tin and the joint one", between
+    )
+    # The tin, counted empty, holds what Avery moved out of it since: its balance.
+    yield secret(
+        BETWEEN_AMOUNT,
+        "the amount avery moved from avery's tin into the joint one",
+        any_of(between, shared(Facet.ACCOUNT_BALANCES, avery)),
+    )
+    for note in (*BASE_NOTES, HAND_NOTE):
         yield secret(note, "a member's note on a ledger entry", never)

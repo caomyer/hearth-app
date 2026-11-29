@@ -14,8 +14,9 @@ bank has since changed is not silently kept (``hearth.review.decision``).
 """
 
 import hashlib
+import secrets
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import date
 from decimal import Decimal
 
@@ -79,4 +80,21 @@ def pair_entry_id(bank: str, card: str) -> str:
     """The id of the card payment hearth booked once from a bank's row and a card's
     (``hearth.plaid.pairing``), named by both rows' review ids, each Plaid's transaction's."""
     content = ("pair", bank, card)
+    return hashlib.sha256("\x1f".join(content).encode()).hexdigest()[:ID_LENGTH]
+
+
+def hand_entry_id(taken: Collection[str] = ()) -> str:
+    """A new id for an entry a member makes by hand: random, as it has no place and no bank
+    row to be named by, and drawn again should it match any id the books hold (`taken`)."""
+    while True:
+        found = secrets.token_hex(ID_LENGTH // 2)
+        if found not in taken:
+            return found
+
+
+def count_review_id(account: str, day: date) -> str:
+    """The review id of what a count of `account` at the end of `day` and the books disagree
+    by (``hearth.review.hand``): one per account and day, so the difference derived afresh on
+    every recompute is always the same row, whatever it says."""
+    content = ("count", account, day.isoformat())
     return hashlib.sha256("\x1f".join(content).encode()).hexdigest()[:ID_LENGTH]

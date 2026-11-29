@@ -52,6 +52,14 @@ class Action(StrEnum):
     """An entry of the household's own ledger on accounts no bank feeds has another day,
     amount or account, or is left out of the books (`Facts`); how it is booked is not
     changed. Only ever on an entry (``hearth.review.entries``), never on a bank's row."""
+    ENTER = "enter"
+    """A member makes an entry by hand on an account kept by hand (``hearth.review.hand``):
+    its day, account and amount (`Facts`), where its money went (`Part`), and its words. It
+    names the entry it makes by an id of its own, which later rulings change as any entry."""
+    COUNT = "count"
+    """A member counts what an account kept by hand holds at the end of a day (`Facts`): the
+    books are checked against it from then on, and what the books and the count disagree by
+    waits in Review (``hearth.review.hand``)."""
 
 
 BOOKING = frozenset({Action.ACCEPT, Action.ACCOUNT, Action.REJECT, Action.REOPEN, Action.SPLIT})
@@ -226,7 +234,7 @@ def amount_of(number: Decimal) -> Decimal | None:
 def _facts(row: Mapping[str, object]) -> Facts | None:
     """An entry's facts as the app database holds them, or None when they cannot be facts: a
     day that is no day, an account that is no balance-sheet account's name, an amount that is
-    no finite amount other than zero, or a flag that is neither."""
+    no finite amount, or a flag that is neither."""
     day, account, number, removed = row["day"], row["account"], row["number"], row["removed"]
     found_day = None
     if day is not None:
@@ -252,9 +260,10 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
         except InvalidOperation:
             return None
         # As finely as any currency is written, and no finer: whether it is as fine as its
-        # entry's own is read where it is laid (``entries.fits``).
+        # entry's own is read where it is laid (``entries.fits``), and whether it may be zero,
+        # as only a count's may, where it is laid too (``entries.fits``, ``hand.made_entry``).
         exponent = read.as_tuple().exponent if read is not None else None
-        if read is None or read == 0 or not isinstance(exponent, int) or exponent < FINEST:
+        if read is None or not isinstance(exponent, int) or exponent < FINEST:
             return None
         found_number = read
     if removed not in (0, 1):
@@ -330,13 +339,13 @@ class RulingStore:
             raise ValueError("a ruling's time must be timezone-aware")
         if withdraws is not None and action is not Action.REOPEN:
             raise ValueError("only a ruling that takes a decision back withdraws one")
-        if (action is Action.SPLIT) != bool(parts):
-            raise ValueError("parts are named exactly when the ruling splits a row")
+        if (action in (Action.SPLIT, Action.ENTER)) != bool(parts):
+            raise ValueError("parts are named exactly when the ruling splits or makes an entry")
         if parts:
             for part in parts:
                 check_account(part.account)
             if sum(1 for part in parts if part.number is None) != 1:
-                raise ValueError("exactly one part of a split takes the rest")
+                raise ValueError("exactly one part of a split, or of an entry, takes the rest")
             if any(p.number is not None and amount_of(p.number) != p.number for p in parts):
                 raise ValueError("a share is a finite amount below a trillion, as written")
         if (action is Action.WORDS) and not words:
@@ -346,17 +355,36 @@ class RulingStore:
                 raise ValueError(f"a row's words are {', '.join(WORDS)}")
             if scope is not Scope.ROW or len(rows) != 1:
                 raise ValueError("words are set on one row at a time")
-        if (action is Action.FACTS) and facts is None:
+        if (action in (Action.FACTS, Action.ENTER, Action.COUNT)) and facts is None:
             raise ValueError("a ruling on an entry's facts names them")
+        if action in (Action.ENTER, Action.COUNT):
+            assert facts is not None  # noqa: S101 - refused just above
+            if None in (facts.day, facts.account, facts.number) or facts.removed:
+                raise ValueError(
+                    "an entry made by hand, or a count, names its day, account and amount"
+                )
+            if action is Action.COUNT and (parts or words):
+                raise ValueError("a count is of an account, and says nothing else")
+            if action is Action.ENTER and not parts:
+                raise ValueError("an entry made by hand says where its money went")
         if facts is not None:
             if scope is not Scope.ROW or len(rows) != 1:
                 raise ValueError("facts are set on one entry at a time")
-            if action not in (Action.FACTS, Action.ACCOUNT, Action.SPLIT, Action.REOPEN):
+            if action not in (
+                Action.FACTS,
+                Action.ACCOUNT,
+                Action.SPLIT,
+                Action.REOPEN,
+                Action.ENTER,
+                Action.COUNT,
+            ):
                 raise ValueError("facts are set beside a booking, or alone")
             if facts.account is not None:
                 check_account(facts.account)
+            # A count may be of nothing; an entry's amount never is.
             if facts.number is not None and (
-                facts.number == 0 or amount_of(facts.number) != facts.number
+                (facts.number == 0 and action is not Action.COUNT)
+                or amount_of(facts.number) != facts.number
             ):
                 raise ValueError("an entry's amount is a finite amount below a trillion, not zero")
         try:
@@ -664,6 +692,22 @@ class RulingStore:
                 found.setdefault(row["account"], set()).add(row["review_id"])
         return found
 
+    def made(self) -> list[Covered]:
+        """Every entry made by hand and every count on record, oldest first, with every undo
+        that takes one back (``hearth.review.hand``): what each says is read as any ruling's,
+        so nothing the app database holds is ever taken as it is."""
+        rows = self._db.execute(
+            "SELECT DISTINCT r.review_id FROM review_ruling_rows AS r"
+            " JOIN review_rulings AS s ON s.id = r.ruling_id WHERE s.action IN (?, ?)",
+            (Action.ENTER, Action.COUNT),
+        ).fetchall()
+        ids = [row["review_id"] for row in rows]
+        return [
+            c
+            for c in self.covering(ids)
+            if c.ruling.action in (Action.ENTER, Action.COUNT) or c.ruling.withdraws is not None
+        ]
+
     def amended_facts(self) -> set[str]:
         """Every balance-sheet account the standing change of an entry's facts touches, as the
         ledger has the entry or as the change moves it: an account whose history rests on one
@@ -747,8 +791,9 @@ class RulingStore:
         """When `member_id` last ruled, or `None` if they never have; taking a
         decision back is not reviewing."""
         row = self._db.execute(
-            "SELECT at FROM review_rulings WHERE member_id = ? AND action NOT IN (?, ?, ?) "
+            "SELECT at FROM review_rulings WHERE member_id = ?"
+            " AND action NOT IN (?, ?, ?, ?, ?) "
             "ORDER BY id DESC LIMIT 1",
-            (member_id, Action.REOPEN, Action.WORDS, Action.FACTS),
+            (member_id, Action.REOPEN, Action.WORDS, Action.FACTS, Action.ENTER, Action.COUNT),
         ).fetchone()
         return None if row is None else datetime.fromisoformat(row["at"])

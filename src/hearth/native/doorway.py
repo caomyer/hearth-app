@@ -638,6 +638,8 @@ def _account(found: AccountStanding) -> Answer:
         "unseen_kind": found.unseen_kind,
         # Its bank's balance meets the books only by a difference nobody has confirmed yet.
         "reconciling": found.reconciling,
+        # What its latest count and the books disagree by waits in Review, unconfirmed.
+        "counting": found.counting,
     }
 
 

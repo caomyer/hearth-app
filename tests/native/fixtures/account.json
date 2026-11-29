@@ -25,7 +25,8 @@
       "mask": null,
       "attention": false,
       "unseen_kind": null,
-      "reconciling": false
+      "reconciling": false,
+      "counting": false
     },
     "history": [
       {"origin": "plaid", "from": "2026-09-25", "to": "2026-10-03"}

@@ -32,6 +32,7 @@ from hearth.disclosure.journal import runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.plaid.opening import anchors, held
 from hearth.reports.coverage import Span
+from hearth.review.hand import is_count
 from hearth.sharing import Facet
 from hearth.valuation.networth import NetWorth
 
@@ -111,6 +112,10 @@ class AccountStanding:
     """Whether its bank's balance agrees with the books only by an entry reconciling the
     imported ledger with the bank that nobody has confirmed yet (``books.reconciling``): its
     balance is then not shown as matching its bank. Told with its balance."""
+    counting: bool = False
+    """Whether what its latest count and the books disagree by waits in Review, placed or
+    confirmed by nobody yet (``Books.count_waits``): its balance is then not shown as checked.
+    Told with its balance, as `reconciling` is."""
     unseen_between: Disclosed[tuple[date, date] | None] = None
     """For a carried account, the days from its cut-over that neither the imported ledger nor
     its bank's history holds (``books.unseen_between``), which go with its transactions."""
@@ -199,7 +204,14 @@ def standing(
         part=h.part_ref(next(p for p in h.parts if p.owners == account.owners)),
         kind=row.kind if row else WITHHELD,
         balance=row.value if row else WITHHELD,
-        standing=_standing(row, unseen, check, failure, ledger in books.reconciling),
+        standing=_standing(
+            row,
+            unseen,
+            check,
+            failure,
+            ledger in books.reconciling,
+            counting=ledger in books.count_waits,
+        ),
         why=why.value if why is not None and row is not None and not row.value.is_known else None,
         checked=((check.date - timedelta(days=1) if check else None) if transactions else WITHHELD),
         failed=failure,
@@ -219,6 +231,7 @@ def standing(
         attention=feeding is not None and feeding.state is State.EXPIRED,
         unseen_kind=account.named.kind.label if unseen and account.named else None,
         reconciling=row is not None and ledger in books.reconciling,
+        counting=row is not None and ledger in books.count_waits,
         unseen_between=gate.disclose(
             Facet.TRANSACTIONS, account.owners, lambda: books.unseen_between.get(ledger)
         ),
@@ -234,6 +247,8 @@ def _standing(
     check: Balance | None,
     failure: Failed | None,
     reconciling: bool = False,
+    *,
+    counting: bool = False,
 ) -> Standing:
     if unseen:
         return Standing.UNSEEN
@@ -249,6 +264,10 @@ def _standing(
         return Standing.UNCHECKED
     if held(check):
         return Standing.HOLDINGS
+    if is_count(check):
+        # A member's word, never a bank's: checked by it, unless what it and the books
+        # disagree by still waits in Review.
+        return Standing.UNCHECKED if counting else Standing.CHECKED
     if anchors(check) and reconciling:
         # Not proved by its bank until someone confirms what the ledger and the bank differ by.
         return Standing.UNCHECKED

@@ -754,7 +754,7 @@ def test_the_command_changes_nothing_of_the_households(
         conn.execute("DROP TABLE amendment_parts")
         conn.execute("DROP INDEX review_rulings_withdrawn")
         conn.execute("ALTER TABLE review_rulings DROP COLUMN withdraws")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 8}")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 9}")
     finally:
         conn.close()
     household.settings.books_file.unlink()

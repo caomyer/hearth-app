@@ -241,6 +241,25 @@ Putting an entry back (`EntryDesk.put_back`) sets its categories, words and fact
 
 A base entry's categories as changed do not teach suggestions yet: what the ledger teaches is read from the base before any ruling is laid (`booking._proposer`), and teaching from a member's change is left for when suggestions are read from the books as laid over.
 
+### Entries made by hand, and counts
+
+An account is kept by hand when no bank reports its balance: an account a member named, which hearth does not see, or an account of the household's own ledger no connection feeds or is matched to, holding no security (`EntryDesk.kept_by_hand`, `hearth.review.hand`).
+Its owners may make entries on it (`EntryDesk.enter`): a day, an amount in the account's own sign, where the money went, one category or parts across categories and other accounts of theirs kept by hand, and its words; one ruling (`Action.ENTER`), which Undo takes back, naming the entry by an id of its own.
+Each recompute lays every entry made by hand that stands into the books with `source: "hand:<id>"`, which names no connection, and it is changed afterwards as any entry of the ledger is, putting it back taking it out, as it has no original.
+One on an account the ledger checks must keep every check, as any change must; one on an account a bank reports, written round the desk, decides nothing and says why (`Books.by_hand`).
+
+Its owners may also count it (`EntryDesk.count`): what it holds at the end of a day, one ruling per account and day, a later count of the same day replacing it.
+On an account a member named, the first count anchors it, an opening against `Equity:Opening-Balances` worked out from the count less what the books hold on it by then, and the account is valued from then on, leaving `Books.unseen`, with no month before the count whole for it (`Books.positioned`, `Books.counted`).
+Every later count, and every count on an account of the ledger, is asserted after a difference: one entry dated the count's day for what the count and the books disagree by, flagged against `Equity:Count-Difference` and in Review in a group of its own, "Where your count and the books disagree".
+It is derived afresh on every recompute from the counts and the books with every other decision laid, so it shrinks or vanishes once the forgotten entry is made.
+What a count derives, its opening or its difference, is proved against every check the books hold on each account it posts to and every account above them, the equity side's included, and a count that would break one decides nothing (`hand.COUNT_CHECKED`, refused at the desk as `entrydesk.CountChecked`); only the count's own check passes by construction.
+A decision on a difference, placing it under a category or confirming it, is proved against the count's check too, so it can never be left out (`desk.Checked`).
+Until it is placed or confirmed, the account is not shown as checked: `Books.count_waits` holds it, and its standing reads unchecked with `counting` beside it, told with its balance to whoever may see the balance, as a carried account's `reconciling` is (`disclosure.balances`).
+Coverage does not wait on it: a count's own day is a balance its owner stated, so that day is known, and the difference itself is a `!` row, counted in what rests on unreviewed rows like any other.
+A count's opening, differences and checks are balances, kept out of transaction lists, but they are the account's history: its months are known from its first count to its newest entry or latest count, each count's day among them whether or not it moved anything (`hand.count_days`).
+A count's check is the member's own word, not a bank's, so rows may still be moved into a counted account in Review, and its next difference takes them in.
+No connection is matched to an account with an entry made by hand or a count on it (`RulingStore.amended_facts`).
+
 ### A bank connected again
 
 A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).

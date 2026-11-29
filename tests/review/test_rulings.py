@@ -88,8 +88,11 @@ def test_rows_are_covered_through_their_former_ids_in_time_in_proportion_to_them
     each former id was looked for in a list of them all, against about 0.08 s now on an Apple
     M4. Sixteen times the rows must take a quarter of the 256 times as long a lookup of every
     id among all of them would, four times what linear time takes: compared on one machine at
-    one moment, best of five each, so a loaded or slower machine slows both alike, with room
-    either way for the noise a busy machine makes of a few milliseconds."""
+    one moment, best of five each, in the time this process spent working rather than the
+    time that passed, so other work on a loaded machine does not count, with room either way
+    for the noise of a few milliseconds. A ratio stretched all the same is asked again, up to
+    three times: noise passes on some asking, while time growing with the square of the rows,
+    256 times as long, never does."""
     import time
 
     count = 40_000
@@ -110,12 +113,17 @@ def test_rows_are_covered_through_their_former_ids_in_time_in_proportion_to_them
         asked = dict(list(formerly.items())[:rows])
         best = float("inf")
         for _ in range(5):
-            started = time.perf_counter()
+            started = time.process_time()
             found = list(rulings.covering(list(asked), asked))
-            best = min(best, time.perf_counter() - started)
+            best = min(best, time.process_time() - started)
             assert {c.review_id for c in found} == set(asked)
         return best
 
-    small, large = took(count // 16), took(count)
-    print(f"{count // 16:,} rows: {small:.3f}s; {count:,} rows: {large:.3f}s")
-    assert large < 64 * small, f"{large / small:.1f} times as long for sixteen times the rows"
+    ratios = []
+    for _ in range(3):
+        small, large = took(count // 16), took(count)
+        print(f"{count // 16:,} rows: {small:.3f}s; {count:,} rows: {large:.3f}s")
+        ratios.append(large / small)
+        if large < 64 * small:
+            break
+    assert min(ratios) < 64, f"{ratios} times as long for sixteen times the rows"

@@ -195,7 +195,10 @@ An amendment names its entry by an id that holds on every recompute:
 
 An entry made by hand is a ruling that makes an entry: an account it is made on, its day, payee, description, note and parts, stored in the app database and added to the books on every recompute with `source: "hand:<id>"`, which `connections.item_of` reads as no connection's.
 
-It may be made only on an account **kept by hand**: one of the member's own balance-sheet accounts that no connection feeds or is matched to, that holds no security, and that the books open on its day.
+It may be made only on an account **kept by hand**: one of the member's own balance-sheet accounts that no connection feeds or is matched to, that holds no security, has no account beneath it, is kept in one currency, and that the books open on its day (`hand.keeping`, `Books.keeping`).
+An account is kept in the one currency its `open` declares, or else the one it holds, or, holding nothing yet, the household's; an entry made by hand, and a count, is in that currency.
+An account its `open` lets hold more than one currency, or that holds more than one, is not kept by hand yet: one count could not say what it holds.
+An account with others beneath it is not either, as a check on it counts theirs too.
 That is an account a member named (`accounts.name_account`), and an account of the base no bank feeds, as an old loan or a bank Plaid cannot reach.
 On an account whose balance its bank reports, it is refused for the reason `desk.BanksAccount` refuses a moved row: it would count money the bank says is not there.
 A part of it may go to another account kept by hand of the member's own, as money moved between them.
@@ -219,10 +222,21 @@ A member may say what an account kept by hand holds on a day: a count, as of a w
   It claims nothing about any earlier day: no month before it is whole for its value, and no history is drawn through it, since what was spent from it before was never recorded.
   From then on the account leaves `books.unseen` and is valued, its balance the count and every entry since.
 - **Every later count is asserted after its difference**: one entry, dated the count's day, for what the count and the books disagree by, worked out from the count before it, the count, and what the books hold between them, flagged `!` against `Equity:Count-Difference` and in Review in a group of its own, "Where your count and the books disagree".
-  It is derived afresh on every recompute, so it shrinks or vanishes when the member adds the entry they forgot, and it never fails the recompute, as a carried account's reconciling entry never does.
+  It is derived afresh on every recompute, so it shrinks or vanishes when the member adds the entry they forgot.
   The member places it under a category, as cash spent and not written down usually is, or confirms it as it is.
   Until it is placed or confirmed, the account reads as not checked, as a carried account with an unconfirmed difference does (`books.reconciling`).
-- **A count on a base account** goes after the base's last balance check on it: a difference dated earlier would move every check after it, which the base fixes.
+- **What a count derives is proved like every other change.**
+  Its opening or its difference is an entry on the account and on `Equity:Opening-Balances` or `Equity:Count-Difference`, proved against every balance check on each of them and every account above them (`review.proof`), as an entry made by hand is.
+  Only the check a count makes itself passes by construction; a difference dated before a check the base holds on the account, on one above it, or on the equity side would move that check, so the desk refuses the count (`entrydesk.CountChecked`), and one on record decides nothing, set aside with a reason.
+  A count agreeing with the books moves nothing, so it may be dated before a check.
+  The counts on one account are proved in the order of their days, each against what those before it that stand made of the books, so a count set aside changes no other's difference; the desk also refuses a count that would leave another count standing now set aside.
+  A count is on a day its account is open, to the day after, which its check is dated: from the day it opens, and before the day it closes.
+- **When an account a member named opens.**
+  It opens by the first day of the entries made by hand and counts on it that stand, each by an author who may make it, and only those on the account itself (`hand.made_on`): one member's record never moves another account's open day, nor the household's first day, and one set aside or taken back moves nothing.
+  Whether a record stands rests on the books, and the books rest on the day the account opens, so the circle is broken in two layings at most (`books.from_household`): the day is first taken from every record that stands as its author may make it, which is every test that does not ask when the account opens, and if the books then set any of those aside for another reason, once more without them.
+  The second laying is the last: every record left is on or after the day it gives, so no record is set aside for being before the account opens.
+  An account named since the books were last computed is kept by hand at once, in the household's currency, as the recompute will keep it (`hand.Keeping.with_named`), so it is counted without waiting for one.
+  So no count, on record or at the desk, fails a recompute.
 - Removing a count is an Undo of it, or a withdrawal from its history; the differences either side of it are derived again.
 
 So a cash wallet becomes an account hearth values, and stays honest: its balance is what the member counted and what they recorded since, every gap between the two is in Review saying how much, and nothing before the first count is shown as known.
@@ -473,6 +487,11 @@ Engine first, each reviewable on its own; each must pass `uv run ruff check && u
    `enter` and `count` at the desk; hand entries in the books with `source: "hand:<id>"`; the first count's opening, later counts' differences in Review, `books.positioned` for a counted account, and its leaving `books.unseen`.
    Tests: a wallet named, used and counted is valued from its first count and no month before it is whole; forgetting an entry shows as a difference that vanishes when it is added; a count before the base's last check is refused; an account with an entry made by hand is never matched; `test_an_account_hearth_does_not_see_never_reads_as_zero` still holds for an account never counted.
    Mutants: work the opening out without the rows before the count, or value months before it; assert a later count without its difference, which must fail a recompute in a test; let a connected account take an entry made by hand.
+   Built so (`hearth.review.hand`, `EntryDesk.enter`, `EntryDesk.count`, `docs/review.md`, "Entries made by hand, and counts"), with what building it taught:
+   an entry made by hand and a count are rulings of their own (`enter`, `count`), the ruling table rebuilt once more for them, their facts kept as any entry's (`amendment_facts`), and a count's currency is the household's;
+   a count's check is derived after every other decision, so a change to anything else on a counted account is never refused for it, and only a decision on its own difference is proved against it;
+   a count's check is the member's word, not a bank's, so rows still move into a counted account in Review;
+   naming an account hearth does not see from the app's side of the engine is the `Namer` the pages already use (`Disclosure.namer`), which the doorway (plan item 7) offers as it is.
 7. **The doorway.**
    `entry` in `SCREENS`; `amend`, `enter`, `put_back` and `count` in `ACTIONS`; `entry` in `transactions`, `kept` and `counted` in `account`; fixtures; `docs/native.md`.
    Tests: shapes against `entry.json` and `acted.json`; the crawl as above.
