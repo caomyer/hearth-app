@@ -103,28 +103,110 @@ enum Snapshot {
         view.displayIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: rep)
-        if #available(macOS 26.0, *) { sidebar(in: view, onto: rep) }
+        if #available(macOS 26.0, *) { glass(in: view, onto: rep) }
         return rep
     }
 
-    /// The sidebar is liquid glass, which draws its content through the window server, out of a
-    /// view's own drawing's reach, so the window's drawing leaves it empty. Its content is drawn
-    /// again here, over the colour the glass reads as, where it stands.
+    /// Liquid glass draws through the window server, out of a view's own drawing's reach, so the
+    /// window's drawing leaves the sidebar and the toolbar's buttons empty. Each glass is drawn
+    /// again here where it stands on screen, as the colour it reads as over the window, with its
+    /// content over it: the sidebar's lists, a button's icon and words.
     @available(macOS 26.0, *)
     @MainActor
-    private static func sidebar(in view: NSView, onto rep: NSBitmapImageRep) {
-        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
+    private static func glass(in view: NSView, onto rep: NSBitmapImageRep) {
+        guard let window = view.window, let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         defer { NSGraphicsContext.restoreGraphicsState() }
-        for glass in view.all(NSGlassEffectView.self) where !glass.isHidden && glass.frame.height > 60 {
-            for list in glass.all(NSTableView.self) {
-                let rect = list.convert(list.visibleRect, to: view)
-                guard let drawn = list.bitmapImageRepForCachingDisplay(in: list.visibleRect) else { continue }
-                list.cacheDisplay(in: list.visibleRect, to: drawn)
-                drawn.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        // The bitmap is the frame view's, in points; the glass's frame, laid out by its layer
+        // rather than its view, is taken from where the window says it is on screen.
+        func placed(_ glass: NSView) -> NSRect {
+            let screen = glass.accessibilityFrame()
+            guard screen.width > 0 else { return glass.convert(glass.bounds, to: view) }
+            return view.convert(window.convertFromScreen(screen), from: nil)
+        }
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            for glass in view.all(NSGlassEffectView.self) where !glass.isHidden && glass.alphaValue > 0 {
+                let rect = placed(glass)
+                guard rect.width > 0, rect.height > 0 else { continue }
+                if glass.frame.height > 60 {
+                    // The sidebar: the window's own ground under it, and its lists drawn again.
+                    NSColor.windowBackgroundColor.setFill()
+                    rect.fill()
+                    for list in glass.all(NSTableView.self) {
+                        let at = list.convert(list.visibleRect, to: view)
+                        guard let drawn = list.bitmapImageRepForCachingDisplay(in: list.visibleRect) else { continue }
+                        list.cacheDisplay(in: list.visibleRect, to: drawn)
+                        let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                        let shown = dark ? vibrant(drawn, dark: true) : drawn
+                        shown.draw(in: at, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                    }
+                } else if let content = glass.contentView {
+                    // A toolbar button: a capsule, and what it says over it.
+                    let radius = min(rect.height, rect.width) / 2
+                    let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+                    NSColor.controlBackgroundColor.setFill()
+                    shape.fill()
+                    NSColor.separatorColor.setStroke()
+                    shape.stroke()
+                    guard let drawn = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
+                    content.cacheDisplay(in: content.bounds, to: drawn)
+                    let inside = NSRect(
+                        x: rect.midX - content.bounds.width / 2, y: rect.midY - content.bounds.height / 2,
+                        width: content.bounds.width, height: content.bounds.height)
+                    let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    vibrant(drawn, dark: dark).draw(
+                        in: inside, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                }
+            }
+            // The window's own buttons stand over the sidebar's glass, so they are drawn again
+            // over what was drawn for it.
+            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(kind), !button.isHidden,
+                    let drawn = button.bitmapImageRepForCachingDisplay(in: button.bounds)
+                else { continue }
+                button.cacheDisplay(in: button.bounds, to: drawn)
+                drawn.draw(
+                    in: button.convert(button.bounds, to: view), from: .zero, operation: .sourceOver, fraction: 1,
+                    respectFlipped: true, hints: nil)
             }
         }
+    }
+
+    /// Glass's words and symbols as the window server draws them. Drawn by the view alone, out of
+    /// the glass's reach, a vibrant label comes out in the other appearance's grey, which the
+    /// glass then blends to the label colour the person reads: in the dark every grey darker
+    /// than the middle is turned to the dark label colour, in the light every grey lighter than
+    /// it to the light one. Every colour, the chosen row's accent and a warning's amber, and
+    /// every grey already on the readable side, is left as it is.
+    private static func vibrant(_ rep: NSBitmapImageRep, dark: Bool) -> NSBitmapImageRep {
+        guard let image = rep.cgImage,
+            let context = CGContext(
+                data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let data = context.data
+        else { return rep }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = data.bindMemory(to: UInt8.self, capacity: image.width * image.height * 4)
+        for index in 0..<(image.width * image.height) {
+            let at = index * 4
+            let alpha = Int(pixels[at + 3])
+            guard alpha > 0 else { continue }
+            let (r, g, b) = (Int(pixels[at]), Int(pixels[at + 1]), Int(pixels[at + 2]))
+            guard max(r, g, b) - min(r, g, b) < 24 else { continue }
+            // Unpremultiplied, on the unreadable side of the middle: drawn as the label colour.
+            let darker = max(r, g, b) * 255 < 128 * alpha
+            guard darker == dark else { continue }
+            let (grey, blue) = dark ? (0xEC, 0xE8) : (0x4F, 0x4A)
+            pixels[at] = UInt8(clamping: grey * alpha / 255)
+            pixels[at + 1] = UInt8(clamping: grey * alpha / 255)
+            pixels[at + 2] = UInt8(clamping: blue * alpha / 255)
+        }
+        guard let made = context.makeImage() else { return rep }
+        let result = NSBitmapImageRep(cgImage: made)
+        result.size = rep.size
+        return result
     }
 
     /// The window, with whatever hangs over it drawn where it stands on the screen.
