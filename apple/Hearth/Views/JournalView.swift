@@ -194,7 +194,12 @@ struct JournalView: View {
             if model.entries.isEmpty {
                 empty
             } else {
-                EntryList(model: model, selected: $selected, identifier: identifier)
+                EntryList(model: model, selected: $selected, identifier: identifier) {
+                    // Return opens the chosen row in its editor, whatever kind of row it is.
+                    guard let editable else { return false }
+                    editing = editable
+                    return true
+                }
             }
         }
     }
@@ -247,6 +252,9 @@ private struct EntryList: View {
     let model: JournalModel
     @Binding var selected: Int?
     let identifier: String
+    /// Opens the chosen row's editor, as Return does, when it may be changed; false when not,
+    /// and Return then shows the row's sides, as Space does.
+    var edit: () -> Bool = { false }
     @State private var filled = false
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
@@ -291,10 +299,12 @@ private struct EntryList: View {
         .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
-        // Space or Return shows the chosen entry's sides, or hides them again, while the list
-        // has the keyboard (`ListKey`).
+        // Return opens the chosen entry in its editor, where it may be changed; Space, and
+        // Return on an entry nobody may change, shows its sides or hides them again, while the
+        // list has the keyboard (`ListKey`).
         .background(
-            ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { _, _ in
+            ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { key, _ in
+                if key == ListKey.returnKey, edit() { return }
                 toggle()
             })
         .onChange(of: selected) { _, _ in closed = nil }

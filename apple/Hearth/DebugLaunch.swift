@@ -224,6 +224,7 @@ enum StartScreen {
     static var reviewRow: (payee: String, choosing: Bool)? {
         if let payee = named("review:row:") { return (payee, false) }
         if let payee = named("review:choose:") { return (payee, true) }
+        if let payee = named("review:edit:") { return (payee, false) }
         return nil
     }
 
@@ -232,6 +233,9 @@ enum StartScreen {
 
     /// The entry Transactions opens in its editor, by its payee.
     static var editing: String? { named("edit:") }
+
+    /// Whether Review opens its row in the editor, from `review:edit:<payee>`.
+    static var reviewEditing: Bool { named("review:edit:") != nil }
 
     /// A state the editor opens in, so each can be looked at without typing:
     /// `-editState split` with the row split in two, `warning` with a note on a row moved onto
