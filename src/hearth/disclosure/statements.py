@@ -385,6 +385,8 @@ class Summary:
     """Accounts whose holdings the books know only from inside the period: net worth's start
     is not known, and why it changed takes each in at what it held the day it was first valued
     (`Bridge.first_valued`)."""
+    valued_from: tuple[date, ...] = ()
+    """The day each account of `late` was first valued (`books.positioned`), in its order."""
     floor: bool = False
     """Whether net worth, as valued, leaves out something held, so is at least what it says."""
     taxed: bool = False
@@ -469,6 +471,7 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         valuing=replace(_valuing([start, whole], market, whole), later=n.later),
         unreviewed=n.unreviewed,
         late=now.late,
+        valued_from=tuple(h.books.positioned[a.ledger_account] for a in now.late),
         floor=whole.is_floor(market),
         taxed=has_tax,
         with_tax=_with_tax(both, pay_label(h, s)) if has_tax else None,

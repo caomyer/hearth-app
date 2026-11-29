@@ -265,8 +265,13 @@ def _summary(found: Summary, market: bool) -> Answer:
         # Net worth at least this much: it leaves out holdings with no price.
         "is_floor": found.floor,
         # Accounts whose holdings are known only from inside the period, which net worth's
-        # start, and why it changed, are without.
+        # start is without, and why it changed takes in on `valued_from`, the day each was
+        # first valued, told as `late` is, to whoever's statements read the account.
         "late": [account.name for account in found.late],
+        "valued_from": [
+            {"account": account.name, "day": _day(day)}
+            for account, day in zip(found.late, found.valued_from, strict=True)
+        ],
     }
 
 

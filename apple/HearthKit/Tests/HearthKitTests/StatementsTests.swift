@@ -26,6 +26,7 @@ struct StatementsTests {
         #expect(summary.netWorth.before == money("0"))
         #expect(!summary.isFloor)
         #expect(summary.late.isEmpty)
+        #expect(summary.valuedFrom.isEmpty)
         #expect(summary.spending.now == money("5701.81"))
         #expect(summary.spending.categories.contains("Expenses:Bonsai"))
         #expect(summary.lines.first?.key == "pay")

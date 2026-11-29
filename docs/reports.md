@@ -178,7 +178,7 @@ So a net worth on any day before that has no figure, and is set against nothing:
 Why net worth changed still ends where net worth and the balance sheet do, and names the account (`statements.over`).
 Its start claims nothing for the account, which comes in on its own line, "First valued in this period", at what it held at the end of the day it was first valued (`Bridge.first_valued`); its rows from the next day on are in the usual lines, and its rows before then are in what it was first valued at, so they are in no line of the summary, though the income statement counts them.
 For a period that ends before such a day there is no net worth to explain, so no why at all.
-The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it.
+The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it, with the day it was first valued (`valued_from`).
 
 Every amount of money a statement says is to the cent (`native.statements.CENT`), the books being kept in dollars, however finely prices value a fraction of a share; why net worth changed puts what that leaves over its lines in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written.
 

@@ -554,6 +554,7 @@
       "unplaced_in": "0"
     },
     "is_floor": false,
-    "late": []
+    "late": [],
+    "valued_from": []
   }
 }

@@ -743,6 +743,7 @@ def test_a_wallet_first_counted_in_the_period_is_taken_in_at_its_count(
     sheet: dict[str, Any] = door.answer("balance_sheet", {})
     why = summary["why"]
     assert summary["late"] == ["Cash"]
+    assert summary["valued_from"] == [{"account": "Cash", "day": "2026-09-30"}]
     assert [why["start"], why["first_valued"], why["saved"]] == ["0.00", "100.00", "-6.50"]
     assert others(why)["opening"] == D("-3.50")
     end = sheet["net_worth"]["end"]["value"]
