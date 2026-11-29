@@ -670,7 +670,9 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// Return opens what a list or a table has chosen: an account, a statement's row; Space
-    /// shows an entry's sides, and hides them again.
+    /// shows an entry's sides, and hides them again. A list has the keyboard once it is shown,
+    /// and a click anywhere in it gives it the keyboard back, wherever the keyboard was: the
+    /// window opens with the sidebar's list holding it.
     @MainActor
     func testReturnAndSpaceOpenWhatIsChosen() {
         let accounts = sample(startingOn: "accounts")
@@ -715,6 +717,138 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             statements.buttons["Remove Groceries, in Statements"].waitForExistence(timeout: 30),
             "Return did not open the chosen row's transactions")
+        statements.terminate()
+
+        // With no click at all, the statement has the keyboard once it is shown: the arrow
+        // chooses its first row, Income, never the sidebar's next place.
+        let shown = sample(startingOn: "statements:income")
+        let income = shown.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        shown.typeKey(.downArrow, modifierFlags: [])
+        let first = income.descendants(matching: .outlineRow)
+            .matching(NSPredicate(format: "selected == true")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "the arrow chose no row of the statement")
+        shown.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            shown.buttons["Remove Income, in Statements"].waitForExistence(timeout: 30),
+            "Return did not open the row the arrow chose")
+    }
+
+    /// The arrows in the sidebar move through the places and keep the keyboard there, as in
+    /// Mail, Finder and Notes: no screen passed through takes it, not even one whose list
+    /// takes it on arriving any other way (Review, Transactions, Statements, Accounts).
+    @MainActor
+    func testArrowsInTheSidebarMoveThroughThePlaces() {
+        let app = sample(startingOn: "statements:income")
+        let income = app.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        // Left gives the statement's keyboard back to the sidebar.
+        app.typeKey(.leftArrow, modifierFlags: [])
+        for _ in 0..<4 { app.typeKey(.upArrow, modifierFlags: []) }
+        waitForPlace(app, "Overview")
+        for _ in 0..<3 { app.typeKey(.downArrow, modifierFlags: []) }
+        waitForPlace(app, "Holdings")
+        for _ in 0..<2 { app.typeKey(.downArrow, modifierFlags: []) }
+        waitForPlace(app, "Accounts")
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(
+            app.staticTexts["account.balance"].waitForExistence(timeout: 30),
+            "Down from Accounts did not reach the first account")
+    }
+
+    /// Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first
+    /// row when none is chosen; Left or Shift-Tab moves it back.
+    @MainActor
+    func testTheKeyboardMovesBetweenTheSidebarAndAList() {
+        let app = sample(startingOn: "statements:income")
+        let income = app.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        app.typeKey(.leftArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitForPlace(app, "Accounts")
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitForPlace(app, "Statements")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(
+            chosenRow(of: income).waitForExistence(timeout: 10), "Right chose no row of the statement")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            app.buttons["Remove Income, in Statements"].waitForExistence(timeout: 30),
+            "Return after Right did not open the statement's first row")
+
+        // Back to the statement, whose list has the keyboard; Shift-Tab to the sidebar, Down
+        // to Accounts, and Tab into its list, onto its first account.
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(income.waitForExistence(timeout: 30), "Back did not return to the statement")
+        app.typeKey(.tab, modifierFlags: .shift)
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitForPlace(app, "Accounts")
+        app.typeKey(.tab, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            app.staticTexts["account.balance"].waitForExistence(timeout: 30),
+            "Return after Tab did not open the first account")
+    }
+
+    /// Arriving any way but an arrow in the sidebar gives the screen's list the keyboard: a
+    /// click in the sidebar, Command and a number, Back. Statements keeps the tab it was on, so
+    /// each arrival is at the income statement, whose rows are a list; its Summary is not one.
+    @MainActor
+    func testArrivingOtherwiseGivesTheListTheKeyboard() {
+        let app = sample(startingOn: "statements:income")
+        let income = app.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 60), "the income statement did not open")
+        let overview = app.descendants(matching: .any)["sidebar.overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 30), "the sidebar is not shown")
+        overview.click()
+        waitForPlace(app, "Overview")
+        app.descendants(matching: .any)["sidebar.statements"].firstMatch.click()
+        XCTAssertTrue(
+            income.waitForExistence(timeout: 30), "a click in the sidebar did not open the statement")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        // The arrow chooses the statement's first row, never the sidebar's next place.
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(
+            chosenRow(of: income).waitForExistence(timeout: 10),
+            "after a click in the sidebar, the arrow chose no row of the statement")
+        waitForPlace(app, "Statements")
+
+        app.typeKey("1", modifierFlags: .command)
+        waitForPlace(app, "Overview")
+        app.typeKey("5", modifierFlags: .command)
+        XCTAssertTrue(income.waitForExistence(timeout: 30), "Command-5 did not open the statement")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(
+            chosenRow(of: income).waitForExistence(timeout: 10),
+            "after Command-5, the arrow chose no row of the statement")
+        waitForPlace(app, "Statements")
+
+        app.typeKey("6", modifierFlags: .command)
+        waitForPlace(app, "Accounts")
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(income.waitForExistence(timeout: 30), "Back did not return to the statement")
+        XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(
+            chosenRow(of: income).waitForExistence(timeout: 10),
+            "after Back, the arrow chose no row of the statement")
+        waitForPlace(app, "Statements")
+    }
+
+    /// A chosen row of a statement's table.
+    private func chosenRow(of table: XCUIElement) -> XCUIElement {
+        table.descendants(matching: .outlineRow).matching(NSPredicate(format: "selected == true")).firstMatch
+    }
+
+    /// Waits until the window's title, which says where the window is, is `title`.
+    @MainActor
+    private func waitForPlace(_ app: XCUIApplication, _ title: String, timeout: TimeInterval = 30) {
+        let there = expectation(for: NSPredicate(format: "title == %@", title), evaluatedWith: app.windows.firstMatch)
+        wait(for: [there], timeout: timeout)
     }
 
     /// The window opens wholly on its screen at its default size, however small the screen: on

@@ -27,12 +27,14 @@ struct KeysWindow: View {
                         ("\u{2325}\u{2318}\($0.offset + 1)", "Statements: \($0.element.title)")
                     }),
             Group(
-                title: "Lists",
+                title: "The sidebar and lists",
                 keys: [
-                    ("\u{2191} \u{2193}", "Choose the row above or below"),
+                    ("\u{2191} \u{2193}", "Choose the place, or the row, above or below"),
+                    ("\u{2192}  \u{21E5}", "From the sidebar into the list, on its first row"),
+                    ("\u{2190}  \u{21E7}\u{21E5}", "From a list back to the sidebar"),
+                    ("\u{21E5}", "From a list to what is beside it"),
                     ("Return", "Open the chosen account, or a statement row's transactions"),
                     ("Space", "Show or hide the chosen transaction's sides"),
-                    ("\u{21E5}", "Move between a list and what is beside it"),
                 ]),
             Group(
                 title: "Review, while the queue has the keyboard",
