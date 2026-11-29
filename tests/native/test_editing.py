@@ -347,3 +347,22 @@ def test_nothing_is_saved_before_there_are_books(wallet: FirstDay) -> None:  # n
     assert done.refused is not None
     assert done.refused[0] == "not_ready"
     assert newest(wallet) == 0
+
+
+def test_an_act_recomputes_the_books_behind_the_app(wallet: FirstDay) -> None:  # noqa: F811
+    """Nobody asks for a recompute: the act starts one, and the entry reaches the books."""
+    import time
+
+    done = acted(
+        wallet,
+        "avery",
+        "enter",
+        account=account_id(wallet, CASH),
+        date=DAY.isoformat(),
+        amount="-2.00",
+        category="Expenses:Zq:Coffee",
+    )
+    deadline = time.monotonic() + 60
+    while (books := wallet.bookkeeper.status.books) is None or done.entry not in books.editable:
+        assert time.monotonic() < deadline, "the act never reached the books"
+        time.sleep(0.05)
