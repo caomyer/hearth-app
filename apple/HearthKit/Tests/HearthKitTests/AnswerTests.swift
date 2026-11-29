@@ -23,6 +23,11 @@ struct AnswerTests {
         #expect(overview.netWorth.isKnown)
         #expect(overview.netWorth.isPartial)
         #expect(overview.netWorth.without == ["Joint accounts"])
+        // Whose net worth it is: the fixture's adds up Blake's shared total beside Avery's own.
+        #expect(overview.netWorth.others.map(\.name) == ["Blake"])
+        #expect(
+            overview.netWorth.label(locale: Locale(identifier: "en_US"))
+                == "Household net worth, with Blake's shared total, without Joint accounts")
         #expect(overview.netWorth.sinceMonthStart == money("-1204.50"))
         #expect(overview.netWorth.overYear == money("18412.07"))
         #expect(overview.netWorth.pricedOn == Day(year: 2026, month: 10, day: 14))
@@ -128,7 +133,7 @@ struct AnswerTests {
         let json = #"""
             {"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD",
              "recomputing":true,"connected":false,
-             "net_worth":{"value":"0","is_known":false,"is_partial":false,"is_floor":false,"without":[],
+             "net_worth":{"value":"0","is_known":false,"is_partial":false,"is_floor":false,"without":[],"parts":[],
                           "since_month_start":null,"over_year":null,"priced_on":null,"stale_prices":0},
              "history":[],"review":{"waiting":0,"spending":null},"taxed":false}
             """#

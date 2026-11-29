@@ -301,7 +301,7 @@ private struct InlineNotice: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 6).fill(notice.tone == .done ? Palette.background : Palette.warningBackground))
+        .background(RoundedRectangle(cornerRadius: 6).fill(notice.tone == .done ? Palette.sunk : Palette.warningBackground))
     }
 }
 

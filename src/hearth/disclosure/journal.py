@@ -169,6 +169,11 @@ class Journal:
     """How many entries the whole filter leaves; `window` is the part of them asked for."""
     offset: int
     window: tuple[Entry, ...]
+    sum: Decimal = Decimal(0)
+    """What every entry the filter leaves moved in and out of the viewer's accounts, net, or of
+    the one account it is narrowed to; narrowed to categories, what their parts add up to. A
+    balance check moves nothing, and a move between two of the viewer's accounts nets to
+    nothing unless the journal is narrowed to one of them."""
 
 
 def journal(
@@ -214,6 +219,24 @@ def journal(
         total=len(shown),
         offset=offset,
         window=tuple(shown[offset : offset + limit]),
+        sum=sum((_moved_by(e, narrowed) for e in shown), Decimal(0)),
+    )
+
+
+def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
+    """What `entry` moved in and out of the viewer's accounts, as `Journal.sum` adds it up."""
+    if entry.kind is Kind.BALANCE:
+        return Decimal(0)
+    if narrowed.categories:
+        return entry.part or Decimal(0)
+    return sum(
+        (
+            side.amount
+            for side in entry.sides
+            if side.account is not None
+            and (narrowed.account is None or side.account.id == narrowed.account)
+        ),
+        Decimal(0),
     )
 
 

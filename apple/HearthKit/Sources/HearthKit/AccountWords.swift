@@ -99,6 +99,19 @@ extension Account {
 
     /// What the viewer has to do for it, if anything: their own connection needs them.
     public var attentionText: String? {
-        attention ? "Sign in to its bank again in Hearth in the browser" : nil
+        attention ? "Sign in again, in the browser" : nil
+    }
+
+    /// When its data was last brought up to date, under a "Last updated" heading that says so
+    /// already: "Nov 20", or "Data ends Nov 8" when that is long ago.
+    public func lastUpdated(asOf: Day, locale: Locale = .current) -> String? {
+        if let updated {
+            let day = Figures.day(updated, asOf: asOf, locale: locale)
+            return behind ? "Data ends \(day)" : day
+        }
+        if let priced {
+            return "Prices from \(Figures.day(priced, asOf: asOf, locale: locale))"
+        }
+        return nil
     }
 }

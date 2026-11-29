@@ -111,6 +111,9 @@ struct Waiting: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
+        // A debug build's snapshot waits until nothing on screen is still waiting.
+        .onAppear { Snapshot.waiting += 1 }
+        .onDisappear { Snapshot.waiting -= 1 }
     }
 }
 

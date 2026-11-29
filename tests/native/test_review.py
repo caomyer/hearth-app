@@ -148,6 +148,37 @@ def test_a_queue_asked_with_what_it_does_not_take_is_missing(
     assert bridge(kites, "casey").answer("review", given) == {"state": "missing"}
 
 
+def test_a_group_an_import_set_aside_is_named_for_what_it_is(kites: World) -> None:
+    answer = ready(bridge(kites, "casey").answer("review"))
+    titles = {group["name"]: group["title"] for group in answer["groups"]}
+    # "Unsure" would contradict a row in it whose suggestion is confident.
+    assert titles == {"Kites": "Kites", "Unsure": "Set aside by the import"}
+    rows = rows_of(answer)
+    assert rows["casey-row-1"]["group"] == "Unsure"
+    assert rows["casey-row-1"]["group_title"] == "Set aside by the import"
+
+
+def test_a_rows_detail_holds_the_merchants_rows_the_books_already_hold(kites: World) -> None:
+    text = kites.ledger.read_text()
+    text += (
+        '\n2026-09-20 * "Payee Shrike booked-1" ""\n'
+        f"  {CHECKING}  -9.00 USD\n  {KITES}\n"
+        '\n2026-09-21 * "Payee Someone Else" ""\n'
+        f"  {CHECKING}  -8.00 USD\n  {KITES}\n"
+    )
+    kites.ledger.write_text(text)
+    kites.recompute()
+
+    earlier = ready(bridge(kites, "casey").answer("review_row", {"id": "casey-kite-3"}))["earlier"]
+
+    assert [(e["date"], e["amount"], e["decision"]) for e in earlier] == [
+        ("2026-10-04", "-11.00", "waiting"),
+        ("2026-10-04", "-10.00", "waiting"),
+        ("2026-09-20", "-9.00", "reviewed"),
+    ]
+    assert earlier[-1]["category"] == {"name": KITES, "label": "Kites"}
+
+
 def test_a_rows_detail_says_where_it_stands_and_what_it_may_go_to(kites: World) -> None:
     casey = bridge(kites, "casey")
     assert decided(casey.act("accept", {"row": "casey-kite-1", "shown": KITES})).rows == 1
@@ -160,8 +191,12 @@ def test_a_rows_detail_says_where_it_stands_and_what_it_may_go_to(kites: World) 
     assert "Kites" in labels
     assert all(c["name"].split(":")[0] in {"Expenses", "Income"} for c in answer["categories"])
     assert {a["name"] for a in answer["accounts"]} >= {"Gharial Loan"}
-    # Rows like it, from the same merchant, are other kites only if they share its payee.
-    assert answer["earlier"] == []
+    # Rows from the same merchant before it, by `hearth.merchants`: the other two kites,
+    # whose payees differ only by a reference number, the newest first.
+    assert [(e["amount"], e["decision"]) for e in answer["earlier"]] == [
+        ("-11.00", "waiting"),
+        ("-10.00", "reviewed"),
+    ]
     done = ready(casey.answer("review_row", {"id": "casey-kite-1"}))
     assert done["decision"] == "reviewed"
     assert done["booked"] == {"name": KITES, "label": "Kites"}

@@ -78,11 +78,41 @@ public struct Overview: Decodable, Sendable, Equatable {
         /// True when a holding has no price, so the total is at least this much.
         public let isFloor: Bool
         public let without: [String]
+        /// Whose net worth it adds up, each a part the viewer may see the total of.
+        public let parts: [Part]
         public let sinceMonthStart: Money?
         public let overYear: Money?
         /// The day the prices behind the total are from.
         public let pricedOn: Day?
         public let stalePrices: Int
+
+        /// A part of the household the total adds up: the viewer's own accounts, the joint
+        /// accounts, or another member's, whose total they share.
+        public struct Part: Decodable, Sendable, Equatable {
+            /// As it reads in a sentence: "Avery", "the joint accounts".
+            public let name: String
+            public let yours: Bool
+            public let joint: Bool
+        }
+
+        /// The parts of other members, whose shared totals are in the figure.
+        public var others: [Part] { parts.filter { !$0.yours && !$0.joint } }
+
+        /// What the figure is, in its own label: whose it adds up, so it is never mistaken for
+        /// Statements' net worth of the viewer's own and joint accounts alone, and what it
+        /// leaves out. "Household net worth, with Blake's and Casey's shared totals".
+        public func label(locale: Locale = .current) -> String {
+            var label = others.isEmpty ? "Net worth" : "Household net worth"
+            if isFloor { label += ", at least" }
+            if !others.isEmpty {
+                let whose = others.map { "\($0.name)'s" }.formatted(.list(type: .and).locale(locale))
+                label += ", with \(whose) shared \(others.count == 1 ? "total" : "totals")"
+            }
+            if isPartial {
+                label += ", without " + without.formatted(.list(type: .and).locale(locale))
+            }
+            return label
+        }
     }
 
     public struct Point: Decodable, Sendable, Equatable {

@@ -20,7 +20,6 @@ struct ReviewView: View {
 
     var body: some View {
         content
-            .searchable(text: $text, placement: .toolbar, prompt: "Merchant or description")
             .task(id: text) {
                 // Asked once typing pauses, not at every key.
                 guard text != review.query.text else { return }
@@ -52,7 +51,7 @@ struct ReviewView: View {
                 GeometryReader { proxy in
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
-                        ReviewHead(review: review, queue: queue, section: $section)
+                        ReviewHead(review: review, queue: queue, section: $section, text: $text)
                             .padding(.horizontal, 28)
                             .padding(.top, 20)
                             .padding(.bottom, 12)
@@ -94,6 +93,12 @@ struct ReviewView: View {
     private func openStart(_ queue: ReviewQueue) {
         guard !openedStart else { return }
         openedStart = true
+        if StartScreen.reviewOneByOne { review.showOneByOne(true) }
+        if StartScreen.elsewhere, queue.elsewhere.rows == 0 {
+            // Said where whoever launched the build is looking: there is nothing to answer, so
+            // the queue is shown; the sample of a first import (`-firstReview YES`) has some.
+            FileHandle.standardError.write(Data("-startScreen review:where: nothing waits to be told where it went\n".utf8))
+        }
         if StartScreen.elsewhere, queue.elsewhere.rows > 0 {
             section = .elsewhere
         }
@@ -133,6 +138,9 @@ private struct ReviewHead: View {
     let review: ReviewModel
     let queue: ReviewQueue
     @Binding var section: ReviewView.Section
+    /// The words the queue is narrowed to, typed above it rather than in the window's toolbar,
+    /// so the toolbar is the same on every screen.
+    @Binding var text: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -219,12 +227,27 @@ private struct ReviewHead: View {
 
     private var tools: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // One row where it fits, two where the window is narrow.
+            // One row where it fits, two where the window is narrower, and the words on a row
+            // of their own where it is narrower still, so the queue never asks for more room
+            // than the window has.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     viewPicker
                     narrowing
+                    search
                     Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        viewPicker
+                        OrderMenu(review: review)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 8) {
+                        filters
+                        search
+                        Spacer(minLength: 0)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -236,6 +259,7 @@ private struct ReviewHead: View {
                         filters
                         Spacer(minLength: 0)
                     }
+                    search
                 }
             }
             if queue.filtered {
@@ -299,6 +323,12 @@ private struct ReviewHead: View {
             Task { await review.apply(query) }
         }
         .accessibilityIdentifier("review.category")
+    }
+
+    /// The words the queue is narrowed to, as wide as it is given up to a comfortable width.
+    private var search: some View {
+        SearchBox(text: $text, prompt: "Merchant or description", identifier: "review.search")
+            .frame(minWidth: 150, idealWidth: 220, maxWidth: 260)
     }
 
     private var filtered: String {
@@ -367,7 +397,7 @@ private struct Progress: View {
                 .monospacedDigit()
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.line)
+                    Capsule().fill(Palette.lineStrong)
                     Capsule()
                         .fill(Palette.favourable)
                         .frame(width: total > 0 ? proxy.size.width * CGFloat(reviewed) / CGFloat(total) : 0)
@@ -448,21 +478,12 @@ private struct QueueList: View {
         if let queue = review.queue, !queue.rows.isEmpty {
             ScrollViewReader { proxy in
                 List(selection: $review.selection) {
-                    if review.oneByOne {
-                        Section {
-                            items(queue)
-                        } header: {
-                            Text("One by one, \(review.query.order.label.lowercased()) first")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Palette.ink2)
-                        }
-                    } else {
-                        items(queue)
-                    }
+                    items(queue)
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
                 .background(Palette.surface)
+                .quietSelection()
                 .focused(focused)
                 .accessibilityIdentifier("review.list")
                 .task { filled = true }
@@ -494,27 +515,48 @@ private struct QueueList: View {
             switch item {
             case .group(let name):
                 if let group = groups[name] {
-                    GroupLine(review: review, group: group, currency: queue.currency)
-                        .tag(item)
-                        .id(item)
+                    GroupLine(review: review, group: group, currency: queue.currency, chosen: review.selection == item)
+                        .modifier(Chosen(review: review, item: item, focused: focused))
                 }
             case .row(let id):
                 if let row = rows[id] {
                     QueueRow(row: row, currency: queue.currency, asOf: queue.asOf, showsGroup: review.oneByOne)
                         .padding(.leading, review.oneByOne ? 0 : 14)
-                        .tag(item)
-                        .id(item)
+                        .modifier(Chosen(review: review, item: item, focused: focused))
                 }
             }
         }
     }
 }
 
-/// A group: what it is, how many and how much, and its accept when it is one decision.
+/// An item of the queue, drawn on the accent's own pale ground when it is chosen.
+private struct Chosen: ViewModifier {
+    let review: ReviewModel
+    let item: ReviewItem
+    var focused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        let chosen = review.selection == item
+        content
+            .tag(item)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(chosen ? Palette.accentBackground : Color.clear)
+                    .padding(.horizontal, 8)
+            )
+            .listRowSeparator(.hidden)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .id(item)
+    }
+}
+
+/// A group: what it is, how many and how much, and its accept when it is one decision; the
+/// group chosen accepts beside the queue instead, so the act is never offered twice.
 private struct GroupLine: View {
     let review: ReviewModel
     let group: ReviewGroup
     let currency: String
+    let chosen: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -531,7 +573,7 @@ private struct GroupLine: View {
             .buttonStyle(.plain)
             .accessibilityLabel(review.isOpen(group) ? "Hide its transactions" : "Show its transactions")
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(group.name) · \(group.size.formatted())")
+                Text("\(group.title) · \(group.size.formatted())")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -544,7 +586,7 @@ private struct GroupLine: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            if group.oneDecision {
+            if group.oneDecision, !chosen {
                 Button("Accept \(group.rows.count.formatted())") {
                     Task { await review.accept(group) }
                 }
@@ -602,7 +644,7 @@ private struct QueueRow: View {
                 .help(captions.first ?? "")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(row.isReconciling ? "To confirm" : row.suggested?.label ?? "None")
+            Text(row.isReconciling ? "To confirm" : row.suggested?.label ?? "Nothing suggested")
                 .font(.system(size: 12))
                 .foregroundStyle(row.suggested == nil ? Palette.ink3 : Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -630,7 +672,9 @@ private struct QueueRow: View {
         // "Nothing suggested" beside a suggestion that says None says nothing more.
         let reason = row.suggested == nil && row.reason == "Nothing suggested" ? nil : row.reason
         let kept = [day, reason].compactMap { $0 }
-        let group = showsGroup ? [row.group] : []
+        // A group named for the row's own merchant says nothing the line above does not.
+        let named = row.groupTitle.caseInsensitiveCompare(row.title) == .orderedSame
+        let group = showsGroup && !named ? [row.groupTitle] : []
         var said = [(kept + group + [account].compactMap { $0 }).joined(separator: " · ")]
         if account != nil { said.append((kept + group).joined(separator: " · ")) }
         if !group.isEmpty { said.append(kept.joined(separator: " · ")) }
@@ -718,7 +762,7 @@ private struct GroupDetail: View {
                         .tracking(-0.5)
                         .monospacedDigit()
                         .foregroundStyle(Palette.ink)
-                    Text(group.name)
+                    Text(group.title)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .accessibilityIdentifier("review.detail.group")
@@ -791,6 +835,8 @@ private struct GroupDetail: View {
             group.oneDecision
             ? "Each has the same suggestion, so one decision settles them."
             : "Not one kind of transaction, so there is no accepting them together; each needs its own look."
+        // Of one row there is no "each" and no "least sure": only its own reason.
+        if group.size == 1 { return "\(group.leastSure)." }
         return "\(settles) Least sure: \(group.leastSure)."
     }
 }
@@ -810,7 +856,7 @@ struct Panel<Content: View>: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.background))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.sunk))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
     }
 }

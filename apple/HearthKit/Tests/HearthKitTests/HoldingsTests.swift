@@ -99,7 +99,8 @@ struct HoldingsTests {
         #expect(current.sourceText == "EODHD")
         let stale = try #require(held.first { $0.symbol == "ZQDD" }?.price)
         #expect(stale.close(locale: unitedStates) == "Oct 5 close")
-        #expect(stale.ageText == "10 days old")
+        // Held together, so "days old" never wraps away from its number.
+        #expect(stale.ageText == "10\u{00A0}days\u{00A0}old")
         #expect(Holdings.source("hand") == "Entered by hand")
     }
 

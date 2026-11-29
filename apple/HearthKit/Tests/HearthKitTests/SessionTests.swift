@@ -6,7 +6,7 @@ import Testing
 private let ready = #"""
     {"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD",
      "recomputing":false,"connected":true,
-     "net_worth":{"value":"21038.25","is_known":true,"is_partial":false,"is_floor":false,"without":[],
+     "net_worth":{"value":"21038.25","is_known":true,"is_partial":false,"is_floor":false,"without":[],"parts":[],
                   "since_month_start":null,"over_year":null,"priced_on":null,"stale_prices":0},
      "history":[{"day":"2026-10-15","value":"21038.25","is_floor":false}],"review":{"waiting":0,"spending":null},"taxed":false}
     """#

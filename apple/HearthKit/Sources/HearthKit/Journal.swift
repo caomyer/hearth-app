@@ -12,6 +12,9 @@ public struct Journal: Screen {
     public let to: Day
     /// How many entries the whole filter leaves; `entries` are those from `offset`.
     public let total: Int
+    /// What every entry the filter leaves moved in and out of the viewer's accounts, net: of a
+    /// journal narrowed to categories, what their parts add up to.
+    public let sum: Money
     public let offset: Int
     public let counts: Counts
     public let entries: [Entry]
@@ -140,9 +143,29 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
 /// One side of an entry: one of the viewer's accounts, a category, money still waiting to be
 /// told where it went, or another account the viewer does not see into.
 public struct Side: Decodable, Sendable, Equatable {
+    /// In the ledger's signs.
     public let amount: Money
+    /// Which way the money went, and how much, as the engine says it.
+    public let way: Way
+    public let moved: Money
     public let account: AccountRef?
     public let category: CategoryRef?
     public let waiting: Bool
     public let elsewhere: Bool
+}
+
+extension Side {
+    public enum Way: String, Decodable, Sendable {
+        case from, to
+    }
+}
+
+/// How an opened entry's sides read: which way the money went, "From Salary 7,200.00", or the
+/// ledger's own signs. The owner's open question 4 (`docs/experience.md`, "Decisions"): this is
+/// the one place to change the answer.
+public enum SideWording: Sendable {
+    case direction
+    case ledger
+
+    public static let chosen = SideWording.direction
 }

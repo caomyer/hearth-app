@@ -88,6 +88,8 @@ struct BooksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Palette.surface)
+            // The window says where the person is, as every Mac window does.
+            .navigationTitle(title)
             // The banner is the first thing under the toolbar, and the toolbar would otherwise
             // take its colour.
             .toolbarBackground(Palette.surface, for: .windowToolbar)
@@ -143,6 +145,19 @@ struct BooksView: View {
             Task { @MainActor in await decisions.undo() }
         }
         undoManager.setActionName("Review Decision")
+    }
+
+    /// The place the window is on, as its title: the screen, or the account by its name.
+    private var title: String {
+        switch navigator.place ?? .overview {
+        case .overview: "Overview"
+        case .review: "Review"
+        case .transactions: "Transactions"
+        case .holdings: "Holdings"
+        case .statements: "Statements"
+        case .accounts: "Accounts"
+        case .account(let id): navigator.desk.accounts.content?.account(id)?.name ?? "Account"
+        }
     }
 
     /// Whether the ledger's sheet is up: while its flow has a step.
@@ -251,13 +266,15 @@ private struct SidebarAccount: View {
     @ViewBuilder
     private var trailing: some View {
         if let text = account.sidebarText(currency: currency) {
+            // The secondary style, which the sidebar turns white on its chosen row, as a fixed
+            // grey would not be.
             Text(text)
                 .monospacedDigit()
-                .foregroundStyle(account.standing == .failed ? Palette.unfavourable : Palette.ink2)
+                .foregroundStyle(account.standing == .failed ? AnyShapeStyle(Palette.unfavourable) : AnyShapeStyle(.secondary))
                 .fixedSize()
         } else {
             Image(systemName: StandingMark.symbol(account.standing))
-                .foregroundStyle(Palette.ink3)
+                .foregroundStyle(.secondary)
                 .help(account.status(asOf: Day(Date()), currency: currency))
                 .accessibilityLabel(account.status(asOf: Day(Date()), currency: currency))
         }

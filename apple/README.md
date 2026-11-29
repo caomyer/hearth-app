@@ -177,6 +177,10 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
   The sample is drawn back from the day it is opened, so what waits in its Review changes from day to day; the UI tests that work Review pin it this way.
 - `-signInAs <username>` hands the engine that member with the password in `HEARTH_SIGN_IN_PASSWORD`, in place of the Keychain, which it leaves alone.
 - `-appearance light|dark` draws the app that way whatever the Mac is set to, to look at each screen both ways.
+- `-reviewView oneByOne` opens Review one by one; `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Statements so chosen.
+- `-snapshot <path>` draws the window to a PNG at `path` once nothing on it is still working out the books, and quits (`Snapshot`): a list's chosen row as the front window draws it, the sidebar, and a popover over the window where it stands; another window, such as Settings, is written beside it as `<path>-settings.png`.
+  `-snapshotAfter <seconds>` is the longest it waits, 60 unless said.
+  `apple/scripts/snapshots.sh <out-dir> <Hearth.app>` draws every state `docs/experience.md` audits, at 1200x760 and 1000x640, light and dark, each a launch of its own in the background, so a copy of the app someone is using is never touched; it refuses to write into the repository.
 
 A Mac must allow UI automation for that last one (`automationmodetool enable-automationmode-without-authentication`, which asks for an administrator's password); CI runs it on every push.
 

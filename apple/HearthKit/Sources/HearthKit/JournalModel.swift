@@ -34,6 +34,9 @@ public final class JournalModel {
     public private(set) var entries: [Entry] = []
     /// How many entries the whole filter leaves, of which `entries` are the first.
     public private(set) var total = 0
+    /// What every entry the filter leaves moved in and out of the viewer's accounts, net, as the
+    /// engine adds it up; nil until the first answer.
+    public private(set) var sum: Money?
     public private(set) var counts = Journal.Counts.none
     /// The latest answer's own words on what it covers, and when its books were computed.
     public private(set) var header: Header?
@@ -236,6 +239,7 @@ public final class JournalModel {
 
     private func settle(_ journal: Journal) {
         total = journal.total
+        sum = journal.sum
         counts = journal.counts
         header = Header(
             from: journal.from, to: journal.to, asOf: journal.asOf, currency: journal.currency,

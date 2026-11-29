@@ -55,8 +55,11 @@ extension IncomeStatement {
     }
 
     /// What a node shows in the column at `index`, or in the total when it is nil.
+    /// Nothing for a span in which nothing moved, as Fava leaves it blank, so the table's shape
+    /// shows rather than a field of zeros.
     public static func text(_ node: Node, at index: Int?, locale: Locale = .current) -> String {
-        Figures.amount(index.map { node.cells[$0] } ?? node.total, signed: false, locale: locale)
+        let money = index.map { node.cells[$0] } ?? node.total
+        return money.amount == 0 ? "" : Figures.amount(money, signed: false, locale: locale)
     }
 
     /// What a figure by kind shows in the column at `index`, or in the total when it is nil.

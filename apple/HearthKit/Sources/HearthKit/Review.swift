@@ -82,7 +82,11 @@ public enum ReviewOrder: String, Decodable, Sendable, CaseIterable, Hashable {
 
 /// Rows of one kind: what one decision may settle, when it is one decision.
 public struct ReviewGroup: Decodable, Sendable, Equatable, Identifiable {
+    /// What it is asked by, which binds a group's accept to it.
     public let name: String
+    /// How it reads to a person, as the engine names it: a group an import made of what it
+    /// could not place reads "Set aside by the import", never "Unsure".
+    public let title: String
     /// All its rows waiting, whatever the filter.
     public let size: Int
     public let total: Money
@@ -104,6 +108,8 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let kind: Kind
     public let group: String
+    /// Its group as it reads to a person (`ReviewGroup.title`).
+    public let groupTitle: String
     public let date: Day
     /// The merchant, cleaned up, when the bank or the import names one.
     public let payee: String?

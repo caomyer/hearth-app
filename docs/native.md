@@ -190,13 +190,13 @@ Every ready answer says what its books are: `computed_at`, `as_of`, `currency` a
 
 | Ask | Takes | Answers |
 |---|---|---|
-| `overview` | nothing | The household's net worth and its history (`Disclosure.household`). |
+| `overview` | nothing | The household's net worth and its history (`Disclosure.household`), with whose parts it adds up (`parts`: each `name`, `yours` and `joint`), so it says when it holds another member's shared total. |
 | `accounts` | nothing | Every account the viewer may see, in groups: theirs by kind (Cash, Credit, Investments), then those hearth does not see, then others' they may see into, by whose (`Disclosure.accounts`). |
 | `account` | `id` | One of those accounts, and the days its history covers (`Disclosure.standing`). |
 | `transactions` | `from`, `to`, `account`, `category`, `categories`, `text`, `show`, `within`, `offset`, `limit` | A window onto the journal (`Disclosure.journal`). |
 | `banks` | nothing | How fresh the viewer's own connections are, and where the bridge's syncs stand (`Disclosure.banks`). |
 | `review` | `order`, `account`, `category`, `group`, `text` | The viewer's own review queue, counted as the desk counts it, in the order asked (`hearth.review.queue`). |
-| `review_row` | `id` | One row on the viewer's desk: where it stands, what it may be booked against, and the rows from the same merchant before it. |
+| `review_row` | `id` | One row on the viewer's desk: where it stands, what it may be booked against, and the rows from the same merchant before it, by `hearth.merchants`: those on the desk and those the books already hold on its account, from the viewer's own journal of it. |
 | `where` | nothing | The viewer's rows whose other side hearth does not see, grouped so that one answer settles each (`hearth.review.where`). |
 | `statement_summary` | `from`, `to`, `valuation` | This period against the same days a year before: headline figures, the compact income statement and why net worth changed (`Disclosure.statement_summary`). |
 | `income_statement` | `from`, `to`, `columns` | The income and expense account tree, a cell per month, quarter or year (`Disclosure.income_statement`). |
@@ -284,6 +284,7 @@ A `transactions` entry names the review it waits on (`review`) only to whoever m
 - A row says why it is suggested in words (`reason`, `review.queue.explain`, the very words the review page gives it): "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant", "Not booked to a category before", or a band an importer's score falls in, never a percentage; whether it may be excluded (`excludable`, false when its bank counts it); and what it says (`says`), which binds a decision to it.
   A row that came back says why in `reason`: its suggestion changed since it was accepted, the bank changed it since it was reviewed or changed how it describes it since it was accepted, or its decision is one the books keep unreviewed, moved onto an account whose balance its bank decides now, or excluded although its bank counts it.
 - A group is named for the category its rows suggest, or for the bank's category said to be suggesting nothing (`docs/review.md`, "The queue at a thousand rows"); `least_sure` says, in the same words as a row's `reason`, why the least sure of its rows is suggested as it is.
+  `title` is how a group reads to a person, and a row's `group_title` its group's: its `name`, but for a group an import made of what it could not place (`desk.UNCERTAIN_GROUPS`, "Unsure", "Other"), which reads "Set aside by the import", as "Unsure" would contradict a row in it whose suggestion is confident; `name` is still what a group's accept is asked by.
 - A row's `kind` is `transaction`, or `reconciling` for a carried account's difference with its bank (`docs/review.md`, "Where the imported ledger and the bank disagree"): its `narration` says by how much they disagree as of which day, its `reason` what to do about it, and it is confirmed with an `accept` of what it proposes, never accepted with its group (its group is never `one_decision`) nor excluded.
   The app reads a `kind` it does not know as a `transaction`, whose decisions the desk still decides.
 - The whole queue is answered at once, as the review page shows it, since a group's accept is bound to every row it shows.
@@ -359,7 +360,7 @@ What another member's connection answered is never in it, nor whether it had any
 
 ### The journal
 
-`transactions` answers newest first, `limit` entries from `offset` (100 unless asked for fewer), with `total`, how many the whole filter leaves, and `counts`, how many each `show` would leave under the other filters.
+`transactions` answers newest first, `limit` entries from `offset` (100 unless asked for fewer), with `total`, how many the whole filter leaves, `sum`, what every one of them moved in and out of the viewer's accounts, net (of the one account it is narrowed to, or, narrowed to `categories`, what their `part`s add up to; a balance check moves nothing, and a move between two of the viewer's accounts nets to nothing), and `counts`, how many each `show` would leave under the other filters.
 The engine never sends the whole journal: the app asks for the next window as the person scrolls to it, and starts again from the first when `computed_at` changes.
 Without `from` and `to` the journal is this year so far, and the answer says which days it covered.
 
@@ -367,6 +368,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 
 - It is in the viewer's journal when it moves money in an account whose transactions they may see.
   Its `sides` are its postings: the viewer's accounts by name, its categories, money still waiting to be told where it went, and one `elsewhere` side for every other account, whose amount the named sides already add up to.
+  Each side's `amount` is in the ledger's signs; `way`, `from` or `to`, and `moved`, how much, say it as a person reads it ("From Salary 7,200.00"), so the app never works a sign out itself (`docs/experience.md`, "Decisions").
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry.

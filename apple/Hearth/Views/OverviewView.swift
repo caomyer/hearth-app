@@ -75,14 +75,8 @@ private struct Figures: View {
         }
     }
 
-    /// A total that leaves a part of the household out says so, in its own label.
-    private var heroLabel: String {
-        var label = worth.isFloor ? "Net worth, at least" : "Net worth"
-        if worth.isPartial {
-            label += ", without " + worth.without.formatted(.list(type: .and))
-        }
-        return label
-    }
+    /// Whose total it is, and what it leaves out, in its own label (`Overview.NetWorth.label`).
+    private var heroLabel: String { worth.label() }
 
     @ViewBuilder
     private var hero: some View {
@@ -179,6 +173,21 @@ private struct ReviewBanner: View {
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            waits
+            // What this month's spending leaves out is no review's: said apart, under its own
+            // heading, so tax never reads as waiting to be reviewed.
+            if tax != nil || waiting.notSpending != nil {
+                leftOut
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.sunk))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    private var waits: some View {
         HStack(alignment: .center, spacing: 12) {
             Circle()
                 .fill(Palette.warning)
@@ -202,30 +211,40 @@ private struct ReviewBanner: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("overview.review.unplaced")
                 }
-                if let tax = HearthKit.ReviewWords.tax(waiting, withTax: withTax, currency: currency) {
-                    Text(tax)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("overview.review.tax")
-                }
-                if let kept = waiting.notSpending {
-                    Text("\(HearthKit.Figures.total(kept, currency: currency)) booked as not spending, such as a retirement contribution, is not counted as spending.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("overview.review.not-spending")
-                }
             }
             Spacer(minLength: 12)
             Button("Review") { navigator.place = .review }
                 .buttonStyle(PrimaryButtonStyle())
                 .accessibilityIdentifier("overview.review")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.background))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    private var tax: String? {
+        HearthKit.ReviewWords.tax(waiting, withTax: withTax, currency: currency)
+    }
+
+    private var leftOut: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Divider().overlay(Palette.line).padding(.vertical, 8)
+            Text("\(month)'s spending")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.ink2)
+            if let tax {
+                Text(tax)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("overview.review.tax")
+            }
+            if let kept = waiting.notSpending {
+                Text("\(HearthKit.Figures.total(kept, currency: currency)) booked as not spending, such as a retirement contribution, is not counted as spending.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("overview.review.not-spending")
+            }
+        }
+        .padding(.leading, 20)
     }
 
     private var count: String {

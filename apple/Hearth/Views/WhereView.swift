@@ -113,7 +113,7 @@ private struct WhereCard: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Palette.background))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunk))
             }
         }
         .padding(16)

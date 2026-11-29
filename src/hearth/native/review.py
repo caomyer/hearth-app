@@ -16,9 +16,13 @@ is told.
 
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from datetime import date
 
 from hearth.disclosure import Disclosure
 from hearth.disclosure.common import Unreviewed
+from hearth.disclosure.journal import Filter as JournalFilter
+from hearth.disclosure.journal import Kind
+from hearth.merchants import merchant
 from hearth.native.common import (
     LONGEST_ID,
     LONGEST_TEXT,
@@ -37,6 +41,7 @@ from hearth.native.common import (
 )
 from hearth.review.desk import (
     FREE,
+    UNCERTAIN_GROUPS,
     Acceptance,
     BanksAccount,
     BanksRow,
@@ -223,8 +228,53 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
             for a in desk.movable()
             if a.ledger_account != found.item.account
         ],
-        "earlier": [_earlier(other) for other in earlier],
+        "earlier": _before(view, found, [_earlier(other) for other in earlier]),
     }
+
+
+_FIRST_DAY = date(1900, 1, 1)
+"""Before any day the books hold: how far back the row's account's journal is read."""
+
+_ALL = 1_000_000
+"""More entries than any account's journal holds."""
+
+
+def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[Answer]:
+    """The rows from the same merchant before `found`: those on the desk, and those the books
+    already hold on its account, booked before anyone reviewed anything, the newest first.
+
+    Read from the viewer's own journal of the row's account, which they own, as the row is on
+    their desk; a merchant is matched by `hearth.merchants` alone, as suggestions match one."""
+    key = _merchant(found)
+    if key is None or found.account is None:
+        return waiting
+    shown = {(answer["date"], answer["amount"]) for answer in waiting}
+    booked = view.journal(
+        JournalFilter(start=_FIRST_DAY, end=found.item.date, account=found.account.id),
+        offset=0,
+        limit=_ALL,
+    )
+    held: list[Answer] = []
+    for entry in booked.window:
+        if entry.kind is not Kind.TRANSACTION:
+            continue
+        if merchant(entry.payee or None, entry.narration) != key:
+            continue
+        answer: Answer = {
+            "date": day(entry.date),
+            "amount": money(entry.amount),
+            "decision": "waiting" if entry.unreviewed else "reviewed",
+            "category": _category(entry.category),
+        }
+        if (answer["date"], answer["amount"]) in shown or (
+            entry.date == found.item.date and entry.amount == found.item.amount
+        ):
+            continue
+        held.append(answer)
+        if len(held) >= EARLIER:
+            break
+    both = sorted(waiting + held, key=lambda answer: str(answer["date"]), reverse=True)
+    return both[:EARLIER]
 
 
 def where_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -488,9 +538,21 @@ def _category(name: str | None) -> Answer | None:
     return None if name is None else {"name": name, "label": category_label(name)}
 
 
+SET_ASIDE_TITLE = "Set aside by the import"
+"""How a group an import made of what it could not place reads (`UNCERTAIN_GROUPS`): its own
+name, "Unsure" or "Other", would contradict a row in it whose suggestion is confident."""
+
+
+def group_title(name: str) -> str:
+    """A group as Review names it to a person: its own name, or for a group an import made of
+    what it could not place, what that group is."""
+    return SET_ASIDE_TITLE if name.casefold() in UNCERTAIN_GROUPS else name
+
+
 def _group(group: QueueGroup) -> Answer:
     return {
         "name": group.name,
+        "title": group_title(group.name),
         "size": group.size,
         "total": money(group.total),
         "moved": money(group.tally.moved),
@@ -509,6 +571,7 @@ def _row(view: ItemView) -> Answer:
         # confirmed, never booked elsewhere, excluded or accepted with a group.
         "kind": "reconciling" if item.reconciling else "transaction",
         "group": item.group,
+        "group_title": group_title(item.group),
         "date": day(item.date),
         "payee": item.payee or None,
         "narration": item.narration,
@@ -534,8 +597,9 @@ def _standing(view: ItemView) -> str:
             return "excluded"
 
 
-def _merchant(view: ItemView) -> str:
-    return " ".join((view.item.payee or view.item.narration or "").split()).casefold()
+def _merchant(view: ItemView) -> str | None:
+    """The merchant a row is from, by `hearth.merchants`, the one rule suggestions use."""
+    return merchant(view.item.payee, view.item.narration)
 
 
 def _earlier(view: ItemView) -> Answer:

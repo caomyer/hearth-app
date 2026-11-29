@@ -195,9 +195,13 @@ final class FirstLaunchTests: XCTestCase {
         // The Overview counts everything waiting; Review counts the fixture's one transfer
         // apart, under "Where did it go?".
         XCTAssertEqual(count(in: text(of: remaining)), waiting - 1)
-        let groceries = app.buttons["review.acceptGroup.Food and drink: groceries"]
+        // The group the queue opens on, chosen, accepts beside the queue, and is not offered its
+        // accept a second time in its own line.
+        let groceries = app.buttons["review.decideGroup"]
         XCTAssertTrue(groceries.waitForExistence(timeout: 10), "the group that is one decision has no accept")
-        XCTAssertEqual(groceries.label, "Accept 2")
+        waitFor(groceries, toSay: "Accept 2 as Groceries")
+        XCTAssertFalse(
+            app.buttons["review.acceptGroup.Food and drink: groceries"].exists, "the chosen group offers its accept twice")
         groceries.click()
         waitFor(remaining, toSay: "\(waiting - 3)")
         let notice = app.staticTexts["review.notice"]
@@ -302,13 +306,13 @@ final class FirstLaunchTests: XCTestCase {
 
         // The queue has the keyboard as it opens.
         app.typeKey(.downArrow, modifierFlags: [])
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey(.downArrow, modifierFlags: [])
         let payee = app.staticTexts["review.detail.payee"]
         XCTAssertTrue(payee.waitForExistence(timeout: 20), "down did not reach the group's row")
         XCTAssertEqual(text(of: payee), "Greenleaf Market")
         app.typeKey(.upArrow, modifierFlags: [])
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(payee.waitForExistence(timeout: 20))
         let decide = app.buttons["review.decide"]
@@ -345,7 +349,7 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(notice, toSay: "Accepted as Pets.")
 
         // On to the next group; S leaves it waiting and moves on to its row, and X excludes that.
-        waitFor(group, toSay: "Unsure")
+        waitFor(group, toSay: "Set aside by the import")
         app.typeKey("s", modifierFlags: [])
         waitFor(payee, toSay: "Greenleaf Market")
         app.typeKey("x", modifierFlags: [])
@@ -547,6 +551,49 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(panel.maxX, window.maxX, "the panel runs past the window: \(frames)")
     }
 
+    /// A chosen row of the journal is drawn on the accent's own pale ground, never the system's
+    /// selection blue, so its account, its "suggested" and its sides stay legible on it; this
+    /// reads the pixels the window draws, in front, as the person sees it.
+    @MainActor
+    func testTheChosenRowStaysLegible() {
+        for look in ["light", "dark"] {
+            let app = sample(startingOn: "transaction:Greenleaf Market", size: "1000x640", extra: ["-appearance", look])
+            let rows = app.descendants(matching: .any).matching(identifier: "journal.entry")
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60), "the journal did not open")
+            let decide = app.buttons["review.decide"]
+            XCTAssertTrue(decide.waitForExistence(timeout: 30), "the chosen row's detail did not open")
+            let chosen = rows.allElementsBoundByIndex.first { $0.staticTexts["Greenleaf Market"].exists }
+            guard let chosen else {
+                XCTFail("Greenleaf Market is not listed")
+                return
+            }
+            let shares = Colours(of: chosen.screenshot().image)
+            XCTAssertLessThan(shares.selectionBlue, 0.02, "\(look): the chosen row is drawn on the system's blue")
+            XCTAssertGreaterThan(shares.paleAccent, 0.3, "\(look): the chosen row is not drawn on the accent's ground")
+            app.terminate()
+        }
+    }
+
+    /// The income statement's total and its latest month are on screen at the smallest windows
+    /// people use, never run off the right edge with the account names left on screen.
+    @MainActor
+    func testTheIncomeStatementShowsItsTotalAtEveryWidth() {
+        for size in ["1000x640", "1200x760"] {
+            let app = sample(startingOn: "statements:income", size: size)
+            let table = app.descendants(matching: .any)["statements.income"].firstMatch
+            XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open at \(size)")
+            let window = app.windows.firstMatch.frame
+            // Net income's total, and its latest month: November, the year's eleventh column.
+            for column in ["total", "10"] {
+                let cell = app.descendants(matching: .any)["statements.net.\(column)"].firstMatch
+                XCTAssertTrue(cell.waitForExistence(timeout: 30), "no net income in column \(column) at \(size)")
+                XCTAssertLessThanOrEqual(cell.frame.maxX, window.maxX, "\(column) runs off the window at \(size)")
+                XCTAssertGreaterThan(cell.frame.minX, window.minX, "\(column) is not in the window at \(size)")
+            }
+            app.terminate()
+        }
+    }
+
     /// The day the sample stands on for the tests that work its Review. The sample is drawn
     /// back from the day it is opened, so what waits in it changes from day to day; on this day
     /// Avery's queue is Kibble Co, a group of one, and Greenleaf Market, a guess.
@@ -555,11 +602,12 @@ final class FirstLaunchTests: XCTestCase {
     /// The sample as it stood on `sampleDay`, opened straight onto a screen, in a data
     /// directory of no household's.
     @MainActor
-    private func sample(startingOn screen: String, size: String? = nil) -> XCUIApplication {
+    private func sample(startingOn screen: String, size: String? = nil, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["HEARTH_DATA_DIR"] = "/var/empty/no-hearth-\(UUID().uuidString)"
         app.launchArguments += ["-openBooks", "sample", "-sampleAsOf", sampleDay, "-startScreen", screen]
         if let size { app.launchArguments += ["-windowSize", size] }
+        app.launchArguments += extra
         app.launch()
         return app
     }
@@ -600,12 +648,11 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(market.waitForExistence(timeout: 30), "the journal did not list a known row")
         XCTAssertTrue(payee("Quill Bookshop", in: app).exists)
 
-        let search = app.searchFields.firstMatch
+        // The words are typed above the journal, where they stay said; never in the toolbar.
+        let search = app.textFields["journal.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 20), "the journal has no field for words")
         search.click()
         search.typeText("quill")
-        XCTAssertTrue(
-            app.buttons["Remove \u{201C}quill\u{201D}"].waitForExistence(timeout: 20),
-            "the words were not shown as a filter")
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: market)
         wait(for: [gone], timeout: 20)
         XCTAssertTrue(payee("Quill Bookshop", in: app).exists, "narrowing lost the row it was for")
