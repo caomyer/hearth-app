@@ -259,17 +259,20 @@ extension EngineCommand {
     /// `firstReview`, the invented household is the one a first import leaves: two years of
     /// history, none of it reviewed (`hearth demo --first-review`). With `sampleAsOf`, it is
     /// the invented household as it stood that day, the same whichever day it is opened
-    /// (`hearth demo --as-of`).
+    /// (`hearth demo --as-of`). With `sampleAs`, it is signed in as that member of the invented
+    /// household instead of its first (`hearth demo --as`).
     public static func bundled(
         _ books: Books, setup: Setup, consent: Consent = .nothing, firstReview: Bool = false,
-        sampleAsOf: Day? = nil, in resources: URL, home: String, temporary: String
+        sampleAsOf: Day? = nil, sampleAs: String? = nil, in resources: URL, home: String,
+        temporary: String
     ) -> EngineCommand {
         switch books {
         case .sample:
             bundled(
                 in: resources,
                 hearth: ["demo", "--bridge"] + (firstReview ? ["--first-review"] : [])
-                    + (sampleAsOf.map { ["--as-of", $0.iso] } ?? []) + consent.arguments,
+                    + (sampleAsOf.map { ["--as-of", $0.iso] } ?? [])
+                    + (sampleAs.map { ["--as", $0] } ?? []) + consent.arguments,
                 home: home, temporary: temporary)
         case .own:
             bundled(

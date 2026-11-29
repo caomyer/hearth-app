@@ -272,6 +272,14 @@ def main(argv: list[str] | None = None) -> None:
         " and open no port",
     )
 
+    try_it.add_argument(
+        "--as",
+        dest="viewer",
+        metavar="USERNAME",
+        help="with --bridge, answer as this member of the invented household instead of its"
+        " first, to see it as another member does",
+    )
+
     _add_asking(
         try_it,
         "with --bridge, let the app sync the invented household's banks, every one of them"
@@ -328,11 +336,18 @@ def main(argv: list[str] | None = None) -> None:
                 parser.error("--as-of does not go with --from-zero")
             if arguments.approve_plaid and not arguments.bridge:
                 parser.error("--approve-plaid goes with --bridge")
+            if arguments.viewer and not arguments.bridge:
+                parser.error("--as goes with --bridge")
             if arguments.from_zero:
                 _demo_from_zero(arguments.host, arguments.port)
             elif arguments.bridge:
                 approval = Approval.of(arguments.approve_plaid)
-                _demo_bridge(approval, first_review=arguments.first_review, as_of=arguments.as_of)
+                _demo_bridge(
+                    approval,
+                    first_review=arguments.first_review,
+                    as_of=arguments.as_of,
+                    viewer=arguments.viewer,
+                )
             else:
                 _demo(
                     arguments.host,
@@ -755,13 +770,20 @@ def _demo(host: str, port: int, *, first_review: bool = False, as_of: date | Non
 
 
 def _demo_bridge(
-    approval: Approval, *, first_review: bool = False, as_of: date | None = None
+    approval: Approval,
+    *,
+    first_review: bool = False,
+    as_of: date | None = None,
+    viewer: str | None = None,
 ) -> None:
-    """The demo's bridge. Its connections are all to hearth's stand-in for Plaid, which reaches
-    no bank; `approval` decides only whether the app's syncs ask it, as it would for a real
-    household's banks."""
+    """The demo's bridge, signed in as its first member or as `viewer`. Its connections are all
+    to hearth's stand-in for Plaid, which reaches no bank; `approval` decides only whether the
+    app's syncs ask it, as it would for a real household's banks."""
     with _demo_household(first_review=first_review, as_of=as_of) as household:
-        username, password = next(iter(household.passwords.items()))
+        if viewer is not None and viewer not in household.passwords:
+            sys.exit(f"hearth: the invented household has no member {viewer}.")
+        username = viewer or next(iter(household.passwords))
+        password = household.passwords[username]
         _answer_the_app(
             household.settings,
             household.establish,

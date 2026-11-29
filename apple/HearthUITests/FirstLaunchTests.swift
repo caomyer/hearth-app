@@ -644,6 +644,79 @@ final class FirstLaunchTests: XCTestCase {
         }
     }
 
+    /// An account's page tells what it held over time, beside its journal with its running
+    /// balance, and a brokerage's page what it holds, in place of a journal with nothing in it.
+    @MainActor
+    func testAnAccountsPageShowsItsBalanceOverTimeAndWhatItHolds() {
+        let app = sample(startingOn: "account:Everyday checking")
+        let chart = app.descendants(matching: .any)["account.history"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 60), "the account's balance over time is not drawn")
+        let heads = app.descendants(matching: .any)["journal.runningHeads"].firstMatch
+        XCTAssertTrue(heads.waitForExistence(timeout: 30), "the running balance has no column head")
+        let balances = app.descendants(matching: .any).matching(identifier: "journal.balance")
+        XCTAssertTrue(balances.firstMatch.waitForExistence(timeout: 30), "no running balance is shown")
+        // The newest entry's running balance is the balance the page shows.
+        let shown = text(of: app.staticTexts["account.balance"])
+        let newest = text(of: balances.firstMatch).replacingOccurrences(of: "Balance ", with: "")
+        XCTAssertTrue(shown.contains(newest), "\(newest) is not the balance \(shown)")
+        app.terminate()
+
+        let brokerage = sample(startingOn: "account:Individual brokerage")
+        let held = brokerage.descendants(matching: .any)["account.held"].firstMatch
+        XCTAssertTrue(held.waitForExistence(timeout: 60), "the brokerage's page does not show what it holds")
+        XCTAssertTrue(
+            brokerage.descendants(matching: .any)["holdings.row.TMIX"].firstMatch.waitForExistence(timeout: 30),
+            "the brokerage's holdings are not listed")
+    }
+
+    /// Return opens what a list or a table has chosen: an account, a statement's row; Space
+    /// shows an entry's sides, and hides them again.
+    @MainActor
+    func testReturnAndSpaceOpenWhatIsChosen() {
+        let accounts = sample(startingOn: "accounts")
+        XCTAssertTrue(
+            accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
+                .waitForExistence(timeout: 60), "Accounts did not open")
+        accounts.typeKey(.downArrow, modifierFlags: [])
+        accounts.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            accounts.staticTexts["account.balance"].waitForExistence(timeout: 30),
+            "Return did not open the chosen account")
+        accounts.terminate()
+
+        // A reviewed entry, so no review opens beside the journal to take the keyboard.
+        let journal = sample(startingOn: "transaction:Example Employer")
+        let side = journal.descendants(matching: .any)["journal.side"].firstMatch
+        XCTAssertTrue(side.waitForExistence(timeout: 60), "the chosen entry's sides are not shown")
+        // The chosen entry clicked again, so the list has the keyboard; it stays chosen.
+        journal.staticTexts.matching(identifier: "journal.payee")
+            .matching(NSPredicate(format: "value == %@ OR label == %@", "Example Employer", "Example Employer"))
+            .firstMatch.click()
+        XCTAssertTrue(side.waitForExistence(timeout: 10), "clicking the chosen entry closed it")
+        journal.typeKey(" ", modifierFlags: [])
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: side)
+        wait(for: [gone], timeout: 30)
+        journal.typeKey(" ", modifierFlags: [])
+        XCTAssertTrue(side.waitForExistence(timeout: 30), "Space did not show the entry's sides again")
+        journal.terminate()
+
+        let statements = sample(startingOn: "statements:income")
+        let table = statements.descendants(matching: .any)["statements.income"].firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 60), "the income statement did not open")
+        let groceries = table.staticTexts["Groceries"].firstMatch
+        XCTAssertTrue(groceries.waitForExistence(timeout: 30), "Groceries is not a row of the statement")
+        groceries.click()
+        // The row is chosen before Return is pressed: what Return opens is the chosen row's.
+        let chosen = table.descendants(matching: .outlineRow)
+            .containing(NSPredicate(format: "label == %@ OR value == %@", "Groceries", "Groceries"))
+            .matching(NSPredicate(format: "selected == true")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10), "clicking Groceries did not choose its row")
+        statements.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            statements.buttons["Remove Groceries, in Statements"].waitForExistence(timeout: 30),
+            "Return did not open the chosen row's transactions")
+    }
+
     /// The window opens wholly on its screen at its default size, however small the screen: on
     /// a 1024-point screen a window wider than it once opened centred, its sidebar under the
     /// leading edge and its toolbar's last control past the trailing one.

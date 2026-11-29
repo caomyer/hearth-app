@@ -428,6 +428,57 @@ private struct AccountHoldings: View {
     }
 }
 
+/// What one account holds, on its own page: its holdings as Holdings lists them, under the
+/// same column heads, so its balance above is seen to be what they add up to. A holding opens
+/// Holdings, where its price's source and history are.
+struct AccountHeld: View {
+    let account: Holdings.HeldAccount
+    let currency: String
+
+    @Environment(Navigator.self) private var navigator
+    /// Nothing until the page says: a list first drawn narrow never asks the window for more.
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        Color.clear
+            .frame(minWidth: 0, idealWidth: Fit.narrowest, maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .overlay(alignment: .top) { list }
+            .clipped()
+            .overlay(alignment: .top) { Divider().overlay(Palette.line) }
+            .accessibilityIdentifier("account.held")
+    }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("What it holds, as its brokerage last reported. Hearth holds none of its trades or dividends yet.")
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 14)
+                if let absence = account.absence {
+                    NotKnown(account: account, absence: absence)
+                } else {
+                    ColumnHeads(atCost: false)
+                    ForEach(account.held) { held in
+                        HoldingRow(held: held, currency: currency, atCost: false, chosen: false) {
+                            if !held.isCash { navigator.go(to: .holdings) }
+                        }
+                        .help(held.isCash ? "" : "Show in Holdings")
+                        Divider().overlay(Palette.line)
+                    }
+                }
+            }
+            .font(.system(size: 13))
+            .frame(maxWidth: 980, alignment: .leading)
+            .environment(\.fit, Fit(width: min(width - 56, 980)))
+            .padding(.horizontal, 28)
+            .padding(.vertical, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// An account whose holdings are not known: what it holds is not nothing, and its owner is
 /// told why, with the way to let Hearth read them where that is what it waits on.
 private struct NotKnown: View {

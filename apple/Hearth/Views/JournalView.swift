@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -22,6 +23,9 @@ struct JournalView: View {
     /// On a brokerage's own page, what an empty journal means: Hearth holds none of its trades
     /// yet, and what it holds is in Holdings.
     var invested = false
+    /// On a brokerage's own page, what it holds, shown where its journal holds nothing.
+    var held: Holdings.HeldAccount? = nil
+    var currency = ""
 
     @Environment(Navigator.self) private var navigator
     @State private var selected: Int?
@@ -42,7 +46,9 @@ struct JournalView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if bare {
+            if bare, let held {
+                AccountHeld(account: held, currency: currency)
+            } else if bare {
                 NoTrades()
                 Spacer(minLength: 0)
             } else {
@@ -93,6 +99,14 @@ struct JournalView: View {
         .padding(.top, 16)
         .padding(.bottom, 12)
         Divider().overlay(Palette.line)
+        if model.state == .ready, model.entries.contains(where: { $0.balance != nil }) {
+            // The heads of the figure columns, on the page's margins as the rows' figures are,
+            // their rule the page's whole width as the one above.
+            RunningHeads()
+                .padding(.horizontal, JournalFit.margin)
+                .padding(.vertical, 6)
+            Divider().overlay(Palette.line)
+        }
         content
     }
 
@@ -193,6 +207,11 @@ private struct EntryList: View {
     @State private var filled = false
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
+    /// The chosen entry, closed again with Space or Return: chosen, an entry opens.
+    @State private var closed: Int?
+
+    /// Whether the journal tells a running balance: an account's own, to whoever may see it.
+    private var runs: Bool { model.entries.contains { $0.balance != nil } }
 
     var body: some View {
         List(selection: $selected) {
@@ -222,31 +241,45 @@ private struct EntryList: View {
                 .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.inset)
+        // Plain: every row's insets are its own (`JournalFit.margin`), none the style's.
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Palette.surface)
         .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
-        .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil))
+        // Space or Return shows the chosen entry's sides, or hides them again, while the list
+        // has the keyboard (`ListKey`).
+        .background(ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil) { _, _ in toggle() })
+        .onChange(of: selected) { _, _ in closed = nil }
+        .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
+        .environment(\.journalRuns, runs)
         // The width the window gives the list, never what the list would like to be.
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
+    private func toggle() {
+        guard let selected else { return }
+        closed = closed == selected ? nil : selected
+    }
+
     private func row(_ entry: Entry, dated: Bool) -> some View {
         let chosen = selected == entry.id
         return EntryRow(
-            entry: entry, open: chosen, dated: dated, asOf: model.header?.asOf ?? entry.date,
+            entry: entry, open: chosen && closed != entry.id, dated: dated, asOf: model.header?.asOf ?? entry.date,
             pinned: model.pinned
         ) {
             selected = entry.id
         }
         .tag(entry.id)
+        // Its words on the page's own margins, as the head above them is; the chosen ground
+        // reaches past them.
+        .listRowInsets(JournalFit.rowInsets)
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, JournalFit.margin - JournalFit.bleed)
         )
         .listRowSeparator(.hidden)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -272,8 +305,27 @@ enum JournalFit {
     static let payee: CGFloat = 160
     static let category: CGFloat = 170
     static let amount: CGFloat = 104
+    /// An account's running balance, beside its amount: as wide, for the same figures.
+    static let balance: CGFloat = 104
+    /// The page's own margin, which every row's words keep to, as the page's head does.
+    static let margin: CGFloat = 28
+    /// How far a chosen row's ground reaches past the margin.
+    static let bleed: CGFloat = 12
+    /// What a plain list keeps inside each side of its rows, beyond their own insets.
+    private static let listMargin: CGFloat = 8
+
+    /// A row's insets that put its words on the page's margins: less what the list keeps on
+    /// each side, and on the trailing side less a scroller that takes its own room, as one
+    /// does where scroll bars always show.
+    @MainActor static var rowInsets: EdgeInsets {
+        let scroller = NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return EdgeInsets(
+            top: 4, leading: margin - listMargin, bottom: 4,
+            trailing: max(0, margin - listMargin - scroller))
+    }
     /// A list row's own insets, both sides together.
-    static let insets: CGFloat = 40
+    static let insets: CGFloat = 2 * margin
 
     /// The accounts column; an account's own page has none, as a transfer's other side is
     /// said where its category would be.
@@ -282,7 +334,9 @@ enum JournalFit {
     /// The narrowest the list is drawn: a date, a payee beside its amount.
     static let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
 
-    init(width: CGFloat, pinned: Bool) {
+    init(width: CGFloat, pinned: Bool, runs: Bool = false) {
+        // A running balance keeps its column, as the amount does, and the others give way.
+        let width = width - (runs ? Self.spacing + Self.balance : 0)
         let category = Self.narrowest + Self.spacing + Self.category
         let accounts = pinned ? 0 : Self.spacing + Self.accounts(pinned: false)
         if width >= category + accounts {
@@ -301,6 +355,24 @@ enum JournalFit {
 extension EnvironmentValues {
     /// How many columns the journal's list is wide enough for.
     @Entry var journalFit = JournalFit.wide
+    /// Whether the journal's list has a running balance column.
+    @Entry var journalRuns = false
+}
+
+/// The heads of the two figure columns over an account's journal that tells its running
+/// balance: what each entry moved, and what the account held after it.
+private struct RunningHeads: View {
+    var body: some View {
+        HStack(spacing: JournalFit.spacing) {
+            Spacer(minLength: 0)
+            Text("Amount").frame(width: JournalFit.amount, alignment: .trailing)
+            Text("Balance").frame(width: JournalFit.balance, alignment: .trailing)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(Palette.ink3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("journal.runningHeads")
+    }
 }
 
 /// What the journal is narrowed to: its period, account and words, the chips, any other
@@ -521,6 +593,7 @@ private struct EntryRow: View {
     let pinned: AccountRef?
     let choose: () -> Void
     @Environment(\.journalFit) private var fit
+    @Environment(\.journalRuns) private var runs
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -603,6 +676,17 @@ private struct EntryRow: View {
                 .foregroundStyle(amountColour)
                 .frame(width: JournalFit.amount, alignment: .trailing)
                 .accessibilityIdentifier("journal.amount")
+            if runs {
+                // Blank on a day nobody holds, or before a carried account's running balance
+                // starts, never a figure made up for it.
+                Text(entry.balance.map { Figures.amount($0, signed: false) } ?? "")
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.ink2)
+                    .frame(width: JournalFit.balance, alignment: .trailing)
+                    .help("What the account held after this")
+                    .accessibilityLabel(entry.balance.map { "Balance \(Figures.amount($0, signed: false))" } ?? "No balance told")
+                    .accessibilityIdentifier("journal.balance")
+            }
         }
         .font(.system(size: 13))
     }
@@ -641,7 +725,12 @@ private struct EntryRow: View {
     }
 
     private var amount: String {
-        switch entry.kind {
+        // On an account's own page, a transfer between two of the viewer's accounts is money
+        // out of this one or into it, as its running balance steps.
+        if let pinned, entry.isOwnTransfer, let moved = entry.moved(on: pinned) {
+            return Figures.amount(moved)
+        }
+        return switch entry.kind {
         case .balance: Figures.amount(entry.amount, signed: false)
         case .transfer where entry.isOwnTransfer: Figures.amount(entry.amount, signed: false)
         // Opened from a statement's line, the part of a split row that line adds up.
@@ -649,9 +738,16 @@ private struct EntryRow: View {
         }
     }
 
-    /// Money in is favourable; a check or a move between one's own accounts is neither.
+    /// Money in is favourable. On an account's own page every row is money into that account
+    /// or out of it, a move between one's own accounts too, so each is coloured by which; on the
+    /// whole journal, such a move is neither, and a check never is.
     private var amountColour: Color {
-        if entry.kind == .balance || entry.isOwnTransfer { return Palette.ink2 }
+        if entry.kind == .balance { return Palette.ink2 }
+        if let pinned {
+            let moved = entry.moved(on: pinned) ?? entry.amount
+            return moved.amount > 0 ? Palette.favourable : Palette.ink
+        }
+        if entry.isOwnTransfer { return Palette.ink2 }
         return entry.amount.amount > 0 ? Palette.favourable : Palette.ink
     }
 }
@@ -735,6 +831,7 @@ private struct CategoryCell: View {
 /// ledger's signs, as `SideWording.chosen` says.
 private struct SideLine: View {
     let side: Side
+    @Environment(\.journalRuns) private var runs
 
     var body: some View {
         HStack(spacing: 8) {
@@ -761,6 +858,10 @@ private struct SideLine: View {
                 .frame(width: JournalFit.amount, alignment: .trailing)
         }
         .font(.system(size: 12))
+        // Its amount under the entry's, never under the running balance beside it.
+        .padding(.trailing, runs ? JournalFit.spacing + JournalFit.balance : 0)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("journal.side")
     }
 }
 

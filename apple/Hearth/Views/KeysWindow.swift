@@ -30,6 +30,8 @@ struct KeysWindow: View {
                 title: "Lists",
                 keys: [
                     ("\u{2191} \u{2193}", "Choose the row above or below"),
+                    ("Return", "Open the chosen account, or a statement row's transactions"),
+                    ("Space", "Show or hide the chosen transaction's sides"),
                     ("\u{21E5}", "Move between a list and what is beside it"),
                 ]),
             Group(

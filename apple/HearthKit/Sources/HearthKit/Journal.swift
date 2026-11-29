@@ -141,6 +141,15 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
 
     /// Whether the entry moved money between two of the viewer's own accounts, shown once.
     public var isOwnTransfer: Bool { kind == .transfer && accounts.count > 1 }
+
+    /// What it moved one account by, in the ledger's signs: on that account's own page, a
+    /// transfer between two of the viewer's accounts is money out of it or into it, as its
+    /// running balance steps. Nil when it moved nothing there.
+    public func moved(on account: AccountRef) -> Money? {
+        let mine = sides.filter { $0.account?.id == account.id }
+        guard !mine.isEmpty else { return nil }
+        return Money(mine.reduce(Decimal(0)) { $0 + $1.amount.amount })
+    }
 }
 
 /// One side of an entry: one of the viewer's accounts, a category, money still waiting to be

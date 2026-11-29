@@ -7,7 +7,8 @@ import os
 /// without a click: `-openBooks sample|own`, `-startScreen <screen>` (see `StartScreen`),
 /// `-showSync YES`, `-signInProblem <problem>`, `-windowSize <width>x<height>`,
 /// `-appearance light|dark`, `-firstReview YES` for a sample none of whose two years is
-/// reviewed yet, `-sampleAsOf YYYY-MM-DD` for the sample as it stood that day, and, for a
+/// reviewed yet, `-sampleAsOf YYYY-MM-DD` for the sample as it stood that day, `-sampleAs <username>` to see
+/// it as another of its members, and, for a
 /// household's own books, `-signInAs <username>` with the password in the environment's
 /// `HEARTH_SIGN_IN_PASSWORD`; `-ledgerSheet <step>` with `-ledgerFile <path>` (see
 /// `LedgerLaunch`); `-askAboutLedger NO`. A Release build reads none of them.
@@ -49,6 +50,16 @@ enum DebugLaunch {
     static var sampleAsOf: Day? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "sampleAsOf").flatMap(Day.init)
+        #else
+            nil
+        #endif
+    }
+
+    /// The member of the sample to see it as, instead of its first (`hearth demo --as`), so a
+    /// joint account can be looked at as its other owner sees it.
+    static var sampleAs: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "sampleAs")
         #else
             nil
         #endif

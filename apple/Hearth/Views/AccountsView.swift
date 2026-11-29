@@ -48,6 +48,12 @@ struct AccountsView: View {
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
+    /// The account the arrow keys have chosen, which Return opens.
+    @State private var chosen: String?
+    @FocusState private var focused: Bool
+
+    /// Every account, in the order the page lists them.
+    private var listed: [Account] { accounts.groups.flatMap(\.accounts) }
 
     var body: some View {
         ScrollView {
@@ -74,7 +80,7 @@ private struct AccountList: View {
                         } label: {
                             AccountLine(account: account, asOf: accounts.asOf, currency: accounts.currency)
                         }
-                        .buttonStyle(RowButtonStyle())
+                        .buttonStyle(RowButtonStyle(chosen: focused && chosen == account.id))
                         .help("Open \(account.name)")
                         Divider().overlay(Palette.line)
                     }
@@ -86,6 +92,27 @@ private struct AccountList: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // The arrows choose an account and Return opens it, as in any list on the Mac.
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        // The list has the keyboard once it is in, as a list on the Mac does.
+        .onAppear { focused = true }
+        .onKeyPress(.downArrow) { move(by: 1) }
+        .onKeyPress(.upArrow) { move(by: -1) }
+        .onKeyPress(.return) {
+            guard let account = listed.first(where: { $0.id == chosen }) else { return .ignored }
+            navigator.open(AccountRef(id: account.id, name: account.name))
+            return .handled
+        }
+    }
+
+    private func move(by step: Int) -> KeyPress.Result {
+        let ids = listed.map(\.id)
+        guard !ids.isEmpty else { return .ignored }
+        let at = chosen.flatMap { ids.firstIndex(of: $0) }
+        chosen = ids[at.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)]
+        return .handled
     }
 }
 
@@ -205,20 +232,66 @@ struct AccountView: View {
             Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
         case .ready(let page):
             VStack(alignment: .leading, spacing: 0) {
-                AccountHead(page: page)
+                AccountTop(page: page)
                     .padding(.horizontal, 28)
                     .padding(.top, 24)
                     .padding(.bottom, 6)
                 if page.account.transactions {
                     JournalView(
                         model: screen.journal, accounts: nil, identifier: "account.journal",
-                        invested: page.account.kind == "Investments")
+                        invested: page.account.kind == "Investments", held: page.held,
+                        currency: page.currency)
+                } else if let held = page.held {
+                    // What a brokerage holds is told with its balance, its trades with its
+                    // transactions: a viewer may be shown the one without the other.
+                    AccountHeld(account: held, currency: page.currency)
                 } else {
                     Divider().overlay(Palette.line).padding(.top, 12)
                     Unavailable(title: "Transactions not shared", detail: "Its transactions are not shared with you.")
                 }
             }
         }
+    }
+}
+
+/// The account's head and, where the books know its balance on more than one day, its line
+/// over time: beside the head where the page is wide enough for both, under it where not.
+private struct AccountTop: View {
+    let page: AccountPage
+    /// Nothing until the page says: a head first drawn narrow never asks for more.
+    @State private var width: CGFloat = 0
+
+    /// The narrowest the head is given beside the chart, and the chart beside the head.
+    private static let head: CGFloat = 300
+    private static let chart: CGFloat = 320
+    private static let spacing: CGFloat = 32
+
+    var body: some View {
+        Group {
+            if page.hasLine, let points = page.balances {
+                if width >= Self.head + Self.spacing + Self.chart {
+                    HStack(alignment: .top, spacing: Self.spacing) {
+                        AccountHead(page: page)
+                            .frame(minWidth: Self.head, maxWidth: .infinity, alignment: .leading)
+                        chart(points, height: 140)
+                            .frame(minWidth: Self.chart, maxWidth: 480)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        AccountHead(page: page)
+                        chart(points, height: 100)
+                    }
+                }
+            } else {
+                AccountHead(page: page)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func chart(_ points: [AccountPage.Point], height: CGFloat) -> some View {
+        BalanceChart(points: points, currency: page.currency, asOf: page.asOf, height: height)
     }
 }
 
@@ -261,6 +334,7 @@ private struct AccountHead: View {
                 Text(note)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
             if let attention = account.attentionText {
@@ -288,7 +362,7 @@ private struct AccountHead: View {
     }
 
     private var notes: [String] {
-        var notes = [account.reason, account.freshness(asOf: page.asOf)].compactMap { $0 }
+        var notes = [account.reason, account.freshness(asOf: page.asOf), page.reviewNote()].compactMap { $0 }
         // Days always with their year, as the account's page in the browser writes them.
         func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1)) }
         if let first = page.history.first?.from {
@@ -299,6 +373,9 @@ private struct AccountHead: View {
                 "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so Hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
             )
         }
+        if let start = page.runningStart() {
+            notes.append(start)
+        }
         if let unseen = page.unseen {
             notes.append(
                 "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank."
@@ -308,14 +385,18 @@ private struct AccountHead: View {
     }
 }
 
-/// A row of a list that opens something: the list's own surface, tinted under the pointer.
+/// A row of a list that opens something: the list's own surface, tinted under the pointer, and
+/// on the accent's pale ground while the keyboard has chosen it.
 struct RowButtonStyle: ButtonStyle {
+    var chosen = false
+
     func makeBody(configuration: Configuration) -> some View {
-        Hovered(configuration: configuration)
+        Hovered(configuration: configuration, chosen: chosen)
     }
 
     private struct Hovered: View {
         let configuration: ButtonStyleConfiguration
+        let chosen: Bool
         @State private var hovering = false
 
         var body: some View {
@@ -323,7 +404,10 @@ struct RowButtonStyle: ButtonStyle {
                 .padding(.horizontal, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(hovering || configuration.isPressed ? Palette.sunk : Color.clear)
+                        .fill(
+                            chosen
+                                ? Palette.accentBackground
+                                : hovering || configuration.isPressed ? Palette.sunk : Color.clear)
                 )
                 .padding(.horizontal, -8)
                 .contentShape(Rectangle())
