@@ -42,10 +42,14 @@ public struct JournalFilter: Sendable, Hashable {
         public let label: String
         /// Every category the figure adds up; empty for every row the statements read.
         public let categories: [String]
+        /// The very ask the figure's lead names (`Lead.journal`), sent as the engine wrote it;
+        /// nil from an engine that writes no leads, when `categories` are asked for instead.
+        public let ask: Given?
 
-        public init(label: String, categories: [String]) {
+        public init(label: String, categories: [String], ask: Given? = nil) {
             self.label = label
             self.categories = categories
+            self.ask = ask
         }
     }
 
@@ -55,6 +59,11 @@ public struct JournalFilter: Sendable, Hashable {
     /// What the engine is asked, for the entries from `offset`.
     public func given(offset: Int, limit: Int) -> Given {
         var given: Given = ["offset": .number(offset), "limit": .number(limit)]
+        if let ask = statement?.ask {
+            // A figure's own rows, exactly as its lead names them, narrowed further only by
+            // what the person adds.
+            given.merge(ask) { mine, _ in mine }
+        }
         if let (from, to) = period.bounds {
             given["from"] = .text(from.iso)
             given["to"] = .text(to.iso)
@@ -64,7 +73,7 @@ public struct JournalFilter: Sendable, Hashable {
         // The engine takes at most 200 characters of words to find.
         if !words.isEmpty { given["text"] = .text(String(words.prefix(200))) }
         if show != .everything { given["show"] = .text(show.rawValue) }
-        if let statement {
+        if let statement, statement.ask == nil {
             given["within"] = .text("statements")
             if !statement.categories.isEmpty { given["categories"] = .list(statement.categories) }
         }

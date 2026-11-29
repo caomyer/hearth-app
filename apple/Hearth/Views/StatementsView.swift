@@ -309,11 +309,18 @@ private struct SummaryTab: View {
 
     private func rows(_ line: StatementLine) -> (() -> Void)? {
         guard !line.categories.isEmpty else { return nil }
-        return {
-            navigator.show(
-                JournalFilter.StatementRows(label: line.label, categories: line.categories),
-                from: summary.period.from, to: summary.period.to)
-        }
+        return { navigator.showRows(of: line, in: summary) }
+    }
+}
+
+extension Navigator {
+    /// A summary line's rows this period, exactly as its lead names them (`Lead.journal`).
+    func showRows(of line: StatementLine, in summary: StatementSummary) {
+        let ask = line.leads?["now"]?.journal(
+            asks: summary.asks ?? [], period: summary.period, against: summary.against)
+        show(
+            JournalFilter.StatementRows(label: line.label, categories: line.categories, ask: ask),
+            from: summary.period.from, to: summary.period.to)
     }
 }
 
@@ -435,17 +442,18 @@ private struct StatementLines: View {
         }
     }
 
+    /// The line's rows this period, exactly as its lead names them (`Lead.journal`).
+    private func openRows(_ line: StatementLine) {
+        navigator.showRows(of: line, in: summary)
+    }
+
     @ViewBuilder
     private func figure(_ line: StatementLine) -> some View {
         let text = StatementWords.figure(line.now, rate: line.isRate, currency: summary.currency)
         if line.categories.isEmpty {
             Text(text).fontWeight(line.total ? .semibold : .regular)
         } else {
-            Button(text) {
-                navigator.show(
-                    JournalFilter.StatementRows(label: line.label, categories: line.categories),
-                    from: summary.period.from, to: summary.period.to)
-            }
+            Button(text) { openRows(line) }
             .buttonStyle(.plain)
             .fontWeight(line.total ? .semibold : .regular)
             .foregroundStyle(Palette.ink)
@@ -684,7 +692,7 @@ private struct IncomeTab: View {
         for total in statement.totalsShown(withTax: withTax) {
             let node = IncomeStatement.Node(
                 name: Self.byKind + total.key, label: total.label, kind: nil, cells: total.cells,
-                total: total.total, children: [])
+                total: total.total, children: [], leads: total.leads)
             let under = withTax && total.key == "tax"
             found.append(TreeRow(node: node, depth: under ? 1 : 0, branch: false, total: !under))
         }
@@ -707,8 +715,9 @@ private struct IncomeTab: View {
         guard let chosen, let row = rows.first(where: { $0.node.name == chosen }) else { return false }
         let categories = categories(row.node)
         guard row.node.name != "net", row.node.name != Self.waiting, !categories.isEmpty else { return false }
+        let ask = row.node.leads?["total"]?.journal(asks: statement.asks ?? [], period: statement.period)
         navigator.show(
-            JournalFilter.StatementRows(label: row.node.label, categories: categories),
+            JournalFilter.StatementRows(label: row.node.label, categories: categories, ask: ask),
             from: statement.period.from, to: statement.period.to)
         return true
     }
@@ -750,8 +759,13 @@ private struct IncomeTab: View {
         } else {
             let span = index.map { statement.columns[$0] }
             Button(text) {
+                // A cell's rows are its row's over its column's days, as its lead names them.
+                let lead = row.node.leads?[index == nil ? "total" : "cells"]
+                let ask = lead?.journal(
+                    asks: statement.asks ?? [], period: statement.period,
+                    column: span.map { ($0.from, $0.to) })
                 navigator.show(
-                    JournalFilter.StatementRows(label: row.node.label, categories: categories),
+                    JournalFilter.StatementRows(label: row.node.label, categories: categories, ask: ask),
                     from: span?.from ?? statement.period.from, to: span?.to ?? statement.period.to)
             }
             .buttonStyle(.plain)

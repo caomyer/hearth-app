@@ -70,6 +70,9 @@ public struct StatementLine: Decodable, Sendable, Equatable, Identifiable {
     public let categories: [String]
     public let total: Bool
     public let depth: Int
+    /// What each of its figures is made of, by the figure's key (`Lead`); nil from an engine
+    /// that does not say.
+    public let leads: [String: Lead]?
 
     public var id: String { key }
 
@@ -145,6 +148,8 @@ public struct StatementSummary: Screen {
     /// What the market added or took away; nil while a balance is not known.
     public let market: Money?
     public let lines: [StatementLine]
+    /// The journal asks its figures' `rows` leads name, each once (`Lead.journal`).
+    public let asks: [Given]?
     /// The same figures with tax counted as spending, as the engine works them out; nil when
     /// the scope holds no tax, as they would be the same.
     public let withTax: Counted?
@@ -216,6 +221,8 @@ public struct IncomeStatement: Screen {
     /// Spending without tax, tax, and spending with tax, by kind rather than by the tree, each
     /// column worked out by the engine.
     public let totals: [Total]
+    /// The journal asks its figures' `rows` leads name, each once (`Lead.journal`).
+    public let asks: [Given]?
 
     /// A figure by kind: a cell per column, the period's total, and the categories whose rows
     /// it adds up.
@@ -225,6 +232,7 @@ public struct IncomeStatement: Screen {
         public let cells: [Money]
         public let total: Money
         public let categories: [String]
+        public let leads: [String: Lead]?
 
         public var id: String { key }
     }
@@ -256,16 +264,23 @@ public struct IncomeStatement: Screen {
         public let cells: [Money]
         public let total: Money
         public let children: [Node]
+        /// What its cells and its total are made of (`Lead`): the rows booked to it or beneath
+        /// it, over each column's days and the period's.
+        public let leads: [String: Lead]?
 
         public var id: String { name }
 
-        public init(name: String, label: String, kind: String?, cells: [Money], total: Money, children: [Node]) {
+        public init(
+            name: String, label: String, kind: String?, cells: [Money], total: Money, children: [Node],
+            leads: [String: Lead]? = nil
+        ) {
             self.name = name
             self.label = label
             self.kind = kind
             self.cells = cells
             self.total = total
             self.children = children
+            self.leads = leads
         }
 
         /// Its children, or nil for a leaf, as an outline asks.
