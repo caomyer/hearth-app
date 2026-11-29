@@ -96,15 +96,43 @@ private struct AccountList: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        // The list has the keyboard once it is in, as a list on the Mac does.
-        .onAppear { focused = true }
+        // The list has the keyboard once it is in, as a list on the Mac does, unless the
+        // person is arrowing through the sidebar, which keeps it (`Navigator.keepsSidebar`).
+        .onAppear {
+            if !navigator.keepsSidebar { focused = true }
+            navigator.shown(screenList)
+        }
+        .onChange(of: listed.map(\.id)) { navigator.shown(screenList) }
+        .onDisappear { navigator.gone(Self.owner) }
         .onKeyPress(.downArrow) { move(by: 1) }
         .onKeyPress(.upArrow) { move(by: -1) }
+        // Left, or Shift-Tab, gives the keyboard back to the sidebar.
+        .onKeyPress(.leftArrow) { toSidebar() }
+        .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
         .onKeyPress(.return) {
             guard let account = listed.first(where: { $0.id == chosen }) else { return .ignored }
             navigator.open(AccountRef(id: account.id, name: account.name))
             return .handled
         }
+    }
+
+    private static let owner = "accounts"
+
+    /// The list as the sidebar's keys reach it: moved into, it has the keyboard on the chosen
+    /// account, or the first. It reads its own Left and Shift-Tab, so it is held by nothing.
+    private var screenList: ScreenList {
+        ScreenList(
+            owner: Self.owner,
+            enter: { [listed] in
+                focused = true
+                if chosen == nil { chosen = listed.first?.id }
+            },
+            holds: { _ in false })
+    }
+
+    private func toSidebar() -> KeyPress.Result {
+        navigator.focusSidebar()
+        return .handled
     }
 
     private func move(by step: Int) -> KeyPress.Result {

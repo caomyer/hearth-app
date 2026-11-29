@@ -630,7 +630,9 @@ private struct IncomeTab: View {
             .quietTableSelection()
             // Return on the chosen row: the row the table itself has chosen, as a click on a
             // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
-            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _, row in
+            .background(ListKey(
+                keys: [ListKey.returnKey], active: chosen != nil, first: { chosen = rows.first?.id }
+            ) { _, row in
                 if let row, rows.indices.contains(row) { chosen = rows[row].id }
                 _ = openChosen()
             })
@@ -860,7 +862,9 @@ private struct SheetTab: View {
             .quietTableSelection()
             // Return on the chosen row: the row the table itself has chosen, as a click on a
             // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
-            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _, row in
+            .background(ListKey(
+                keys: [ListKey.returnKey], active: chosen != nil, first: { chosen = rows.first?.id }
+            ) { _, row in
                 if let row, rows.indices.contains(row) { chosen = rows[row].id }
                 _ = openChosen()
             })

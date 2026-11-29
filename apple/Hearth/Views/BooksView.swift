@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -30,10 +31,23 @@ final class Navigator {
     /// The place the sidebar shows chosen. Set from anywhere, it is recorded, so Back returns.
     var place: Place? = .overview {
         didSet {
+            keepsSidebar = choosingByKey
             guard !retracing, let left = oldValue, left != place else { return }
             history.visit(from: location(at: left), to: location)
         }
     }
+    /// Whether the window came to its place by a key pressed in the sidebar's list, as an
+    /// arrow moves through it. The sidebar then keeps the keyboard, so the next arrow moves on
+    /// through the places, as Mail's, Finder's and Notes' sidebars do. Any other way there, a
+    /// click, the Go menu, Command and a number, Back or Forward, gives the keyboard to the
+    /// screen's list (`ScreenList`).
+    @ObservationIgnored private(set) var keepsSidebar = false
+    @ObservationIgnored private var choosingByKey = false
+    /// The list of the screen the window is on, which Right or Tab in the sidebar moves the
+    /// keyboard into, and Left or Shift-Tab in it moves the keyboard back out of.
+    @ObservationIgnored private(set) var list: ScreenList?
+    /// The sidebar's own list, which Left or Shift-Tab in a screen's list gives the keyboard.
+    @ObservationIgnored weak var sidebar: NSTableView?
     let desk: Desk
     private(set) var history = History<Location>()
     @ObservationIgnored private var retracing = false
@@ -53,6 +67,30 @@ final class Navigator {
 
     func go(to place: Place) {
         self.place = place
+    }
+
+    /// A place the sidebar's list chose, by the event that chose it: a key pressed in the
+    /// sidebar leaves it the keyboard, a click gives it to the place's list.
+    func choose(fromSidebar place: Place?, by event: NSEvent?) {
+        choosingByKey = event?.type == .keyDown
+        self.place = place
+        choosingByKey = false
+    }
+
+    /// A screen's list, shown: the one Right or Tab in the sidebar now moves the keyboard into.
+    func shown(_ list: ScreenList) {
+        self.list = list
+    }
+
+    /// A screen's list, gone, unless another has been shown since.
+    func gone(_ owner: AnyHashable) {
+        if list?.owner == owner { list = nil }
+    }
+
+    /// The keyboard back in the sidebar, on the place it has chosen.
+    func focusSidebar() {
+        guard let sidebar, let window = sidebar.window else { return }
+        window.makeFirstResponder(sidebar)
     }
 
     func open(_ account: AccountRef) {
@@ -120,6 +158,14 @@ final class Navigator {
         pages[id] = page
         return page
     }
+}
+
+/// A screen's list, as the sidebar's keys reach it: how the keyboard moves into it, choosing
+/// its first row when none is chosen, and whether something within it has the keyboard.
+struct ScreenList {
+    let owner: AnyHashable
+    let enter: @MainActor () -> Void
+    let holds: @MainActor (NSResponder?) -> Bool
 }
 
 /// What an account's page asks the engine: the account, and its own journal.
@@ -289,7 +335,7 @@ private struct Sidebar: View {
     private var waiting: Int { navigator.desk.overview.content?.review.waiting ?? 0 }
 
     var body: some View {
-        List(selection: $navigator.place) {
+        List(selection: chosen) {
             Section {
                 Label("Overview", systemImage: "house")
                     .tag(Place.overview)
@@ -326,6 +372,15 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // Right or Tab moves the keyboard into the screen's list, Left or Shift-Tab back.
+        .background(SidebarKeys(navigator: navigator))
+    }
+
+    /// The place chosen here, told how: the event choosing it is the one being handled.
+    private var chosen: Binding<Place?> {
+        Binding(
+            get: { navigator.place },
+            set: { navigator.choose(fromSidebar: $0, by: NSApp.currentEvent) })
     }
 }
 

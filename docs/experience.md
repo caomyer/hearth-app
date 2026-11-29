@@ -472,8 +472,16 @@ Ranked by value to the owner against what it costs, each with whether it is in.
 | 8 | A query box | Low against its risk | High | Out |
 
 **Keyboard.**
-Command-1 to Command-6 for Overview, Review, Transactions, Holdings, Statements and Accounts, in a new Go menu with Back and Forward; the arrows and Return in every list and table, Return opening what is selected (an entry's sides, an account, a cell's rows); Space showing an entry's detail; Command-Option-1 to 4 for Statements' tabs; Tab and Shift-Tab between a list and its inspector.
+Command-1 to Command-6 for Overview, Review, Transactions, Holdings, Statements and Accounts, in a new Go menu with Back and Forward; the arrows and Return in every list and table, Return opening what is selected (an entry's sides, an account, a cell's rows); Space showing an entry's detail; Command-Option-1 to 4 for Statements' tabs.
 Review's keys stay as they are, and Help > Keyboard Shortcuts lists every key, as Fava's `?` does.
+
+The row a person sees chosen in a screen's list is the row Return and Space act on, and where the keyboard is follows Mail, Finder and Notes:
+- Up and Down in the sidebar move through the places, and the sidebar keeps the keyboard, so Down three times lands three places down; no screen passed through takes it.
+- Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first row when none is chosen.
+- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar; a list whose Left closes an open row would go back only once nothing is left to close, and no list's Left closes a row yet.
+- Arriving any other way, by a click in the sidebar, the Go menu, Command and a number, Back or Forward, gives the screen's list the keyboard.
+- A click anywhere in a list gives it the keyboard, a click on a row's own words as much as on its blank space.
+- None of these keys is read in a field or a sheet, and a screen with no list (Overview, Holdings) leaves the keyboard where it is.
 
 **Back and forward.**
 The navigator keeps a history of where the window was: the screen, the journal's filter and the statement's tab.

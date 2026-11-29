@@ -7,10 +7,12 @@ import SwiftUI
 /// as they reach the window, and never in a field, a sheet or another list; Return also while
 /// a control keeps the keyboard, which Space would press.
 ///
-/// The list takes the keyboard when it is shown, as Accounts and Review's queue do, and again
-/// whenever a click lands in it: a click on a row's own words chooses the row but leaves the
-/// keyboard wherever it was, the sidebar's list say, and the row a person sees chosen is the
-/// one the keys act on. It never takes it from a field being typed in or from a sheet.
+/// It is the screen's list (`ScreenList`). It takes the keyboard when it is shown, unless the
+/// person is arrowing through the sidebar, which keeps it (`Navigator.keepsSidebar`); when
+/// Right or Tab in the sidebar moves the keyboard in (`SidebarKeys`); and whenever a click
+/// lands in it: a click on a row's own words chooses the row but leaves the keyboard wherever
+/// it was, the sidebar's list say, and the row a person sees chosen is the one the keys act
+/// on. It never takes it from a field being typed in or from a sheet.
 struct ListKey: NSViewRepresentable {
     static let space: UInt16 = 49
     static let returnKey: UInt16 = 36
@@ -21,6 +23,20 @@ struct ListKey: NSViewRepresentable {
     let active: Bool
     /// The key, and the row the table itself has chosen, by its place in the table, or nil.
     let press: (UInt16, Int?) -> Void
+    /// Chooses the list's first row, as moving the keyboard in from the sidebar does when no
+    /// row is chosen.
+    var first: () -> Void = {}
+    @Environment(Navigator.self) private var navigator: Navigator?
+
+    init(
+        keys: Set<UInt16>, active: Bool, first: @escaping () -> Void = {},
+        press: @escaping (UInt16, Int?) -> Void
+    ) {
+        self.keys = keys
+        self.active = active
+        self.first = first
+        self.press = press
+    }
 
     func makeNSView(context: Context) -> Watcher { Watcher() }
 
@@ -28,23 +44,49 @@ struct ListKey: NSViewRepresentable {
         view.keys = keys
         view.active = active
         view.press = press
+        view.first = first
+        view.navigator = navigator
     }
 
     final class Watcher: NSView {
         var keys: Set<UInt16> = []
         var active = false
         var press: (UInt16, Int?) -> Void = { _, _ in }
+        var first: () -> Void = {}
+        weak var navigator: Navigator?
         private var monitors: [Any] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             for monitor in monitors { NSEvent.removeMonitor(monitor) }
             monitors = []
-            guard window != nil else { return }
+            guard window != nil else {
+                navigator?.gone(ObjectIdentifier(self))
+                return
+            }
             monitors = [keyMonitor(), clickMonitor()].compactMap { $0 }
-            // Shown: the list has the keyboard once it is in, and its table may only be made
-            // after this view is in the window.
-            DispatchQueue.main.async { [weak self] in self?.takeKeyboard() }
+            // Its table may only be made after this view is in the window.
+            DispatchQueue.main.async { [weak self] in self?.arrive() }
+        }
+
+        /// Shown: the screen's list, with the keyboard, unless the sidebar keeps it.
+        private func arrive() {
+            guard window != nil else { return }
+            navigator?.shown(
+                ScreenList(
+                    owner: ObjectIdentifier(self),
+                    enter: { [weak self] in self?.enter() },
+                    holds: { [weak self] responder in
+                        (responder as? NSView).map { self?.isOurs($0) ?? false } ?? false
+                    }))
+            if navigator?.keepsSidebar != true { takeKeyboard() }
+        }
+
+        /// The keyboard moved in from the sidebar, onto the chosen row or the first.
+        private func enter() {
+            guard let window, let table = tableDrawnHere() else { return }
+            window.makeFirstResponder(table)
+            if !active, table.selectedRow < 0 { first() }
         }
 
         private func keyMonitor() -> Any? {

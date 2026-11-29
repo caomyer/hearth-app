@@ -250,13 +250,22 @@ private struct EntryList: View {
         .task { filled = true }
         // Space or Return shows the chosen entry's sides, or hides them again, while the list
         // has the keyboard (`ListKey`).
-        .background(ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil) { _, _ in toggle() })
+        .background(
+            ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { _, _ in
+                toggle()
+            })
         .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
         // The width the window gives the list, never what the list would like to be.
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// The first entry drawn, chosen.
+    private func chooseFirst() {
+        let first = JournalLayout.chosen == .days ? model.days.first?.entries.first : model.entries.first
+        selected = first?.id
     }
 
     private func toggle() {

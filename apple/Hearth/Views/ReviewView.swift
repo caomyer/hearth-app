@@ -10,6 +10,7 @@ struct ReviewView: View {
     @State private var choosing = false
     @State private var openedStart = false
     @FocusState private var queueFocused: Bool
+    @Environment(Navigator.self) private var navigator
 
     enum Section: Hashable {
         case queue
@@ -74,7 +75,9 @@ struct ReviewView: View {
                 }
                 }
                 .onAppear {
-                    queueFocused = true
+                    // The queue has the keyboard once it is in, unless the person is arrowing
+                    // through the sidebar, which keeps it (`Navigator.keepsSidebar`).
+                    if !navigator.keepsSidebar { queueFocused = true }
                     openStart(queue)
                 }
                 .onChange(of: choosing) { _, open in
@@ -485,6 +488,9 @@ private struct QueueList: View {
                 .background(Palette.surface)
                 .quietSelection()
                 .focused(focused)
+                // The screen's list, as the sidebar's keys reach it (`ListKey`): Review reads
+                // its own keys (`ReviewCommands`), so it takes none of them here.
+                .background(ListKey(keys: [], active: review.selection != nil, first: chooseFirst) { _, _ in })
                 .accessibilityIdentifier("review.list")
                 .task { filled = true }
                 .onChange(of: filled) {
@@ -503,6 +509,11 @@ private struct QueueList: View {
         } else {
             Spacer()
         }
+    }
+
+    /// The first item of the queue, chosen.
+    private func chooseFirst() {
+        if let first = review.items.first { review.selection = first }
     }
 
     /// Every item on screen, in the queue's order: a group and then its rows while it is
