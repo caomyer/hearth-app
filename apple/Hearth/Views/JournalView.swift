@@ -244,13 +244,8 @@ private struct EntryList: View {
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
         // Space or Return shows the chosen entry's sides, or hides them again, while the list
-        // has the keyboard (`SpaceKey`).
-        .background(SpaceKey(active: selected != nil, press: toggle))
-        .onKeyPress(.return) {
-            guard selected != nil else { return .ignored }
-            toggle()
-            return .handled
-        }
+        // has the keyboard (`ListKey`).
+        .background(ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil) { _ in toggle() })
         .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
@@ -330,82 +325,6 @@ enum JournalFit {
 
     var accountsColumn: Bool { self == .wide }
     var categoryColumn: Bool { self != .narrow }
-}
-
-/// Space pressed while the list this view is the background of has the keyboard, or nothing in
-/// its window does. A list on the Mac takes Space for itself before any SwiftUI handler or a
-/// menu's key sees it, so it is read as it reaches the window: never in a field, a button, a
-/// sheet or another list.
-struct SpaceKey: NSViewRepresentable {
-    static let space: UInt16 = 49
-
-    let active: Bool
-    let press: () -> Void
-
-    func makeNSView(context: Context) -> Watcher { Watcher() }
-
-    func updateNSView(_ view: Watcher, context: Context) {
-        view.active = active
-        view.press = press
-    }
-
-    final class Watcher: NSView {
-        var active = false
-        var press: () -> Void = {}
-        private var monitor: Any?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                // A local monitor is called on the main thread, with the event it is to pass on.
-                nonisolated(unsafe) let pressed = event
-                let taken = MainActor.assumeIsolated {
-                    guard let self, self.takes(pressed) else { return false }
-                    self.press()
-                    return true
-                }
-                return taken ? nil : event
-            }
-        }
-
-        private func takes(_ event: NSEvent) -> Bool {
-            guard active, event.keyCode == SpaceKey.space, let window, event.window === window,
-                window.attachedSheet == nil,
-                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
-                let table = Self.table(near: self)
-            else { return false }
-            // The list, or anything within it, has the keyboard; or nothing in the window does.
-            switch window.firstResponder {
-            case let view as NSView: return view === table || view.isDescendant(of: table)
-            case let responder: return responder === window || responder == nil
-            }
-        }
-
-        isolated deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-
-        /// The nearest table above this view: the one it is the background of.
-        private static func table(near view: NSView) -> NSTableView? {
-            var level: NSView? = view.superview
-            while let view = level {
-                if let table = table(in: view) { return table }
-                level = view.superview
-            }
-            return nil
-        }
-
-        private static func table(in view: NSView) -> NSTableView? {
-            if let table = view as? NSTableView { return table }
-            for child in view.subviews {
-                if let found = table(in: child) { return found }
-            }
-            return nil
-        }
-    }
 }
 
 extension EnvironmentValues {

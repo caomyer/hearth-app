@@ -630,7 +630,7 @@ private struct IncomeTab: View {
             .quietTableSelection()
             // Return opens the chosen row's transactions over the statement's whole period,
             // as its total does.
-            .onKeyPress(.return) { openChosen() ? .handled : .ignored }
+            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _ in _ = openChosen() })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
@@ -855,7 +855,7 @@ private struct SheetTab: View {
             // No stripes run on below the last row as rows that are not there.
             .alternatingRowBackgrounds(.disabled)
             .quietTableSelection()
-            .onKeyPress(.return) { openChosen() ? .handled : .ignored }
+            .background(ListKey(keys: [ListKey.returnKey], active: chosen != nil) { _ in _ = openChosen() })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
             .padding(.leading, 8)
