@@ -331,7 +331,7 @@ def _facing(facing: Facing | None) -> Answer | None:
         "cut_over": _day(facing.cut_over),
         "carried": facing.carried,
         "postponed": facing.postponed,
-        # Not carried because the ledger keeps it in another currency than its bank reports.
+        # The ledger keeps it in another currency than its bank reports: nothing of it is added.
         "other_currency": facing.other_currency,
         "rows": facing.rows,
         "in_ledger": {

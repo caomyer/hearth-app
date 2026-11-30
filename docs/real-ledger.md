@@ -225,10 +225,9 @@ Once every change of facts on an account is taken back or put back, its entries 
 The Connect page never makes this move; it sends the member to the command.
 
 No connection is matched to or moved onto an account the base keeps in another currency than its bank reports it in (`carrying.other_currency`, `Refusal.CURRENCY`): where its `open` names the currencies it takes, whether they take the bank's; else whether it holds any other.
+Whether an account is carried is never judged by currency once it is matched: the one currency that never moves is the one the base keeps it in (`carrying.kept_in`), so a bank's row in another is counted and not booked, and a balance in another, or in none, is not known (`Unknown.CURRENCY`), never the base's figure shown as known, until the bank's balance is in it again (`docs/books.md`, "What stays not known").
 Hearth books a bank's rows in the bank's own currency, so carried on, such an account would take rows its `open` refuses, and the recompute would fail, or hold two currencies as one balance.
-The bank's currency is the one its balance was in when the match was confirmed, as the feed keeps each currency a balance has been in and from when (`Feed.currency_at`; for a match confirmed before the feed kept them, the first it holds after), never the one it reports now and never any one row's: a balance in another currency later leaves the account carried and its balance not known (`Unknown.CURRENCY`) until its bank reports it in that currency again, never the base's figure shown as known.
-So a row in another currency never changes whether an account is carried: that row is booked, or counted and not booked where the account's `open` does not take it, and the balance is not known until the bank's balance and rows agree (`docs/books.md`, "What stays not known").
-A match a household confirmed onto one before matching refused it is set aside: the account is not carried (`carrying.carried`, `carrying.set_aside`), its history ends where the base's does, every recompute holds, and the command and the app say why (`Facing.other_currency`).
+A match a household confirmed onto one before matching refused it is carried as every match is, and books nothing of its bank's in that currency: its balance is not known, every recompute holds, and the command and the app say why (`Facing.other_currency`), so the person matches it to the account that is it.
 
 ### What carrying it on meets
 

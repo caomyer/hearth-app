@@ -212,20 +212,6 @@ MIGRATIONS: tuple[str, ...] = (
         owner TEXT NOT NULL
     ) STRICT;
     """,
-    """
-    -- Each time the currency a bank reports an account's balance in became another, from
-    -- when: what tells the currency an account was matched in from the one its bank reports
-    -- now (`Feed.currency_at`). Begun from the balances already held, each as of its record.
-    CREATE TABLE feed_balance_currency (
-        id INTEGER PRIMARY KEY,
-        account_id TEXT NOT NULL,
-        currency TEXT NOT NULL,
-        since TEXT NOT NULL
-    ) STRICT;
-    CREATE INDEX feed_balance_currency_by_account ON feed_balance_currency (account_id, id);
-    INSERT INTO feed_balance_currency (account_id, currency, since)
-        SELECT account_id, currency, recorded_at FROM feed_balance WHERE currency IS NOT NULL;
-    """,
 )
 
 
@@ -616,34 +602,6 @@ class Feed:
                     for a in found
                 ],
             )
-            for a in found:
-                if not a.currency:
-                    continue
-                last = self._db.execute(
-                    "SELECT currency FROM feed_balance_currency WHERE account_id = ?"
-                    " ORDER BY id DESC LIMIT 1",
-                    (a.account_id,),
-                ).fetchone()
-                if last is None or last["currency"] != a.currency:
-                    self._db.execute(
-                        "INSERT INTO feed_balance_currency (account_id, currency, since)"
-                        " VALUES (?, ?, ?)",
-                        (a.account_id, a.currency, now.isoformat()),
-                    )
-
-    def currency_at(self, account_id: str, when: datetime) -> str | None:
-        """The currency the account's bank reported its balance in as of `when`: the one it
-        had become by then, else, for an account whose balance came only later, its first
-        after. None while no balance has said one."""
-        rows = self._db.execute(
-            "SELECT currency, since FROM feed_balance_currency WHERE account_id = ? ORDER BY id",
-            (account_id,),
-        ).fetchall()
-        found = [(datetime.fromisoformat(r["since"]), r["currency"]) for r in rows]
-        before = [currency for at, currency in found if at <= when]
-        if before:
-            return str(before[-1])
-        return str(found[0][1]) if found else None
 
     def balance(self, account_id: str) -> Balance | None:
         row = self._db.execute(

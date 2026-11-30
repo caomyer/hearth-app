@@ -823,12 +823,7 @@ def _carried(
     try:
         with feed.Feed.open(settings.feed_database) as fed:
             plans = booking.carried_plans(conn, fed, held, today)
-            later = carrying.postponed(
-                held,
-                booking.feeding(conn, held.opened),
-                today,
-                booking.banked(conn, fed, held.opened),
-            )
+            later = carrying.postponed(held, booking.feeding(conn, held.opened), today)
     except booking.Refused:
         return ()
     finally:

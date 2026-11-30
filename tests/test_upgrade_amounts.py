@@ -34,7 +34,6 @@ from hearth.books import Bookkeeper, Books, Status, from_household
 from hearth.config import Settings
 from hearth.disclosure import Disclosure, may_learn, rulings_in
 from hearth.members import all_members, find
-from hearth.plaid import feed
 from hearth.plaid.export import export
 from hearth.plaid.fake import FakeTransaction
 from hearth.plaid.feed import Feed
@@ -109,10 +108,6 @@ def _finer_than_a_cent(number: Decimal) -> bool:
 
 
 def keeper_of(settings: Settings, clock: FakeClock) -> Bookkeeper:
-    # As `hearth serve` and `hearth bridge` open a household: its databases brought up to
-    # this hearth's schema first, then recomputed.
-    db.initialise(settings.database)
-    feed.initialise(settings.feed_database)
     keeper = Bookkeeper(from_household(settings, rulings=rulings_in, learns=may_learn), clock)
     keeper.recompute(wait=True)
     assert keeper.status.failure is None, keeper.status.failure

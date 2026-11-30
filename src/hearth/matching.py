@@ -150,8 +150,7 @@ class Connected:
     institution: str
     rows: tuple[Row, ...]
     currency: str | None = None
-    """The account's currency: its bank's balance's as it was matched, or, not matched, as it
-    is now; whatever any one row is in."""
+    """The currency its bank's balance is in: the account's, whatever any one row is in."""
 
     @property
     def side(self) -> str | None:
@@ -379,9 +378,10 @@ class Facing:
     """Whether the cut-over is after today, so the account is not carried on yet
     (``carrying.postponed``)."""
     other_currency: bool = False
-    """Whether the base keeps the account in another currency than its bank reports it in, so
-    it is not carried (``carrying.other_currency``): matching refuses such a match, and one
-    confirmed before it did is set aside, its history ending where the base's does."""
+    """Whether the base keeps the account in another currency than its bank reports it in
+    (``carrying.other_currency``): matching refuses such a match, and one confirmed before it
+    did is still carried, booking none of its bank's rows in that currency, and its balance not
+    known (``booking.strays``, ``opening.Unknown.CURRENCY``)."""
 
 
 def facing(
@@ -410,7 +410,7 @@ def facing(
         held.last_balance.get(account),
         held.last_pad.get(account),
         plan.cut_over,
-        (kind is None or carrying.carries(kind)) and not other,
+        kind is None or carrying.carries(kind),
         plan.cut_over > today,
         other,
     )
@@ -632,16 +632,8 @@ def _surveyed(
             continue
         for linked in registry.accounts_of(item.item_id):
             rows = tuple(fed.transactions(linked.account_id))
-            # Matched, the currency it was matched in, which a later balance never changes
-            # (``booking.banked``); else the one its bank reports now.
             balance = fed.balance(linked.account_id)
-            currency = (
-                fed.currency_at(linked.account_id, linked.confirmed_at)
-                if linked.confirmed_at is not None
-                else balance.currency
-                if balance is not None
-                else None
-            )
+            currency = balance.currency if balance is not None else None
             connected.append(Connected(linked, holder, item.institution, rows, currency))
     connected.sort(
         key=lambda c: (c.holder.display_name, c.institution, c.account.name, c.account.account_id)
@@ -1310,11 +1302,11 @@ def _facing(found: Facing) -> list[str]:
             " history ends where the base's does",
         ]
     if found.other_currency:
-        last = found.cut_over - timedelta(days=1)
         return [
             *lines,
-            "Not carried on: the base keeps it in another currency than its bank reports it in,"
-            f" so its history ends where the base's does, on {_day(last)}",
+            f"Carried on from {_day(found.cut_over)}, but the base keeps it in another currency"
+            " than its bank reports it in, so none of the bank's transactions in that currency"
+            " are booked, and its balance is not known: match it to the account that is it",
         ]
     if not found.carried:
         last = found.cut_over - timedelta(days=1)

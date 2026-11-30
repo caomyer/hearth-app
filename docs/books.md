@@ -192,7 +192,7 @@ The reasons (`opening.Unknown`):
 - No balance reported by the bank.
 - A sync that recorded the balance and then did not finish: the rows that balance counts may not all be in. The next sync that finishes puts it right.
 - A balance in another currency than the account's rows, or in none.
-- A row the books cannot book on the account, in no currency, or in another than the household's ledger's `open` of the account takes (`booking.strays`): it is counted and never booked, so the account's rows no longer make up what its bank reports, and nothing a bank sends ever fails a recompute.
+- A row the books cannot book on the account, in no currency, or, on an account of the household's ledger, in another than the ledger keeps it in: the currencies its `open` names, else every one it holds (`booking.strays`, `carrying.kept_in`): it is counted and never booked, so the account's rows no longer make up what its bank reports, and nothing a bank sends ever fails a recompute.
   The account is not set aside for it: it is still carried on, every other row booked, and every ruling stands.
   A row in another currency that the account takes is booked, as every row a bank sends is, and leaves the balance not known as above, as its bank's balance is in another currency than its rows.
 - A bank connected again whose new history does not yet reach back to where the old connection stopped: the rows between them are missing until it does.
