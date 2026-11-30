@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 
+from hearth.amounts import written_sum
 from hearth.valuation.holdings import Holding
 from hearth.valuation.quotes import Quote
 
@@ -98,8 +99,10 @@ class NetWorth:
 
     @property
     def known_total(self) -> Decimal:
-        """The sum of every position that has a value: a floor, not the net worth, if incomplete."""
-        return sum((p.value for p in self.positions if p.value is not None), Decimal(0))
+        """The sum of every position that has a value: a floor, not the net worth, if
+        incomplete. Each position is a leaf, written once to the currency's places, and the
+        total is what they add up to as written (``amounts.written_sum``)."""
+        return written_sum((p.value for p in self.positions if p.value is not None), self.currency)
 
     @property
     def total(self) -> Decimal:
@@ -148,3 +151,15 @@ def value_holdings(
         currency=currency,
         positions=tuple(_value(h, lookup, as_of, currency) for h in holdings),
     )
+
+
+def account_value(positions: Iterable[Valued], currency: str) -> Decimal:
+    """What one account's positions are worth: exactly, as its rows add up, while it holds the
+    currency alone; once it holds anything priced, the sum of its holdings' values each
+    written to the currency's places (``amounts.written_sum``), as Holdings writes them, so
+    the account's figure is what its holdings add up to beside it."""
+    found = [p for p in positions if p.value is not None]
+    values = [p.value for p in found if p.value is not None]
+    if all(p.holding.commodity == currency for p in found):
+        return sum(values, Decimal(0))
+    return written_sum(values, currency)

@@ -278,6 +278,7 @@ Do not read the one as the other: the value says what the account holds, never h
 Nor is investment history a household once brought in from downloaded statements, which hearth's own books do not read.
 So books driven by Plaid alone hold no investment activity at all; the connect page and the account's own page say so rather than letting it read as empty.
 A position the household's own ledger holds is valued at the prices that ledger states, and at the brokerage's price from the first day hearth asked for it, whichever is newer (`docs/valuation.md`, "The ledger's own prices").
+An account holding anything valued at a price is worth, on its own page and wherever its value is told, the sum of its holdings' values each written to the cent (`networth.account_value`), as Holdings writes them beside it; an account holding money alone is worth exactly what its rows add up to (`docs/amounts.md`).
 
 ### What a brokerage holds
 
