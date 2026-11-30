@@ -42,7 +42,7 @@ def test_averys_review_holds_every_row_the_sample_has_none_of(made: Settings) ->
 
     (carried,) = [r for r in found["rows"] if r["kind"] == "reconciling"]
     assert carried["amount"] == "-8.00"
-    (count,) = [r for r in found["rows"] if r["narration"].startswith("Your count")]
+    (count,) = [r for r in found["rows"] if r["group_title"] == "Where your count and the books disagree"]
     assert count["amount"] == "-7.66"
     left = waiting[GATE]["left"]
     assert (left["by"], left["note"]) == ("Blake", LEFT_NOTE)

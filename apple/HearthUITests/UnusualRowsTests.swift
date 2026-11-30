@@ -11,7 +11,7 @@ final class UnusualRowsTests: XCTestCase {
     /// A count that disagrees with the books is confirmed with Return, and Undo puts it back.
     @MainActor
     func testACountsDifferenceIsConfirmedAndTakenBack() throws {
-        let app = try household(on: "review:row:Your count")
+        let app = try household(on: "review:row:Difference with your count")
         waitFor(app.staticTexts["review.payee"], toSay: "Your count of Zq Cash jar")
         try decideAndTakeBack(app) { app.typeKey(.return, modifierFlags: []) }
     }
