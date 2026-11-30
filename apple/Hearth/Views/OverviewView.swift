@@ -39,6 +39,7 @@ private struct Figures: View {
     let overview: Overview
     /// Whether tax is counted as spending, as the person chose in Statements.
     @AppStorage(TaxInSpending.key) private var withTax = false
+    @Environment(Navigator.self) private var navigator
 
     private var worth: Overview.NetWorth { overview.netWorth }
 
@@ -80,6 +81,19 @@ private struct Figures: View {
 
     @ViewBuilder
     private var hero: some View {
+        if worth.isKnown, case .sheet(let given, _) = worth.leads?["value"] {
+            // Net worth opens the balance sheet it is, whose lines lead on.
+            Button { navigator.showSheet(given) } label: { heroFigure }
+                .buttonStyle(.plain)
+                .help("The balance sheet of this day")
+                .accessibilityIdentifier("overview.netWorth")
+        } else {
+            heroFigure
+        }
+    }
+
+    @ViewBuilder
+    private var heroFigure: some View {
         if worth.isKnown {
             Text(HearthKit.Figures.total(worth.value, currency: overview.currency))
                 .font(.system(size: 46, weight: .semibold))
@@ -90,6 +104,10 @@ private struct Figures: View {
                 // Drawn anew when it changes: selectable text keeps what accessibility first read
                 // of it, so a figure that changed under it was still read out as the old one.
                 .id(worth.value)
+                // And said from the moment it is drawn: selectable text tells accessibility its
+                // words only once it has laid them out, so the figure read the instant it
+                // appeared was read as nothing.
+                .accessibilityValue(HearthKit.Figures.total(worth.value, currency: overview.currency))
                 .accessibilityIdentifier("overview.netWorth")
         } else {
             Text("Not known yet")

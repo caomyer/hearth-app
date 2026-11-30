@@ -82,6 +82,9 @@ public struct Overview: Decodable, Sendable, Equatable {
         public let parts: [Part]
         public let sinceMonthStart: Money?
         public let overYear: Money?
+        /// What each of its figures is made of (`Lead`): the balance sheet of the day, or a
+        /// total shared without its transactions; nil from an engine that does not say.
+        public var leads: [String: Lead]? = nil
         /// The day the prices behind the total are from.
         public let pricedOn: Day?
         public let stalePrices: Int

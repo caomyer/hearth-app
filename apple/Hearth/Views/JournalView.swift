@@ -260,6 +260,8 @@ private struct EntryList: View {
     @State private var width: CGFloat = 0
     /// The chosen entry, closed again with Space or Return: chosen, an entry opens.
     @State private var closed: Int?
+    /// Whether the list shows a scroll bar that takes room (`ScrollerShown`).
+    @State private var scrolls = false
 
     /// Whether the journal tells a running balance: an account's own, to whoever may see it.
     private var runs: Bool { model.entries.contains { $0.balance != nil } }
@@ -307,6 +309,7 @@ private struct EntryList: View {
                 if key == ListKey.returnKey, edit() { return }
                 toggle()
             })
+        .background(ScrollerShown(shown: $scrolls))
         .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
@@ -337,7 +340,7 @@ private struct EntryList: View {
         .tag(entry.id)
         // Its words on the page's own margins, as the head above them is; the chosen ground
         // reaches past them.
-        .listRowInsets(JournalFit.rowInsets)
+        .listRowInsets(JournalFit.rowInsets(scrolls: scrolls))
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
@@ -378,9 +381,11 @@ enum JournalFit {
 
     /// A row's insets that put its words on the page's margins: less what the list keeps on
     /// each side, and on the trailing side less a scroller that takes its own room, as one
-    /// does where scroll bars always show.
-    @MainActor static var rowInsets: EdgeInsets {
-        EdgeInsets(
+    /// does where scroll bars always show and the list is longer than the window
+    /// (`ScrollerShown`); a short list's words end on the margin all the same.
+    @MainActor static func rowInsets(scrolls: Bool) -> EdgeInsets {
+        let scroller = scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return EdgeInsets(
             top: 4, leading: margin - listMargin, bottom: 4,
             trailing: max(0, margin - listMargin - scroller))
     }
@@ -544,11 +549,22 @@ private struct JournalHead: View {
 
     private var summary: String? {
         guard let header = model.header, model.state == .ready else { return nil }
+        if let balance = model.filter.balance {
+            // Opened from a balance: the balance made up again, from its opening and its rows.
+            return LeadWords.balance(balance, total: model.total, currency: header.currency)
+        }
+        if let rows = model.filter.statement {
+            // Opened from a figure: the figure made up again, its rows' count and their sum.
+            return LeadWords.rows(
+                of: rows.label, from: header.from, to: header.to, total: model.total, sum: model.sum)
+        }
         let count = model.total == 1 ? "1 entry" : "\(model.total.formatted()) entries"
         let span = Figures.span(from: header.from, to: header.to)
         let whose = model.filter.account?.name ?? "all accounts"
         guard let sum = model.sum else { return "\(count) · \(span) · \(whose)" }
-        return "\(count) · \(Figures.amount(sum)) net · \(span) · \(whose)"
+        // Narrowed to a category, the sum is of what was booked to it, never the accounts' net.
+        let what = model.filter.category.map { "in \($0.label)" } ?? "net"
+        return "\(count) · \(Figures.amount(sum)) \(what) · \(span) · \(whose)"
     }
 
     private func label(_ token: JournalFilter.Token) -> String {
