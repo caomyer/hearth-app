@@ -978,6 +978,10 @@ final class FirstLaunchTests: XCTestCase {
         balance.click()
         balance.typeText("20.00")
         app.buttons["count.save"].click()
+        let refusal = app.descendants(matching: .any)["count.refusal"].firstMatch
+        XCTAssertTrue(
+            balance.waitForNonExistence(timeout: 60),
+            "the count was not saved: \(refusal.exists ? text(of: refusal) : "no refusal said")")
         let standing = app.descendants(matching: .any)["account.standing"].firstMatch
         let counted = expectation(
             for: NSPredicate(format: "label BEGINSWITH 'As you counted it on'"), evaluatedWith: standing)

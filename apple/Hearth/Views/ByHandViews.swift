@@ -6,13 +6,14 @@ import SwiftUI
 enum ByHandAsk: Identifiable, Equatable {
     /// A new transaction, on the account given when it is one kept by hand, else the first.
     case add(account: String?)
-    case count(Kept)
+    /// A count of an account kept by hand, as of the household's day its page was shown on.
+    case count(Kept, today: Day)
     case name
 
     var id: String {
         switch self {
         case .add(let account): "add:\(account ?? "")"
-        case .count(let kept): "count:\(kept.id)"
+        case .count(let kept, _): "count:\(kept.id)"
         case .name: "name"
         }
     }
@@ -28,8 +29,8 @@ struct ByHandSheetView: View {
         switch ask {
         case .add(let account):
             NewTransactionSheet(desk: desk, account: account, close: close)
-        case .count(let kept):
-            CountSheet(desk: desk, kept: kept, close: close)
+        case .count(let kept, let today):
+            CountSheet(desk: desk, kept: kept, today: today, close: close)
         case .name:
             NameSheet(desk: desk, close: close)
         }
@@ -103,6 +104,8 @@ private struct NewTransactionSheet: View {
 private struct CountSheet: View {
     let desk: Desk
     let kept: Kept
+    /// The household's day, which a count is of unless the person says another.
+    let today: Day
     let close: () -> Void
     @State private var sheet: ByHandSheet?
     @State private var draft: CountDraft?
@@ -182,6 +185,12 @@ private struct CountSheet: View {
             draft = CountDraft(account: kept, today: today)
             focus = .balance
             if StartScreen.countState == "typed" { draft?.balanceText = "61.60" }
+            // A debug build asked to see what a count leads to counts.
+            if StartScreen.countState == "counted", let sheet, var counted = draft {
+                counted.balanceText = "20.00"
+                draft = counted
+                Task { await sheet.count(counted) }
+            }
             if StartScreen.countState == "future", let sheet, var ahead = draft {
                 // A day after today, sent: the engine refuses it, and says so in place.
                 let next = Calendar(identifier: .gregorian).date(byAdding: .day, value: 2, to: today.date()) ?? Date()
@@ -193,11 +202,6 @@ private struct CountSheet: View {
             }
         }
         .onChange(of: sheet?.counted) { _, counted in if counted == true { close() } }
-    }
-
-    private var today: Day {
-        if case .ready(let screen) = desk.kept.state { return screen.asOf }
-        return kept.countedOn ?? Day(year: 2026, month: 1, day: 1)
     }
 
     private func binding(_ path: WritableKeyPath<CountDraft, String>) -> Binding<String> {

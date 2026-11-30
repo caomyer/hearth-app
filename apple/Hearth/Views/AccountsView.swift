@@ -423,7 +423,7 @@ private struct AccountHead: View {
                         .buttonStyle(SecondaryButtonStyle())
                         .help("Add a transaction to it by hand (Command-N)")
                         .accessibilityIdentifier("account.add")
-                    Button("Count Balance…") { navigator.byHand = .count(kept) }
+                    Button("Count Balance…") { navigator.byHand = .count(kept, today: page.asOf) }
                         .buttonStyle(SecondaryButtonStyle())
                         .help("Say what it holds at the end of a day")
                         .accessibilityIdentifier("account.count")

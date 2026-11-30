@@ -358,7 +358,7 @@ struct BooksView: View {
                     if case .ready(let kept) = navigator.desk.kept.state,
                         let account = kept.accounts.first(where: { $0.id == found.id })
                     {
-                        navigator.byHand = .count(account)
+                        navigator.byHand = .count(account, today: kept.asOf)
                     }
                 }
             default: break
