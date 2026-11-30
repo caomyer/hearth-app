@@ -33,7 +33,7 @@ from hearth.disclosure.journal import Entry, Opening, Show
 from hearth.native.doorway import Doorway
 from hearth.review.ids import says
 from hearth.review.rulings import Action, Part, RulingStore, Scope
-from hearth.sharing import DEFAULT_SHARED
+from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import household
 from tests.conftest import FakeClock, World
 from tests.firstday import FirstDay, first_day
@@ -912,3 +912,108 @@ def test_a_counted_accounts_balance_leads_to_its_rows_and_its_counts_difference(
             ("year_by_year", {}),
         ]:
             crawl.crawl(screen, given)
+
+
+JOURNALS: list[dict[str, Any]] = [
+    {"from": "2000-01-01", "limit": 200},
+    {"from": "2000-01-01", "limit": 200, "show": "unreviewed"},
+    {"from": "2000-01-01", "limit": 200, "within": "statements"},
+]
+"""Every journal a carried account's difference with its bank could be a row of."""
+
+
+def carried(tmp_path: Path, clock: FakeClock, *, off: str, shared: frozenset[Any]) -> Any:
+    """Avery's carried checking, its bank `off` from its base, Avery sharing `shared`."""
+    from datetime import UTC, datetime
+
+    from hearth import sharing
+    from tests.test_carrying import CHECKING_HELD, build
+
+    h = build(tmp_path, clock)
+    if off != "0":
+        h.fresh.plaid.report(h.item, "chk", CHECKING_HELD + Decimal(off))
+    h.sync()
+    conn = h.fresh.connect()
+    try:
+        for facet in Facet:
+            sharing.choose(
+                conn,
+                h.fresh.member_ids["avery"],
+                facet,
+                shared=facet in shared,
+                now=datetime(2026, 10, 15, tzinfo=UTC),
+            )
+    finally:
+        conn.close()
+    h.books()
+    return h
+
+
+def test_a_difference_with_the_bank_is_told_only_with_the_balance(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery shares the carried checking's transactions but not its balance: Blake's journals,
+    every count and sum of them, and his statements answer exactly as they would were the
+    bank and the base agreed, so nothing tells him that it disagrees, by how much, or when."""
+    from tests.native.test_carried import door
+
+    shared = DEFAULT_SHARED | {Facet.TRANSACTIONS}
+    differing = carried(tmp_path / "differing", clock, off="-8.00", shared=shared)
+    agreed = carried(tmp_path / "agreed", clock, off="0", shared=shared)
+
+    def without_ids(found: Any) -> Any:
+        # Each household names its accounts by ids of its own.
+        if isinstance(found, list):
+            return [without_ids(f) for f in found]
+        if isinstance(found, dict):
+            return {k: without_ids(v) for k, v in found.items() if k not in {"id", "computed_at"}}
+        return found
+
+    for given in JOURNALS:
+        told = [
+            without_ids(door(h, "blake").answer("transactions", given)) for h in (differing, agreed)
+        ]
+        assert told[0] == told[1], given
+    for screen in ("statement_summary", "income_statement"):
+        told = [without_ids(door(h, "blake").answer(screen, {})) for h in (differing, agreed)]
+        assert told[0] == told[1], screen
+    # Avery, who may see the balance, is told it, once, as a row of the journal.
+    rows = ask(door(differing, "avery"), "transactions", JOURNALS[1])["entries"]
+    (difference,) = [e for e in rows if e["waiting"] == "difference" and e["date"] == "2026-09-02"]
+    assert (difference["payee"], difference["narration"], difference["amount"]) == (
+        "Difference with the bank",
+        "",
+        "-8.00",
+    )
+
+
+def test_no_journal_row_names_the_bank(tmp_path: Path, clock: FakeClock) -> None:
+    """Which bank a connection is with is its member's alone: no row of any journal, of the
+    member or anyone else, says its name, a carried account's difference with it among them."""
+    from tests.native.test_carried import door
+    from tests.test_carrying import BANK
+
+    h = carried(tmp_path, clock, off="-8.00", shared=frozenset(Facet))
+    for viewer in ("avery", "blake"):
+        for given in JOURNALS:
+            for entry in ask(door(h, viewer), "transactions", given)["entries"]:
+                said = f"{entry['payee']} {entry['narration']}"
+                assert BANK.name not in said, (viewer, given, said)
+
+
+def test_the_rows_of_a_first_counts_day_run_from_what_it_found(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """Counted at 100.00 at the end of 30 September, with 6.50 spent that day: whatever order
+    the day's entries are in, the running balance starts from 106.50 that morning, and the
+    day's row leaves it at the count."""
+    enter(wallet, "avery", date(2026, 9, 30), "-6.50")
+    count(wallet, "avery", date(2026, 9, 30), "100.00")
+    wallet.bookkeeper.recompute(wait=True)
+    door = Doorway(wallet.settings, wallet.bookkeeper, "avery")
+    (identity,) = Crawl(door).ids
+    page = ask(door, "account", {"id": identity})
+    assert (page["opening"]["day"], page["opening"]["value"]) == ("2026-09-30", "106.50")
+    rows = ask(door, "transactions", {"account": identity, "from": "2026-09-01"})["entries"]
+    (spent,) = [e for e in rows if e["kind"] == "transaction"]
+    assert (spent["amount"], spent["balance"]) == ("-6.50", "100.00")

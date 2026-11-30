@@ -37,7 +37,7 @@ from hearth.reports.common import is_balance_sheet, root, units
 from hearth.reports.entries import REVIEW_EQUITY, opens
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
-from hearth.review.pile import TRANSFER_PENDING
+from hearth.review.pile import LEDGER_BANK, TRANSFER_PENDING
 from hearth.sharing import Facet
 
 CATEGORY_ROOTS = ("Expenses", "Income")
@@ -68,14 +68,19 @@ class Waiting(StrEnum):
     TRANSFER = "transfer"
     """The other side of a card payment, which has not been found yet."""
     DIFFERENCE = "difference"
-    """A carried account's difference with its bank, as of its cut-over, which its member
-    confirms in Review (``books.reconciling``)."""
+    """What a balance and the books disagree by, which its member confirms in Review: a
+    carried account's difference with its bank as of its cut-over (``books.reconciling``), or a
+    count's (``review.hand``). Its side against equity waits too."""
 
 
 ADJUSTED = "Balance adjustment"
 """What an entry a `pad` made is called in the journal, whose own words are beancount's."""
 PADDED = "P"
 """The flag beancount gives an entry a `pad` made."""
+
+CONFIRMED = frozenset({LEDGER_BANK, hand.DIFFERENCE})
+"""What a balance and the books disagree by is booked against, a carried account's with its
+bank and a count's, each a row waiting in Review to be confirmed (`Waiting.DIFFERENCE`)."""
 
 DIFFERENCE = "Difference with the bank"
 """What a carried account's difference with its bank is called in the journal."""
@@ -258,6 +263,13 @@ def journal(
         ),
         sum=sum((_moved_by(e, narrowed) for _, e in shown), Decimal(0)),
     )
+
+
+def _of_a_balance(entry: Transaction) -> bool:
+    """Whether a row says what a balance and the books disagree by: a carried account's
+    difference with its bank, a count's difference, or what a pad adds to meet a check."""
+    basis = (entry.meta or {}).get(hand.BASIS)
+    return reconciling(entry) or basis == hand.COUNT_DIFFERENCE or entry.flag == PADDED
 
 
 def _told(books: Books, place: int, one: bool) -> bool:
@@ -534,6 +546,9 @@ class _Reader:
         }
         self._owns = {a.ledger_account for a in accounts if gate.may_name_other_side(a.owners)}
         self._reviews = {a.ledger_account for a in accounts if gate.may_review(a.owners)}
+        self._history = {
+            a.ledger_account for a in accounts if gate.may_see_balance_history(a.owners)
+        }
 
     def _ref(self, ledger_account: str) -> AccountRef:
         account = self._by_ledger[ledger_account]
@@ -546,6 +561,10 @@ class _Reader:
             if is_balance_sheet(p.account) and units(p, entry).currency == self._currency
         ]
         mine = [p for p in legs if p.account in self._sees]
+        if _of_a_balance(entry):
+            # What a balance and the books disagree by is a statement about the balance: told
+            # only to whoever may see how the account's balance came to be.
+            mine = [p for p in mine if p.account in self._history]
         if not mine:
             return []
         seen = [p for p in mine if p.account not in self._unseen]
@@ -558,13 +577,10 @@ class _Reader:
         named = [p for p in mine if not any(p is q for q in apart)]
         found = [self._entry(entry, legs, named)] if named else []
         if entry.flag == PADDED:
-            found = [replace(e, payee=ADJUSTED, narration="") for e in found]
+            found = [replace(e, payee=ADJUSTED, narration="", entry=None) for e in found]
         if reconciling(entry):
             # Its words name the bank, which is never said; it is confirmed in Review alone.
-            found = [
-                replace(e, payee=DIFFERENCE, narration="", waiting=Waiting.DIFFERENCE, entry=None)
-                for e in found
-            ]
+            found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
         return found + [self._moved(entry, p) for p in apart]
 
     def _entry(self, entry: Transaction, legs: list[Posting], named: list[Posting]) -> Entry:
@@ -576,7 +592,7 @@ class _Reader:
                 continue
             if root(p.account) in CATEGORY_ROOTS:
                 sides.append(Side(value.number, category=p.account))
-            elif p.account.startswith(REVIEW_EQUITY):
+            elif p.account.startswith(REVIEW_EQUITY) or p.account in CONFIRMED:
                 sides.append(Side(value.number, waiting=True))
             else:
                 # Equity outside review, as a pad's or an adjustment's: no row waits on it.
@@ -592,7 +608,10 @@ class _Reader:
         if transfer and len(named) > 1:
             amount = sum((n for p in named if (n := units(p, entry).number) > 0), Decimal(0))
         waiting = None
-        if any(p.account.startswith(REVIEW_EQUITY) for p in rest):
+        if any(p.account in CONFIRMED for p in rest):
+            # What a balance and the books disagree by, which its member confirms in Review.
+            waiting = Waiting.DIFFERENCE
+        elif any(p.account.startswith(REVIEW_EQUITY) for p in rest):
             pending = any(p.account == TRANSFER_PENDING for p in rest)
             waiting = Waiting.TRANSFER if pending else Waiting.CATEGORY
         return Entry(
