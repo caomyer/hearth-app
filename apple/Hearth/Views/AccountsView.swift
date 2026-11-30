@@ -159,7 +159,7 @@ private struct AccountList: View {
             if let row, shown.indices.contains(row) { chosen = shown[row].id }
             if let line = shown.first(where: { $0.id == chosen }) { self.open(line) }
         })
-        .background(Reveal(token: reveal))
+        .background(Reveal(token: reveal, row: shown.firstIndex { $0.id == chosen }))
         .background(ScrollerShown(shown: $scrolls))
         .contextMenu(forSelectionType: String.self) { _ in
         } primaryAction: { keys in
@@ -377,16 +377,49 @@ private struct OutlineRows: TableRowContent {
 /// Brings the outline's chosen row into view whenever `token` changes, as Back returns to the
 /// row it left from, far down a long tree.
 private struct Reveal: NSViewRepresentable {
+    /// Asks once for each time it is new.
     let token: Int
+    /// The chosen row's place among the rows the outline shows, worked out from the tree, not
+    /// from the outline's own selection, which it may not have taken yet.
+    let row: Int?
+
+    final class Coordinator {
+        /// The last `token` the row was brought into view for.
+        var done = 0
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// Scrolls `table` so `row` is in the middle of what shows, or as near it as the rows
+    /// allow: well inside the view, never cut at its edge, as Back returns a person to it.
+    @MainActor
+    static func center(_ row: Int, of table: NSTableView) {
+        guard let clip = table.enclosingScrollView?.contentView else {
+            table.scrollRowToVisible(row)
+            return
+        }
+        let rect = table.rect(ofRow: row)
+        let shown = clip.bounds.height - clip.contentInsets.top - clip.contentInsets.bottom
+        let lowest = -clip.contentInsets.top
+        let highest = max(lowest, table.frame.height - clip.bounds.height + clip.contentInsets.bottom)
+        let y = min(max(rect.midY - shown / 2 - clip.contentInsets.top, lowest), highest)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        table.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        guard token > 0 else { return }
-        // Once the outline has drawn its rows and chosen the row.
+        let asked = context.coordinator
+        guard token > asked.done, let row else { return }
+        // Once the outline has drawn its rows: until it holds the row, the next update, as it
+        // opens what the row is beneath, asks again.
         DispatchQueue.main.async {
-            guard let table = view.tableDrawnHere(), table.selectedRow >= 0 else { return }
-            table.scrollRowToVisible(table.selectedRow)
+            guard token > asked.done, let table = view.tableDrawnHere(), row < table.numberOfRows else {
+                return
+            }
+            Self.center(row, of: table)
+            asked.done = token
         }
     }
 }
