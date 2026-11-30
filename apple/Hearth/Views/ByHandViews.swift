@@ -319,18 +319,32 @@ private struct NameSheet: View {
             await desk.kept.refresh()
             if case .ready(let kept) = desk.kept.state {
                 draft = NameDraft(naming: kept.naming)
-                if StartScreen.countState == "typed" {
+                if StartScreen.countState == "typed" || StartScreen.countState == "named" {
                     draft?.kind = "cash"
                     draft?.name = "Holiday jar"
+                }
+                // A debug build asked to see what naming leads to names it.
+                if StartScreen.countState == "named", let sheet, let draft {
+                    await sheet.name(draft)
                 }
             }
             focus = .name
         }
         .onChange(of: sheet?.named) { _, named in
-            // Named, the account opens, where it may be counted and added to.
-            guard let named, let named = Optional(named) else { return }
+            // Named, the account opens, where it may be counted and added to, once the books
+            // worked out since list it: asked before, its page would find no such account.
+            guard let named else { return }
+            let desk = desk
+            let navigator = navigator
             close()
-            navigator.place = .account(named)
+            Task {
+                for _ in 0..<100 where desk.accounts.content?.account(named) == nil {
+                    await desk.accounts.refresh()
+                    if desk.accounts.content?.account(named) != nil { break }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                navigator.place = .account(named)
+            }
         }
     }
 

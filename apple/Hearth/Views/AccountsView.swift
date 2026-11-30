@@ -381,8 +381,8 @@ private struct AccountHead: View {
                 if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting == true) {
                     // An account kept by hand stands on what its owner counted.
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: account.counting == true ? "exclamationmark.circle" : "checkmark.circle")
-                            .foregroundStyle(account.counting == true ? Palette.warning : Palette.favourable)
+                        Image(systemName: account.counting == true ? "exclamationmark.circle" : kept.countedOn == nil ? "minus.circle" : "checkmark.circle")
+                            .foregroundStyle(account.counting == true ? Palette.warning : kept.countedOn == nil ? Palette.ink3 : Palette.favourable)
                             .accessibilityHidden(true)
                         Text(said)
                             .foregroundStyle(Palette.ink2)

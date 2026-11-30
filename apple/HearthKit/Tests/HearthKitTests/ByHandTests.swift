@@ -28,7 +28,7 @@ struct ByHandTests {
         #expect(ByHandWords.difference(waiting, currency: "USD").hasPrefix("You counted $18.40 less than the books held on "))
         #expect(ByHandWords.standing(wallet, counting: true) == "Not checked: your count and the books disagree, in Review")
         #expect(ByHandWords.standing(wallet, counting: false)?.hasPrefix("As you counted it on ") == true)
-        #expect(ByHandWords.standing(Kept(id: "x", name: "Jar"), counting: false) == nil)
+        #expect(ByHandWords.standing(Kept(id: "x", name: "Jar"), counting: false)?.hasPrefix("Not counted yet") == true)
     }
 
     @Test("a count is a day that has come and a balance, as a person types them")
@@ -55,6 +55,9 @@ struct ByHandTests {
         #expect(draft.canSave)
         #expect(draft.given["name"] == .text("Holiday jar"))
         #expect(draft.given["owners"] == .text("1"))
+        // Nothing said is nothing sent: the engine refuses an empty word as malformed.
+        #expect(draft.given["where"] == nil)
+        #expect(draft.given["mask"] == nil)
         draft.mask = "12345"
         #expect(!draft.canSave)
     }

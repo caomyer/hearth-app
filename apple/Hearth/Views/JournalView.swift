@@ -210,10 +210,11 @@ struct JournalView: View {
     private var empty: some View {
         let narrowed = !model.tokens.isEmpty || model.filter.show != .everything
         if narrowed {
-            Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.")
+            Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.", compact: true)
         } else {
             Unavailable(
-                title: "No transactions in this period", detail: "Choose another period above.")
+                title: "No transactions in this period", detail: "Choose another period above.",
+                compact: true)
         }
     }
 }

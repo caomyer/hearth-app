@@ -69,10 +69,12 @@ public enum ByHandWords {
     public static let beforeFirstCount =
         "Hearth will keep this account's balance from what you count and the transactions you add. Months before your first count are not shown as known."
 
-    /// The account's standing, where it is kept by hand and has been counted.
+    /// The account's standing, where it is kept by hand: counted, or not yet.
     public static func standing(_ kept: Kept, counting: Bool) -> String? {
         if counting { return "Not checked: your count and the books disagree, in Review" }
-        guard let day = kept.countedOn else { return nil }
+        guard let day = kept.countedOn else {
+            return "Not counted yet"
+        }
         return "As you counted it on \(Figures.day(day))"
     }
 
@@ -158,15 +160,20 @@ public struct NameDraft: Sendable, Equatable {
             && (digits.isEmpty || (digits.allSatisfy(\.isNumber) && (2...4).contains(digits.count)))
     }
 
-    /// What `name_account` is given; its ledger name is the one the engine proposes.
+    /// What `name_account` is given: where it is and its last digits only when said, as the
+    /// engine reads an empty word as no word at all; its ledger name is the one the engine
+    /// proposes.
     public var given: Given {
-        [
+        var given: Given = [
             "kind": .text(kind),
             "name": .text(name.trimmingCharacters(in: .whitespaces)),
-            "where": .text(place.trimmingCharacters(in: .whitespaces)),
-            "mask": .text(mask.trimmingCharacters(in: .whitespaces)),
             "owners": .text(owners),
         ]
+        let place = self.place.trimmingCharacters(in: .whitespaces)
+        let digits = mask.trimmingCharacters(in: .whitespaces)
+        if !place.isEmpty { given["where"] = .text(place) }
+        if !digits.isEmpty { given["mask"] = .text(digits) }
+        return given
     }
 }
 

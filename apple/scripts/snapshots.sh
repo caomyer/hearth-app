@@ -66,6 +66,7 @@ states=(
     kept-count          "-household -startScreen account:Wallet -byHand count -byHandState typed"
     kept-count-ahead    "-household -startScreen account:Wallet -byHand count -byHandState future"
     kept-name           "-household -startScreen accounts -byHand name -byHandState typed"
+    kept-named          "-startScreen accounts -byHand name -byHandState named"
     transactions-find   "-startScreen transactions:find:market"
     holdings            "-startScreen holdings"
     holdings-cost       "-startScreen holdings -holdings.atCost YES"
