@@ -25,7 +25,22 @@
       },
       "reason": "Suggested by a rule",
       "excludable": false,
-      "says": "9f4b67c004"
+      "says": "9f4b67c004",
+      "elsewhere": false,
+      "left": {
+        "leave": 3,
+        "by": "Blake",
+        "for": [
+          "you"
+        ],
+        "at": "2026-10-14T18:02:11Z",
+        "note": "Half of it is a gift",
+        "undoable": false
+      },
+      "may": {
+        "leave": true,
+        "scope": true
+      }
     },
     "decision": "waiting",
     "booked": {
@@ -35,15 +50,24 @@
     "categories": [
       {
         "name": "Expenses:FoodAndDrink:Groceries",
-        "label": "Groceries"
+        "label": "Groceries",
+        "used": 4,
+        "open": true,
+        "closes": null
       },
       {
         "name": "Expenses:Home",
-        "label": "Home"
+        "label": "Home",
+        "used": 0,
+        "open": true,
+        "closes": null
       },
       {
         "name": "Income:Wages",
-        "label": "Wages"
+        "label": "Wages",
+        "used": 0,
+        "open": true,
+        "closes": "2026-12-31"
       }
     ],
     "accounts": [
@@ -69,6 +93,40 @@
         "category": null
       }
     ],
+    "before": {
+      "rows": [
+        {
+          "date": "2026-09-14",
+          "amount": "-38.20",
+          "booked": "Groceries",
+          "category": {
+            "name": "Expenses:FoodAndDrink:Groceries",
+            "label": "Groceries"
+          },
+          "by": "you"
+        },
+        {
+          "date": "2026-08-30",
+          "amount": "-12.00",
+          "booked": "Split across 2",
+          "category": null,
+          "by": "Blake"
+        }
+      ],
+      "count": 9,
+      "said": "Groceries 7 times, split once",
+      "ways": [
+        {
+          "name": "Expenses:FoodAndDrink:Groceries",
+          "label": "Groceries"
+        }
+      ],
+      "all": {
+        "merchant_of": "7a1c9e04b2",
+        "from": "1900-01-01"
+      }
+    },
+    "entry": "2026-10-12 ! \"Cobble Street Market\" \"COBBLE ST MKT 0412\"\n  review-id: \"7a1c9e04b2\"\n  Liabilities:Rewards:Card            -84.12 USD\n  Expenses:FoodAndDrink:Groceries      84.12 USD\n",
     "history": [
       {
         "ruling": 40,

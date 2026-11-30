@@ -758,6 +758,7 @@ def test_a_decision_crosses_the_wire_with_what_it_decided(kites: World) -> None:
         ("review", "review", {}),
         ("review_row", "review_row", {"id": "casey-kite-2"}),
         ("where", "where", {}),
+        ("review_sitting", "review_sitting", {"since": 0, "since_leave": 0}),
     ],
 )
 def test_the_review_screens_have_the_shape_the_app_decodes(

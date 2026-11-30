@@ -85,21 +85,64 @@ def serve(bridge: Bridge, lines: Iterable[str], write: Callable[[str], object]) 
         write(json.dumps(reply(bridge, line), separators=(",", ":")) + "\n")
 
 
-def reply(bridge: Bridge, line: str) -> dict[str, object]:
+NEWER = "newer"
+"""The state and the outcome every request is told while the household is one a newer hearth
+wrote (``db.Newer``)."""
+
+NOT_HOUSEHOLD = "not_household"
+"""The state and the outcome every request is told while the data folder's database is no
+database at all (``db.NotHousehold``)."""
+
+REFUSED = (NEWER, NOT_HOUSEHOLD)
+"""Every state a bridge over a household this hearth refuses to open is told, which is also
+the outcome of anything it is asked to do or to sign in."""
+
+
+def serve_refused(
+    lines: Iterable[str], write: Callable[[str], object], state: str, said: str
+) -> None:
+    """Answer each line as a bridge over a household this hearth refuses to open: every ask
+    with `state` and what to do, `said`, in the app's words, and every act, sign-in and
+    sign-out with the outcome `state`; nothing is opened, read beyond its header, or written."""
+    for line in lines:
+        if not line.strip():
+            continue
+        found = _request(line)
+        if found is None:
+            told: dict[str, object] = dict(BAD_REQUEST)
+        elif found[1] == "ask":
+            told = {"id": found[0], "answer": {"state": state, "summary": said}}
+        else:
+            told = {"id": found[0], "outcome": state, "summary": said}
+        write(json.dumps(told, separators=(",", ":")) + "\n")
+
+
+def _request(line: str) -> tuple[int, str, dict[str, object]] | None:
+    """The line's number, its one kind and the request, or None for a line that is no
+    request."""
     try:
         request = json.loads(line, object_pairs_hook=_unique)
     except ValueError:
         # Not JSON (`JSONDecodeError` is a `ValueError`), or a key named twice.
-        return dict(BAD_REQUEST)
+        return None
     if not isinstance(request, dict) or not _storable(request):
-        return dict(BAD_REQUEST)
+        return None
     identity = request.get("id")
     # bool is an int in Python, and no request is numbered true.
     if not isinstance(identity, int) or isinstance(identity, bool):
-        return dict(BAD_REQUEST)
+        return None
     kinds = [kind for kind in _KINDS if kind in request]
     if len(kinds) != 1 or ("with" in request and kinds[0] not in {"ask", "act"}):
+        return None
+    return identity, kinds[0], request
+
+
+def reply(bridge: Bridge, line: str) -> dict[str, object]:
+    found = _request(line)
+    if found is None:
         return dict(BAD_REQUEST)
+    identity, kind, request = found
+    kinds = [kind]
     try:
         return _answered(bridge, identity, kinds[0], request)
     except Exception as error:
