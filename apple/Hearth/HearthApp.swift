@@ -70,30 +70,28 @@ struct HearthApp: App {
     }
 }
 
-/// Edit > Undo and Redo. While Review's keys are live, Undo is Review's own, a step back through
-/// this sitting's decisions, asked of Review directly, never of whatever the window's undo stack
-/// last took in; anywhere else, and in a field being typed in, they are the ordinary `undo:` and
-/// `redo:` along the responder chain, so a field undoes its typing and a decision elsewhere is
-/// taken back as the Undo beside it offers (`BooksView.offerUndo`).
+/// Edit > Undo and Redo while Review's keys are live: Undo is Review's own, a step back through
+/// this sitting's decisions, named as the decision it takes back, and asked of Review directly,
+/// never of whatever the window's undo stack last took in. Anywhere else, and in a field being
+/// typed in, Edit > Undo and Redo are the system's own, named by the responder chain as it
+/// knows them, so a field undoes its typing and a decision elsewhere is taken back as the Undo
+/// beside it offers (`BooksView.offerUndo`).
 private struct UndoCommands: Commands {
     @FocusedValue(\.reviewCommands) private var review
 
     var body: some Commands {
-        CommandGroup(replacing: .undoRedo) {
-            Button("Undo") {
-                let responder = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-                if let review, !review.closing {
+        if let review, !review.closing {
+            CommandGroup(replacing: .undoRedo) {
+                Button(review.undoTitle) {
+                    let responder = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
                     KeyRecord.shared.note("edit menu: Undo to Review (first responder \(responder))")
                     review.run(.undo)
-                } else {
-                    KeyRecord.shared.note(
-                        "edit menu: Undo along the responder chain (first responder \(responder), Review's keys \(review == nil ? "not live" : "closing"))")
-                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
                 }
+                .keyboardShortcut("z", modifiers: .command)
+                Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(true)
             }
-            .keyboardShortcut("z", modifiers: .command)
-            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
         }
     }
 }

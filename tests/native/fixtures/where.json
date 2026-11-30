@@ -8,6 +8,7 @@
     "recomputing": false,
     "rows": 2,
     "moved": "600.00",
+    "left_out": [],
     "groups": [
       {
         "key": "d4b91ad32257",
@@ -15,6 +16,7 @@
         "question": "went",
         "total": "-600.00",
         "moved": "600.00",
+        "left_out": [],
         "since": "2026-09-01",
         "mask": "0417",
         "described_once": true,

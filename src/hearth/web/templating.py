@@ -23,6 +23,7 @@ from hearth.connections import PLAID
 from hearth.disclosure import Withheld, left_out
 from hearth.months import Month
 from hearth.names import readable
+from hearth.review.desk import not_counting
 
 _DOLLAR = Decimal(1)
 MINUS = "\N{MINUS SIGN}"
@@ -228,7 +229,9 @@ environment.filters.update(
     left_out=left_out,
     price_source=price_source,
 )
-environment.globals.update(when=when, close=close, plural=plural, MINUS=MINUS, asset=asset)
+environment.globals.update(
+    when=when, close=close, plural=plural, MINUS=MINUS, asset=asset, not_counting=not_counting
+)
 environment.tests["withheld"] = _is_withheld
 
 

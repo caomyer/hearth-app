@@ -25,6 +25,22 @@ struct LeftOutTests {
                 == "not counting 2 entries in EUR and 1 in GBP")
     }
 
+    @Test("Review's sums say what they leave out by how many, as the engine counts them")
+    func reviewSums() throws {
+        let tally = try replyDecoder().decode(
+            ReviewQueue.Tally.self,
+            from: Data(#"{"rows":3,"moved":"40.00","left_out":[{"currency":"EUR","rows":2}]}"#.utf8))
+        #expect(tally.moved == money("40.00"))
+        #expect(tally.leftOut == [.init(currency: "EUR", rows: 2)])
+        #expect(tally.notCounting == "not counting 2 in EUR")
+        let older = try replyDecoder().decode(ReviewQueue.Tally.self, from: Data(#"{"rows":3,"moved":"40.00"}"#.utf8))
+        #expect(older.notCounting == nil)
+        #expect(
+            Journal.LeftOut.words(
+                [.init(currency: "EUR", rows: 1), .init(currency: "GBP", rows: 3)], named: false, locale: unitedStates)
+                == "not counting 1 in EUR and 3 in GBP")
+    }
+
     @Test("the journal decodes what its sum leaves out, and an entry's own currency")
     func decodes() throws {
         let reply = try replyDecoder().decode(Reply<Journal>.self, from: fixture("transactions"))

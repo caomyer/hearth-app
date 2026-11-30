@@ -715,6 +715,7 @@ class Disclosure:
 
         from hearth.plaid.booking import moved
         from hearth.plaid.opening import PASSING, anchors
+        from hearth.reports.statements import converted
         from hearth.review.desk import ReviewDesk
 
         books = self.books
@@ -752,6 +753,11 @@ class Disclosure:
             clock=clock,
             moves=moved,
             carried=books.carried if books else (),
+            # What a row in another currency is worth in the books', as the journal converts.
+            currency=books.currency if books else None,
+            rates=(lambda c, day: converted(books.prices, c, day, books.currency)[0])
+            if books
+            else (lambda c, day: None),
         )
 
     def entry_desk(self, rulings: RulingStore, clock: Clock) -> EntryDesk:

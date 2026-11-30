@@ -318,6 +318,10 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(remaining, toBegin: "1 waiting", telling: app)
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Booked Greenleaf Market as Pets.", telling: app)
+        // Edit > Undo names what it takes back.
+        XCTAssertTrue(
+            app.menuBars.menuItems["Undo Review Decision"].waitForExistence(timeout: 10),
+            "Edit > Undo does not name the decision")
         // What the screen offered as Command-Z was sent, for the record when it has no effect:
         // the notice's Undo shows only while this sitting has something to take back.
         offered = "the notice's Undo \(app.buttons["review.undo"].exists ? "shown" : "not shown")"
