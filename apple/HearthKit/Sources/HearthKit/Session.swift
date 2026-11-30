@@ -68,6 +68,8 @@ public final class Session {
     public let setup: Setup
 
     private let defaults: UserDefaults
+    /// Where the order Review was last put in is kept on this Mac.
+    static let reviewOrderKey = "review order"
     private let credentials: any CredentialStore
     private let consents: ConsentStore
     private let launch: Launch
@@ -256,11 +258,18 @@ public final class Session {
         let mine = generation
         let defaults = defaults
         let asked = "ledger asked \(setup.key)"
+        // Which places of the Accounts tree are closed, kept for each household apart: the
+        // sample's apart from the household's own.
+        let closed = "accounts closed \(books == .sample ? "sample" : setup.key)"
         desk = Desk(
             engine: engine, signedOut: { [weak self] in self?.endedElsewhere(mine) },
             // The sample is invented, and asked nothing of.
             ledgerAsked: { books == .sample || defaults.bool(forKey: asked) },
-            rememberLedgerAsked: { defaults.set(true, forKey: asked) })
+            rememberLedgerAsked: { defaults.set(true, forKey: asked) },
+            closedPlaces: defaults.stringArray(forKey: closed) ?? [],
+            rememberClosedPlaces: { defaults.set($0, forKey: closed) },
+            reviewOrder: defaults.string(forKey: Self.reviewOrderKey).flatMap(ReviewOrder.init(rawValue:)) ?? .size,
+            rememberReviewOrder: { defaults.set($0.rawValue, forKey: Self.reviewOrderKey) })
         screen = .open(books)
     }
 

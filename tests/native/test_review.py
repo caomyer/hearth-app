@@ -31,6 +31,7 @@ from hearth.told import Numbered
 from tests import household
 from tests.conftest import FakeClock, World, password_of
 from tests.native import on_disk
+from tests.native.test_click_through import bare
 from tests.native.test_doorway import FIXTURES, differences
 from tests.test_review_web import KITES, add_rows
 
@@ -270,10 +271,34 @@ def test_earlier_rows_from_the_same_merchant_say_how_they_were_booked(world: Wor
         {
             "date": "2026-09-02",
             "amount": "-4.00",
+            "currency": "USD",
             "decision": "reviewed",
             "category": {"name": category, "label": "Cartography"},
         }
     ]
+
+
+def test_a_row_in_another_currency_says_its_amount_in_it(world: World) -> None:
+    """A row booked in euros reads in euros wherever Review shows it, the queue and the row's
+    own detail, its amount exact and never converted into the books' dollars."""
+    text = world.ledger.read_text()
+    text += (
+        '\n2026-10-04 ! "Payee Shrike casey-euro-1" ""\n  review-id: "casey-euro-1"\n'
+        '  review-group: "Kites"\n  model-confidence: 0.5\n'
+        "  Assets:Zq:CaseyChecking  -12.5 EUR\n  Expenses:Kites\n"
+    )
+    world.ledger.write_text(text)
+    world.recompute()
+    casey = bridge(world, "casey")
+
+    listed = ready(casey.answer("review", {}))
+    row = next(r for r in listed["rows"] if r["id"] == "casey-euro-1")
+    detail = ready(casey.answer("review_row", {"id": "casey-euro-1"}))["row"]
+
+    assert listed["currency"] == "USD"
+    assert (row["amount"], row["currency"]) == ("-12.50", "EUR")
+    assert (detail["amount"], detail["currency"]) == ("-12.50", "EUR")
+    assert all(r["currency"] == "USD" for r in listed["rows"] if r["id"] != "casey-euro-1")
 
 
 def test_a_row_that_is_not_the_viewers_has_no_detail(kites: World) -> None:
@@ -295,7 +320,7 @@ def test_where_it_went_is_asked_a_group_at_a_time(world: World) -> None:
 
 
 def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     # The row nothing was suggested for, and the one waiting to be told where its money went,
     # count at no category, so only the kites are spending. The first is in no total until
@@ -310,7 +335,7 @@ def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
         "unplaced_income": None,
         "not_spending": None,
     }
-    assert ready(bridge(kites, "avery").answer("overview"))["review"] == {
+    assert bare(ready(bridge(kites, "avery").answer("overview"))["review"]) == {
         "waiting": 0,
         "spending": None,
         "spending_with_tax": None,
@@ -335,7 +360,7 @@ def test_the_overview_says_of_this_months_totals_what_the_viewers_own_page_says(
     kites.choose("casey", frozenset(Facet))
     kites.recompute()
 
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     assert review["spending"] is None
     # Every kite this month, the one already reviewed among them, as the page counts it.
@@ -345,7 +370,7 @@ def test_the_overview_says_of_this_months_totals_what_the_viewers_own_page_says(
     assert "booked as not spending, such as a retirement contribution" in page
     assert "Leaves out" in page
     for other in ("avery", "blake"):
-        told = ready(bridge(kites, other).answer("overview"))["review"]
+        told = bare(ready(bridge(kites, other).answer("overview"))["review"])
         assert (told["not_spending"], told["unplaced_spending"]) == (None, None), other
 
 
@@ -364,7 +389,7 @@ def test_the_overview_says_tax_apart_from_spending_and_with_it_as_the_own_page_d
     kites.choose("casey", frozenset(Facet))
     kites.recompute()
 
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     assert review["spending"] is None
     assert review["spending_with_tax"] == "33.00"
@@ -373,7 +398,7 @@ def test_the_overview_says_tax_apart_from_spending_and_with_it_as_the_own_page_d
     page = kites.signed_in("casey").get("/you").text
     assert "of tax is not counted here" in page
     for other in ("avery", "blake"):
-        told = ready(bridge(kites, other).answer("overview"))["review"]
+        told = bare(ready(bridge(kites, other).answer("overview"))["review"])
         assert (told["tax"], told["tax_unreviewed"], told["spending_with_tax"]) == (None,) * 3
 
 

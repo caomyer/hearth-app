@@ -40,6 +40,77 @@ public enum Figures {
         return signed ? "+" + text : text
     }
 
+    /// A row's amount as `amount` writes it, and, for one in a currency not the journal's,
+    /// that currency after it: "\u{2212}180.00 EUR".
+    public static func amount(
+        _ money: Money, in currency: String?, signed: Bool = true, locale: Locale = .current
+    ) -> String {
+        let text = amount(money, signed: signed, locale: locale)
+        guard let currency else { return text }
+        return "\(text) \(currency)"
+    }
+
+    /// A row's own amount, or a sum of rows listed with it, as the engine writes one
+    /// (`docs/amounts.md`): exact, padded to its currency's places and never cut, with the
+    /// currency: "$2,000.00", "−$1.005", "¥1,200".
+    /// `signed` writes money in with a plus: "+$3,299.60".
+    public static func exact(
+        _ money: Money, currency: String, signed: Bool = false, locale: Locale = .current
+    ) -> String {
+        let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
+            .precision(.fractionLength(places(of: money, currency: currency)))
+        let text = trueMinus(magnitude(money).formatted(style), negative: money.amount < 0)
+        return signed && money.amount > 0 ? "+" + text : text
+    }
+
+    /// A row's own amount as `exactAmount` writes it, in `books`' places, and, for one in
+    /// another currency (`own`), in that currency's places with the currency after it:
+    /// "\u{2212}180.00 EUR", as `amount(_:in:)` writes a journal's row.
+    public static func exactAmount(
+        _ money: Money, in own: String?, books: String = "USD", signed: Bool = true, locale: Locale = .current
+    ) -> String {
+        let text = exactAmount(money, currency: own ?? books, signed: signed, locale: locale)
+        guard let own else { return text }
+        return "\(text) \(own)"
+    }
+
+    /// A row's own amount written as `exact` writes it, without the currency and signed as
+    /// `amount` signs one: "+2,000.00", "−1.005".
+    public static func exactAmount(
+        _ money: Money, currency: String = "USD", signed: Bool = true, locale: Locale = .current
+    ) -> String {
+        let style = Decimal.FormatStyle(locale: locale)
+            .precision(.fractionLength(places(of: money, currency: currency)))
+            .grouping(.automatic)
+        let text = magnitude(money).formatted(style)
+        let isZero = !text.contains(where: { ("1"..."9").contains($0) })
+        if isZero { return text }
+        if money.amount < 0 { return "\u{2212}" + text }
+        return signed ? "+" + text : text
+    }
+
+    /// The places a currency writes (ISO 4217's minor units: none for yen, three for a
+    /// Bahraini dinar, two for a dollar and for anything ISO does not name).
+    public static func places(of currency: String) -> Int {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency
+        return formatter.maximumFractionDigits
+    }
+
+    /// As many places as `money` holds, and never fewer than its currency's.
+    private static func places(of money: Money, currency: String) -> Int {
+        var places = places(of: currency)
+        while places < 18 {
+            var value = money.amount
+            var cut = Decimal()
+            NSDecimalRound(&cut, &value, places, .plain)
+            if cut == money.amount { break }
+            places += 1
+        }
+        return places
+    }
+
     /// A day as a heading of the journal: "Saturday, Oct 3", with its year when it is not
     /// the year of `asOf`: "Saturday, Oct 3, 2025".
     public static func heading(_ day: Day, asOf: Day, locale: Locale = .current) -> String {

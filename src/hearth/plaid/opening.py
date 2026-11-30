@@ -114,10 +114,21 @@ class Unknown(StrEnum):
     """The balance is not in the currency of the account's rows."""
     GAP = "gap"
     """The account was connected again, and the rows between its connections are not all in."""
+    UNBOOKED = "unbooked"
+    """Its bank sent a row the books cannot book on it, in no currency or in another than the
+    account's (``booking.strays``): counted, never booked, so its rows no longer make up what
+    its bank reports."""
 
 
 PASSING = frozenset(
-    {Unknown.INVESTMENT, Unknown.NO_BALANCE, Unknown.UNFINISHED, Unknown.CURRENCY, Unknown.GAP}
+    {
+        Unknown.INVESTMENT,
+        Unknown.NO_BALANCE,
+        Unknown.UNFINISHED,
+        Unknown.CURRENCY,
+        Unknown.GAP,
+        Unknown.UNBOOKED,
+    }
 )
 """Reasons an opening is not known yet that a later sync, or a later ask for a brokerage's
 holdings, can clear: an account unknown only for one of these is, like one anchored, an
@@ -220,6 +231,9 @@ def derive(registry: Registry, feed: Feed, booked: booking.Booked) -> Openings:
     securities: dict[str, str] = {}
     twice = [{a.account_id for a in group} for group in registry.connected_twice()]
     for account, linked in sorted(booked.fed.items()):
+        if booked.stray.get(account):
+            unknown[account] = Unknown.UNBOOKED
+            continue
         found = _anchor(registry, feed, account, linked, booked.taken[account], twice)
         if isinstance(found, Invested):
             invested.add(account)
@@ -411,12 +425,20 @@ def carried(registry: Registry, feed: Feed, booked: booking.Booked) -> Carried:
         if len(linked) > 1 and not any({a.account_id for a in linked} <= group for group in twice):
             unknown[account] = Unknown.SHARED
             continue
+        if booked.stray.get(account):
+            unknown[account] = Unknown.UNBOOKED
+            continue
         found = _current(feed, newest, item, linked, items, rows)
         if isinstance(found, Unknown):
             unknown[account] = found
             continue
         assert item is not None  # noqa: S101 - `_current` found its balance through it
         balance, current, currency = found
+        if kept.kept_in and currency not in kept.kept_in:
+            # Its bank reports it in another currency than the base keeps it in: carrying goes
+            # on, and its balance is not known, never the base's figure shown as known.
+            unknown[account] = Unknown.CURRENCY
+            continue
         reported = current if newest.type == "depository" else -current
         held = kept.carry.opening.get(currency, Decimal(0))
         moved = sum((-row.amount for row in rows), Decimal(0))

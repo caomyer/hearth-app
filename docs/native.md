@@ -252,12 +252,12 @@ An object holding figures has `leads`, keyed by each figure's own key, written o
 
 - `rows`: the journal rows that make the figure up.
   It names an entry of the answer's `asks`, which holds everything a `transactions` ask takes but its days, and says its days in `days`: the answer's `period` when it says none, its `against`, the `column` the figure is in (cell `i` of a row of cells is column `i`), or days of its own.
-  Asked with those days, the journal's `sum` is the figure, or the figure with its sign turned where `negated` is true (money spent, which the journal says as money out), and its `total` is a figure that counts rows.
+  Asked with those days, the journal's `sum` is the figure, or the figure with its sign turned where `negated` is true (money spent, which the journal says as money out), to its currency's places where the figure is a household's (``hearth.amounts``), and its `total` is a figure that counts rows.
   An answer names each ask once, however many figures lead to it.
 - `parts`: a balance, the `accounts` it adds up `on` a day, each account's `opening` and its rows from then through that day.
 - `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`; with `without`, the ids of accounts that sheet shows with no start, its start is what its rows of every other account held, as why net worth changed starts without an account first valued inside the period.
 - `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, or a `ratio`.
-- `why`: none of these, and why, the one reason that is true of the figure, which its own answer already shows: `prices`, a value prices make; `shared_total`, a total another part of the household shares without its transactions; `not_known`; `opening`, what an account opened with, which no row is; `ledger`, a carried account's balance before its cut-over, its imported ledger's own figure; `difference`, what a carried account's imported ledger and its bank disagree by at its cut-over; `first_valued`, what an account first valued inside a period held at the end of that day, and what its rows before then moved in the lines, which that holds; or `failed_check`, what a balance check asserted and what the recompute it failed worked out, neither of which is in the books shown.
+- `why`: none of these, and why, the one reason that is true of the figure, which its own answer already shows: `prices`, a value prices make; `shared_total`, a total another part of the household shares without its transactions; `not_known`; `opening`, what an account, a holding or a line of why net worth changed opened with, which no row is; `rounding`, what entries leave over within the tolerance beancount balances them to, and what writing a change to the cent leaves; `ledger`, a carried account's balance before its cut-over, its imported ledger's own figure; `difference`, what a carried account's imported ledger and its bank disagree by at its cut-over; `first_valued`, what an account first valued inside a period held at the end of that day, and what its rows before then moved in the lines, which that holds; or `failed_check`, what a balance check asserted and what the recompute it failed worked out, neither of which is in the books shown.
 
 A lead carries nothing its answer does not already say: its days, its categories, ids of accounts the viewer may see.
 Whether a figure leads to rows or to a shared total follows from what its own page already tells, so a lead never says that a part of the household exists, or has rows, where the page keeps that back (`tests/native/test_click_through.py`).
@@ -302,10 +302,10 @@ What an ask takes is read strictly in `hearth.native.doorway`, and anything else
 - `from` and `to` that are not real days written `YYYY-MM-DD`, or a `from` after its `to`;
 - `category` that is not `Expenses` or `Income`, alone or with parts beneath it;
 - `text` that is not text of 1 to 200 characters;
-- `show` that is not `everything`, `unreviewed`, `transfers` or `balance_checks`;
+- `show` that is not one of the journal's (`journal.Show`);
 - `offset` that is not a whole number from 0 to 1,000,000, and `limit` that is not one from 1 to 200;
 - `order` that is not one of `review.queue`'s orders, and a review `category` that is not an account name or `-`, for nothing suggested;
-- `categories` that is not a list of 1 to 500 names each as `category` takes them, and `within` that is not `statements`;
+- `categories` that is not a list of 1 to 500 names each as `category` takes them, and `within` that is not `statements` or `yours`;
 - `valuation` that is not `market` or `cost`, and `columns` that is not `month`, `quarter` or `year`;
 - `path` that is not an absolute path of 1 to 1,024 characters with no NUL.
 
@@ -348,9 +348,15 @@ Each account says what its balance rests on, its `standing`, and every absence i
 | `withheld` | Its balance is not shared with the viewer. |
 
 The balance, its kind and its standing go with the account balances facet.
-The day its data is known through (`updated`), whether that is long ago (`behind`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
+The day its data is known through (`updated`), whether that is long ago for an account a bank reports, which alone can stop arriving (`behind`, `Books.reported`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
 Its bank's name is given only to the member whose connection feeds it, as is `attention`, which says that connection must be signed in to again; for an account hearth does not see, where its owner said it is.
 `reconciling` says an `unchecked` account's bank's balance meets the books only by a difference nobody has confirmed yet in Review, and goes with its balance.
+Each account says where the ledger keeps it (`ledger`), to its owners alone, as every ledger name is, and null to anyone else; and whether the books close it (`closed`), which goes with its balance, since a close says it holds nothing, and to anyone else it is never closed.
+
+Each group of `accounts` also has its `tree`: its accounts as the ledger nests them, the kind's own first part of a path (`Assets`, `Liabilities`) no level of its own (`disclosure.balances.tree`).
+Each place has its `name` (the household's own name for the account kept there, else the last part of its `path`), its `path` (null for an account whose ledger name the viewer is not told, which stands at the top of its group by its name), the `account` kept there by its id or null for a parent only, its `children`, and, for a parent, its `total`: what every account beneath it adds up to, its own included, with `is_floor`.
+The group's own `total` is the same sum over all of it.
+A total is null wherever any account beneath it has a balance the viewer is not told, or one not known, so no sum is ever of less than all it stands for; made from the group's own accounts alone, the tree names no place but where an account the viewer is listed is kept.
 An `account` also says, with its transactions, the days of a carried account's history that neither its imported ledger nor its bank holds (`unseen`, `from` and `to`, `books.unseen_between`), and for a matched account its ledger holds back, the last day its data is known through (`held_back.through`) and the day its bank's transactions are brought in from (`held_back.from`, `books.held_back`).
 
 An `account` also says what it held over time, what it holds, and what of its balance rests on review (`hearth.disclosure.balances.history`), each null for a viewer who may not be told it:
@@ -362,6 +368,11 @@ An `account` also says what it held over time, what it holds, and what of its ba
   A carried account's points before its cut-over are the imported ledger's own (`ledger`), and those from it on are `reconciling` while its difference with its bank waits in Review, as its standing says.
   It is empty for an account hearth does not see, holds no balance for yet (`books.unseen`, `books.unanchored`, `books.awaiting`), and it never has a point before the account opened or its brokerage first said what it held (`books.positioned`), inside the days nobody holds (`books.unseen_between`), or after the day its data is known through (`figures.last_day`) or its ledger holds it back to (`books.held_back`).
 - `held`, with its balance, is a brokerage's or any account's holdings exactly as `holdings` lists it, so its `totals` add up to its balance; null for an account `holdings` does not list.
+
+An account kept in another currency than the books' tells its own figures in that currency (`books.kept_in`): the one it is kept in (`review.hand.Keeping`: its open's one currency, else the one money it holds), never for a security held at cost, a brokerage, an account a bank reports, or one kept in more than one currency, which stay in the books' currency.
+Its page's `currency` says which: its `balance`, `balances`, `opening` and `on_review` are in it, exact and never converted, so a wallet kept in euros reads in euros whether or not anything prices euros, and its own journal is in it too.
+It is cash, never an investment: its `kind` is `Cash`, `held` is null, and `holdings` does not list it.
+Every household figure, the accounts list, Overview and the statements among them, still converts it into the books' currency as a statement converts money (`reports.statements.converted`), or leaves it out and says so where nothing prices it.
 - `on_review`, to whoever may see how its balance came to be, says how many of the rows its running balance runs through nobody has reviewed yet (`rows`) and what they moved it by (`moved`, to the cent); null wherever the running balance is, as where its balance is not known. A difference with its bank waiting in Review is said by `reconciling`, never here.
 - `runs_from`, with the running balance, is the day of a carried account's last difference with its bank, which its running balance starts after, from the imported ledger's balance then, so its first balance is never a number from nowhere; null when it runs from the account's first entry.
 
@@ -380,9 +391,11 @@ Every absence is its own, and none is ever written as zero:
 - `value` is null for a holding with no price, which every total then leaves out and counts in `unpriced`, so it is a floor.
 - `cost` is what its lots cost in the books (`valuation.holdings.Holding.cost`); cash costs itself.
   It is null where the books hold no cost, as for anything a brokerage reported in hearth's own books, and `gain` is then null too: never a gain against zero.
+- `opened` and `moved` tell its `units` and its `cost` apart, to whoever may see the account's transactions: what the account opened with, in entries no journal shows, such as an opening position or what a brokerage reported (`why: "opening"`), and what the journal's rows of it moved, which lead to the account's journal narrowed to the `security`, by units or at `cost`, from the entries that bought its lots; null to anyone else, whose `units` and `cost` are a total shared without its rows (`journal.held_by_rows`).
 - `known` is false for an account whose holdings the books do not know yet, which shows no holdings and is in no total (`waiting`); `why` says why to its owners alone (`investment`: its brokerage has not said what it holds, which a bridge not approved for `holdings` never asks).
 
 `totals`, for each account and for all of them, are `value` and `cost` with how many holdings each leaves out (`unpriced`, `uncosted`), `gain` with how many holdings that are not cash it leaves out (`ungained`), and how many accounts are not known yet (`waiting`).
+Each of `value`, `cost` and `gain` leads to the figures it adds up (`of`): an account's holdings', or every account's totals.
 
 `price_history` answers a security the viewer may see a holding of, and nothing else: one held only in an account whose balances they may not see is `missing`, exactly like one nobody holds, as is cash.
 It says where today's price came from (`price`), and `closes`, oldest first, one a day up to the books' own: the price a valuation of that day takes from the prices the books were valued at (`books.prices`, the household's ledger's among them), with its source.
@@ -396,10 +409,13 @@ It also says, as the viewer's own page does, the rows this month nobody has said
 Tax is never spending: `review.spending` is without it and `review.spending_with_tax` with what of the month's tax rests on unreviewed rows, both worked out by the engine; `review.tax` is the month's own tax, which no spending figure counts, and `review.tax_unreviewed` how much of it is unreviewed.
 `taxed` says whether the viewer's statements hold any tax (`statements.taxed`, judged on what their statements read and nothing else), so the app's switch to count tax as spending applies to the Overview too.
 Each is null when there is none, or when the viewer's own totals are not complete enough to show (`docs/review.md`, "Totals that lean on unreviewed rows").
+Each leads to its rows in the overview's `asks`: `waiting` to the rows of `show: "review"` since the oldest of them, and every other figure to this month's rows `within: "yours"`, by the categories of its kind the viewer's own month books to, `show: "unreviewed"` where it is what rests on review, and the money not placed to `show: "unplaced_spending"` or `"unplaced_income"`.
 A `transactions` entry names the review it waits on (`review`) only to whoever may make it.
 
 - `review` answers how much waits and what it moves (`remaining`), what the filter leaves (`shown`), how many are reviewed of the `total`, rows that came back (`changed`, `revised`, and `kept`, those whose decision the books do not apply, as `review.decision.guarded` keeps them unreviewed), rows waiting to be told where their money went, counted apart (`elsewhere`), the values it may be narrowed to (`accounts`, `categories`), its `groups` in order, each with its rows by id and whether it is one decision (`one_decision`), and every row the filter leaves (`rows`), in the queue's order.
 - A row says why it is suggested in words (`reason`, `review.queue.explain`, the very words the review page gives it): "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant", "Not booked to a category before", or a band an importer's score falls in, never a percentage; whether it may be excluded (`excludable`, false when its bank counts it); and what it says (`says`), which binds a decision to it.
+- A row's `amount` is in its own `currency`, its bank's or its ledger's, exact and never converted, as is each of the rows from the same merchant before it (`earlier`); the app writes the currency beside the amount where it is not the books'.
+  A row of its merchant's history (`before`) is as the viewer's journal tells it: in the books' currency, or, where nothing converts its money, in its own `currency`, null on every other row.
   A row that came back says why in `reason`: its suggestion changed since it was accepted, the bank changed it since it was reviewed or changed how it describes it since it was accepted, or its decision is one the books keep unreviewed, moved onto an account whose balance its bank decides now, or excluded although its bank counts it.
 - A group is named for the category its rows suggest, or for the bank's category said to be suggesting nothing (`docs/review.md`, "The queue at a thousand rows"); `least_sure` says, in the same words as a row's `reason`, why the least sure of its rows is suggested as it is.
   `title` is how a group reads to a person, and a row's `group_title` its group's: its `name`, but for a group an import made of what it could not place (`desk.UNCERTAIN_GROUPS`, "Unsure", "Other"), which reads "Set aside by the import", as "Unsure" would contradict a row in it whose suggestion is confident; `name` is still what a group's accept is asked by.
@@ -488,9 +504,17 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 - It is in the viewer's journal when it moves money in an account whose transactions they may see.
   Its `sides` are its postings: the viewer's accounts by name, its categories, money still waiting to be told where it went, and one `elsewhere` side for every other account, whose amount the named sides already add up to.
   Each side's `amount` is in the ledger's signs; `way`, `from` or `to`, and `moved`, how much, say it as a person reads it ("From Salary 7,200.00"), so the app never works a sign out itself (`docs/experience.md`, "Decisions").
+- Every amount is in the answer's `currency`: the books', or, for one account's own journal, the currency the account is kept in (`books.kept_in`), its rows, running balance and `sum` exact in it and never converted.
+  In the books' currency, money in another currency, a posting held at no cost, is converted exactly as a statement converts it (`reports.statements.converted`): by what it weighs, its units or the price it was booked at (`@` or `@@`), at that currency's latest rate on or before the entry's own day, or at its first rate where it was booked before anything priced it, and written exactly, never rounded (`amounts.written`).
+  So a statement's line of spending in euros leads to rows that add up to it in dollars: a meal booked at the price the card charged at that price, one booked at none at its own day's rate, never today's.
+  An entry whose money is all in one other currency that nothing converts is told as it is, its own `currency` beside it (null on every other entry), and is in no `sum`: `left_out` says how many entries the sum leaves out in each currency (`currency`, `rows`), so the app says so beside the sum rather than leave them out silently.
+  Both are told only of entries the viewer is told anyway.
+  A lot held at its cost moves no money a row can say, and is in no side.
+  In an account's own journal in its own currency, what balances an entry in other currencies is one `elsewhere` side, worth what the account's side moved, so no rate is made up.
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).
+  An opening is any entry with an equity posting outside Review (`reports.entries.opens`), so a security moved in kind with one, as a basis stepped up on arrival, is an opening, told as one on both sides, its figures adding up, never a row.
 - A `balance` is a check the books hold, on the last day it covers, for whoever may see both the account's balance and its transactions; every check in the books passed.
 - `unreviewed` marks a row nobody has checked; `suggested` says its category is hearth's suggestion, and `waiting` what one with no category waits to be told.
 - `reason` says, in words, why an unreviewed row is suggested as it is, or why nothing is: "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant" (`docs/review.md`, "Suggestions, and why").
@@ -500,8 +524,24 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 
 `categories` keeps the entries booked to any of the categories it names, each exactly, as a statement's line adds up the rows of every category in it.
 `within: "statements"` keeps only the rows the viewer's statements read: entries every account of which is in them, so no move to an account outside them, and no balance check.
+`within: "yours"` keeps only the rows of the accounts the viewer is the one owner of, on the same terms: the rows their own month counts, by who paid (`figures.month_flows`).
+`within: "across"` keeps instead the entries that move an account the viewer's statements read and one they do not, each with its `part`, what it moved the accounts the statements read, as the statements' own ledger weighs it (`Ledger.moved`): at market value unless `valuation` is `cost`, as the statement it leads from asks.
+At cost a holding is what its units cost, a lot at its own and one with no lot at the average its account gave up; at market value, its units at the day's price, and at cost where nothing prices it.
+So a security moved in kind across the edge is a row of what moved, never an opening: one with no side in money is told as the viewer's own account alone, its own words its only ones, and nothing of the other side's, its other holdings, its cost or its name, rides along.
+`valuation` is of `within: "across"` alone; any other journal asked with it, or any other word, is missing.
+An across ask saved before `valuation` was, as a lead an older answer gave the app, carries none and is answered at market value, as a statement is unless told: under a statement valued at cost, such an ask can add up to other than its line until the app asks again.
 A statement's figure opens onto exactly its rows by asking for both, with its period.
 Narrowed to `categories`, each entry also says its `part`: the part of its `amount` that is booked to them, in its sign, so the entries of a split row add up to the line that opened them; it is null on any other journal.
+
+Beside the four chips `counts` counts, `show` takes what a figure leads to:
+- `review`, the rows waiting on the viewer's own review, the ones Review lists;
+- `unplaced`, the rows nothing has placed yet, waiting against Review's accounts for a category or a transfer's other side, as a statement counts them, and `unplaced_out` and `unplaced_in`, of those, the money out and the money in;
+- `unplaced_spending` and `unplaced_income`, the unreviewed rows nobody has said what they were yet that took money out or brought it in, as a member's own month counts them (`books.uncategorised`), never a transfer waiting to be told its other account.
+- `adjustments`, the rows against equity outside Review's waiting accounts: a pad or an adjustment after an account's rows, what a balance and the books disagree by.
+Under each of the last six, each entry says its `part`, the part of it not placed, or booked against equity, in its sign, and `sum` adds those up.
+
+Narrowed to one `account`, `security` keeps only the entries that moved that commodity on it, each with its `part`, the units of it they moved there, which `sum` adds up; `cost: true` says each entry's `part` at cost instead, money at itself and a lot at what it cost, of the security alone or, without one, of everything the account holds.
+Neither takes `within`, and a journal not narrowed to an account is malformed with either.
 
 Narrowed to one `account`, with no `within`, each entry also says its `balance`: what the account held after it, a balance check's being the balance it checks, so the newest is the account's balance today and each steps from the one before by exactly what the entry moved it.
 Narrowed further, by words, a category or a chip, it is still the account's balance after that entry, never a sum of what the filter leaves.
@@ -525,14 +565,19 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
   Pay is labelled by the engine (`statements.pay_label`): "Pay before tax" where every pay posting is booked beside its tax, "Take-home pay" where none is, and "Pay" where the books do some of each; Year by year sends its column's heading as `pay_label`.
   Tax is signed: a period with more refunded than paid has a negative tax, labelled "Tax, less refunds", and `review.tax` is negative.
 - `why` is null while a balance is not known; otherwise `start`, `first_valued`, `saved`, `investment_income`, `market` (null at cost), `other` and each of `others` by `key` and `label`, `end`, and `difference`, which is shown, never hidden.
+  Each line leads to the journal of exactly its rows within the statement, each by the part of it the line counts: saved from work, investment income, other income and what was not counted as spending by the categories of the summary's lines, and what was not placed by `show: "unplaced"`.
+  The openings' line and the moves across the statement's edge are each told apart, as what openings brought in, which no row is (`opened`), and what the journal's rows moved (`moved`): the adjustments (`show: "adjustments"`), and the moves across it (`within: "across"`), each by what it moved the statement's accounts.
+  What prices made (`taken`, `unpriced`, `realised`) and the rounding the books allow lead to why they are no rows; `other` is its `others`, and `difference` the end less the start and every line above it.
 - `is_floor` says net worth leaves out holdings with no price, so is at least what it says; `late` names the accounts whose holdings the books know only from inside the period, which net worth's start, and why it changed, are without.
 - `valuing` says the day of the newest price (`priced_on`), the holdings with no price, not valued at market value (`unpriced`), those with neither a price nor a cost, left out (`unvalued`), how many positions are at a stale price (`stale`), and how many amounts, booked before anything priced them, were converted at the first price there was (`later`); the income statement says `later` of its whole period too.
 - `unreviewed` says how many rows nobody has checked yet (`rows`), what of income and expenses rests on them, and how many nothing has placed yet (`unplaced`), with the money they moved each way.
   Of the expenses, it says what is `spending`, `tax`, `spending_with_tax` and `not_spending`, each worked out by the engine, so the app says spending and tax apart, or together when tax is counted as spending.
+  The rows not placed lead to the journal's `show: "unplaced"`, and the money each way to `"unplaced_out"` and `"unplaced_in"`, each row by the part of it not placed.
 - The income statement's `income` and `expenses` are trees of `name` (the ledger name, which narrows the journal to it and everything beneath it), `label`, `kind`, `cells`, `total` and `children`, largest first; `columns` says each column's days, whether the period cuts it short (`partial`) and its `unreviewed`; `net` is income less expenses.
   `totals` are figures by kind rather than by the tree, each with `key`, `label`, a cell per column, `total` and the `categories` whose rows it adds up: `spending` (without tax), `tax`, and `spending_with_tax`, each column worked out by the engine.
-- The balance sheet's `assets`, `liabilities` and `net_worth` are rows of `label`, `account` (its id and name, which opens its page, for an account), `since` (the day an account's history begins, when that is inside the period), `start` and `end` (each `value`, `cost` and `gain` as Holdings gives them, null where nothing says what it cost, whether it holds `securities`, and whether `value` `is_floor`; null while not known), `change`, and `children`.
+- The balance sheet's `assets`, `liabilities` and `net_worth` are rows of `label`, `account` (its id and name, which opens its page, for an account), `since` (the day an account's history begins, when that is inside the period), `start` and `end` (each `value`, `cost` and `gain` as Holdings gives them, null where nothing says what it cost, whether it holds `securities`, and whether `value` `is_floor`; for an account holding securities, its cost told apart, what it `opened` with, which no row is, and what its rows `moved` at cost, exactly, which leads to its journal at `cost` through that day; null while not known), `change`, and `children`.
 - `year_by_year` has a row a year: `year`, whether it is in progress (`partial`) or `sparse`, `net_worth`, `pay`, `spending` (without tax), `tax`, `spending_with_tax`, `saved`, `savings_rate` (over pay after tax) and `savings_rate_with_tax` (over pay, tax counted as spending).
+  Its pay, spending, tax and saved from work each lead to the year's rows within the statement of the categories of their kinds that year books to, as a summary's lines do, saved from work to those of all three.
 
 Every figure with tax counted in it is sent beside the one without, never worked out by the app.
 That costs a few more figures on the wire and leaves no arithmetic to the app: no sum to round or to get wrong, no rate to divide, and nothing to keep in step when what spending means changes.

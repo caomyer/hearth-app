@@ -40,6 +40,7 @@ from hearth.config import Settings
 from hearth.disclosure.common import IDENTITY_HUES, MemberRef
 from hearth.disclosure.gate import Concealed, Gate
 from hearth.members import Member, MemberId
+from hearth.names import household_name
 from hearth.reports.common import is_balance_sheet
 
 _log = logging.getLogger(__name__)
@@ -150,6 +151,8 @@ class Facing:
     last_entry: date | None
     last_balance: date | None
     last_pad: date | None
+    other_currency: bool = False
+    """The ledger keeps the account in another currency than its bank: none of it is added."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,14 +278,6 @@ class Owners:
 MOST_TOGETHER = 4
 """The most members a household may have for every group of them to be offered as joint owners:
 past it, only all of them together, as the choices would be too many to read."""
-
-
-def household_name(account: str) -> str:
-    """The name the household sees one of the ledger's accounts by, once it is owned: its name
-    in the ledger without its kind, each part a word, so `Assets:Harbor:Joint-Checking` is
-    `Harbor Joint Checking`. The command line takes the name a person gives."""
-    parts = account.split(":")[1:] or [account]
-    return " ".join(part.replace("-", " ").replace("_", " ") for part in parts)
 
 
 class LedgerDesk:
@@ -706,6 +701,7 @@ def _facing(found: matches.Facing | None) -> Facing | None:
         last_entry=found.last_entry,
         last_balance=found.last_balance,
         last_pad=found.last_pad,
+        other_currency=found.other_currency,
     )
 
 

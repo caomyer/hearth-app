@@ -17,7 +17,12 @@
 # A state marked `-household` is drawn on an invented household on disk rather than the sample,
 # signed in as Avery: the one `tests.native.edited` writes, whose own ledger was brought in and
 # changed by both members, given as HEARTH_SNAPSHOT_HOUSEHOLD with its password as
-# HEARTH_SNAPSHOT_PASSWORD. Without them those states are skipped, and said so.
+# HEARTH_SNAPSHOT_PASSWORD. One marked `-fixture` is drawn on the household
+# `tests.native.on_disk` writes, whose bank sent a transfer to an account nobody connected, given
+# as HEARTH_SNAPSHOT_FIXTURE with the same password. Without them those states are skipped, and
+# said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
+# whose database a newer hearth wrote, that is no database at all, or, `-refused no_key`, whose
+# household's key was taken out.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -46,12 +51,24 @@ states=(
     overview            "-startScreen overview"
     sync                "-startScreen overview -showSync YES"
     settings            "-startScreen settings"
-    review              "-startScreen review"
-    review-one-by-one   "-startScreen review -reviewView oneByOne"
-    review-row          "-startScreen review:row:Greenleaf_Market"
+    review              "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState decide:1"
+    review-search       "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState search:din"
+    review-sheet        "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState sheet"
+    review-split        "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState split"
+    review-note         "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState note:Half_is_a_gift"
+    review-entry        "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState entry"
+    review-history      "-startScreen review:row:Kibble_Co -firstReview YES -reviewState decide:3,history"
+    review-list         "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState list"
+    review-help         "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState help"
+    review-leave        "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState leaving"
+    review-unsure       "-startScreen review -firstReview YES"
+    review-refusal      "-startScreen review:row:Hilltop_Cafe -firstReview YES -reviewState refusal:garden"
+    review-end          "-startScreen review -reviewState decide:1,leave"
+    review-where        "-fixture -startScreen review:where"
     review-choose       "-startScreen review:choose:Kibble_Co"
-    review-first        "-startScreen review -firstReview YES"
-    review-where        "-startScreen review:where -firstReview YES"
+    refused-newer       "-refused newer"
+    refused-folder      "-refused not_household"
+    refused-key         "-refused no_key"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
@@ -84,6 +101,12 @@ states=(
     lead-net-worth      "-startScreen statements:summary -clickThrough summaryNetWorth"
     lead-holding        "-startScreen holding:INTX"
     accounts            "-startScreen accounts"
+    accounts-many       "-startScreen accounts -sampleMany YES"
+    accounts-collapsed  "-startScreen accounts -sampleMany YES -accountsCollapsed YES"
+    accounts-filtered   "-startScreen accounts -sampleMany YES -accountsFilter Birch"
+    accounts-quiet      "-startScreen accounts -sampleMany YES -accountsShowQuiet YES"
+    overview-widest     "-startScreen overview -sidebarWidth 240"
+    summary-widest      "-startScreen statements:summary -sidebarWidth 240"
     account             "-startScreen account:Everyday_checking"
     account-card        "-startScreen account:Rewards_card"
     account-brokerage   "-startScreen account:Individual_brokerage"
@@ -100,7 +123,32 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
     args=(${args//_/ })
     books=(-openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20)
     env=()
-    if (( ${args[(Ie)-household]} )); then
+    refusing=${args[(Ie)-refused]}
+    if (( refusing )); then
+        kind=${args[refusing+1]}
+        args=(${args[1,refusing-1]} ${args[refusing+2,-1]})
+        folder=$(mktemp -d)
+        if [[ $kind == newer ]]; then
+            # A database one migration past any this hearth knows.
+            sqlite3 $folder/hearth.sqlite3 "CREATE TABLE ahead (x); PRAGMA user_version = 999;"
+        elif [[ $kind == "no key" ]]; then
+            # A household's database, as this hearth makes one, its key taken out of it.
+            (cd $repo && uv run python -c "import sys; from pathlib import Path; from hearth import db; db.initialise(Path(sys.argv[1]))" $folder/hearth.sqlite3)
+            sqlite3 $folder/hearth.sqlite3 "DELETE FROM household_key;"
+        else
+            print "not a database" > $folder/hearth.sqlite3
+        fi
+        books=(-openBooks own -signInAs avery -askAboutLedger NO)
+        env=(HEARTH_DATA_DIR=$folder HEARTH_SIGN_IN_PASSWORD=invented-passphrase)
+    elif (( ${args[(Ie)-fixture]} )); then
+        if [[ -z ${HEARTH_SNAPSHOT_FIXTURE:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
+            print -u2 "$name: skipped, as HEARTH_SNAPSHOT_FIXTURE and HEARTH_SNAPSHOT_PASSWORD are not set"
+            continue
+        fi
+        args=(${args:#-fixture})
+        books=(-openBooks own -signInAs avery -askAboutLedger NO)
+        env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_FIXTURE HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+    elif (( ${args[(Ie)-household]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_HOUSEHOLD:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_HOUSEHOLD and HEARTH_SNAPSHOT_PASSWORD are not set"
             continue

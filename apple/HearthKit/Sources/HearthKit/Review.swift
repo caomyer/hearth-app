@@ -16,6 +16,8 @@ public struct ReviewQueue: Screen {
     public let filtered: Bool
     public let reviewed: Int
     public let total: Int
+    /// Where the viewer is in the whole queue: the row in front is the one after those done.
+    public let progress: Progress?
     /// Groups with anything waiting, whatever the filter.
     public let groupsWaiting: Int
     public let oldest: Day?
@@ -28,6 +30,8 @@ public struct ReviewQueue: Screen {
     public let kept: Int
     /// Rows waiting to be told where their money went, counted apart.
     public let elsewhere: Tally
+    /// How many rows were left for the viewer, and how many they left, in words.
+    public let left: Lefts?
     public let accounts: [Choice]
     public let categories: [Choice]
     public let groups: [ReviewGroup]
@@ -53,9 +57,36 @@ public struct ReviewQueue: Screen {
         }
     }
 
+    /// Where the viewer is in the whole queue (`progress`).
+    public struct Progress: Decodable, Sendable, Equatable {
+        /// The place of the row in front: one after those done, never past the last.
+        public let at: Int
+        public let of: Int
+        public let reviewed: Int
+
+        public init(at: Int, of: Int, reviewed: Int) {
+            self.at = at
+            self.of = of
+            self.reviewed = reviewed
+        }
+    }
+
+    /// The rows left for the viewer by their joint owners, and those they left.
+    public struct Lefts: Decodable, Sendable, Equatable {
+        public let forYou: Int
+        public let byYou: Int
+        /// The queue's sentence for them, or nil for none.
+        public let said: String?
+    }
+
     /// A row on screen, by its id.
     public func row(_ id: String) -> ReviewRow? {
         rows.first { $0.id == id }
+    }
+
+    /// The group a row is in.
+    public func group(of row: ReviewRow) -> ReviewGroup? {
+        groups.first { $0.rows.contains(row.id) } ?? group(row.group)
     }
 
     public func group(_ name: String) -> ReviewGroup? {
@@ -65,19 +96,38 @@ public struct ReviewQueue: Screen {
 
 /// What the queue puts first, each in the one direction useful for review.
 public enum ReviewOrder: String, Decodable, Sendable, CaseIterable, Hashable {
-    case size, confidence, amount, date, account, category
+    case size, oldest, date, amount, confidence, sure, account, category
 
     /// As the review page names it.
     public var label: String {
         switch self {
         case .size: "Group size"
+        case .oldest: "Oldest"
         case .confidence: "Lowest confidence"
+        case .sure: "Most sure"
         case .amount: "Largest amount"
         case .date: "Newest"
         case .account: "Account"
         case .category: "Category"
         }
     }
+
+    /// As the queue beside the row names it.
+    public var title: String {
+        switch self {
+        case .size: "By group, largest first"
+        case .oldest: "Oldest first"
+        case .date: "Newest first"
+        case .amount: "Largest first"
+        case .confidence: "Least sure first"
+        case .sure: "Most sure first"
+        case .account: "By account"
+        case .category: "By category"
+        }
+    }
+
+    /// The orders the Review flow offers (O), in the order it offers them.
+    public static let offered: [ReviewOrder] = [.size, .oldest, .date, .amount, .confidence, .sure]
 }
 
 /// Rows of one kind: what one decision may settle, when it is one decision.
@@ -99,8 +149,33 @@ public struct ReviewGroup: Decodable, Sendable, Equatable, Identifiable {
     public let leastSure: String
     /// Its rows the filter leaves, by id, in the queue's order.
     public let rows: [String]
+    /// For a group "Where did it go?" asks: what it asks and what may answer it, answered as
+    /// one (`move_group`) and never accepted.
+    public let `where`: WhereAsk?
 
     public var id: String { name }
+}
+
+/// What one group of "Where did it go?" asks, and what may answer it
+/// (`hearth.native.review._asks`).
+public struct WhereAsk: Decodable, Sendable, Equatable {
+    public let key: String
+    public let title: String
+    public let question: WhereGroup.Question
+    public let total: Money
+    public let moved: Money
+    public let since: Day
+    public let mask: String?
+    public let describedOnce: Bool
+    /// What the viewer said rows like these went into before.
+    public let learned: WhereGroup.Learned?
+    /// The viewer's own accounts hearth does not see, which may answer it.
+    public let accounts: [AccountRef]
+    public let categories: [CategoryRef]
+    /// The account chosen to begin with, or `WhereGroup.new`.
+    public let chosen: String
+    /// Whether an account, rather than a category, is the answer to begin with.
+    public let byAccount: Bool
 }
 
 /// One row waiting for review.
@@ -117,6 +192,9 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     public let narration: String
     public let account: AccountRef?
     public let amount: Money
+    /// What `amount` is in: its bank's, or its ledger's, currency, never converted; nil from
+    /// an older engine, whose rows are all in the books' currency.
+    public let currency: String?
     public let suggested: CategoryRef?
     /// Why it is suggested, or how sure the suggestion is, in words: never a percentage.
     public let reason: String
@@ -124,6 +202,74 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     public let excludable: Bool
     /// What it says, which binds a decision to the row as it was shown.
     public let says: String
+    /// Whether it waits to be told where its money went (the queue asked with `elsewhere`).
+    public let elsewhere: Bool
+    /// The leave it stands under: a joint owner left it for the viewer, or the viewer left it.
+    public let left: Left?
+    /// What else the viewer's desk would do with it; nil where the engine does not say.
+    public let may: May?
+
+    /// A row left for its other owners (`hearth.native.review._left`).
+    public struct Left: Decodable, Sendable, Equatable {
+        /// The leave, as the viewer is told it: an opaque token, which `undo_leave` takes.
+        public let leave: String
+        /// Who left it: "you", or the other owner by name.
+        public let by: String
+        /// Whom it was left for, by name, or "you".
+        public let `for`: [String]
+        public let at: Date
+        /// The leave's own note, never the row's.
+        public let note: String?
+        /// Whether the viewer may take it back: it is theirs.
+        public let undoable: Bool
+    }
+
+    /// What the viewer's desk would do with the row.
+    public struct May: Decodable, Sendable, Equatable {
+        /// Whether it may be left for its other owners: a joint row.
+        public let leave: Bool
+        /// Whether its merchant can narrow the queue (M).
+        public let scope: Bool
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, group, groupTitle, date, payee, narration, account, amount, currency, suggested, reason
+        case excludable, says, elsewhere, left, may
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let found = try decoder.container(keyedBy: CodingKeys.self)
+        id = try found.decode(String.self, forKey: .id)
+        kind = try found.decode(Kind.self, forKey: .kind)
+        group = try found.decode(String.self, forKey: .group)
+        groupTitle = try found.decode(String.self, forKey: .groupTitle)
+        date = try found.decode(Day.self, forKey: .date)
+        payee = try found.decodeIfPresent(String.self, forKey: .payee)
+        narration = try found.decode(String.self, forKey: .narration)
+        account = try found.decodeIfPresent(AccountRef.self, forKey: .account)
+        amount = try found.decode(Money.self, forKey: .amount)
+        currency = try found.decodeIfPresent(String.self, forKey: .currency)
+        suggested = try found.decodeIfPresent(CategoryRef.self, forKey: .suggested)
+        reason = try found.decode(String.self, forKey: .reason)
+        excludable = try found.decode(Bool.self, forKey: .excludable)
+        says = try found.decode(String.self, forKey: .says)
+        // A row of "Where did it go?"'s own list, or an older engine's, does not say these.
+        elsewhere = try found.decodeIfPresent(Bool.self, forKey: .elsewhere) ?? false
+        left = try found.decodeIfPresent(Left.self, forKey: .left)
+        may = try found.decodeIfPresent(May.self, forKey: .may)
+    }
+
+    /// What its amount is in, where that is not `books`, the currency the queue is in: said
+    /// beside the amount, as a journal says an entry's own; nil where it is the books'.
+    public func currency(apartFrom books: String) -> String? {
+        guard let currency, currency != books else { return nil }
+        return currency
+    }
+
+    /// What its amount is in: its own currency, else the books'.
+    public func currency(or books: String) -> String {
+        currency ?? books
+    }
 
     /// What the row is called on screen.
     public var title: String {
@@ -164,11 +310,90 @@ public struct ReviewDetail: Screen {
     public let decision: Standing
     /// What a reviewed row is booked against.
     public let booked: CategoryRef?
-    /// The categories the viewer's own rows are or were suggested or booked as.
-    public let categories: [CategoryRef]
+    /// The categories the viewer's own rows are or were suggested or booked as, the most used
+    /// first, each saying whether the desk would book this row there.
+    public let categories: [Offered]
     /// The viewer's own accounts it may be moved to.
     public let accounts: [AccountRef]
     public let earlier: [Earlier]
+    /// How the row's merchant was booked before, from the books; nil from an older engine.
+    public let before: Before?
+    /// The entry exactly as the books file holds it, for reading; nil where it touches an
+    /// account that is not the viewer's.
+    public let entry: String?
+    /// Who changed it, by name, oldest first.
+    public let history: [EditableEntry.Change]
+
+    /// A category the row may be booked against.
+    public struct Offered: Decodable, Sendable, Equatable, Identifiable {
+        public let name: String
+        public let label: String
+        /// How many of the viewer's rows are booked there.
+        public let used: Int
+        /// Whether the books hold it open on the row's day, in its currency.
+        public let open: Bool
+        /// The day the books close it, if they do.
+        public let closes: Day?
+
+        public var id: String { name }
+        public var ref: CategoryRef { CategoryRef(name: name, label: label) }
+
+        public init(name: String, label: String, used: Int, open: Bool, closes: Day? = nil) {
+            self.name = name
+            self.label = label
+            self.used = used
+            self.open = open
+            self.closes = closes
+        }
+    }
+
+    /// How the row's merchant was booked before (`hearth.native.review.merchant_history`).
+    public struct Before: Decodable, Sendable, Equatable {
+        /// The newest of them, the row itself aside.
+        public let rows: [Row]
+        /// How many there are in all.
+        public let count: Int
+        /// How the decided ones were booked, in words: "Decided as Groceries 7 times, split once", or nil while none is.
+        public let said: String?
+        /// The categories they were booked to most that the desk would book this row to: the
+        /// row's own answers, 1 and 2.
+        public let ways: [CategoryRef]
+
+        public struct Row: Decodable, Sendable, Equatable {
+            public let date: Day
+            public let amount: Money
+            /// What its amount is in where nothing converts it into the books' currency, as
+            /// the journal tells an entry's own; nil for every other row.
+            public var currency: String? = nil
+            /// How it was booked, in words: a category, or "Split across 2".
+            public let booked: String
+            public let category: CategoryRef?
+            /// Who decided it: "you", a member by name, or "your ledger".
+            public let by: String?
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case computedAt, asOf, currency, recomputing, row, decision, booked, categories, accounts
+        case earlier, before, entry, history
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let found = try decoder.container(keyedBy: CodingKeys.self)
+        computedAt = try found.decode(Date.self, forKey: .computedAt)
+        asOf = try found.decode(Day.self, forKey: .asOf)
+        currency = try found.decode(String.self, forKey: .currency)
+        recomputing = try found.decode(Bool.self, forKey: .recomputing)
+        row = try found.decode(ReviewRow.self, forKey: .row)
+        decision = try found.decode(Standing.self, forKey: .decision)
+        booked = try found.decodeIfPresent(CategoryRef.self, forKey: .booked)
+        categories = try found.decode([Offered].self, forKey: .categories)
+        accounts = try found.decode([AccountRef].self, forKey: .accounts)
+        earlier = try found.decode([Earlier].self, forKey: .earlier)
+        before = try found.decodeIfPresent(Before.self, forKey: .before)
+        entry = try found.decodeIfPresent(String.self, forKey: .entry)
+        history = try found.decodeIfPresent([EditableEntry.Change].self, forKey: .history) ?? []
+    }
 
     public enum Standing: String, Decodable, Sendable {
         case waiting
@@ -242,4 +467,43 @@ public struct WhereGroup: Decodable, Sendable, Equatable, Identifiable {
     }
 
     public var outgoing: Bool { total.amount < 0 }
+}
+
+/// What the viewer decided in Review since a sitting began, newest first
+/// (`hearth.native.review.sitting_screen`), and where a sitting beginning now begins.
+public struct ReviewSitting: Screen {
+    public let computedAt: Date
+    public let asOf: Day
+    public let currency: String
+    public let recomputing: Bool
+    public let starts: Starts
+    public let steps: [Step]
+
+    /// Where a sitting begins, as the viewer is told it: opaque tokens, sent back as they came.
+    public struct Starts: Decodable, Sendable, Equatable {
+        public let since: String
+        public let sinceLeave: String
+
+        public init(since: String, sinceLeave: String) {
+            self.since = since
+            self.sinceLeave = sinceLeave
+        }
+
+        var given: Given { ["since": .text(since), "since_leave": .text(sinceLeave)] }
+    }
+
+    /// One decision of the sitting, in words.
+    public struct Step: Decodable, Sendable, Equatable, Identifiable {
+        /// The ruling an Undo takes back, or nil for a leave.
+        public let ruling: String?
+        /// The leave an Undo takes back, or nil for a ruling.
+        public let leave: String?
+        public let said: String
+        public let rows: Int
+        public let at: Date
+        /// Whether Undo still takes it back.
+        public let undoable: Bool
+
+        public var id: String { ruling ?? leave ?? said }
+    }
 }

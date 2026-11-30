@@ -3,8 +3,10 @@ import SwiftUI
 
 extension View {
     /// A field for finding, not writing: no completion offered as one types, no spelling
-    /// corrected or marked, nothing replaced. A merchant's name or a category is looked for
-    /// exactly as it is typed, and the system's completion window has no place over a search.
+    /// corrected or marked, nothing replaced, and nothing of its typing on the window's undo
+    /// stack. A merchant's name or a category is looked for exactly as it is typed, the system's
+    /// completion window has no place over a search, and Command-Z is the window's own Undo,
+    /// never a step back through what was typed into a field that may be gone by then.
     ///
     /// An experiment as much as a fix: that window was on screen just before the test runner's
     /// app stopped answering twice in three times (`apple/scripts/hang-evidence.sh`).
@@ -28,7 +30,7 @@ private struct PlainTyping: NSViewRepresentable {
         private weak var field: NSTextField?
         private var observers: [NSObjectProtocol] = []
         /// What the field editor checked before this field had it.
-        private var before: (completion: Bool, spelling: Bool, checking: Bool, replacing: Bool)?
+        private var before: (completion: Bool, spelling: Bool, checking: Bool, replacing: Bool, undo: Bool)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -62,13 +64,15 @@ private struct PlainTyping: NSViewRepresentable {
             guard let editor = field?.currentEditor() as? NSTextView, before == nil else { return }
             before = (
                 editor.isAutomaticTextCompletionEnabled, editor.isAutomaticSpellingCorrectionEnabled,
-                editor.isContinuousSpellCheckingEnabled, editor.isAutomaticTextReplacementEnabled
+                editor.isContinuousSpellCheckingEnabled, editor.isAutomaticTextReplacementEnabled,
+                editor.allowsUndo
             )
             editor.isAutomaticTextCompletionEnabled = false
             editor.inlinePredictionType = .no
             editor.isAutomaticSpellingCorrectionEnabled = false
             editor.isContinuousSpellCheckingEnabled = false
             editor.isAutomaticTextReplacementEnabled = false
+            editor.allowsUndo = false
         }
 
         private func ended() {
@@ -79,6 +83,7 @@ private struct PlainTyping: NSViewRepresentable {
             editor.isAutomaticSpellingCorrectionEnabled = before.spelling
             editor.isContinuousSpellCheckingEnabled = before.checking
             editor.isAutomaticTextReplacementEnabled = before.replacing
+            editor.allowsUndo = before.undo
         }
 
         isolated deinit {

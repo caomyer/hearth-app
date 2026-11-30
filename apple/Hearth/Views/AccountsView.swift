@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -18,8 +19,8 @@ struct TransactionsView: View {
     }
 }
 
-/// Every account the viewer may see: where it is, when it was last brought up to date, its
-/// balance to the cent, and whether that agrees with its bank.
+/// Every account the viewer may see: where the ledger keeps it, when it was last brought up to
+/// date, its balance to the cent, and whether that agrees with its bank.
 struct AccountsView: View {
     let model: ScreenModel<Accounts>
 
@@ -45,183 +46,652 @@ struct AccountsView: View {
     }
 }
 
+/// Every account the viewer may see, as the ledger nests them under the app's kinds, built for
+/// a household of a hundred accounts and more: an outline, the Mac's own, whose groups and
+/// parents open and close, each with what is beneath it where the engine says so; closed and
+/// empty accounts left out until asked for; and a filter that narrows it as it is typed. Its
+/// selection, its keys and what accessibility reads of it are the outline's (`ListKey`,
+/// `SidebarKeys`): Right and Left open and close a row, and Left on a closed row at the top
+/// gives the keyboard back to the sidebar.
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
-    /// The account the arrow keys have chosen, which Return opens.
+    /// The row chosen, by its key (`AccountTree.key`), which Return opens.
     @State private var chosen: String?
-    @FocusState private var focused: Bool
+    @State private var filter = ""
+    @State private var showsQuiet = false
+    @FocusState private var filtering: Bool
+    /// Asks the outline to bring the chosen row into view, as Back returns to it.
+    @State private var reveal = 0
+    /// Whether the outline has been drawn once, closed, and so may be opened as asked
+    /// (`openOnceDrawn`).
+    @State private var drawn = false
+    /// Whether its scroll bar takes room of its own (`ScrollerShown`).
+    @State private var scrolls = false
+    /// The rows the outline is saying it closed, in one pass (`close`).
+    @State private var closing = Closing()
 
-    /// Every account, in the order the page lists them.
-    private var listed: [Account] { accounts.groups.flatMap(\.accounts) }
+    private var tree: AccountTree {
+        AccountTree(accounts: accounts, closed: closedPlaces, filter: filter, showsQuiet: showsQuiet)
+    }
+
+    /// The places closed, as remembered for the household; a debug build asked to open with
+    /// every parent closed closes them all, and remembers none of it (`AccountsLaunch`).
+    private var closedPlaces: Set<String> {
+        guard AccountsLaunch.collapsed else { return navigator.desk.closedPlaces }
+        func parents(_ nodes: [Accounts.Node], in group: String) -> [String] {
+            nodes.flatMap { node in
+                (node.children.isEmpty ? [] : [AccountTree.key(group: group, place: node.id)])
+                    + parents(node.children, in: group)
+            }
+        }
+        return Set(accounts.groups.flatMap { parents($0.tree, in: $0.name) })
+    }
+
+    /// Whether any account's balance is checked against its bank, differs from it, or waits to
+    /// be confirmed: only then does the outline have a column for it.
+    private var checks: Bool { accounts.groups.contains { $0.accounts.contains(where: \.hasStanding) } }
+
+    private var narrowed: Bool { !filter.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center) {
-                    Text("Accounts")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                    Spacer(minLength: 16)
-                    Button("Name an Account…") { navigator.byHand = .name }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .help("Name an account Hearth does not see, such as cash or a loan between family")
-                        .accessibilityIdentifier("accounts.name")
+        let tree = tree
+        let outline = tree.outline
+        VStack(alignment: .leading, spacing: 0) {
+            head(tree)
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+            if outline.isEmpty {
+                Text(filter.isEmpty ? "Every account is closed or holds nothing." : "No account matches \u{201C}\(filter)\u{201D}.")
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 16)
+                    .accessibilityIdentifier("accounts.none")
+                Spacer(minLength: 0)
+            } else {
+                table(tree, outline)
+            }
+        }
+        .font(.system(size: 13))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear {
+            if let words = AccountsLaunch.filter { filter = words }
+            if AccountsLaunch.showsQuiet { showsQuiet = true }
+            // Back on Accounts, on the row it left from, brought into view once it is drawn.
+            chosen = navigator.desk.accountsChosen
+            openOnceDrawn()
+        }
+        .onChange(of: chosen) { _, chosen in navigator.desk.accountsChosen = chosen }
+    }
+
+    private func table(_ tree: AccountTree, _ outline: [AccountTree.Line]) -> some View {
+        let open = Opening(tree: tree, drawn: drawn)
+        let shown = open.shown(outline)
+        let first = (shown.first { $0.row?.account != nil } ?? shown.first)?.id
+        return Table(of: AccountTree.Line.self, selection: $chosen) {
+            TableColumn("Account") { line in
+                NameCell(line: line, open: { self.open(line) })
+            }
+            .width(min: 220)
+            TableColumn("Last updated") { line in
+                UpdatedCell(line: line, asOf: accounts.asOf)
+            }
+            .width(Column.updated)
+            TableColumn("Balance") { line in
+                BalanceCell(line: line, currency: accounts.currency, narrowed: narrowed)
+            }
+            .width(Column.balance)
+            .alignment(.trailing)
+            // Only where some account's balance is checked, differs, or waits to be confirmed:
+            // with none, Balance is the last column, on the right edge.
+            if checks {
+                TableColumn("Check") { line in
+                    StandingCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
                 }
-                .padding(.bottom, 4)
-                Text("Each account says when it was last updated and whether its balance agrees with its bank.")
-                    .foregroundStyle(Palette.ink2)
-                    .padding(.bottom, 16)
-                ColumnHeads()
-                ForEach(accounts.groups) { group in
-                    Text(group.name.uppercased())
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 16)
-                        .padding(.bottom, 6)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.accounts) { account in
-                        Button {
-                            navigator.open(AccountRef(id: account.id, name: account.name))
-                        } label: {
-                            AccountLine(account: account, asOf: accounts.asOf, currency: accounts.currency)
-                        }
-                        .buttonStyle(RowButtonStyle(chosen: focused && chosen == account.id))
-                        .help("Open \(account.name)")
-                        Divider().overlay(Palette.line)
-                    }
+                .width(Column.standing)
+            }
+        } rows: {
+            ForEach(outline) { line in
+                OutlineRows(line: line, isOpen: { key in isOpen(key, open) })
+            }
+        }
+        .alternatingRowBackgrounds(.disabled)
+        .quietTableSelection()
+        // Return opens the chosen account, or opens or closes the chosen parent; the outline's
+        // own Right and Left open and close, and Left from a closed row at the top goes back
+        // to the sidebar.
+        .background(ListKey(
+            keys: [ListKey.returnKey], active: chosen != nil, first: { chosen = first },
+            outline: true
+        ) { _, row in
+            if let row, shown.indices.contains(row) { chosen = shown[row].id }
+            if let line = shown.first(where: { $0.id == chosen }) { self.open(line) }
+        })
+        .background(Reveal(token: reveal, row: shown.firstIndex { $0.id == chosen }))
+        .background(ScrollerShown(shown: $scrolls))
+        .contextMenu(forSelectionType: String.self) { _ in
+        } primaryAction: { keys in
+            // A double click opens it, as Return does.
+            if let key = keys.first, let line = shown.first(where: { $0.id == key }) { self.open(line) }
+        }
+        // Drawn only once it is open as asked, so no one sees it open.
+        .opacity(drawn ? 1 : 0)
+        // Its columns end on one margin whether or not a scroll bar takes room beside them,
+        // as the journals' do: the table is wider by the bar's room only while it shows.
+        .padding(.leading, 8)
+        .padding(.trailing, Self.scrollerRoom - (scrolls ? Self.scrollerRoom : 0))
+        .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .accessibilityIdentifier("accounts.tree")
+    }
+
+    /// The room a scroll bar takes beside the rows, where scroll bars always show; none where
+    /// they float over the rows.
+    private static var scrollerRoom: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+
+    /// Which lines the outline shows open: those the tree has open, once it is drawn
+    /// (`openOnceDrawn`).
+    private struct Opening {
+        let tree: AccountTree
+        let drawn: Bool
+        /// The line each line is beneath, by key; none for a kind.
+        let parents: [String: String]
+
+        init(tree: AccountTree, drawn: Bool) {
+            self.tree = tree
+            self.drawn = drawn
+            var parents: [String: String] = [:]
+            func walk(_ lines: [AccountTree.Line], under parent: String?) {
+                for line in lines {
+                    parents[line.id] = parent
+                    walk(line.children, under: line.id)
                 }
             }
-            .font(.system(size: 13))
-            .frame(maxWidth: 880, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            walk(tree.outline, under: nil)
+            self.parents = parents
         }
-        // The arrows choose an account and Return opens it, as in any list on the Mac.
-        .focusable()
-        .focused($focused)
-        .focusEffectDisabled()
-        // The list has the keyboard once it is in, as a list on the Mac does, unless the
-        // person is arrowing through the sidebar, which keeps it (`Navigator.keepsSidebar`).
-        .onAppear {
-            if !navigator.keepsSidebar { focused = true }
-            navigator.shown(screenList)
+
+        func isOpen(_ key: String) -> Bool { drawn && tree.isOpen(key) }
+
+        /// Every line `key` is beneath, nearest first.
+        func above(_ key: String) -> [String] {
+            var found: [String] = []
+            var at = parents[key]
+            while let parent = at {
+                found.append(parent)
+                at = parents[parent]
+            }
+            return found
         }
-        .onChange(of: listed.map(\.id)) { navigator.shown(screenList) }
-        .onDisappear { navigator.gone(Self.owner) }
-        .onKeyPress(.downArrow) { move(by: 1) }
-        .onKeyPress(.upArrow) { move(by: -1) }
-        // Left, or Shift-Tab, gives the keyboard back to the sidebar.
-        .onKeyPress(.leftArrow) { toSidebar() }
-        .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
-        .onKeyPress(.return) {
-            guard let account = listed.first(where: { $0.id == chosen }) else { return .ignored }
+
+        /// Every line it shows, top to bottom: beneath an open one, what it holds.
+        func shown(_ lines: [AccountTree.Line]) -> [AccountTree.Line] {
+            lines.flatMap { line in [line] + (isOpen(line.id) ? shown(line.children) : []) }
+        }
+    }
+
+    /// Draws the outline closed, then, in the next pass, open as asked, and brings the chosen
+    /// row into view in the pass after: an outline given rows already open as it first draws
+    /// them opens some and leaves others closed (Cash and Credit's Avery in the large sample),
+    /// where one told to open them once it is drawn opens every one.
+    private func openOnceDrawn() {
+        drawn = false
+        DispatchQueue.main.async {
+            drawn = true
+            DispatchQueue.main.async { reveal += 1 }
+        }
+    }
+
+    /// Whether a line is open, as the outline asks and tells: remembered for the household,
+    /// and every one open while the tree is narrowed, which opening or closing does not change.
+    ///
+    /// Opening rows makes AppKit log, once: "Application performed a reentrant operation in its
+    /// NSTableView delegate. This warning will become an assert in the future." It is SwiftUI's
+    /// Table, not this code: rows added to a Table once it is drawn are measured from within its
+    /// own update (`AppKitOutlineTableCoordinator.update` > `NSTableView endUpdates` >
+    /// `NSTableRowHeightData _cacheRowSpansInRange:heightProvider:` > `NSLog`), a disclosure
+    /// row's children or a flat table's new rows alike, so a statement's tree logs it too once
+    /// a row of it is opened. Seen on macOS 27.2.1 (26B131) with Xcode 27.2 (27B52). To check it
+    /// again on each update, run this alone as an app and watch what it prints:
+    ///
+    ///     struct Item: Identifiable { let id: Int }
+    ///     struct Repro: View {
+    ///         @State private var open = false
+    ///         var items: [Item] {
+    ///             (0..<8).flatMap { n in [Item(id: n * 10)] + (open ? (1..<5).map { Item(id: n * 10 + $0) } : []) }
+    ///         }
+    ///         var body: some View {
+    ///             Table(items) { TableColumn("Item") { Text("\($0.id)") } }
+    ///                 .onAppear { DispatchQueue.main.async { open = true } }
+    ///         }
+    ///     }
+    private func isOpen(_ key: String, _ open: Opening) -> Binding<Bool> {
+        Binding(
+            get: { open.isOpen(key) },
+            set: { opened in
+                guard !narrowed, !AccountsLaunch.collapsed else { return }
+                if opened {
+                    navigator.desk.closedPlaces.remove(key)
+                } else {
+                    close(key, open)
+                }
+            })
+    }
+
+    /// Closes `key`, as the outline says, once the outline is done saying what it closed: closing
+    /// a row, the outline says first that everything open beneath it closed too, which would
+    /// forget what was open there. Only the rows closed that no row closed with them is beneath
+    /// are remembered closed, so a row opened again shows what was open beneath it, as Finder's.
+    private func close(_ key: String, _ open: Opening) {
+        let first = closing.keys.isEmpty
+        closing.keys.insert(key)
+        guard first else { return }
+        DispatchQueue.main.async {
+            let closed = closing.keys
+            closing.keys = []
+            for each in closed where !open.above(each).contains(where: closed.contains) {
+                navigator.desk.closedPlaces.insert(each)
+            }
+        }
+    }
+
+    private func head(_ tree: AccountTree) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center) {
+                Text("Accounts")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 16)
+                Button("Name an Account…") { navigator.byHand = .name }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .help("Name an account Hearth does not see, such as cash or a loan between family")
+                    .accessibilityIdentifier("accounts.name")
+            }
+            .padding(.bottom, 4)
+            // Whether a balance agrees with its bank only where some balance is checked by one.
+            Text(
+                checks
+                    ? "Each account says when it was last updated and whether its balance agrees with its bank."
+                    : "Each account says when it was last updated.")
+                .foregroundStyle(Palette.ink2)
+                .padding(.bottom, 14)
+            HStack(spacing: 12) {
+                FilterField(text: $filter, focused: $filtering) {
+                    // Down, from the filter, into the outline, on its first account, which
+                    // narrowed is open to it.
+                    let lines = tree.outline
+                    let all = Opening(tree: tree, drawn: true).shown(lines)
+                    chosen = (all.first { $0.row?.account != nil } ?? all.first)?.id
+                    navigator.list?.enter()
+                } leave: {
+                    filter = ""
+                    navigator.list?.enter()
+                }
+                .frame(width: 260)
+                Spacer(minLength: 0)
+                QuietToggle(count: tree.quietCount, shows: $showsQuiet)
+            }
+            if narrowed {
+                Text("Totals are of everything, not only what is shown.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, 6)
+                    .accessibilityIdentifier("accounts.filterNote")
+            }
+            // Command-F puts the keyboard in the filter, wherever it is on the screen.
+            Button("Filter accounts") { filtering = true }
+                .keyboardShortcut("f", modifiers: .command)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            Color.clear.frame(height: 10)
+        }
+    }
+
+    /// The account kept at the line, or, for a group or a parent only, it opened or closed.
+    private func open(_ line: AccountTree.Line) {
+        if let account = line.row?.account {
             navigator.open(AccountRef(id: account.id, name: account.name))
-            return .handled
+            return
+        }
+        guard !line.children.isEmpty, !narrowed, !AccountsLaunch.collapsed else { return }
+        if navigator.desk.closedPlaces.contains(line.id) {
+            navigator.desk.closedPlaces.remove(line.id)
+        } else {
+            navigator.desk.closedPlaces.insert(line.id)
         }
     }
+}
 
-    private static let owner = "accounts"
+/// The rows an outline is saying it closed, held across its calls in one pass and never
+/// drawn from.
+private final class Closing {
+    var keys: Set<String> = []
+}
 
-    /// The list as the sidebar's keys reach it: moved into, it has the keyboard on the chosen
-    /// account, or the first. It reads its own Left and Shift-Tab, so it is held by nothing.
-    private var screenList: ScreenList {
-        ScreenList(
-            owner: Self.owner,
-            enter: { [listed] in
-                focused = true
-                if chosen == nil { chosen = listed.first?.id }
-            },
-            holds: { _ in false })
-    }
+/// A line of the outline, and, beneath it, what it holds: one the outline opens and closes,
+/// where anything is beneath it.
+private struct OutlineRows: TableRowContent {
+    let line: AccountTree.Line
+    let isOpen: (String) -> Binding<Bool>
 
-    private func toSidebar() -> KeyPress.Result {
-        navigator.focusSidebar()
-        return .handled
-    }
-
-    private func move(by step: Int) -> KeyPress.Result {
-        let ids = listed.map(\.id)
-        guard !ids.isEmpty else { return .ignored }
-        let at = chosen.flatMap { ids.firstIndex(of: $0) }
-        chosen = ids[at.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)]
-        return .handled
+    @TableRowBuilder<AccountTree.Line>
+    var tableRowBody: some TableRowContent<AccountTree.Line> {
+        // One or the other: a table's rows have no `else`.
+        if line.children.isEmpty {
+            TableRow(line)
+        }
+        if !line.children.isEmpty {
+            DisclosureTableRow(line, isExpanded: isOpen(line.id)) {
+                ForEach(line.children) { child in
+                    OutlineRows(line: child, isOpen: isOpen)
+                }
+            }
+        }
     }
 }
 
-/// The "Last updated" column: wide enough for a date with its year on one line, and for the
-/// sign-in hint on two.
-private enum LastUpdated {
-    static let width: CGFloat = 160
+/// Brings the outline's chosen row into view whenever `token` changes, as Back returns to the
+/// row it left from, far down a long tree.
+private struct Reveal: NSViewRepresentable {
+    /// Asks once for each time it is new.
+    let token: Int
+    /// The chosen row's place among the rows the outline shows, worked out from the tree, not
+    /// from the outline's own selection, which it may not have taken yet.
+    let row: Int?
+
+    final class Coordinator {
+        /// The last `token` the row was brought into view for.
+        var done = 0
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// Scrolls `table` so `row` is in the middle of what shows, or as near it as the rows
+    /// allow: well inside the view, never cut at its edge, as Back returns a person to it.
+    @MainActor
+    static func center(_ row: Int, of table: NSTableView) {
+        guard let clip = table.enclosingScrollView?.contentView else {
+            table.scrollRowToVisible(row)
+            return
+        }
+        let y = Centring.offset(
+            rowMidY: table.rect(ofRow: row).midY, rowsHeight: table.frame.height,
+            viewHeight: clip.bounds.height, insetTop: clip.contentInsets.top,
+            insetBottom: clip.contentInsets.bottom)
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        table.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let asked = context.coordinator
+        guard token > asked.done, let row else { return }
+        // Once the outline has drawn its rows: until it holds the row, the next update, as it
+        // opens what the row is beneath, asks again.
+        DispatchQueue.main.async {
+            guard token > asked.done, let table = view.tableDrawnHere(), row < table.numberOfRows else {
+                return
+            }
+            Self.center(row, of: table)
+            asked.done = token
+        }
+    }
 }
 
-private struct ColumnHeads: View {
+/// The columns' widths, as at the snapshots accepted for the tree.
+private enum Column {
+    static let updated: CGFloat = 156
+    static let balance: CGFloat = 112
+    static let standing: CGFloat = 200
+}
+
+private enum Subtotal {
+    static func text(_ total: Accounts.Subtotal, currency: String) -> String {
+        let text = Figures.cents(total.value, currency: currency)
+        return total.isFloor ? "at least \(text)" : text
+    }
+}
+
+/// A line's name: a group's, as a kind of account is headed; a parent's, folded where one
+/// place holds one other; an account's, with whose it is and where, which opens it.
+private struct NameCell: View {
+    let line: AccountTree.Line
+    let open: () -> Void
+
     var body: some View {
-        HStack(spacing: 16) {
-            Text("Account").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Last updated").frame(width: LastUpdated.width, alignment: .leading)
-            Text("Balance").frame(width: 120, alignment: .trailing)
-            Text("Bank balance").frame(width: 200, alignment: .leading)
-            // Where each row's chevron is, so the headings stand over their columns.
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).hidden()
+        switch line.kind {
+        case .group(let group):
+            Text(group.name.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(Palette.ink3)
+                .lineLimit(1)
+                .accessibilityIdentifier("accounts.group.\(group.name)")
+        case .place(let row):
+            if let account = row.account {
+                Button(action: open) { name(row) }
+                    .buttonStyle(.plain)
+                    .help(row.node.path ?? row.title)
+                    .accessibilityIdentifier("accounts.row.\(account.name)")
+            } else {
+                name(row)
+                    .help(row.node.path ?? row.title)
+                    .accessibilityElement(children: .combine)
+                    // By its kind as well as its place: a place of one path may be in two kinds.
+                    .accessibilityIdentifier("accounts.parent.\(row.group):\(row.node.id)")
+            }
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(Palette.ink3)
-        .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.lineStrong).frame(height: 1) }
+    }
+
+    private func name(_ row: AccountTree.Row) -> some View {
+        // Where the ledger keeps it, and the rest, beside the name where it fits whole enough
+        // to read, and in the row's help wherever it does not.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                title(row)
+                if let second = second(row) {
+                    Text(second)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        // Judged by the room for a word of it, then given whatever is left.
+                        .frame(minWidth: 48, idealWidth: 48, maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            title(row)
+        }
+    }
+
+    private func title(_ row: AccountTree.Row) -> some View {
+        Text(row.title)
+            .font(.system(size: 13, weight: row.account == nil ? .medium : .regular))
+            .foregroundStyle(row.account?.closed == true ? Palette.ink3 : Palette.ink)
+            .lineLimit(1)
+            .layoutPriority(1)
+    }
+
+    /// What the line says beside the name: whose it is, then where. Where the ledger keeps it is
+    /// its help, and its page's, the tree being its hierarchy already.
+    private func second(_ row: AccountTree.Row) -> String? {
+        guard let account = row.account else { return nil }
+        let parts = [account.whose, account.whereAbouts, account.unseenKind].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
-/// One account in the list.
-private struct AccountLine: View {
-    let account: Account
+/// When an account was last brought up to date, or that it is closed, or needs signing in to.
+private struct UpdatedCell: View {
+    let line: AccountTree.Line
+    let asOf: Day
+
+    var body: some View {
+        if let account = line.row?.account {
+            if account.closed {
+                // A closed account is not behind: nothing more is coming.
+                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
+            } else if let attention = account.attentionText {
+                Label("Sign in again", systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(Palette.warning)
+                    .lineLimit(1)
+                    .help(attention)
+            } else {
+                Text(account.lastUpdated(asOf: asOf) ?? "")
+                    .foregroundStyle(account.behind ? Palette.warning : Palette.ink2)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// An account's balance, or what everything beneath a group or a parent adds up to, as the
+/// engine says it; a dash where not every balance beneath is one the viewer is told.
+private struct BalanceCell: View {
+    let line: AccountTree.Line
+    let currency: String
+    /// While the tree is narrowed, a total is of more than is shown, and drawn quieter.
+    let narrowed: Bool
+
+    var body: some View {
+        switch line.kind {
+        case .group(let group):
+            if let total = group.total {
+                Text(Subtotal.text(total, currency: currency))
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink2)
+                    .lineLimit(1)
+            }
+        case .place(let row):
+            if let account = row.account, !row.hasChildren {
+                Text(account.balanceText(currency: currency) ?? "")
+                    .monospacedDigit()
+                    .foregroundStyle(account.closed ? Palette.ink3 : Palette.ink)
+                    .lineLimit(1)
+            } else if let total = row.node.total {
+                // A parent: what everything beneath it adds up to, its own account's included.
+                Text(Subtotal.text(total, currency: currency))
+                    .font(.system(size: 13, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink2)
+                    .lineLimit(1)
+                    .help("What every account beneath \(row.title) holds, together")
+            } else if row.hasChildren {
+                Text("\u{2013}")
+                    .foregroundStyle(Palette.ink3)
+                    .help("Not every balance beneath \(row.title) is one you are told, so there is no total")
+            }
+        }
+    }
+}
+
+/// What an account's balance rests on, in full where it fits, else in a word or two with the
+/// full line as its help; nothing for an account nothing checks.
+private struct StandingCell: View {
+    let line: AccountTree.Line
     let asOf: Day
     let currency: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.name).foregroundStyle(Palette.ink)
-                if let second {
-                    Text(second).font(.system(size: 12)).foregroundStyle(Palette.ink3)
-                }
+        // Words for an exception alone: an account nothing checks, kept in a ledger or by hand,
+        // has nothing to say here, and its page says why.
+        if let account = line.row?.account, account.hasStanding {
+            let full = account.status(asOf: asOf, currency: currency)
+            ViewThatFits(in: .horizontal) {
+                StandingWords(account: account, words: full)
+                StandingWords(account: account, words: account.shortStatus)
+                    .help(full)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.lastUpdated(asOf: asOf) ?? "")
-                    .foregroundStyle(account.behind ? Palette.warning : Palette.ink2)
-                    .lineLimit(1)
-                if let attention = account.attentionText {
-                    Text(attention).font(.system(size: 12)).foregroundStyle(Palette.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(width: LastUpdated.width, alignment: .leading)
-            Text(account.balanceText(currency: currency) ?? "")
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .frame(width: 120, alignment: .trailing)
-            StandingLine(account: account, asOf: asOf, currency: currency)
-                .frame(width: 200, alignment: .leading)
-            // Every row opens its account, and says so.
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(full)
+        }
+    }
+}
+
+/// The filter over the tree: it narrows as it is typed. Down moves into the tree, Escape
+/// clears it and gives the tree the keyboard.
+private struct FilterField: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let down: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "line.3.horizontal.decrease")
                 .foregroundStyle(Palette.ink3)
                 .accessibilityHidden(true)
+            TextField("Filter accounts", text: $text)
+                .textFieldStyle(.plain)
+                .focused(focused)
+                .onKeyPress(.downArrow) {
+                    down()
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    leave()
+                    return .handled
+                }
+                .accessibilityIdentifier("accounts.filter")
+                // A name or a path is looked for as it is typed, nothing completed or corrected.
+                .plainTyping()
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.ink3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear the filter")
+            }
         }
-        // Two lines high whether it has a second line or not, so the rows run evenly.
-        .frame(minHeight: 36, alignment: .top)
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("accounts.row.\(account.name)")
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(focused.wrappedValue ? Palette.accent : Palette.control, lineWidth: focused.wrappedValue ? 2 : 1))
+        .help("Narrow the accounts to those whose name or ledger path has these words (\u{2318}F)")
     }
+}
 
-    private var second: String? {
-        let parts = [account.whereAbouts, account.unseenKind, account.whose].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+/// Closed accounts and accounts holding nothing: how many the tree leaves out, and shown on
+/// asking.
+private struct QuietToggle: View {
+    let count: Int
+    @Binding var shows: Bool
+
+    var body: some View {
+        if count > 0 {
+            Toggle(isOn: $shows) {
+                Text(count == 1 ? "Show 1 closed or empty" : "Show \(count) closed and empty")
+            }
+            .toggleStyle(.checkbox)
+            .foregroundStyle(Palette.ink2)
+            .accessibilityIdentifier("accounts.showQuiet")
+        }
+    }
+}
+
+/// What a balance rests on, on one line: glyph, words, and colour last.
+private struct StandingWords: View {
+    let account: Account
+    let words: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: StandingMark.symbol(account.standing))
+                .foregroundStyle(StandingMark.colour(account.standing))
+            Text(words)
+                .foregroundStyle(account.standing == .failed ? Palette.unfavourable : Palette.ink2)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 
@@ -359,6 +829,15 @@ private struct AccountHead: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .accessibilityIdentifier("account.name")
+            if let ledger = account.ledger {
+                // Where the ledger keeps it, told to its owners alone, to copy from.
+                Text(ledger)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Palette.ink3)
+                    .textSelection(.enabled)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("account.ledger")
+            }
             if let about {
                 Text(about)
                     .foregroundStyle(Palette.ink3)
@@ -381,11 +860,11 @@ private struct AccountHead: View {
             .padding(.top, 16)
             .accessibilityIdentifier("account.balance")
             Group {
-                if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting == true) {
+                if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting) {
                     // An account kept by hand stands on what its owner counted.
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Image(systemName: account.counting == true ? "exclamationmark.circle" : kept.countedOn == nil ? "minus.circle" : "checkmark.circle")
-                            .foregroundStyle(account.counting == true ? Palette.warning : kept.countedOn == nil ? Palette.ink3 : Palette.favourable)
+                        Image(systemName: account.counting ? "exclamationmark.circle" : kept.countedOn == nil ? "minus.circle" : "checkmark.circle")
+                            .foregroundStyle(account.counting ? Palette.warning : kept.countedOn == nil ? Palette.ink3 : Palette.favourable)
                             .accessibilityHidden(true)
                         Text(said)
                             .foregroundStyle(Palette.ink2)
@@ -413,7 +892,10 @@ private struct AccountHead: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
-            if let attention = account.attentionText {
+            if account.closed {
+                // A closed account is not behind: nothing more is coming.
+                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
+            } else if let attention = account.attentionText {
                 Text(attention)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.warning)
@@ -472,36 +954,5 @@ private struct AccountHead: View {
             )
         }
         return notes
-    }
-}
-
-/// A row of a list that opens something: the list's own surface, tinted under the pointer, and
-/// on the accent's pale ground while the keyboard has chosen it.
-struct RowButtonStyle: ButtonStyle {
-    var chosen = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Hovered(configuration: configuration, chosen: chosen)
-    }
-
-    private struct Hovered: View {
-        let configuration: ButtonStyleConfiguration
-        let chosen: Bool
-        @State private var hovering = false
-
-        var body: some View {
-            configuration.label
-                .padding(.horizontal, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(
-                            chosen
-                                ? Palette.accentBackground
-                                : hovering || configuration.isPressed ? Palette.sunk : Color.clear)
-                )
-                .padding(.horizontal, -8)
-                .contentShape(Rectangle())
-                .onHover { hovering = $0 }
-        }
     }
 }

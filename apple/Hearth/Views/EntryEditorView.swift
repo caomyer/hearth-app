@@ -150,7 +150,7 @@ struct EntryEditorView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
             if let amount = entry.amount {
-                Text(Figures.cents(amount, currency: currency))
+                Text(Figures.exact(amount, currency: currency))
                     .font(.system(size: 28, weight: .semibold))
                     .tracking(-0.5)
                     .monospacedDigit()

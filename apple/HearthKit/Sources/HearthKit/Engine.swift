@@ -278,10 +278,12 @@ extension EngineCommand {
     /// history, none of it reviewed (`hearth demo --first-review`). With `sampleAsOf`, it is
     /// the invented household as it stood that day, the same whichever day it is opened
     /// (`hearth demo --as-of`). With `sampleAs`, it is signed in as that member of the invented
-    /// household instead of its first (`hearth demo --as`).
+    /// household instead of its first (`hearth demo --as`). With `sampleMany`, it holds a
+    /// hundred and more accounts more (`hearth demo --many-accounts`).
     public static func bundled(
         _ books: Books, setup: Setup, consent: Consent = .nothing, firstReview: Bool = false,
-        sampleAsOf: Day? = nil, sampleAs: String? = nil, in resources: URL, home: String,
+        sampleAsOf: Day? = nil, sampleAs: String? = nil, sampleMany: Bool = false, in resources: URL,
+        home: String,
         temporary: String
     ) -> EngineCommand {
         switch books {
@@ -290,7 +292,8 @@ extension EngineCommand {
                 in: resources,
                 hearth: ["demo", "--bridge"] + (firstReview ? ["--first-review"] : [])
                     + (sampleAsOf.map { ["--as-of", $0.iso] } ?? [])
-                    + (sampleAs.map { ["--as", $0] } ?? []) + consent.arguments,
+                    + (sampleAs.map { ["--as", $0] } ?? []) + (sampleMany ? ["--many-accounts"] : [])
+                    + consent.arguments,
                 home: home, temporary: temporary)
         case .own:
             bundled(

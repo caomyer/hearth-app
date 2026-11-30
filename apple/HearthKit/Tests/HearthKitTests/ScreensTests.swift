@@ -190,7 +190,8 @@ struct AccountWordsTests {
          "balance":{"value":"1.00","is_known":true,"is_floor":false,"unpriced":[]},
          "standing":"\(standing.rawValue)","why":\(why.map { "\"\($0)\"" } ?? "null"),"checked":null,
          "failed":null,"updated":null,"behind":false,"priced":null,"transactions":true,
-         "institution":null,"mask":null,"attention":false,"unseen_kind":null,"reconciling":\(reconciling)}
+         "institution":null,"mask":null,"attention":false,"unseen_kind":null,"reconciling":\(reconciling),
+         "counting":false,"ledger":"Assets:Avery:Savings","closed":false}
         """
     }
 
@@ -212,6 +213,7 @@ struct AccountWordsTests {
     @Test("why a balance is not known is said to whoever is told it")
     func reason() throws {
         #expect(try account(.notKnown, why: "gap").reason != nil)
+        #expect(try account(.notKnown, why: "unbooked").reason?.hasPrefix("Its bank sent a transaction in another currency") == true)
         #expect(try account(.notKnown).reason == nil)
         #expect(try account(.matches, why: "gap").reason == nil)
     }

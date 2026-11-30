@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from beancount.core.data import Balance, Directive, Posting, Transaction
@@ -49,6 +50,7 @@ from hearth.ledger_import import ImportRefused, import_ledger
 from hearth.members import find
 from hearth.months import Month
 from hearth.native.doorway import SCREENS, Doorway
+from hearth.plaid import opening
 from hearth.plaid.booking import _Legs, _legs
 from hearth.plaid.client import Transaction as Row
 from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
@@ -415,6 +417,8 @@ def test_only_the_rows_the_base_does_not_hold_are_booked_from_the_cut_over_on(
         e for e in found.entries if isinstance(e, Transaction) and e.narration == "Opening balance"
     ]
     assert found.carried == {CHECKING: CHECKING_CUT, CARD: CARD_CUT}
+    # Its bank reports each: either may stop arriving, and is then said to be behind.
+    assert {CHECKING, CARD} <= found.reported
     assert _reconciling(found) == []
 
 
@@ -1689,3 +1693,328 @@ def test_a_leg_booked_alone_becomes_a_transfer_once_its_partner_is_carried(
     ]
     assert transfer.flag == "*"
     assert {p.account for p in transfer.postings} == {"Assets:Avery:Zq:Checking", CARD}
+
+
+IN_EUROS = (
+    EARLY.replace(f"open {CHECKING} USD", f"open {CHECKING} EUR")
+    .replace("open Equity:Zq:Opening USD", "open Equity:Zq:Opening")
+    .replace("Assets:Zq:Checking  1000.00 USD", "Assets:Zq:Checking  1000.00 EUR")
+)
+"""A base that keeps the checking account in euros, which its bank reports in dollars."""
+
+
+def test_no_bank_account_is_matched_onto_one_the_ledger_keeps_in_another_currency(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Hearth books a bank's rows in the bank's own currency, so carried on, the base's checking
+    kept in euros would take dollars its `open` refuses: matching refuses it, says why, and
+    writes nothing, and the books still compute."""
+    household = build(tmp_path, clock, match=(), base=IN_EUROS, claims=(CHECKING,))
+    household.sync()
+
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+
+    assert refused.value.why is matching.Refusal.CURRENCY
+    assert "keeps Assets:Zq:Checking in EUR" in str(refused.value)
+    assert "reports it in USD" in str(refused.value)
+    conn = household.fresh.connect()
+    try:
+        assert not [
+            a for a in Registry(conn).confirmed() if a.account_id == household.accounts["chk"]
+        ]
+    finally:
+        conn.close()
+    assert household.books() is not None
+    assert household.fresh.bookkeeper.status.failure is None
+
+
+def _mismatched(tmp_path: Path, clock: FakeClock, base: str = IN_EUROS) -> Household:
+    """A household that confirmed a match of its bank's checking, in dollars, onto the base's
+    kept in euros before matching refused one, its mapping written as the registry keeps it."""
+    household = build(tmp_path, clock, match=(), base=base, claims=(CHECKING,))
+    conn = household.fresh.connect()
+    try:
+        (checking,) = [a for a in accounts.all_accounts(conn) if a.ledger_account == CHECKING]
+        Registry(conn).confirm(household.accounts["chk"], checking.id, by=None, now=NOW)
+    finally:
+        conn.close()
+    return household
+
+
+def test_a_match_confirmed_onto_another_currency_before_hearth_refused_one_books_nothing_of_it(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Such a match is carried as every match is, never set aside by currency: every row its
+    bank sends in dollars is one the account's euros do not take, counted and not booked, its
+    balance is not known and its owners told why, never the base's figure shown as known, and
+    matching says so, in the app and on the terminal, so the person corrects the match."""
+    household = _mismatched(tmp_path, clock)
+    before = household.books()
+    base_entries = len(_on(before, CHECKING))
+
+    found = household.sync()
+
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in found.carried
+    assert found.unknown[CHECKING] is opening.Unknown.UNBOOKED
+    assert CHECKING in found.unanchored
+    assert len(_on(found, CHECKING)) == base_entries
+    survey = matching.survey(household.settings, NOW.date())
+    (one,) = [s for s in survey.accounts if s.matched == CHECKING]
+    assert one.facing is not None
+    assert one.facing.other_currency
+    said = "\n".join(matching.describe(survey))
+    assert "another currency than its bank reports it in" in said
+    assert "none of the bank's transactions in that currency are booked" in said
+    household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
+    household.sync()
+    assert household.fresh.bookkeeper.status.failure is None
+
+
+def test_a_balance_in_another_currency_than_the_base_keeps_the_account_in_is_never_asserted(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """With no row of its bank's on it, the mismatched match's balance in dollars is still not
+    the currency the base keeps it in: its balance is not known, never asserted in dollars on
+    an account the base opens in euros, which would fail the recompute."""
+    household = _mismatched(tmp_path, clock)
+    household.sync()
+    _feed(household, "UPDATE feed_transaction SET removed_run = last_run")
+
+    found = household.books()
+
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in found.carried
+    assert found.unknown[CHECKING] is opening.Unknown.CURRENCY
+
+
+def _on(found: Books, account: str) -> list[Transaction]:
+    return [
+        e
+        for e in found.entries
+        if isinstance(e, Transaction) and any(p.account == account for p in e.postings)
+    ]
+
+
+def _feed(household: Household, sql: str, *given: object) -> int:
+    """Changes the feed as a bank's next sync could leave it."""
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(household.settings.feed_database)) as fed, fed:
+        return fed.execute(sql, given).rowcount
+
+
+def test_a_row_in_another_currency_on_a_carried_account_is_set_aside_not_the_account(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Carried on in dollars, the checking account's bank sends one row in euros: whether it is
+    carried is its balance's currency alone, so it stays carried and every other row stays in
+    the books; only that row is counted and not booked, the balance not known and said why,
+    never the account set aside wholesale or a recompute failing."""
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    before = household.sync()
+    assert CHECKING in before.carried
+    on_it = len(_on(before, CHECKING))
+
+    changed = _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'EUR' WHERE rowid = (SELECT max(rowid)"
+        " FROM feed_transaction WHERE account_id = ?)",
+        household.accounts["chk"],
+    )
+    after = household.books()
+
+    assert changed == 1
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in after.carried
+    assert after.unknown[CHECKING] is opening.Unknown.UNBOOKED
+    # The one row is not booked; the base's entries and every other row of the bank's are.
+    assert on_it - 2 <= len(_on(after, CHECKING)) < on_it
+
+
+def test_a_bank_that_omits_its_currency_fails_no_recompute(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Rows and a balance with no currency at all, as Plaid sends for some currencies: none is
+    booked, the balance is not known, and every recompute holds, carried on or matched onto a
+    base kept in euros alike."""
+    for base, match in ((EARLY, ("chk",)), (IN_EUROS, ())):
+        household = build(
+            tmp_path / str(len(match)), clock, match=match, base=base, claims=(CHECKING,)
+        )
+        household.sync()
+        _feed(household, "UPDATE feed_transaction SET currency = NULL")
+        _feed(household, "UPDATE feed_balance SET currency = NULL")
+        if not match:
+            conn = household.fresh.connect()
+            try:
+                (checking,) = [
+                    a for a in accounts.all_accounts(conn) if a.ledger_account == CHECKING
+                ]
+                Registry(conn).confirm(household.accounts["chk"], checking.id, by=None, now=NOW)
+            finally:
+                conn.close()
+        found = household.books()
+        assert household.fresh.bookkeeper.status.failure is None, base
+        assert CHECKING in found.unknown or CHECKING not in found.carried, base
+
+
+def test_whether_the_ledger_keeps_an_account_in_another_currency_reads_its_open_first() -> None:
+    """An `open` that names the currencies it takes decides, whatever the account holds: one
+    taking only euros refuses a bank in dollars though it holds nothing yet, and one taking
+    dollars and euros takes it. With no currency named, what it holds decides. Nothing is
+    refused while the bank has said nothing of its currency."""
+    nothing_yet = (
+        'option "operating_currency" "USD"\n'
+        f"2026-05-01 open {CHECKING} EUR\n"
+        "2026-05-01 open Equity:Zq:Opening\n"
+    )
+    either = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING} USD,EUR")
+    held_euros = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING}")
+    for base, refused in ((nothing_yet, True), (either, False), (held_euros, True), (EARLY, False)):
+        held = carrying.read(_entries(base))
+        assert carrying.other_currency(held, CHECKING, {"USD"}) is refused, base
+        assert carrying.other_currency(held, CHECKING, ()) is False, base
+
+
+def _entries(text: str) -> list[Directive]:
+    from beancount import loader
+
+    entries, errors, _ = loader.load_string(text)
+    assert not errors, errors
+    return list(entries)
+
+
+def test_a_ledger_holding_euros_with_no_currency_named_is_not_matched_to_dollars(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The base's checking names no currency but holds euros: matching refuses its bank in
+    dollars, and a match written before it did books nothing of its bank's, every recompute
+    holding."""
+    undeclared = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING}")
+    household = build(tmp_path, clock, match=(), base=undeclared, claims=(CHECKING,))
+    household.sync()
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+    assert refused.value.why is matching.Refusal.CURRENCY
+    household = _mismatched(tmp_path / "confirmed", clock, undeclared)
+    found = household.sync()
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in found.carried
+    assert found.unknown[CHECKING] is opening.Unknown.UNBOOKED
+
+
+def _report_in(household: Household, currency: str, at: datetime) -> None:
+    """The bank's next balance of the checking account, in `currency`."""
+    from hearth.plaid.client import BankAccount
+
+    with Feed.open(household.settings.feed_database) as feed:
+        feed.record_balances(
+            household.item,
+            [
+                BankAccount(
+                    household.accounts["chk"],
+                    "Checking",
+                    None,
+                    None,
+                    "depository",
+                    "checking",
+                    CHECKING_HELD,
+                    None,
+                    currency,
+                )
+            ],
+            now=at,
+        )
+
+
+def test_a_balance_in_another_currency_after_carrying_began_leaves_it_carried_and_not_known(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Carried on in dollars, the checking account's bank reports its balance in euros, as a
+    household upgrading after its bank changed would find it: nothing un-carries it by
+    currency, so it stays carried, every row stays in the books, and its balance is not known
+    rather than the base's frozen figure shown as known; and the next balance in dollars makes
+    it known again."""
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    before = household.sync()
+    assert CHECKING in before.carried
+    on_it = len(_on(before, CHECKING))
+
+    _report_in(household, "EUR", NOW + timedelta(minutes=1))
+    after = household.books()
+
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in after.carried
+    assert after.unknown[CHECKING] is opening.Unknown.CURRENCY
+    assert CHECKING in after.unanchored
+    assert len(_on(after, CHECKING)) == on_it
+    door = Doorway(household.settings, household.fresh.bookkeeper, "avery")
+    answer: dict[str, Any] = door.answer("accounts")
+    groups: list[dict[str, Any]] = answer["groups"]
+    listed = [a for g in groups for a in g["accounts"]]
+    (checking,) = [a for a in listed if a["name"] == "Checking"]
+    assert checking["standing"] == "not_known", checking
+    assert checking["balance"]["value"] is None, checking
+
+    _report_in(household, "USD", NOW + timedelta(minutes=2))
+    again = household.books()
+    assert CHECKING in again.carried
+    assert CHECKING not in again.unknown
+
+
+def test_a_balance_with_no_currency_then_another_never_un_carries_the_account(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The bank says no currency for the balance, then euros: not known each time, carried
+    throughout, every row in the books."""
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    on_it = len(_on(household.sync(), CHECKING))
+    for currency in (None, "EUR"):
+        _feed(household, "UPDATE feed_balance SET currency = ?", currency)
+        found = household.books()
+        assert household.fresh.bookkeeper.status.failure is None, currency
+        assert CHECKING in found.carried, currency
+        assert found.unknown[CHECKING] is opening.Unknown.CURRENCY, currency
+        assert len(_on(found, CHECKING)) == on_it, currency
+
+
+def test_an_account_hearth_kept_is_not_moved_while_a_row_of_it_is_in_another_currency(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The checking account hearth keeps itself holds one row its bank sent in euros, which an
+    account hearth keeps takes; the base keeps its checking in dollars, where that row would be
+    counted and never booked. Moving it would take the row out of the books, so it is refused,
+    saying why, and nothing moves; with the row in dollars again, it moves."""
+    household = _filed(tmp_path, clock)
+    _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'EUR' WHERE transaction_id = ?",
+        household.ids["R6"],
+    )
+    before = household.books()
+    assert household.fresh.bookkeeper.status.failure is None
+    booked = len(_on(before, "Assets:Avery:Zq:Checking"))
+
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+
+    assert refused.value.why is matching.Refusal.CURRENCY
+    assert refused.value.count == 1
+    said = str(refused.value)
+    assert "1 of the transactions hearth has booked on Assets:Avery:Zq:Checking is in EUR" in said
+    assert f"keeps {CHECKING} in USD" in said
+    after = household.books()
+    assert CHECKING not in after.carried
+    assert len(_on(after, "Assets:Avery:Zq:Checking")) == booked
+
+    _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'USD' WHERE transaction_id = ?",
+        household.ids["R6"],
+    )
+    household.books()
+    matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+    assert CHECKING in household.books().carried

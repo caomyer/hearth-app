@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// The screens of the books while they are open to someone, each asking the one engine: the
-/// Overview, the accounts the sidebar and the Accounts list show, Review, the journal, Holdings,
-/// Statements, and each account's own page as it is opened.
+/// Overview, the accounts the Accounts tree shows and the sidebar marks, Review, the
+/// journal, Holdings, Statements, and each account's own page as it is opened.
 @MainActor
 @Observable
 public final class Desk {
@@ -27,28 +27,45 @@ public final class Desk {
     /// The viewer's accounts kept by hand, and how they may name another one.
     public let kept: ScreenModel<KeptScreen>
 
+    /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
+    /// this household as they change.
+    public var closedPlaces: Set<String> {
+        didSet { rememberClosedPlaces(closedPlaces.sorted()) }
+    }
+
+    /// The row of the Accounts tree last chosen, so Back returns to it, scrolled to.
+    @ObservationIgnored public var accountsChosen: String?
+
     private let engine: any Asking
     private let acting: any Acting
+    @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
     @ObservationIgnored private var pages: [() -> ScreenModel<AccountPage>?] = []
 
     /// `ledgerAsked` says whether this member was asked on this Mac if they keep a ledger,
-    /// and `rememberLedgerAsked` keeps that they were.
+    /// and `rememberLedgerAsked` keeps that they were; `reviewOrder` is the order Review was
+    /// put in last on this Mac, which `rememberReviewOrder` keeps.
     public init(
         engine: any Acting, signedOut: @escaping @MainActor () -> Void = {},
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {}
+        ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {},
+        closedPlaces: [String] = [], rememberClosedPlaces: @escaping ([String]) -> Void = { _ in },
+        reviewOrder: ReviewOrder = .size, rememberReviewOrder: @escaping @MainActor (ReviewOrder) -> Void = { _ in }
     ) {
         self.engine = engine
         self.acting = engine
+        self.closedPlaces = Set(closedPlaces)
+        self.rememberClosedPlaces = rememberClosedPlaces
         self.signedOut = signedOut
         overview = OverviewModel(engine: engine, pause: pause, signedOut: signedOut)
         accounts = ScreenModel(engine: engine, screen: "accounts", pause: pause, signedOut: signedOut)
         transactions = JournalModel(engine: engine, pause: pause, signedOut: signedOut)
         sync = SyncModel(engine: engine, pause: pause, signedOut: signedOut)
         decisions = Decisions(engine: engine, signedOut: signedOut)
-        review = ReviewModel(engine: engine, decisions: decisions, pause: pause, signedOut: signedOut)
+        review = ReviewModel(
+            engine: engine, decisions: decisions, order: reviewOrder, remember: rememberReviewOrder, pause: pause,
+            signedOut: signedOut)
         whereItWent = ScreenModel(engine: engine, screen: "where", pause: pause, signedOut: signedOut)
         holdings = ScreenModel(engine: engine, screen: "holdings", pause: pause, signedOut: signedOut)
         statements = StatementsModel(engine: engine, pause: pause, signedOut: signedOut)

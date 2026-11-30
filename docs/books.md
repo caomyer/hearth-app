@@ -191,7 +191,10 @@ The reasons (`opening.Unknown`):
 - More than one real bank account going to one account, as when a reissued card at another bank is filed into it: no one balance is its own.
 - No balance reported by the bank.
 - A sync that recorded the balance and then did not finish: the rows that balance counts may not all be in. The next sync that finishes puts it right.
-- A balance in another currency than the account's rows.
+- A balance in another currency than the account's rows, or in none.
+- A row the books cannot book on the account, in no currency, or, on an account of the household's ledger, in another than the ledger keeps it in: the currencies its `open` names, else every one it holds (`booking.strays`, `carrying.kept_in`): it is counted and never booked, so the account's rows no longer make up what its bank reports, and nothing a bank sends ever fails a recompute.
+  The account is not set aside for it: it is still carried on, every other row booked, and every ruling stands.
+  A row in another currency that the account takes is booked, as every row a bank sends is, and leaves the balance not known as above, as its bank's balance is in another currency than its rows.
 - A bank connected again whose new history does not yet reach back to where the old connection stopped: the rows between them are missing until it does.
 
 An inherited ledger's accounts keep beancount's meaning, where an account nothing has moved holds nothing; hearth works out no opening for them.
@@ -278,6 +281,7 @@ Do not read the one as the other: the value says what the account holds, never h
 Nor is investment history a household once brought in from downloaded statements, which hearth's own books do not read.
 So books driven by Plaid alone hold no investment activity at all; the connect page and the account's own page say so rather than letting it read as empty.
 A position the household's own ledger holds is valued at the prices that ledger states, and at the brokerage's price from the first day hearth asked for it, whichever is newer (`docs/valuation.md`, "The ledger's own prices").
+An account holding anything valued at a price is worth, on its own page and wherever its value is told, the sum of its holdings' values each written to the cent (`networth.account_value`), as Holdings writes them beside it; an account holding money alone is worth exactly what its rows add up to (`docs/amounts.md`).
 
 ### What a brokerage holds
 

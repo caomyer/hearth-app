@@ -131,6 +131,7 @@
           "name": "Rewards card"
         },
         "amount": "-84.12",
+        "currency": "USD",
         "suggested": {
           "name": "Expenses:FoodAndDrink:Groceries",
           "label": "Groceries"
@@ -167,6 +168,7 @@
           "name": "Rewards card"
         },
         "amount": "-46.50",
+        "currency": "USD",
         "suggested": {
           "name": "Expenses:FoodAndDrink:Groceries",
           "label": "Groceries"
@@ -194,6 +196,7 @@
           "name": "Rewards card"
         },
         "amount": "-41.31",
+        "currency": "USD",
         "suggested": {
           "name": "Expenses:FoodAndDrink:Groceries",
           "label": "Groceries"
@@ -221,6 +224,7 @@
           "name": "Everyday checking"
         },
         "amount": "-87.39",
+        "currency": "USD",
         "suggested": null,
         "reason": "Moved onto an account that now takes only its bank's transactions",
         "excludable": true,
@@ -245,6 +249,7 @@
           "name": "Everyday checking"
         },
         "amount": "-12.00",
+        "currency": "USD",
         "suggested": {
           "name": "Equity:Ledger-Bank-Difference",
           "label": "Ledger bank difference"

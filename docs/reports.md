@@ -112,9 +112,11 @@ A transaction whose balance-sheet postings are all among the accounts is read in
 - a posting to `Equity:Review:` as money not placed yet, which counts in no income or spending;
 - any other equity posting as an opening balance or adjustment: what an account held before its history, a pad, a difference reconciling an imported ledger with a bank.
 
-A transaction that also moves an account outside them, in any currency it moves, is a move across their edge.
+A transaction that also moves an account outside them, in any currency it moves, is a move across their edge, a security moved in kind among them, valued at what its units cost or were worth that day; one with an equity posting, as a basis stepped up on arrival, is an opening, told as one.
 What it did to the accounts inside is one amount, and none of its categories is counted, as nothing says whose they were.
 The journal of a statement's rows (`within: "statements"`) reads every entry by the same rule, so each line's figure is what the rows it opens onto add up to, each by its part (tested over the household and the sample).
+A posting of money in another currency is in a line, and in its row, at the same rate: its weight converted at its own day's rate, or at its first rate when it came before any (`converted`, the one function both read through), so a hotel paid in euros is the same dollars on the summary and on its row (tested over money in two currencies).
+An entry no part of which anything converts is in no figure, and the journal tells it in its own currency, out of every sum, which says how many it leaves out (`docs/native.md`, "The journal"); a count of rows nobody has reviewed counts it, as that row is listed.
 
 ### The summary's figures
 
@@ -181,9 +183,25 @@ Its rows before then are spending, pay or whatever else they were, in the summar
 For a period that ends before such a day there is no net worth to explain, so no why at all.
 The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it, with the day it was first valued (`valued_from`).
 
-Every amount of money a statement says is to the cent (`amounts.money`), half a cent to the even cent, the books being kept in dollars, however finely prices value a fraction of a share; why net worth changed puts what that leaves over its lines in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written.
-A statement is a household figure, so where rows a bank or a ledger writes finer than the cent lie beneath, a total may differ by a cent from the figures written under it, each rounded on its own; a change it writes is still the difference of the figures it writes (`docs/amounts.md`).
-So the balance sheet's row for an account is rounded like every statement figure, while the account's own page tells its balance exactly, as the sum of the rows it lists.
+#### Rounding
+
+Money is rounded once, at the leaf, and never again (`amounts.leaf`, `amounts.written_sum`).
+A leaf is one account's holding of one commodity on one day, valued, or one account's money under one line over one period a statement tells.
+Every figure above a leaf, a group, a kind, a parent, net worth, a column's total, is the exact sum of its leaves as written, so every statement foots: what is written under a total adds up to it, whatever groups them.
+The books stay exact; a statement reads them as written through `Ledger.written`, which writes each leaf as it is read, the one place leaves are made.
+A change is the difference of the figures it is between, as written.
+
+An income statement's leaf is an account in a column, so its total column is the sum of its columns, and a branch's figure the sum of its categories'.
+The same period told at another grain, its months on one page, its quarters on another, the Summary or Year by year, is made of other leaves, so it may differ from it by up to half a cent for each leaf either is made of.
+That is the one tolerance, and it is across grains only: statements tell any days from any day to any other, so no one grain divides every period, and a fixed calendar grain would make a period that does not start on its boundary sum leaves that are not its own.
+The click-through crawl holds it to half a cent per leaf, and every figure leading to others in the same answer to exactly their sum (`tests/native/test_click_through.py`).
+
+Why net worth changed is written from leaves too; what nothing explains is worked out from the exact books, so writing leaves never makes a difference.
+What writing them leaves over its lines is in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written; where no leaf is finer than the cent, the rounding line reads nothing (`test_the_rounding_line_is_nothing_where_no_leaf_is_finer_than_a_cent`).
+
+A total told without the accounts it is of, a part shared as a total alone, is the sum of leaves the viewer is never told, so it says nothing finer than they are written: two households whose leaves are written alike tell the same total, whatever lies beneath them.
+
+The balance sheet's row for an account is the sum of its leaves as written, while the account's own page tells its balance exactly, as the sum of the rows it lists, but for an account valued at prices, whose page tells the sum of its holdings as written (`docs/books.md`).
 
 A change is coloured only when it is both over 1,000 in the operating currency and over 10% of what it is set against (`statements.MATERIAL`, one named pair).
 The colour says whether it is good or bad for the household (`Tone`), never up or down: more spending or tax is unfavourable, more pay, saved or investment income favourable.

@@ -201,6 +201,17 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX feed_activity_fetch_by_item ON feed_activity_fetch (item_id, id);
     """,
+    """
+    -- A write of more than one step outside a sync's run, as asking for holdings is: each
+    -- brokerage's report, then their prices. While one is here, held by its lease as a run is,
+    -- what the databases hold is half of it, and a serving hearth takes none of it up yet.
+    CREATE TABLE feed_writing (
+        id INTEGER PRIMARY KEY,
+        what TEXT NOT NULL,
+        heartbeat_at TEXT NOT NULL,
+        owner TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 
 
@@ -360,6 +371,20 @@ class Feed:
         finally:
             conn.close()
 
+    @classmethod
+    @contextmanager
+    def reading(cls, path: Path) -> Iterator[Feed]:
+        """The feed opened so nothing through it can write: for a look that must change
+        nothing, as ``hearth plaid activity --explain`` is."""
+        conn = sqlite3.connect(
+            f"{path.resolve().as_uri()}?mode=ro", uri=True, autocommit=True, check_same_thread=False
+        )
+        conn.row_factory = sqlite3.Row
+        try:
+            yield cls(conn)
+        finally:
+            conn.close()
+
     def standing(self) -> tuple[object, ...]:
         """Where the feed stands: changes with each sync that ends and each holdings report,
         whichever process made it, and says nothing of what any of them brought."""
@@ -370,6 +395,42 @@ class Feed:
         balances = self._db.execute("SELECT max(recorded_at) FROM feed_balance").fetchone()
         fetches = self._db.execute("SELECT max(id) FROM feed_activity_fetch").fetchone()
         return (*runs, *reports, *balances, *fetches)
+
+    def syncing(self, now: datetime) -> set[str]:
+        """Each Item a sync is writing to now: a run not finished that still holds its Item, by
+        the rule a sync is refused another by (`start_run`), its lease fresh and its owner alive.
+        A sync writes in steps, its run, the accounts and balances, its pages, the Item's last
+        sync and last its end, so while one holds its Item the databases hold half of it. A run
+        whose lease has lapsed, or whose owner has gone, holds nothing: nothing will finish it."""
+        rows = self._db.execute(
+            "SELECT * FROM feed_run WHERE outcome = ?", (Outcome.RUNNING.value,)
+        ).fetchall()
+        return {str(row["item_id"]) for row in rows if _holds(row, now)}
+
+    def writing_held(self, now: datetime) -> bool:
+        """Whether a write outside a sync's run is under way (`writing`), held by the rule a
+        run is: its lease fresh and its owner alive."""
+        rows = self._db.execute("SELECT heartbeat_at, owner FROM feed_writing").fetchall()
+        return any(
+            datetime.fromisoformat(row["heartbeat_at"]) > now - LEASE
+            and owner.is_alive(row["owner"])
+            for row in rows
+        )
+
+    @contextmanager
+    def writing(self, what: str, *, now: datetime) -> Iterator[None]:
+        """Hold a write of several steps outside a sync's run, as holdings and their prices
+        are written, so no serving hearth takes up half of it (``books.syncing``)."""
+        with db.transaction(self._db):
+            held = self._db.execute(
+                "INSERT INTO feed_writing (what, heartbeat_at, owner) VALUES (?, ?, ?)",
+                (what, now.isoformat(), owner.this_process()),
+            ).lastrowid
+        try:
+            yield
+        finally:
+            with db.transaction(self._db):
+                self._db.execute("DELETE FROM feed_writing WHERE id = ?", (held,))
 
     def cursor(self, item_id: str) -> str | None:
         row = self._db.execute(
@@ -607,8 +668,61 @@ class Feed:
             "SELECT * FROM feed_holdings_report WHERE account_id = ? ORDER BY id DESC LIMIT 1",
             (account_id,),
         ).fetchone()
-        if report is None:
-            return None
+        return None if report is None else self._report(report)
+
+    def reports(self, account_id: str) -> list[Report]:
+        """Every time a brokerage said what the account holds, oldest first."""
+        found = self._db.execute(
+            "SELECT * FROM feed_holdings_report WHERE account_id = ? ORDER BY id", (account_id,)
+        )
+        return [self._report(report) for report in found.fetchall()]
+
+    def invested(self) -> list[str]:
+        """Every account the feed holds a brokerage's report or activity for."""
+        rows = self._db.execute(
+            "SELECT account_id FROM feed_holdings_report UNION SELECT account_id FROM feed_activity"
+            " ORDER BY account_id"
+        )
+        return [row["account_id"] for row in rows]
+
+    def activity_asks(self, item_id: str) -> list[tuple[date, date, str]]:
+        """Every time an Item's activity was asked for: the days asked and how it ended."""
+        rows = self._db.execute(
+            "SELECT start_day, end_day, outcome FROM feed_activity_fetch WHERE item_id = ?"
+            " ORDER BY id",
+            (item_id,),
+        )
+        return [
+            (date.fromisoformat(r["start_day"]), date.fromisoformat(r["end_day"]), r["outcome"])
+            for r in rows
+        ]
+
+    def activity_seen(self, account_id: str) -> dict[str, tuple[datetime, datetime]]:
+        """When each of the account's activities was first and last sent."""
+        rows = self._db.execute(
+            "SELECT activity_id, first_seen_at, last_seen_at FROM feed_activity"
+            " WHERE account_id = ?",
+            (account_id,),
+        )
+        return {
+            r["activity_id"]: (
+                datetime.fromisoformat(r["first_seen_at"]),
+                datetime.fromisoformat(r["last_seen_at"]),
+            )
+            for r in rows
+        }
+
+    def items_of(self, account_id: str) -> set[str]:
+        """Every Item an account's activity or holdings came through."""
+        rows = self._db.execute(
+            "SELECT item_id FROM feed_activity WHERE account_id = ? UNION"
+            " SELECT item_id FROM feed_holdings_report WHERE account_id = ?",
+            (account_id, account_id),
+        )
+        return {str(row["item_id"]) for row in rows}
+
+    def _report(self, report: sqlite3.Row) -> Report:
+        account_id = report["account_id"]
         rows = self._db.execute(
             "SELECT * FROM feed_holding WHERE report = ? ORDER BY security_id", (report["id"],)
         )

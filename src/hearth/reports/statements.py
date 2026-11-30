@@ -50,6 +50,7 @@ from array import array
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -60,6 +61,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
 from beancount.core.position import Cost
 
+from hearth.amounts import leaf
 from hearth.categories import Kind
 from hearth.categories import words as category_words
 from hearth.reports.common import is_balance_sheet, root, units
@@ -187,6 +189,25 @@ class Prices(Protocol):
     def day(self, symbol: str, on_or_before: date, currency: str) -> date | None: ...
 
     def first(self, symbol: str, currency: str) -> date | None: ...
+
+
+def converted(
+    prices: Prices, commodity: str, day: date, currency: str
+) -> tuple[Decimal | None, bool]:
+    """The rate an amount in `commodity` is converted into `currency` at on `day`: its latest
+    price on or before it, or, for an amount booked before anything priced it, its first
+    price, on its own day, and whether it is that later day's (`Flows.later`). None where
+    nothing ever priced it. The one rate every statement, and every row a statement's figure
+    leads to, converts by."""
+    if commodity == currency:
+        return Decimal(1), False
+    rate = prices.price(commodity, day, currency)
+    if rate is not None:
+        return rate, False
+    first = prices.first(commodity, currency)
+    if first is None:
+        return None, False
+    return prices.price(commodity, first, currency), True
 
 
 # -- what each account held -----------------------------------------------------------------
@@ -420,6 +441,10 @@ class Bridge:
     first_valued: Decimal = ZERO
     """What the accounts first valued inside the period held at the end of the day each was
     (`Over.first_valued`): in `end`, and in no `start`, as nothing says what they held before."""
+    exact: Decimal | None = None
+    """For a bridge of written leaves, what the same bridge of the exact books leaves over: the
+    only `difference`, so writing each leaf to the cent never makes one; what writing them
+    leaves over is `rounded`."""
 
     @property
     def other(self) -> Decimal:
@@ -438,7 +463,14 @@ class Bridge:
 
     @property
     def difference(self) -> Decimal:
-        return self.end - self.explained
+        """What nothing explains, of the books themselves: never what writing leaves left."""
+        return self.end - self.explained if self.exact is None else self.exact
+
+    @property
+    def rounded(self) -> Decimal:
+        """What writing each leaf to its currency's places left over the lines: nothing where
+        no leaf is finer than that, and never more than half a unit for each leaf."""
+        return self.end - self.explained - self.difference
 
 
 def movement(
@@ -729,6 +761,22 @@ class Ledger:
         self._signatures: dict[frozenset[str], _Signature] = {}
         self._positions: dict[tuple[str, str], _Position] = {}
         self._first: dict[str, date] = {}
+        self._leaves = False
+        self._moved: dict[int, list[tuple[str, Decimal | None, Decimal | None]]] = {}
+        """Each entry's balance-sheet legs by its place in the books, with what each moved at
+        cost and at market value, as every figure here weighs it (`moved`)."""
+
+    def written(self) -> Ledger:
+        """The same books, read as a statement writes them: every leaf, one account's holding
+        of one commodity on a day or one account's money under one line over a period, written
+        once to the currency's places (``amounts.leaf``), so every sum of leaves is as written.
+        The books themselves stay exact, which is what says whether a change adds up."""
+        found = copy(self)
+        found._leaves = True
+        return found
+
+    def _leaf(self, amount: Decimal) -> Decimal:
+        return leaf(amount, self.currency) if self._leaves else amount
 
     @classmethod
     def read(cls, entries: Iterable[Directive], prices: Prices, currency: str) -> Ledger:
@@ -742,18 +790,18 @@ class Ledger:
 
     def _parts(
         self, entries: Iterable[Directive]
-    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date, bool]]]:
+    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date, bool, int]]]:
         order = 0
-        for entry in entries:
+        for place, entry in enumerate(entries):
             if not isinstance(entry, Transaction):
                 continue
             groups: defaultdict[str, list[Posting]] = defaultdict(list)
             for posting in entry.postings:
-                groups[_weight(posting, entry).currency].append(posting)
+                groups[weight(posting, entry).currency].append(posting)
             first = True
             for postings in groups.values():
                 order += 1
-                yield (entry.date, order), (entry, postings, entry.date, first)
+                yield (entry.date, order), (entry, postings, entry.date, first, place)
                 first = False
 
     def _rate(self, commodity: str, day: date) -> Decimal | None:
@@ -766,15 +814,29 @@ class Ledger:
         """The rate an amount in `commodity` is converted at on `day`, and whether it is a
         later day's: an amount booked before anything priced it is converted at its first
         price, on its own day, and the figure says so (`Flows.later`)."""
-        rate = self._rate(commodity, day)
-        if rate is not None:
-            return rate, False
-        first = self.prices.first(commodity, self.currency)
-        if first is None:
-            return None, False
-        return self.prices.price(commodity, first, self.currency), True
+        return converted(self.prices, commodity, day, self.currency)
 
-    def _book(self, entry: Transaction, postings: list[Posting], day: date, first: bool) -> None:
+    def moved(self, place: int, within: Collection[str], *, market: bool) -> Decimal:
+        """What the entry at `place` in the books moved the accounts in `within`, as the
+        statements weigh it: at cost, money at itself and a holding at what its units cost, a
+        lot at its own and one with no lot at the average its account gave up; at market value,
+        a holding at its day's price, and at cost where nothing prices it. So a security moved
+        in kind across a statement's edge is a row of what moved, never an opening."""
+        found = Decimal(0)
+        for account, at_cost, at_market in self._moved.get(place, ()):
+            value = at_market if market else at_cost
+            if account in within and value is not None:
+                found += value
+        return found
+
+    def _book(
+        self,
+        entry: Transaction,
+        postings: list[Posting],
+        day: date,
+        first: bool,
+        place: int = -1,
+    ) -> None:
         ordinal = day.toordinal()
         legs_in = [p for p in postings if is_balance_sheet(p.account)]
         converted = {id(p): self._weighs(p, entry, day) for p in postings}
@@ -866,11 +928,19 @@ class Ledger:
         )
         if legs:
             self._file(event)
+        self._moved.setdefault(place, []).extend(
+            (
+                leg.account,
+                leg.cost if leg.cost is not None else leg.weight,
+                leg.mark if leg.mark is not None else leg.weight,
+            )
+            for leg in legs
+        )
 
     def _weighs(
         self, posting: Posting, entry: Transaction, day: date
     ) -> tuple[Decimal | None, bool]:
-        weighs = _weight(posting, entry)
+        weighs = weight(posting, entry)
         rate, late = self._converted(weighs.currency, day)
         if rate is None or weighs.number is None:
             return None, False
@@ -1019,19 +1089,31 @@ class Ledger:
         return found
 
     def _value(self, commodity: str, quantity: Decimal, cost: Decimal | None, day: date) -> Held:
+        """One account's holding of one commodity on `day`: a leaf, each figure of it written
+        once to the currency's places where the books are read as written (`written`), so
+        whatever an account, a group or net worth sums of leaves is what is written beside it."""
+        written = self._leaf
+
         if commodity == self.currency:
-            return Held(quantity, quantity)
+            return Held(written(quantity), written(quantity))
         price = self.prices.price(commodity, day, self.currency)
         if cost is None:
             if price is None:
                 return Held(unvalued=frozenset({commodity}), securities=True)
             # Nothing said what it cost; it costs what it is worth, as Holdings has no cost.
-            return Held(quantity * price, quantity * price, securities=True)
+            worth = written(quantity * price)
+            return Held(worth, worth, securities=True)
         if price is None:
-            return Held(cost, ZERO, unpriced=frozenset({commodity}), securities=True)
+            return Held(written(cost), ZERO, unpriced=frozenset({commodity}), securities=True)
         priced = self.prices.day(commodity, day, self.currency)
         stale = priced is not None and missed_sessions(priced, day) > STALE_AFTER_MISSED_SESSIONS
-        return Held(cost, quantity * price, priced=priced, stale=int(stale), securities=True)
+        return Held(
+            written(cost),
+            written(quantity * price),
+            priced=priced,
+            stale=int(stale),
+            securities=True,
+        )
 
     def flows(self, period: Period, scope: Collection[str], kind: Callable[[str], Kind]) -> Flows:
         """Every income and expense account's money over `period`, and what else moved what
@@ -1099,25 +1181,30 @@ class Ledger:
                     counts["unreviewed-tax"] += waits
         priced = self._priced(period, inside_scope)
         market[Other.UNPRICED] += priced
-        kept = {a: n for a, n in sorted(by_account.items()) if n != 0}
+
+        # Each account's money over the period, and each other line, is a leaf: written once
+        # to the currency's places where the books are read as written (`written`).
+        written = self._leaf
+
+        kept = {a: written(n) for a, n in sorted(by_account.items()) if written(n) != 0}
         return Flows(
             period=period,
             by_account=kept,
             kinds={account: kind(account) for account in kept},
-            at_cost=dict(cost),
-            at_market=dict(market),
-            marks=marks,
+            at_cost={line: written(n) for line, n in cost.items()},
+            at_market={line: written(n) for line, n in market.items()},
+            marks=written(marks),
             priced=priced,
-            beside=beside,
+            beside=written(beside),
             unreviewed=Unreviewed(
                 int(counts["rows"]),
-                counts["unreviewed-in"],
-                counts["unreviewed-out"],
+                written(counts["unreviewed-in"]),
+                written(counts["unreviewed-out"]),
                 int(counts["prow"]),
-                counts["unplaced-out"],
-                counts["unplaced-in"],
-                counts["unreviewed-spending"],
-                counts["unreviewed-tax"],
+                written(counts["unplaced-out"]),
+                written(counts["unplaced-in"]),
+                written(counts["unreviewed-spending"]),
+                written(counts["unreviewed-tax"]),
             ),
             unconverted=int(counts["unconverted"]),
             later=int(counts["later"]),
@@ -1134,7 +1221,8 @@ class Ledger:
             quantity, _ = position.at(first.toordinal() - 1)
             price = self.prices.price(commodity, first, self.currency)
             if quantity and price is not None:
-                found += quantity * price
+                # What one holding was first valued at: a leaf, as any value of it is.
+                found += self._leaf(quantity * price)
         return found
 
 
@@ -1159,7 +1247,7 @@ _KINDS = ("open", "earn", "beside")
 _COUNTED = ("rows", "unreviewed-in", "unreviewed-out", "prow", "unplaced-out", "unplaced-in")
 
 
-def _weight(posting: Posting, entry: Transaction) -> Amount:
+def weight(posting: Posting, entry: Transaction) -> Amount:
     """What a posting weighs: its cost, its price, or its units, as beancount balances it."""
     amount = units(posting, entry)
     cost, price = posting.cost, posting.price

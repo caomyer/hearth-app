@@ -14,7 +14,7 @@ connection's holder alone.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -23,18 +23,20 @@ from beancount.core.data import Balance, Transaction
 
 from hearth import amounts, figures
 from hearth.accounts import Account
-from hearth.books import indexed
+from hearth.amounts import written_sum
+from hearth.books import CURRENCY, indexed, kept_in
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
-from hearth.disclosure.gate import WITHHELD, Disclosed
+from hearth.disclosure.gate import WITHHELD, Disclosed, Withheld
 from hearth.disclosure.holdings import HeldAccount, HoldingsView
 from hearth.disclosure.journal import Opening, opening, runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
+from hearth.names import household_name
 from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.coverage import Span
 from hearth.review.hand import is_count
 from hearth.sharing import Facet
-from hearth.valuation.networth import NetWorth
+from hearth.valuation.networth import NetWorth, account_value
 
 
 class Standing(StrEnum):
@@ -123,6 +125,15 @@ class AccountStanding:
     """For a matched account not carried on yet, the last day its imported ledger knows of it
     today and the day ahead its ledger holds an entry on (``books.held_back``), which go with
     its transactions."""
+    ledger_account: str | None = None
+    """Where the ledger keeps it, the name a person who keeps a ledger thinks of it by: told to
+    its owners alone, as a ledger's names are; None to anyone else."""
+    closed: bool = False
+    """Whether the books close it by their own day. Told with its balance, which a close
+    says is nothing; to anyone else it is never closed."""
+    currency: str | None = None
+    """What `balance` is in, on the account's own page: the currency it is kept in, where that
+    is not the books' (``books.kept_in``); None where it is the books', as in every list."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +143,109 @@ class AccountGroup:
     yours: bool
     """Whether these are the viewer's own accounts, alone or jointly; otherwise someone else's
     the viewer may see into, named by their owners."""
+
+
+@dataclass(frozen=True, slots=True)
+class AccountNode:
+    """One place in the ledger's own hierarchy of a group's accounts: an account, a parent of
+    some, or both."""
+
+    name: str
+    """What the tree calls it: the household's own name for the account where it has one,
+    else the last part of where the ledger keeps it."""
+    path: str | None
+    """Where the ledger keeps it, in full; None for an account of someone else's, whose
+    ledger's names are theirs."""
+    account: AccountStanding | None
+    """The account kept there, if one is: a parent may be only where others are kept."""
+    total: Worth | None
+    """For a parent, what every account beneath it adds up to, its own included; None for an
+    account with nothing beneath it, and wherever any account beneath it has a balance the
+    viewer is not told or that is not known, as a sum without it would be a sum of nothing in
+    particular."""
+    children: tuple[AccountNode, ...]
+
+
+@dataclass(slots=True)
+class _Place:
+    path: str | None
+    account: AccountStanding | None = None
+    beneath: dict[str, _Place] = field(default_factory=dict)
+
+
+def tree(group: AccountGroup) -> tuple[AccountNode, ...]:
+    """The group's accounts as the ledger nests them, under the kind the group already says,
+    so a path's first part (``Assets``, ``Liabilities``) is no level of its own. Each level is
+    in the ledger's order, by name; an account whose ledger name the viewer is not told, as of
+    another member's, stands at the top by its name, after the rest. Made from the group's own
+    accounts alone, so it names no place but where an account of the viewer's is kept, and sums
+    nothing they are not told."""
+    top = _placed(group)
+    return tuple(_node(part, place) for part, place in sorted(top.beneath.items()))
+
+
+def group_total(group: AccountGroup) -> Worth | None:
+    """What every account of the group adds up to, by the rule a parent's total is given
+    (`AccountNode.total`)."""
+    return _total(_placed(group))
+
+
+def _placed(group: AccountGroup) -> _Place:
+    top = _Place("")
+    for found in group.accounts:
+        if found.ledger_account is None:
+            # After every path, by name: no path begins with this.
+            top.beneath[f"\uffff{found.name}\u0000{found.id}"] = _Place(None, found)
+            continue
+        parts = found.ledger_account.split(":")
+        skipped = 1 if len(parts) > 1 else 0
+        place = top
+        for depth in range(skipped, len(parts)):
+            path = ":".join(parts[: depth + 1])
+            place = place.beneath.setdefault(parts[depth], _Place(path))
+        place.account = found
+    return top
+
+
+def _node(part: str, place: _Place) -> AccountNode:
+    children = tuple(_node(p, beneath) for p, beneath in sorted(place.beneath.items()))
+    found = place.account
+    name = part
+    if found is not None and (
+        found.ledger_account is None or found.name != household_name(found.ledger_account)
+    ):
+        name = found.name
+    return AccountNode(
+        name=name,
+        path=place.path,
+        account=found,
+        total=_total(place) if children else None,
+        children=children,
+    )
+
+
+def _total(place: _Place) -> Worth | None:
+    balances: list[Worth] = []
+    stack = [place]
+    while stack:
+        here = stack.pop()
+        stack.extend(here.beneath.values())
+        if here.account is None:
+            continue
+        balance = here.account.balance
+        if (
+            isinstance(balance, Withheld)
+            or here.account.standing is Standing.UNSEEN
+            or not balance.is_known
+        ):
+            return None
+        balances.append(balance)
+    # Each account's balance is a leaf of the total, written to the cent once, and the total
+    # what they add up to as written (``amounts.written_sum``), so the tree foots.
+    return Worth(
+        value=written_sum((b.value for b in balances), CURRENCY),
+        unpriced=tuple(sorted({u for b in balances for u in b.unpriced})),
+    )
 
 
 def visible(h: Household, account: Account) -> bool:
@@ -184,8 +298,12 @@ def standing(
     account: Account,
     connections: Sequence[Connection],
     failed: tuple[str, Failed] | None,
+    *,
+    own: bool = False,
 ) -> AccountStanding:
-    """One account the viewer may see (`visible`), and what its balance rests on."""
+    """One account the viewer may see (`visible`), and what its balance rests on. With `own`,
+    as its own page tells it: its balance in its own currency (``books.kept_in``), never
+    converted, where that is not the books'. Every list converts it, as a household figure."""
     gate, books = h.gate, h.books
     balances = gate.may(Facet.ACCOUNT_BALANCES, account.owners)
     transactions = gate.may(Facet.TRANSACTIONS, account.owners)
@@ -198,6 +316,10 @@ def standing(
     failure = failed[1] if failed is not None and failed[0] == ledger and balances else None
     updated = h.updated(account) if transactions and not unseen else None
     history = gate.may_see_balance_history(account.owners)
+    kept = kept_in(books, ledger) if own else books.currency
+    balance: Disclosed[Worth] = row.value if row else WITHHELD
+    if row is not None and kept != books.currency:
+        balance = replace(row.value, value=held_in(books.today, ledger, kept), unpriced=())
 
     def told(check: Balance) -> bool:
         return history or (anchors(check) and not is_count(check))
@@ -208,7 +330,7 @@ def standing(
         owners=tuple(h.ref(m) for m in h.members if m.id in account.owners),
         part=h.part_ref(next(p for p in h.parts if p.owners == account.owners)),
         kind=row.kind if row else WITHHELD,
-        balance=row.value if row else WITHHELD,
+        balance=balance,
         standing=_standing(
             row,
             unseen,
@@ -228,7 +350,13 @@ def standing(
         ),
         failed=failure,
         updated=updated if transactions else WITHHELD,
-        behind=(books.behind(updated) if updated else False) if transactions else WITHHELD,
+        # Only an account a bank reports can stop arriving: one kept in a ledger alone, or by
+        # hand, ends where its entries end, which is no sign of anything gone wrong.
+        behind=(
+            (books.behind(updated) if updated and ledger in books.reported else False)
+            if transactions
+            else WITHHELD
+        ),
         priced=row.priced if row and row.invested else None,
         transactions=transactions,
         spans=gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: _spans(h, account)),
@@ -250,7 +378,28 @@ def standing(
         held_back=gate.disclose(
             Facet.TRANSACTIONS, account.owners, lambda: books.held_back.get(ledger)
         ),
+        ledger_account=ledger if h.viewer.id in account.owners else None,
+        closed=row is not None and _closed(h, ledger),
+        currency=None if kept == books.currency else kept,
     )
+
+
+def held_in(valuation: NetWorth, ledger_account: str, currency: str) -> Decimal:
+    """What `ledger_account` held of `currency` in `valuation`, in its own units, exactly."""
+    return sum(
+        (
+            p.holding.units
+            for p in valuation.positions
+            if p.holding.account == ledger_account and p.holding.commodity == currency
+        ),
+        Decimal(0),
+    )
+
+
+def _closed(h: Household, ledger: str) -> bool:
+    """Whether the books close `ledger` on or before their own day."""
+    closed = h.books.closes.get(ledger)
+    return closed is not None and closed <= h.books.as_of
 
 
 def _standing(
@@ -384,12 +533,17 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     cut_over = books.carried.get(ledger)
     unconfirmed = ledger in books.reconciling
 
+    kept = kept_in(books, ledger)
+
     def point(valuation: NetWorth, day: date) -> BalancePoint:
         held = [p for p in valuation.positions if p.holding.account == ledger]
         before = cut_over is not None and day < cut_over
+        if kept != books.currency:
+            # In its own currency, as its page's balance is: its units, never converted.
+            return BalancePoint(day=day, value=held_in(valuation, ledger, kept), is_floor=False)
         return BalancePoint(
             day=day,
-            value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+            value=account_value(held, valuation.currency),
             is_floor=any(p.value is None for p in held),
             priced=max((p.quote.as_of for p in held if p.quote), default=None),
             ledger=before,
@@ -448,7 +602,7 @@ def on_review(h: Household, account: Account) -> OnReview | None:
             for p in entry.postings
             if p.account == ledger
             and p.units is not None
-            and p.units.currency == books.currency
+            and p.units.currency == kept_in(books, ledger)
             and p.units.number is not None
         ]
         if mine:
@@ -456,7 +610,7 @@ def on_review(h: Household, account: Account) -> OnReview | None:
             moved += sum(mine, Decimal(0))
     # What rows the viewer sees listed add up to, exactly, padded to the places of the books'
     # one currency (`books.CURRENCY`), so none reads as "0" (``amounts.written``).
-    return OnReview(rows, amounts.written(moved, books.currency))
+    return OnReview(rows, amounts.written(moved, kept_in(books, ledger)))
 
 
 @dataclass(frozen=True, slots=True)

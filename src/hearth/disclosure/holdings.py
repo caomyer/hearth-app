@@ -21,8 +21,11 @@ from decimal import Decimal
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.amounts import leaf, written_sum
+from hearth.books import CURRENCY, kept_in
 from hearth.disclosure.common import Household, MemberRef, PartRef
 from hearth.disclosure.gate import Concealed
+from hearth.disclosure.journal import ByRows, held_by_rows
 from hearth.disclosure.worth import PrivateHoldings, security_names, viewer_first
 from hearth.figures import Part
 from hearth.sharing import Facet
@@ -64,6 +67,10 @@ class Held:
     priced_in: str | None = None
     """The currency its only price is in, when it has no value because hearth does not
     convert that currency into the books' own; None when it has a value or no price at all."""
+    rows: ByRows | None = None
+    """Its units told apart: what the account opened with, which no row is, and what the
+    journal's rows of it moved (`journal.held_by_rows`); None to a viewer who may not see the
+    account's transactions, to whom how its units came to be is not theirs to know."""
 
     @property
     def gain(self) -> Decimal | None:
@@ -203,14 +210,21 @@ def _account(
     h: Household, part: Part, account: Account, names: dict[str, str]
 ) -> HeldAccount | None:
     """One of the part's accounts, when it is an investment account: a brokerage's, or one
-    that holds anything but cash. Hearth does not see one it holds by name alone."""
+    that holds anything but cash. Hearth does not see one it holds by name alone, and one kept
+    in another currency than the books' holds money in it, which is cash (``books.kept_in``)."""
     ledger = account.ledger_account
-    if ledger in h.books.unseen:
+    if ledger in h.books.unseen or kept_in(h.books, ledger) != h.books.currency:
         return None
+    rows = h.gate.may(Facet.TRANSACTIONS, account.owners)
     held = tuple(
         sorted(
             (
-                _held(p, h.books.currency, names)
+                _held(
+                    p,
+                    h.books.currency,
+                    names,
+                    held_by_rows(h, account, p.holding.commodity) if rows else None,
+                )
                 for p in figures.worth(h.books.today, part).positions
                 if p.holding.account == ledger
             ),
@@ -237,7 +251,7 @@ def _account(
     )
 
 
-def _held(valued: Valued, currency: str, names: dict[str, str]) -> Held:
+def _held(valued: Valued, currency: str, names: dict[str, str], rows: ByRows | None = None) -> Held:
     holding, quote = valued.holding, valued.quote
     is_cash = holding.commodity == currency
     cost = holding.cost
@@ -269,17 +283,25 @@ def _held(valued: Valued, currency: str, names: dict[str, str]) -> Held:
             if cost is not None and cost.currency == currency
             else None
         ),
+        rows=rows,
     )
 
 
 def _totals(held: Iterable[Held], *, waiting: int) -> Totals:
+    """What holdings add up to as each is written (``amounts.written_sum``): a holding's value
+    and cost are leaves, and its gain the difference of the two as written."""
     found: Sequence[Held] = tuple(held)
+    gains = [
+        leaf(p.value, CURRENCY) - leaf(p.cost, CURRENCY)
+        for p in found
+        if p.gain is not None and p.value is not None and p.cost is not None
+    ]
     return Totals(
-        value=sum((p.value for p in found if p.value is not None), Decimal(0)),
+        value=written_sum((p.value for p in found if p.value is not None), CURRENCY),
         unpriced=sum(1 for p in found if p.value is None),
-        cost=sum((p.cost for p in found if p.cost is not None), Decimal(0)),
+        cost=written_sum((p.cost for p in found if p.cost is not None), CURRENCY),
         uncosted=sum(1 for p in found if p.cost is None),
-        gain=sum((g for p in found if (g := p.gain) is not None), Decimal(0)),
+        gain=sum(gains, Decimal(0)),
         ungained=sum(1 for p in found if not p.is_cash and p.gain is None),
         waiting=waiting,
     )

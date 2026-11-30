@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from hearth import figures
 from hearth.accounts import Account
-from hearth.books import Books
+from hearth.books import Books, kept_in
 from hearth.disclosure.common import (
     DataEnds,
     Household,
@@ -32,8 +32,9 @@ from hearth.members import Member
 from hearth.months import Month
 from hearth.reports.common import root
 from hearth.reports.coverage import AccountCoverage, Span
+from hearth.reports.flows import Flows
 from hearth.sharing import DESCRIPTIONS, Facet, FacetDescription
-from hearth.valuation.networth import Freshness, Valued
+from hearth.valuation.networth import Freshness, Valued, account_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +171,37 @@ class PersonView:
         if not all(total.is_known for total in totals):
             return None
         return sum((total.value for total in totals), Decimal(0))
+
+
+@dataclass(frozen=True, slots=True)
+class OwnMonth:
+    """The viewer's own month so far, as their own page counts it (`Totals`): its days, and the
+    categories the rows of the accounts they alone own book to, of each kind that page says,
+    so each of its figures can name the rows that make it up. Only ever the viewer's own."""
+
+    start: date
+    end: date
+    spending: tuple[str, ...]
+    tax: tuple[str, ...]
+    not_spending: tuple[str, ...]
+
+
+def own_month(h: Household) -> OwnMonth:
+    """The viewer's own `OwnMonth`, from the same month's flows their page reads."""
+    books = h.books
+    this_month = figures.month_flows(books, h.ownership, books.month, to_day=books.as_of.day)
+    me = h.solo(h.viewer).owners
+
+    def booked(flows: Flows | None) -> tuple[str, ...]:
+        return tuple(sorted(flows.by_owners.get(me, {}))) if flows is not None else ()
+
+    return OwnMonth(
+        start=date(books.month.year, books.month.month, 1),
+        end=books.as_of,
+        spending=booked(this_month.spending),
+        tax=booked(this_month.taxed),
+        not_spending=booked(this_month.kept),
+    )
 
 
 def person(h: Household, username: str) -> PersonView:
@@ -353,7 +385,7 @@ def _account_row(h: Household, account: Account, coverage: AccountCoverage | Non
         kind=_kind(account, positions, h.books),
         owners=tuple(h.ref(m) for m in h.members if m.id in account.owners),
         value=Worth(
-            sum((p.value for p in positions if p.value is not None), Decimal(0)),
+            account_value(positions, h.books.currency),
             tuple(p.holding.commodity for p in positions if p.freshness is Freshness.UNPRICED),
             1 if account.ledger_account in h.balance_unknown else 0,
             1 if unseen else 0,
@@ -381,8 +413,10 @@ def _kind(account: Account, positions: Sequence[Valued], books: Books) -> str:
     if root(account.ledger_account) == "Liabilities":
         return "Credit"
     # A brokerage account is one whatever it holds: its holdings may not be in yet, or be cash.
+    # Money in the currency an account is kept in is cash, whatever the books' (`kept_in`).
+    cash = {books.currency, kept_in(books, account.ledger_account)}
     if account.ledger_account in books.invested or any(
-        p.holding.commodity != books.currency for p in positions
+        p.holding.commodity not in cash for p in positions
     ):
         return "Investments"
     return "Cash"

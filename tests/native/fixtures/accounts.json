@@ -31,7 +31,9 @@
             "attention": false,
             "unseen_kind": null,
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": "Assets:Avery:Larkspur:Checking",
+            "closed": false
           },
           {
             "id": "Ae06jAUHXgyYIk8D",
@@ -53,9 +55,13 @@
             "attention": true,
             "unseen_kind": null,
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": "Assets:Avery:Larkspur:Savings",
+            "closed": false
           }
-        ]
+        ],
+        "tree": [{"name": "Avery", "path": "Assets:Avery", "account": null, "total": null, "children": [{"name": "Larkspur", "path": "Assets:Avery:Larkspur", "account": null, "total": null, "children": [{"name": "Everyday checking", "path": "Assets:Avery:Larkspur:Checking", "account": "h1LQFxEvalLFwj4a", "total": null, "children": []}, {"name": "Savings", "path": "Assets:Avery:Larkspur:Savings", "account": "Ae06jAUHXgyYIk8D", "total": null, "children": []}]}]}],
+        "total": null
       },
       {
         "name": "Credit",
@@ -81,9 +87,13 @@
             "attention": false,
             "unseen_kind": null,
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": "Liabilities:Avery:Larkspur:Card",
+            "closed": false
           }
-        ]
+        ],
+        "tree": [{"name": "Avery", "path": "Liabilities:Avery", "account": null, "total": {"value": "-612.15", "is_floor": false}, "children": [{"name": "Larkspur", "path": "Liabilities:Avery:Larkspur", "account": null, "total": {"value": "-612.15", "is_floor": false}, "children": [{"name": "Rewards card", "path": "Liabilities:Avery:Larkspur:Card", "account": "eDUVDA9IScyfzS3o", "total": null, "children": []}]}]}],
+        "total": {"value": "-612.15", "is_floor": false}
       },
       {
         "name": "Investments",
@@ -109,9 +119,13 @@
             "attention": false,
             "unseen_kind": null,
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": "Assets:Avery:Fernhill:Brokerage",
+            "closed": false
           }
-        ]
+        ],
+        "tree": [{"name": "Avery", "path": "Assets:Avery", "account": null, "total": {"value": "48210.77", "is_floor": true}, "children": [{"name": "Fernhill", "path": "Assets:Avery:Fernhill", "account": null, "total": {"value": "48210.77", "is_floor": true}, "children": [{"name": "Brokerage", "path": "Assets:Avery:Fernhill:Brokerage", "account": "Wm3vQ0brK2xYe7Lp", "total": null, "children": []}]}]}],
+        "total": {"value": "48210.77", "is_floor": true}
       },
       {
         "name": "Not seen by hearth",
@@ -137,9 +151,13 @@
             "attention": false,
             "unseen_kind": "Loan",
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": "Liabilities:Avery:CarLoan",
+            "closed": false
           }
-        ]
+        ],
+        "tree": [{"name": "Avery", "path": "Liabilities:Avery", "account": null, "total": null, "children": [{"name": "Car loan", "path": "Liabilities:Avery:CarLoan", "account": "10omYJBYKWbu7QCF", "total": null, "children": []}]}],
+        "total": null
       },
       {
         "name": "Blake",
@@ -165,9 +183,13 @@
             "attention": false,
             "unseen_kind": null,
             "reconciling": false,
-            "counting": false
+            "counting": false,
+            "ledger": null,
+            "closed": false
           }
-        ]
+        ],
+        "tree": [{"name": "Blake's checking", "path": null, "account": "pQ8sTt2uVw9xYz0a", "total": null, "children": []}],
+        "total": null
       }
     ]
   }

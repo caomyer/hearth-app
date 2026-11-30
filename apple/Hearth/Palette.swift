@@ -32,6 +32,11 @@ enum Palette {
     static let warningBackground = colour(Tokens.warningBackground)
     static let chartLine = colour(Tokens.chartLine)
     static let chartGrid = colour(Tokens.chartGrid)
+    static let bar = colour(Tokens.bar)
+    static let track = colour(Tokens.track)
+    static let selection = colour(Tokens.selection)
+    static let who1 = colour(Tokens.who1)
+    static let who2 = colour(Tokens.who2)
 
     private static func colour(_ pair: Tokens.Pair) -> Color {
         Color(

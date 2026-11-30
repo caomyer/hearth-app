@@ -210,6 +210,28 @@ Cannot do here:
 - See a balance over time: the page has no chart and no table by month.
 - See a brokerage's holdings on its own page: it shows "0 entries" and nothing else.
 - See a total for each group on Accounts (Cash, Credit, Investments).
+  Done: each group, and each parent of the tree, says what everything beneath it holds where the viewer is told every balance beneath it (below).
+
+The sidebar lists the six places and nothing else.
+With a hundred accounts and more, a list of them in the sidebar was a wall that said again what Accounts says, so every account is on Accounts alone, and the sidebar's Accounts shows a mark when one of them needs its owner; the account's row says which, and what to do.
+The sidebar opens 200 points wide and may be dragged from 180 to 240, the width every screen's narrowest fit at the smallest window was measured against.
+
+Accounts is the one full list, judged against Fava's account tree:
+
+- It is an outline, the Mac's own (a table of disclosure rows, NSOutlineView beneath), so its selection, its keys, its colours active and inactive, and what VoiceOver and the UI tests read of it are the system's, never drawn by hand.
+- Its accounts are grouped by the app's kinds (Cash, Credit, Investments, those Hearth does not see, then others' by whose), and within each kind nested as the ledger nests them, the kind's own part of a path (`Assets`, `Liabilities`) being no level of its own.
+- Each kind is a row at the top that opens and closes like any parent, with what its accounts add up to; a parent opens and closes, and says what everything beneath it adds up to, its own account's balance included; the engine sums it (`disclosure.balances.tree`), and gives none where any balance beneath it is not the viewer's to be told, or not known, rather than a sum of less than all of it.
+- An account goes by the household's own name for it where it has one, else by the last part of where the ledger keeps it; its full ledger path is its line's help, and is under its name on its own page, selectable, to its owners alone.
+- A chain of places each holding one place, none of them an account, is one row ("Avery : Banks : Alder"), as a file tree folds a chain of folders; an account at the end of such a chain stands at the chain's top by its own name.
+- Colour and words are for exceptions: an account no bank reports, kept in a ledger or by hand, says the day of its last entry in the plain secondary colour and nothing in the Check column; "Data ends" in amber is only for an account a bank reports that has stopped arriving (`behind`, which the engine now says only of such an account), and the Check column speaks only of a balance a bank, a brokerage or a count checks, one that differs, or one that waits to be confirmed.
+- The Check column, headed so because it holds words, never a figure ("Matches bank", "Does not match", "To confirm", "As reported", "Checked", "Not known yet"), is drawn only when some account has something to say in it, and the line under the title promises only what is drawn: with none, as in the sample, whose accounts no bank checks, Balance is the last column, on the right edge.
+- While the filter is on, parents' totals, which are of everything beneath them, are drawn in the secondary colour, and the page says once that they are.
+- Closed accounts and accounts holding exactly nothing are left out until "Show N closed and empty" is ticked; one whose balance is not told, or not known, is never left out, as nothing says it holds nothing.
+- The filter narrows the tree as it is typed, by name or ledger path, with every place on the way to what matches open; a parent that matches shows everything beneath it.
+- Which kinds and places are closed is remembered for each data directory, the sample's apart.
+- The page's head and filter stay above the outline, and its column heads are the table's own; each line is one line high, whatever it holds, and what does not fit beside the name, or a balance's full standing, is in the line's help.
+- Back to Accounts, the row it was left on is chosen again and brought into view.
+- Reproduce: `-startScreen accounts -sampleMany YES` (`hearth demo --many-accounts`: 112 accounts more, five levels deep, 8 closed, 30 empty), with `-accountsCollapsed YES`, `-accountsFilter Birch` or `-accountsShowQuiet YES`.
 
 Flaws:
 
@@ -224,6 +246,11 @@ Flaws:
 - On an account's page the payee and the category sit 800 points apart, as the hidden accounts column's width is not given back.
   Reproduce: `-startScreen "account:Everyday checking"`.
 - The page's period menu sits in the toolbar while its chips sit under the balance, so one list's filters live in two places.
+
+Known gap, after the trial:
+
+- An account kept in another currency reads in that currency on its own page and in its own journal, but its row in Accounts' tree is still converted into the books' currency, or "unpriced" where nothing prices it, as the list carries one `currency` for every row.
+  An account's row is its own figure, so it should read in its own currency, with only the tree's totals over it converted and saying what they leave out: that needs a `currency` on each account row of `accounts` (`disclosure.balances.tree`) and the Swift change to format each row by it (`AccountWords`, `AccountsView`).
 
 ### Settings
 
@@ -356,7 +383,8 @@ The app adds nothing up, so the equality is the engine's to prove, and the place
 
 A lead, in plain words, is a note beside a figure saying where its rows are: which journal ask adds up to it, which accounts' balances make it, which balance sheet it is, which other figures on the same screen it is made of, or why it leads nowhere.
 The app opens what the note says and adds nothing up itself; the engine writes the note from what the screen already shows, so it never tells the viewer more than the figure did.
-The shapes are in `docs/native.md`, "What each figure leads to"; a figure whose rows the journal cannot yet pick out (why net worth changed by line, a holding's units and cost, money not placed, the overview's review figures, the year-by-year rows by kind) is named in the crawl with what will lead it, for the next engine pull request.
+The shapes are in `docs/native.md`, "What each figure leads to".
+Where a figure holds what openings brought in, which no row is, beside rows (a holding's units and cost, a brokerage's cost on the balance sheet, why net worth changed by its openings and by its moves across the statement's edge), it is told apart into the two, each leading on its own: what was opened with says so, and what the rows moved leads to them.
 
 `tests/native/test_click_through.py` is a new crawl beside `test_doorway.py`, over the same household and sharing scenarios.
 For every member, every screen, every narrowing `NARROWED` names and every figure in every answer, found by walking the JSON rather than by a list kept by hand, it:
@@ -364,6 +392,7 @@ For every member, every screen, every narrowing `NARROWED` names and every figur
 - asks `transactions` with the figure's `rows`, every window of it, and requires the count of entries and their summed amount or part to equal the figure exactly;
 - for `parts`, requires the parts' balances to add up to the figure, and each account's opening plus its entries through the day to equal its balance;
 - for `leads: null`, requires a `why`, and for `shared_total` requires that the figure includes a part whose transactions the viewer may not see (`access.may_see`), so no figure goes unlinked by mistake;
+- for what why net worth changed says openings brought in (`opened`), which is the rest of its line beside its rows and so adds up whatever the line says, requires it to equal what crossed the statement's edges as no row of its journal, worked out from the books' entries alone (`crossed_unseen`): every opening balance and position dated inside the period, those no account's page tells as its opening included, at cost or at its day's price;
 - fails if any figure carries none of the three, so a new figure is covered the moment it is sent.
 
 The crawl also mutates the books under it (a split row, a pending row, a transfer, an opening, an unreviewed row, a row in another currency) because those are where a sum and its rows drift apart.
@@ -482,7 +511,8 @@ Review's keys stay as they are, and Help > Keyboard Shortcuts lists every key, a
 The row a person sees chosen in a screen's list is the row Return and Space act on, and where the keyboard is follows Mail, Finder and Notes:
 - Up and Down in the sidebar move through the places, and the sidebar keeps the keyboard, so Down three times lands three places down; no screen passed through takes it.
 - Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first row when none is chosen.
-- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar; a list whose Left closes an open row would go back only once nothing is left to close, and no list's Left closes a row yet.
+- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar, except in a tree (Accounts, and the income statement's and the balance sheet's accounts), where Left first closes the chosen row, then goes up to the row it is beneath, and only from a closed row at the top goes back to the sidebar (`ScreenList.keepsLeft`, `OutlineKeys`).
+- In a tree, Right opens the chosen row. In Accounts, Return opens the chosen account, or opens or closes a kind or a place; Command-F goes to its filter, and from the filter Down goes back into the outline, on its first account, and Escape clears it.
 - Arriving any other way, by a click in the sidebar, the Go menu, Command and a number, Back or Forward, gives the screen's list the keyboard.
 - A click anywhere in a list gives it the keyboard, a click on a row's own words as much as on its blank space.
 - None of these keys is read in a field or a sheet, and a screen with no list (Overview, Holdings) leaves the keyboard where it is.
@@ -532,7 +562,8 @@ Engine before app wherever an ask is needed.
    `Navigator` (`BooksView.swift`) is the one place navigation lives, over `HearthKit.History`: the sidebar, a click through a figure, a statement's tab, the Go menu and the toolbar's chevrons all move the window through it, so editing's views build on it rather than beside it.
    Command-1 to 6 open the places, Command-Option-1 to 4 Statements' tabs, Command-[ and ] go back and forward, and Help > Keyboard Shortcuts lists every key; a UI test goes places by key, clicks through a category and retraces it, and `HistoryTests` holds the history.
 3. **Engine: every figure leads, and the journal sums** (`rows`, `parts`, `leads`, `transactions.sum`, `account.opening` and running `balance`).
-   In two parts: 3a (built) leads every statement figure, the balance sheet, year by year's net worth and rates, an account's page and Holdings' values, Overview's net worth and history, and every unreviewed figure the journal can already pick out; 3b adds the journal narrowings the rest wait on, each named in the crawl's `NOT_YET` with what it adds.
+   In two parts: 3a (built) leads every statement figure, the balance sheet, year by year's net worth and rates, an account's page and Holdings' values, Overview's net worth and history, and every unreviewed figure the journal can already pick out; 3b (built) adds the journal narrowings the rest waited on: the viewer's own rows and desk, the rows not placed, a year's rows by kind, a holding's units and the lots of its cost, and why net worth changed by line, so every figure leads and the crawl names none that does not.
+   A security moved in kind across a statement's edge is told in why net worth changed as `moved`, a row valued as the statement's own ledger values it, at cost or at market value, and never as `opened`: the crawl excuses no figure.
    Tests: `tests/native/test_click_through.py` as above, the fixtures in `tests/native/fixtures` gaining the fields, mutants that drop a split's part, count a pending row and leave out an opening.
    Touches `hearth.native.doorway`, which editing's PR 7 changes too: sequence it before or after PR 7, never alongside.
 4. **App: click-through everywhere.**
@@ -618,3 +649,10 @@ Decided on 2026-11-28: all seven, as recommended.
 7. **The account page's running balance.**
    A window from an offset needs the balance before it, so the engine works it out from the account's opening over every entry before the window.
    Recommendation: do it in the same pass that finds the window, and crawl that the last entry's balance is the account's balance on its last day.
+
+## Known risks
+
+- **A SwiftUI Table logs a reentrancy warning when rows are added to it.**
+  On macOS 27.2.1 (26B131) with Xcode 27.2 (27B52), opening a row of Accounts' outline, or of a statement's tree, makes AppKit log once: "Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future."
+  It is SwiftUI's own Table: rows added once it is drawn are measured from within its own update (`AppKitOutlineTableCoordinator.update`, then `NSTableRowHeightData _cacheRowSpansInRange:heightProvider:`), flat or nested alike, and a ten-line app shows it (the comment at `AccountList.isOpen` in `apple/Hearth/Views/AccountsView.swift`).
+  Check it again on each macOS and Xcode update: if it becomes an assert, every tree that opens a row will stop the app, and the trees need another way to add rows.

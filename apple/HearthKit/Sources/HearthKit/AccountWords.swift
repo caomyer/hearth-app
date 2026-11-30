@@ -12,12 +12,6 @@ extension Account {
         return balance?.isFloor == true ? "at least \(text)" : text
     }
 
-    /// The balance in whole units, as the sidebar lists it.
-    public func sidebarText(currency: String, locale: Locale = .current) -> String? {
-        guard let value = known else { return nil }
-        return Figures.total(value, currency: currency, locale: locale)
-    }
-
     /// What the balance rests on, in one short line.
     public func status(asOf: Day, currency: String, locale: Locale = .current) -> String {
         func on(_ day: Day?) -> String {
@@ -31,7 +25,8 @@ extension Account {
         case .checked:
             return "Matches its last balance check" + on(checked)
         case .unchecked:
-            return reconciling ? "Difference with its bank to confirm" : "Not checked against a bank"
+            if reconciling { return "Difference with its bank to confirm" }
+            return counting ? "Difference with your count to confirm" : "Not checked against a bank"
         case .notKnown:
             return "Not known yet"
         case .arriving:
@@ -44,6 +39,22 @@ extension Account {
             return "Does not match: \(said) reported\(on(failed.asOf))"
         case .withheld:
             return "Not shared with you"
+        }
+    }
+
+    /// What the balance rests on, in a word or two, where `status` does not fit: the full line
+    /// goes with it as its help.
+    public var shortStatus: String {
+        switch standing {
+        case .matches: "Matches bank"
+        case .holdings: "As reported"
+        case .checked: "Checked"
+        case .unchecked: reconciling || counting ? "To confirm" : "Not checked"
+        case .notKnown: "Not known yet"
+        case .arriving: "Being brought in"
+        case .unseen: "Not seen"
+        case .failed: "Does not match"
+        case .withheld: "Not shared"
         }
     }
 
@@ -69,6 +80,7 @@ extension Account {
         case "unfinished": return "Its bank's latest update did not finish."
         case "currency": return "Its bank reports its balance in another currency."
         case "gap": return "It was connected again, and not all its transactions are in yet."
+        case "unbooked": return "Its bank sent a transaction in another currency than the account's, or in none, which Hearth cannot add to it."
         default: return nil
         }
     }

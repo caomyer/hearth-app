@@ -32,11 +32,11 @@ struct RootView: View {
             case .unavailable(.engineStopped):
                 Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
             case .unavailable(.newer):
-                Unavailable(title: "A newer Hearth opened this household", detail: ReviewWords.newer)
+                RefusedHousehold(session: session, refusal: .newer)
             case .unavailable(.notHousehold):
-                Unavailable(title: "This is not a household", detail: ReviewWords.notHousehold)
+                RefusedHousehold(session: session, refusal: .notHousehold)
             case .unavailable(.noKey):
-                Unavailable(title: "This household's key is missing", detail: ReviewWords.noKey)
+                RefusedHousehold(session: session, refusal: .noKey)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,6 +80,130 @@ struct SampleBanner: View {
         // the Mac runs under the sidebar's glass and tinted its first row.
         .background(Palette.warningBackground, ignoresSafeAreaEdges: [])
         .accessibilityIdentifier("sample.banner")
+    }
+}
+
+/// A household this copy of Hearth refuses to open, and what to do about it: a newer Hearth
+/// wrote it, so this copy is updated before it opens it; or the folder holds no household at
+/// all. Nothing of it was opened or changed, and the screen says so.
+struct RefusedHousehold: View {
+    enum Refusal {
+        case newer
+        case notHousehold
+        case noKey
+    }
+
+    let session: Session
+    let refusal: Refusal
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(Palette.warning)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Palette.warningBackground))
+                .padding(.bottom, 14)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.system(size: 22, weight: .semibold))
+                .tracking(-0.3)
+                .foregroundStyle(Palette.ink)
+                .accessibilityIdentifier("refused.title")
+            Text(said)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink2)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .accessibilityIdentifier("refused.detail")
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(index + 1)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Palette.accentBackground))
+                        Text(step)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Palette.sunk))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+            .padding(.top, 22)
+            HStack(spacing: 10) {
+                Button("Open the Sample") { Task { await session.choose(.sample) } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("refused.sample")
+                Button("Quit Hearth") { NSApp.terminate(nil) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("refused.quit")
+            }
+            .padding(.top, 20)
+        }
+        .frame(maxWidth: 460)
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("refused")
+    }
+
+    private var symbol: String {
+        switch refusal {
+        case .newer: "arrow.down.app"
+        case .notHousehold: "folder.badge.questionmark"
+        case .noKey: "key"
+        }
+    }
+
+    private var title: String {
+        switch refusal {
+        case .newer: "A newer Hearth opened this household"
+        case .notHousehold: "This folder holds no household"
+        case .noKey: "This household's key is missing"
+        }
+    }
+
+    /// The engine's own sentence, then that nothing was changed.
+    private var said: String {
+        let engine =
+            switch refusal {
+            case .newer: ReviewWords.newer
+            case .notHousehold: ReviewWords.notHousehold
+            case .noKey: ReviewWords.noKey
+            }
+        return "\(engine) Nothing in it was opened or changed."
+    }
+
+    private var steps: [String] {
+        switch refusal {
+        case .newer:
+            [
+                "Quit this copy of Hearth.",
+                "Install the newest Hearth, from wherever this copy came from.",
+                "Open Hearth again: your books open as the newer copy left them.",
+            ]
+        case .noKey:
+            [
+                "Quit Hearth.",
+                "Put the household's folder back from your latest backup: its key is kept in its database, and Hearth never makes another.",
+                "Open Hearth again on the folder restored.",
+            ]
+        case .notHousehold:
+            [
+                "Quit Hearth.",
+                "Check the folder Hearth is set to keep the household in, and move the file that is there now aside.",
+                "Open Hearth again on the folder your household is kept in.",
+            ]
+        }
     }
 }
 

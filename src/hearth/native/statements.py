@@ -12,8 +12,9 @@ from decimal import Decimal
 
 from hearth import amounts
 from hearth.books import CURRENCY
+from hearth.categories import Kind
 from hearth.disclosure import Disclosure
-from hearth.disclosure.journal import Opening, Since
+from hearth.disclosure.journal import ByRows, Opening, Show, Since, Within
 from hearth.disclosure.statements import (
     LABELS,
     BalanceSheet,
@@ -126,7 +127,10 @@ def income_statement_screen(view: Disclosure, asked: object, _around: Around) ->
 def balance_sheet_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
     assert isinstance(asked, Asked)  # noqa: S101 - read by `read_valued`
     found = view.balance_sheet(asked.start, asked.end, market=asked.market)
-    return _sheet(found, {a: view.opening(a) for a in _accounts(found.assets, found.liabilities)})
+    ids = _accounts(found.assets, found.liabilities)
+    period = found.period
+    costs = {(a, day): view.at_cost(a, day) for a in ids for day in (period.before, period.end)}
+    return _sheet(found, {a: view.opening(a) for a in ids}, costs)
 
 
 def _accounts(*rows: SheetRow) -> list[str]:
@@ -209,6 +213,11 @@ class _UnreviewedRows:
             "tax": self.kind(self.tax),
             "spending_with_tax": self.kind(tuple(sorted({*self.spending, *self.tax}))),
             "not_spending": self.kind(self.not_spending),
+            # The rows nothing has placed yet, each by the part of it not placed: money out,
+            # which the journal says as less held, and money in.
+            "unplaced": self.lead(False, show=Show.UNPLACED.value),
+            "unplaced_out": self.lead(True, show=Show.UNPLACED_OUT.value),
+            "unplaced_in": self.lead(False, show=Show.UNPLACED_IN.value),
         }
 
 
@@ -343,8 +352,77 @@ def _net_worth(line: Line, period: Period, market: bool) -> Answer:
     return _line(line, figures)
 
 
+@dataclass(frozen=True, slots=True)
+class _Bridge:
+    """What why net worth changed leads to: each line the journal's rows of exactly that line
+    over the period, within the statement, each by the part of it the line counts; saved from
+    work, investment income and the parts of "Other" a line of the summary says by that line's
+    categories, and the rows not placed by what the journal narrows to them. The openings, and
+    the moves across the statement's edge, are each told apart: what openings brought in, which
+    no row is, and what the journal's rows moved, the adjustments and the moves across."""
+
+    asks: leads.Asks
+    lines: tuple[Line, ...]
+    rows_of: Mapping[Other, Decimal]
+    """Of the openings and of the moves across the edge, what the journal's rows of each moved
+    over the period, exactly as it adds them up (`Summary.adjusted`, `Summary.crossed`)."""
+    market: bool = True
+    """Whether the statement values at market, as the moves across its edge are then valued."""
+
+    def rows(self, **narrowed: object) -> Answer:
+        return self.asks.rows({"within": leads.STATEMENTS, **narrowed}, days=leads.PERIOD)
+
+    def categories(self, *keys: str) -> Answer:
+        found = sorted({c for line in self.lines if line.key in keys for c in line.categories})
+        return self.rows(categories=found) if found else leads.of()
+
+    def other(self, key: Other) -> Answer:
+        match key:
+            case Other.OTHER_INCOME | Other.NOT_SPENDING:
+                return self.categories(key.value)
+            case Other.UNPLACED:
+                return self.rows(show=Show.UNPLACED.value)
+            case Other.OPENING | Other.OUTSIDE:
+                return leads.of(leads.relative(0, "opened"), leads.relative(0, "moved"))
+            case Other.ROUNDING:
+                return leads.why(leads.Why.ROUNDING)
+        # What prices made: a gain its value already held, lots no price values, a holding
+        # given up for more or less than it cost.
+        return leads.why(leads.Why.PRICES)
+
+    def apart(self, key: Other, amount: Decimal) -> Answer:
+        """The openings' line, or the moves across the edge, told apart: what the journal's
+        rows of it moved, exactly as they add up, and what openings brought in, which no row is,
+        the rest of the line as it is written."""
+        if key not in self.rows_of:
+            return {"leads": {"amount": self.other(key)}}
+        moved = self.rows_of[key]
+        rows = (
+            self.rows(show=Show.ADJUSTMENTS.value)
+            if key is Other.OPENING
+            else self.asks.rows(
+                {"within": Within.ACROSS.value, "valuation": "market" if self.market else "cost"},
+                days=leads.PERIOD,
+            )
+        )
+        return {
+            # Money the journal's rows moved, which is to the cent as every row is.
+            "opened": _money(amount - moved),
+            "moved": _money(moved),
+            "leads": {
+                "amount": self.other(key),
+                "opened": leads.why(leads.Why.OPENING),
+                "moved": rows,
+            },
+        }
+
+
 def _why(
-    found: Bridge | None, period: Period, market: bool, late: Sequence[str] = ()
+    found: Bridge | None,
+    period: Period,
+    market: bool,
+    late: Sequence[str] = (),
+    bridged: _Bridge | None = None,
 ) -> Answer | None:
     if found is None:
         return None
@@ -368,6 +446,17 @@ def _why(
     }
     if found.movement is not None:
         figures["market"] = leads.why(leads.Why.PRICES)
+    if bridged is not None:
+        figures["saved"] = bridged.categories("pay", "tax", "spending")
+        figures["investment_income"] = bridged.categories("investment_income")
+        figures["other"] = leads.of(
+            *(leads.pointer("why", "others", i, "amount") for i in range(len(others)))
+        )
+        made = ["start", "first_valued", "saved", "investment_income"]
+        made += ["market"] if found.movement is not None else []
+        figures["difference"] = leads.of(
+            *(leads.pointer("why", at) for at in ["end", *made, "other"]), by="difference"
+        )
     return {
         **leads.told(figures),
         "start": _money(found.start),
@@ -389,6 +478,8 @@ def _why(
                     {"leads": {"amount": leads.why(leads.Why.FIRST_VALUED) if late else leads.of()}}
                     if key is Other.BEFORE_VALUED
                     else {}
+                    if bridged is None
+                    else bridged.apart(key, amount)
                 ),
             }
             for key, amount in others.items()
@@ -453,7 +544,18 @@ def _summary(found: Summary, market: bool) -> Answer:
             if with_tax is not None
             else None
         ),
-        "why": _why(found.bridge, period, market, [a.id for a in found.late]),
+        "why": _why(
+            found.bridge,
+            period,
+            market,
+            [a.id for a in found.late],
+            _Bridge(
+                asks,
+                found.lines,
+                {Other.OPENING: found.adjusted, Other.OUTSIDE: found.crossed},
+                market,
+            ),
+        ),
         "valuing": _valuing(found.valuing),
         "unreviewed": _unreviewed(
             found.unreviewed, _UnreviewedRows.of(asks, found.lines, leads.PERIOD)
@@ -582,9 +684,12 @@ class _Held:
     """The day an account's history begins, when that is inside the period."""
     opening: Opening | None = None
     """An account's opening, as its page says it (`Disclosure.opening`)."""
+    cost: ByRows | None = None
+    """What an account held at cost that day, told apart as its journal tells it
+    (`Disclosure.at_cost`)."""
 
-    def figures(self, held: Held, paid: Decimal | None) -> Answer:
-        value = self._value(held)
+    def figures(self, held: Held, paid: Decimal | None, asks: leads.Asks) -> Answer:
+        value = self._value(held, paid)
         found: Answer = {"value": value} if value is not None else {}
         if paid is not None:
             if not held.securities:
@@ -592,6 +697,15 @@ class _Held:
                 found["cost"] = leads.of(leads.relative(0, "value"))
             elif self.account is None:
                 found["cost"] = leads.of(*(f"{c}/cost" for c in self.children))
+            elif self.cost is not None:
+                # What it opened with, which no row is, and what its rows moved at cost, from
+                # the entries that bought its lots.
+                found["cost"] = leads.of(leads.relative(0, "opened"), leads.relative(0, "moved"))
+                found["opened"] = leads.why(leads.Why.OPENING)
+                found["moved"] = asks.rows(
+                    {"account": self.account, "cost": True},
+                    days=leads.days(self.cost.since, self.cost.until),
+                )
             if not held.unpriced and self.market:
                 at = (leads.relative(0, "value"), leads.relative(0, "cost"))
                 found["gain"] = leads.of(*at, by="difference")
@@ -600,12 +714,16 @@ class _Held:
                 found["gain"] = leads.why(leads.Why.PRICES)
         return found
 
-    def _value(self, held: Held) -> Answer | None:
+    def _value(self, held: Held, paid: Decimal | None) -> Answer | None:
         if self.account is None:
             return leads.of(*(f"{c}/value" for c in self.children))
         if held.securities:
-            # What a brokerage holds is worth what prices say, or cost what its lots did.
-            return leads.why(leads.Why.PRICES) if self.market else None
+            # What a brokerage holds is worth what prices say; at cost, what its lots cost,
+            # where its lots say what all of it cost, and what prices make of anything they do
+            # not say the cost of.
+            if not self.market and paid is not None and _cents(held.cost) == _cents(paid):
+                return leads.of(leads.relative(0, "cost"))
+            return leads.why(leads.Why.PRICES)
         if self.since is not None and self.on < self.since:
             # Before its history began it held nothing the books know of.
             return leads.of()
@@ -618,20 +736,44 @@ class _Held:
         if opening is not None and opening.since is None:
             # Before its opening the books hold nothing of it.
             return leads.of()
+        if held == Held():
+            # The books hold nothing of it that day, as an account holding securities bought
+            # only later, whose page tells no opening: the sum of nothing.
+            return leads.of()
         return leads.why(leads.Why.NOT_KNOWN)
 
 
 def _held(
-    held: Held | None, paid: Decimal | None, market: bool, figures: _Held | None = None
+    held: Held | None,
+    paid: Decimal | None,
+    market: bool,
+    asks: leads.Asks,
+    figures: _Held | None = None,
 ) -> Answer | None:
     """What a row held: its value as asked, and what it cost by its lots with the gain not
-    yet realised over that, as Holdings says them; null where nothing says what it cost."""
+    yet realised over that, as Holdings says them; null where nothing says what it cost. Of an
+    account holding securities, its cost told apart: what it `opened` with, which no row is,
+    and what its rows `moved` at cost; null for anything else."""
     if held is None:
         return None
+    apart = (
+        figures.cost
+        if figures is not None and figures.account is not None and held.securities
+        else None
+    )
+    told = apart is not None and paid is not None
     return {
-        **leads.told({} if figures is None else figures.figures(held, paid)),
+        **leads.told({} if figures is None else figures.figures(held, paid, asks)),
         "value": _money(held.value(market)),
         "cost": _money(paid),
+        # What its rows moved, to the cent, and what it opened with, which no row is: the rest
+        # of its cost as it is written.
+        "opened": (
+            _money(_cents(paid) - _cents(apart.moved_cost))
+            if told and apart is not None and paid is not None
+            else None
+        ),
+        "moved": _money(apart.moved_cost) if told and apart is not None else None,
         # A holding with no price has no gain to tell, only its cost, as Holdings says.
         "gain": (
             _money(_cents(held.market) - _cents(paid))
@@ -644,16 +786,23 @@ def _held(
     }
 
 
-def _row(
-    row: SheetRow,
-    period: Period,
-    market: bool,
-    openings: Mapping[str, Opening | None],
-    made: tuple[str, ...] = (),
-) -> Answer:
+@dataclass(frozen=True, slots=True)
+class _Sheet:
+    """What the balance sheet's rows lead to: each account's opening, and what each held at
+    cost on each day, told apart; and the journal asks they name."""
+
+    period: Period
+    market: bool
+    openings: Mapping[str, Opening | None]
+    costs: Mapping[tuple[str, date], ByRows | None]
+    asks: leads.Asks
+
+
+def _row(row: SheetRow, sheet: _Sheet, made: tuple[str, ...] = ()) -> Answer:
     """A row of the balance sheet: an account's balances lead to its rows, a group's to the
     rows beneath it, and net worth to the rows `made` names in the answer, assets and
     liabilities."""
+    period, market, openings = sheet.period, sheet.market, sheet.openings
     # The change as its two figures are written, so it is their difference to the cent.
     change = (
         _cents(row.end.value(market)) - _cents(row.start.value(market))
@@ -670,7 +819,8 @@ def _row(
             else tuple(leads.relative(1, "children", i, at) for i in range(len(row.children)))
         )
         opening = openings.get(account) if account is not None else None
-        return _Held(on, market, account, beneath, row.since, opening)
+        cost = sheet.costs.get((account, on)) if account is not None else None
+        return _Held(on, market, account, beneath, row.since, opening, cost)
 
     figures: Answer = {}
     if change is not None:
@@ -682,28 +832,37 @@ def _row(
             {"id": row.account.id, "name": row.account.name} if row.account is not None else None
         ),
         "since": _day(row.since),
-        "start": _held(row.start, row.paid[0], market, told("start", period.before)),
-        "end": _held(row.end, row.paid[1], market, told("end", period.end)),
+        "start": _held(row.start, row.paid[0], market, sheet.asks, told("start", period.before)),
+        "end": _held(row.end, row.paid[1], market, sheet.asks, told("end", period.end)),
         "change": _money(change),
-        "children": [_row(child, period, market, openings) for child in row.children],
+        "children": [_row(child, sheet) for child in row.children],
         **leads.told(figures),
     }
 
 
-def _sheet(found: BalanceSheet, openings: Mapping[str, Opening | None]) -> Answer:
+def _sheet(
+    found: BalanceSheet,
+    openings: Mapping[str, Opening | None],
+    costs: Mapping[tuple[str, date], ByRows | None],
+) -> Answer:
     period, market = found.period, found.market
+    asks = leads.Asks()
+    sheet = _Sheet(period, market, openings, costs, asks)
     return {
         "period": _period(period),
         "valuation": "market" if market else "cost",
         "scope": _scope(found.scope, found.taxed),
-        "assets": _row(found.assets, period, market, openings),
-        "liabilities": _row(found.liabilities, period, market, openings),
-        "net_worth": _row(found.net_worth, period, market, openings, ("assets", "liabilities")),
+        "assets": _row(found.assets, sheet),
+        "liabilities": _row(found.liabilities, sheet),
+        "net_worth": _row(found.net_worth, sheet, ("assets", "liabilities")),
         "valuing": _valuing(found.valuing),
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
 def _years(found: Years) -> Answer:
+    asks = leads.Asks()
     return {
         "valuation": "market" if found.market else "cost",
         "scope": _scope(found.scope, found.taxed),
@@ -711,7 +870,7 @@ def _years(found: Years) -> Answer:
         "pay_label": found.pay_label,
         "years": [
             {
-                **leads.told(_year(found, i)),
+                **leads.told(_year(found, i, asks)),
                 "year": year.year,
                 "partial": year.partial,
                 "sparse": year.sparse,
@@ -726,14 +885,41 @@ def _years(found: Years) -> Answer:
             }
             for i, year in enumerate(found.years)
         ],
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
-def _year(found: Years, index: int) -> Answer:
-    """What a year's figures lead to: its net worth, the balance sheet at its end; its rates,
-    the figures they divide."""
+YEAR_KINDS = {
+    "pay": ((Kind.PAY,), False),
+    "spending": ((Kind.SPENDING,), True),
+    "tax": ((Kind.TAX,), True),
+    "saved": ((Kind.PAY, Kind.TAX, Kind.SPENDING), False),
+}
+"""What each of a year's sums of rows adds up: the categories of these kinds, and whether it is
+money spent, which the journal says as money out. Saved from work is pay less tax and
+spending, so it is the rows of all three."""
+
+
+def _year(found: Years, index: int, asks: leads.Asks) -> Answer:
+    """What a year's figures lead to: its sums, the rows of the categories of their kinds over
+    its days; its net worth, the balance sheet at its end; its rates, the figures they
+    divide."""
     year = found.years[index]
     figures: Answer = {}
+    if year.period is not None:
+        days = leads.days(year.period.start, year.period.end)
+        for key, (kinds, spent) in YEAR_KINDS.items():
+            categories = year.of_kind(*kinds)
+            figures[key] = (
+                asks.rows(
+                    {"within": leads.STATEMENTS, "categories": list(categories)},
+                    days=days,
+                    negated=spent,
+                )
+                if categories
+                else leads.of()
+            )
     if year.net_worth is not None:
         figures["net_worth"] = leads.sheet(
             date(year.year, 1, 1), date(year.year, 12, 31), market=found.market, at="end"

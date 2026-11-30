@@ -114,6 +114,65 @@ def test_why_net_worth_changed_adds_up_to_the_balance_sheet(world: World) -> Non
     assert D(why["difference"]) == 0
 
 
+@pytest.mark.parametrize("valuation", ["market", "cost"])
+def test_the_rounding_line_is_nothing_where_no_leaf_is_finer_than_a_cent(
+    world: World, valuation: str
+) -> None:
+    """Writing each leaf to the cent leaves something over only where a leaf is finer than a
+    cent, and the household holds none: the rounding line reads nothing, and so does what
+    nothing explains, for every member and every stretch, so the line never quietly takes a
+    real error in (``docs/reports.md``, "Rounding")."""
+    periods = [
+        {},
+        {"from": "2026-08-01", "to": "2026-09-30"},
+        {"from": "2026-10-01", "to": "2026-10-15"},
+    ]
+    for viewer in household.USERNAMES:
+        for period in periods:
+            why = ask(world, viewer, "statement_summary", **period, valuation=valuation)["why"]
+            if why is None:
+                continue
+            assert others(why).get("rounding", D(0)) == 0, (viewer, period, why)
+            assert D(why["difference"]) == 0, (viewer, period, why)
+
+
+SUB_CENTS = f"""
+{household.OCT} * "Zq Interest" "four tenths of a cent, twice"
+  Assets:Zq:AverySolo  0.004 USD
+  Assets:Zq:AveryInvest  0.004 USD
+  Income:Zq:Interest
+{household.OPENED} open Income:Zq:Interest
+"""
+"""Two leaves of Avery's, each finer than a cent and each written 0.00: their exact sum, 0.008,
+would round to 0.01."""
+
+
+def test_a_total_told_without_its_accounts_says_nothing_finer_than_its_leaves(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Casey is told Avery's net worth as a total alone, without the accounts it is of. It is
+    the sum of Avery's leaves as written, so two households whose leaves are written alike tell
+    Casey the same total, though one holds 0.008 more beneath it: a total told at a coarser
+    grain never lets anyone infer what is finer than the leaves it is made of. Had the total
+    been the exact sum, rounded, the 0.008 would show as a cent."""
+    from tests.conftest import build_world
+
+    told = []
+    for extra in ("", SUB_CENTS):
+        folder = tmp_path / ("finer" if extra else "plain")
+        folder.mkdir()
+        world = build_world(folder, clock)
+        world.ledger.write_text(household.ledger_text() + extra)
+        world.recompute()
+        answer = ask(world, "casey", "overview")
+        told.append(answer["net_worth"]["value"])
+        # Avery, told her own leaves, reads each of them as written: the same, to the cent.
+        mine = ask(world, "avery", "overview")["net_worth"]["value"]
+        told.append(mine)
+    assert told[0] == told[2], told
+    assert told[1] == told[3], told
+
+
 def test_a_part_seen_in_full_is_in_and_one_seen_only_in_part_is_named(world: World) -> None:
     world.choose("blake", EVERYTHING)
     world.choose("casey", EVERYTHING - {Facet.TRANSACTIONS})
@@ -208,6 +267,9 @@ def test_the_balance_sheet_groups_accounts_start_beside_end(world: World) -> Non
     assert bare(shares["end"]) == {
         "value": "12345.60",
         "cost": "12345.60",
+        # Every lot it holds it opened with, which no row is.
+        "opened": "12345.60",
+        "moved": "0.00",
         "gain": "0.00",
         "securities": True,
         "is_floor": False,

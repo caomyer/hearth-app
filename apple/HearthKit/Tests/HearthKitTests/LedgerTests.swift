@@ -133,6 +133,11 @@ struct LedgerTests {
             LedgerWords.refused(Choice.Refused(why: "would_lose", count: 2, day: Day("2026-06-12")), locale: unitedStates)
                 == "Your ledger does not hold 2 transactions from before Jun 12 that Hearth has, so matching it would take them out of your books."
         )
+        #expect(facing.otherCurrency == false)
+        #expect(
+            LedgerWords.refused(Choice.Refused(why: "currency", count: nil, day: nil), locale: unitedStates)
+                == "Your ledger keeps it in another currency than its bank reports, so no bank can feed it."
+        )
     }
 
     @Test("each account starts chosen as it is matched, or as the ledger proposes")
@@ -384,6 +389,27 @@ struct LedgerTests {
 
         #expect(flow.step == .inButBooksFailed)
         #expect(!(await engine.asked).contains("matching"))
+    }
+
+    @Test("a match onto an account kept in another currency says nothing of its bank's is added")
+    func otherCurrency() throws {
+        var reply = try JSONSerialization.jsonObject(with: fixture("matching")) as! [String: Any]
+        var found = reply["answer"] as! [String: Any]
+        var accounts = found["accounts"] as! [[String: Any]]
+        var facing = accounts[0]["facing"] as! [String: Any]
+        facing["other_currency"] = true
+        accounts[0]["facing"] = facing
+        found["accounts"] = accounts
+        reply["answer"] = found
+        let data = try JSONSerialization.data(withJSONObject: reply)
+        guard case .ready(let matching) = try replyDecoder().decode(Reply<Matching>.self, from: data).answer else {
+            Issue.record("not a ready answer")
+            return
+        }
+        let aside = try #require(matching.accounts.first?.facing)
+        #expect(
+            LedgerWords.from(aside, locale: unitedStates)
+                == "from May 24, though none of its bank's transactions are added, as your ledger keeps it in another currency")
     }
 
     @Test("an account with nothing to match to is said once, plainly, and matching never dead-ends")

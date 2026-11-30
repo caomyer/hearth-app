@@ -14,8 +14,37 @@ public struct Accounts: Screen {
         /// Whether these are the viewer's own accounts, alone or jointly.
         public let yours: Bool
         public let accounts: [Account]
+        /// Its accounts as the ledger nests them, under the kind the group already says.
+        public let tree: [Node]
+        /// What all of them add up to; nil where any balance is not told, or not known.
+        public let total: Subtotal?
 
         public var id: String { name }
+    }
+
+    /// One place in a group's tree: an account, a parent of some, or both.
+    public struct Node: Decodable, Sendable, Equatable, Identifiable {
+        /// The household's own name for the account, else the last part of `path`.
+        public let name: String
+        /// Where the ledger keeps it, in full; nil for an account of another member's, whose
+        /// ledger's names are theirs.
+        public let path: String?
+        /// The account kept here, by its id; nil for a parent only.
+        public let account: String?
+        /// For a parent, what everything beneath it adds up to; nil for an account with
+        /// nothing beneath it, and wherever any balance beneath it is not told or not known.
+        public let total: Subtotal?
+        public let children: [Node]
+
+        /// The place, by its path, or by its account where the viewer is told no path.
+        public var id: String { path ?? "account \(account ?? name)" }
+    }
+
+    /// What accounts add up to, the engine's sum.
+    public struct Subtotal: Decodable, Sendable, Equatable {
+        public let value: Money
+        /// It leaves out a holding with no price, so it is at least `value`.
+        public let isFloor: Bool
     }
 
     /// The account with this id, wherever it is listed.
@@ -157,9 +186,20 @@ public struct Account: Decodable, Sendable, Equatable, Identifiable {
     /// Whether its bank's balance meets the books only by a difference between the imported
     /// ledger and the bank that nobody has confirmed in Review yet.
     public let reconciling: Bool
-    /// Whether a difference between one of its counts and the books waits in Review, so its balance
-    /// is not shown as checked; nil from an engine that does not say.
-    public let counting: Bool?
+    /// Whether a difference between one of its counts and the books waits in Review, so its
+    /// balance is not checked by that count yet.
+    public let counting: Bool
+    /// Where the ledger keeps it, in full: `Assets:Avery:Checking`; told to its owners alone.
+    public let ledger: String?
+    /// Whether the books close it. Told with its balance; to anyone else it is never closed.
+    public let closed: Bool
+
+    /// Whether the Check column has anything to say of it: a balance some bank, brokerage or
+    /// count checks, one that differs or waits to be confirmed, and every absence. One kept in
+    /// a ledger alone, which nothing checks, has nothing to say there; its page says so.
+    public var hasStanding: Bool {
+        standing != .unchecked || reconciling || counting
+    }
 
     public struct Balance: Decodable, Sendable, Equatable {
         /// Nil while it is not known, which is never the same as zero.

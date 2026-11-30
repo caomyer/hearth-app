@@ -5,10 +5,11 @@ import os
 
 /// Ways to open a debug build straight onto a screen and a state, so each can be looked at
 /// without a click: `-openBooks sample|own`, `-startScreen <screen>` (see `StartScreen`),
-/// `-showSync YES`, `-signInProblem <problem>`, `-windowSize <width>x<height>`,
+/// `-showSync YES`, `-signInProblem <problem>`, `-windowSize <width>x<height>` (with the sidebar at
+/// the width it opens at, or `-sidebarWidth <points>`),
 /// `-appearance light|dark`, `-firstReview YES` for a sample none of whose two years is
 /// reviewed yet, `-sampleAsOf YYYY-MM-DD` for the sample as it stood that day, `-sampleAs <username>` to see
-/// it as another of its members, and, for a
+/// it as another of its members, `-sampleMany YES` for a sample of a hundred accounts more, and, for a
 /// household's own books, `-signInAs <username>` with the password in the environment's
 /// `HEARTH_SIGN_IN_PASSWORD`; `-ledgerSheet <step>` with `-ledgerFile <path>` (see
 /// `LedgerLaunch`); `-askAboutLedger NO`. A Release build reads none of them.
@@ -52,6 +53,17 @@ enum DebugLaunch {
             UserDefaults.standard.string(forKey: "sampleAsOf").flatMap(Day.init)
         #else
             nil
+        #endif
+    }
+
+    /// Whether the sample holds a hundred and more accounts more, nested several levels deep,
+    /// some closed and some empty (`hearth demo --many-accounts`), to look at Accounts the size
+    /// of a long-kept ledger.
+    static var sampleMany: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "sampleMany")
+        #else
+            false
         #endif
     }
 
@@ -157,11 +169,106 @@ enum DebugLaunch {
                 frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
             }
             window.setFrame(frame, display: true)
+            // The sidebar at its own width, never the one remembered from someone's last
+            // dragging of it, and remembered by no one after: a state looked at twice is drawn
+            // the same both times.
+            if let split = sidebarSplit(in: window.contentView) {
+                split.autosaveName = nil
+                split.setPosition(sidebarWidth, ofDividerAt: 0)
+            }
             // And held there, as a window on a screen too small for it to grow is: content that
             // asks for more than it is given then shows here as it would there, never hidden by
             // a window that quietly grew.
             window.maxSize = window.frame.size
             window.contentMaxSize = window.contentLayoutRect.size
+        #endif
+    }
+
+    /// The split view between the sidebar and the screen beside it.
+    @MainActor
+    private static func sidebarSplit(in view: NSView?) -> NSSplitView? {
+        guard let view else { return nil }
+        if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 { return split }
+        for child in view.subviews {
+            if let found = sidebarSplit(in: child) { return found }
+        }
+        return nil
+    }
+}
+
+extension DebugLaunch {
+    /// With a size asked for, the books' sidebar at the width it opens at, never one a person
+    /// dragged it to in an earlier launch, and not kept for the next, so every snapshot draws
+    /// alike (`apple/scripts/snapshots.sh`).
+    @MainActor
+    static func applySidebarWidth() {
+        #if DEBUG
+            guard windowSize != nil,
+                let window = NSApplication.shared.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }),
+                let split = window.contentView.flatMap(splitView)
+            else { return }
+            split.autosaveName = nil
+            split.setPosition(sidebarWidth, ofDividerAt: 0)
+        #endif
+    }
+
+    /// The width a debug launch draws the sidebar at: the one it opens at, or another it may
+    /// be dragged to, its widest say, asked for with `-sidebarWidth`.
+    @MainActor
+    static var sidebarWidth: CGFloat {
+        let asked = UserDefaults.standard.double(forKey: "sidebarWidth")
+        return asked > 0 ? min(max(asked, Sidebar.narrowest), Sidebar.widest) : Sidebar.width
+    }
+
+    /// The split view the books are drawn in, the sidebar its first pane.
+    @MainActor
+    private static func splitView(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView, split.isVertical { return split }
+        for subview in view.subviews {
+            if let found = splitView(in: subview) { return found }
+        }
+        return nil
+    }
+}
+
+/// How Accounts opens in a debug build, so each of its states can be drawn without a click:
+/// `-accountsFilter <words>` narrowed to those words, `-accountsShowQuiet YES` with closed and
+/// empty accounts shown, `-accountsCollapsed YES` with every parent closed. None of them is
+/// remembered. `-accountsForget YES` forgets what was.
+enum AccountsLaunch {
+    static var filter: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "accountsFilter")
+        #else
+            nil
+        #endif
+    }
+
+    static var showsQuiet: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "accountsShowQuiet")
+        #else
+            false
+        #endif
+    }
+
+    static var collapsed: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "accountsCollapsed")
+        #else
+            false
+        #endif
+    }
+
+    /// `-accountsForget YES`: which places were closed, for every household, forgotten before
+    /// the books open, so a test starts from a tree with everything open.
+    static func forget() {
+        #if DEBUG
+            let defaults = UserDefaults.standard
+            guard defaults.bool(forKey: "accountsForget") else { return }
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("accounts closed ") {
+                defaults.removeObject(forKey: key)
+            }
         #endif
     }
 }
@@ -217,7 +324,7 @@ enum StartScreen {
     /// Whether the Settings window opens on its Ledger pane.
     static var settingsLedger: Bool { given == "settings:ledger" }
 
-    /// Whether Review opens on "Where did it go?".
+    /// Whether Review opens on the first row "Where did it go?" asks.
     static var elsewhere: Bool { given == "review:where" }
 
     /// The row Review opens on, by its payee, and whether its category chooser opens with it.
@@ -277,13 +384,121 @@ enum StartScreen {
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }
 
-    /// Whether Review opens one by one rather than by group, from `-reviewView oneByOne`.
-    static var reviewOneByOne: Bool {
+    /// What Review opens with over its row, so each state can be looked at without typing:
+    /// `-reviewState` `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `history`,
+    /// `help`, `list`, `entry`, `refusal:<category>` (that category chosen, as a person would),
+    /// `end` (every row skipped, so the end shows what was left), or `hidden` (the queue folded
+    /// away); and `-reviewNotice <words>` says a notice as a decision would.
+    static var reviewState: String? {
         #if DEBUG
-            UserDefaults.standard.string(forKey: "reviewView") == "oneByOne"
+            UserDefaults.standard.string(forKey: "reviewState")
         #else
-            false
+            nil
         #endif
+    }
+
+    static var reviewNotice: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "reviewNotice")
+        #else
+            nil
+        #endif
+    }
+
+    /// Opens Review as a debug build was asked: on a row by its payee, and in a state.
+    @MainActor
+    static func openReview(review: ReviewModel, ui: ReviewUI, desk: Desk) {
+        Task { @MainActor in
+            // Once the queue is in.
+            for _ in 0..<100 where review.queue == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let queue = review.queue else { return }
+            if let (payee, choose) = reviewRow {
+                // The row of that payee's own group first, as a person would come to it.
+                let found =
+                    queue.rows.first(where: { $0.title == payee && $0.groupTitle == payee })
+                    ?? queue.rows.first(where: { $0.title == payee || $0.title.hasPrefix(payee) })
+                if let row = found {
+                    review.selection = .row(row.id)
+                    if choose { ui.openSearch(.categories) }
+                    if reviewEditing { ui.open = .edit }
+                }
+            } else if elsewhere, let row = queue.rows.first(where: \.elsewhere) {
+                review.selection = .row(row.id)
+            }
+            guard let state = reviewState else {
+                if let notice = reviewNotice { desk.decisions.say(Notice(text: notice, tone: .done)) }
+                return
+            }
+            // Each step in turn: `decide:3,history` accepts the first three rows, then opens
+            // what this sitting decided.
+            for step in state.split(separator: ",").map(String.init) {
+                await reviewStep(step, review: review, ui: ui, desk: desk, queue: queue)
+            }
+            if let notice = reviewNotice { desk.decisions.say(Notice(text: notice, tone: .done)) }
+        }
+    }
+
+    @MainActor
+    private static func reviewStep(_ state: String, review: ReviewModel, ui: ReviewUI, desk: Desk, queue: ReviewQueue) async {
+        // The row's own detail and editor, which most states draw from.
+        if let id = review.selectedRow?.id {
+            await ui.front(id, desk: desk).load()
+        }
+        let (name, words) = state.split(separator: ":", maxSplits: 1).map(String.init).splitPair
+        switch name {
+        case "search":
+            ui.openSearch(.categories)
+            ui.typed = words ?? ""
+        case "accounts": ui.openSearch(.accounts)
+        case "sheet": ui.open = .sheet
+        case "split": ReviewActions(desk: desk, ui: ui).run(.split)
+        case "note":
+            ReviewActions(desk: desk, ui: ui).run(.note)
+            ui.note = words ?? ""
+        case "history":
+            ui.history = true
+            await review.sitting.refresh()
+        case "help": ui.open = .help
+        case "leaving": ReviewActions(desk: desk, ui: ui).run(.leave)
+        case "list": ui.listing = true
+        case "entry": ui.entryShown = true
+        case "hidden": ui.railChosen = false
+        case "rail": ReviewActions(desk: desk, ui: ui).run(.rail)
+        case "find":
+            ReviewActions(desk: desk, ui: ui).run(.find)
+            ui.find = words ?? ""
+        case "decide":
+            // The rows in front accepted as suggested, one after another, as Return would.
+            for _ in 0..<(Int(words ?? "1") ?? 1) {
+                guard let row = review.selectedRow, row.suggested != nil else { break }
+                await review.accept(row)
+            }
+        case "group":
+            if let group = review.offer { await review.accept(group) }
+        case "leave":
+            if let row = review.selectedRow {
+                let names = ui.front(row.id, desk: desk).editor.draft?.entry.account?.sharedWith ?? []
+                await review.leave(row, note: words, for: names)
+            }
+        case "skip": review.skip()
+        case "refusal":
+            // A category by its name as a person would choose it, or words typed that name none,
+            // which the engine refuses as it would a person's.
+            guard let row = review.selectedRow, let words else { break }
+            if let category = ui.front(row.id, desk: desk).detail.content?.categories.first(where: { $0.label == words }) {
+                if category.open {
+                    await review.book(row, to: .category(category.ref))
+                } else {
+                    review.say(refusal: ReviewWords.closedCategory(category.label, on: Figures.day(row.date, asOf: queue.asOf)))
+                }
+            } else {
+                await review.book(row, to: .typed(words))
+            }
+        default:
+            FileHandle.standardError.write(Data("-reviewState \(state) is no state of Review\n".utf8))
+        }
     }
 
     /// What Statements is first asked for besides its tab: `-statementsPeriod <year>`,
@@ -420,5 +635,12 @@ enum LedgerLaunch {
         if case .assigning = flow.step {
             await flow.assign()
         }
+    }
+}
+
+extension Array where Element == String {
+    /// The first of two, and the second if there is one.
+    fileprivate var splitPair: (String, String?) {
+        (first ?? "", count > 1 ? self[1] : nil)
     }
 }

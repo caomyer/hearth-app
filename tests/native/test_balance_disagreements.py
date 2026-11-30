@@ -22,7 +22,8 @@ from hearth import accounts
 from hearth import sharing as hs
 from hearth.books import Bookkeeper
 from hearth.config import Settings
-from hearth.native.doorway import Doorway
+from hearth.disclosure.journal import Show
+from hearth.native.doorway import _TRANSACTIONS, WITHIN, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
@@ -38,10 +39,11 @@ WAYS: dict[str, frozenset[Facet]] = {
 }
 """How Avery, who owns the account, shares it with Blake, who does not."""
 
-OF_A_BALANCE = frozenset({"balance", "balances", "standing", "reconciling", "counting"})
+OF_A_BALANCE = frozenset({"balance", "balances", "standing", "reconciling", "counting", "total"})
 """What an account's answer says of its balance: its value, the one point of it a viewer
 shown only the balance is drawn, what it rests on, and whether it waits on a difference or a
-count, told to whoever is shown the balance."""
+count, told to whoever is shown the balance; and on Accounts, what a kind or a place adds up
+to, which is told only where every balance beneath it is (`disclosure.balances.tree`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,12 +165,109 @@ def padded(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
     return Built(fresh.settings, fresh.bookkeeper, sharing(fresh))
 
 
-HOUSEHOLDS = {"carried": carried, "counted": counted, "padded": padded}
+WALLET = "Assets:Avery:Zq:Euros"
+
+
+def abroad(tmp_path: Path, clock: FakeClock, differs: bool, *, priced: bool = True) -> Built:
+    """Avery's wallet kept in euros, which a price converts into the household's dollars, or,
+    not `priced`, nothing does, so the household's journal tells its rows in euros and leaves
+    them out of its sums, saying how many: opened at 100.00 euros, 6.50 spent on Oct 1, and
+    counted on Oct 3 at what is left, or at 3.50 less. Its own page and journal tell euros;
+    every household figure converts them, so a difference that appeared or vanished in a
+    total, or in what a sum leaves out, would tell its balance."""
+    from tests.test_by_hand import count
+
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        f"2026-01-01 open {WALLET} EUR\n"
+        "2026-01-01 open Expenses:Zq:Snacks\n"
+        "2026-01-01 open Equity:Zq:Opening\n"
+        + ("2026-03-01 price EUR 1.0850 USD\n" if priced else "")
+        + '2026-08-30 * "Zq Opening" "Euros"\n'
+        f"  {WALLET}  100.00 EUR\n"
+        "  Equity:Zq:Opening\n"
+        '2026-10-01 * "Zq Corner Kiosk" "Snacks"\n'
+        f"  {WALLET}  -6.50 EUR\n"
+        "  Expenses:Zq:Snacks\n"
+    )
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        accounts.claim(
+            conn,
+            ledger_account=WALLET,
+            name="Euros",
+            owners=[fresh.member_ids["avery"]],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    count(fresh, "avery", date(2026, 10, 3), "90.00" if differs else "93.50", account=WALLET)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    assert fresh.bookkeeper.status.books is not None
+    assert fresh.bookkeeper.status.books.keeping.currencies[WALLET] == "EUR"
+    return Built(fresh.settings, fresh.bookkeeper, sharing(fresh))
+
+
+def abroad_unpriced(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
+    return abroad(tmp_path, clock, differs, priced=False)
+
+
+HOUSEHOLDS = {
+    "carried": carried,
+    "counted": counted,
+    "padded": padded,
+    "abroad": abroad,
+    "abroad, nothing pricing it": abroad_unpriced,
+}
 
 
 def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> Any:
     """The screen's answer, as JSON the app reads."""
     return door.answer(screen, given or {})
+
+
+def narrowings(door: Doorway, listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every way the doorway narrows a journal, each alone over the whole history and on every
+    account listed, derived from the keys it accepts (`doorway._TRANSACTIONS`): a key it comes
+    to accept that is not taught here fails, so no ask is ever left out of the comparison."""
+    whole = {"from": "2000-01-01", "to": "2026-12-31", "offset": 0, "limit": 200}
+    ids = [a["id"] for a in listed]
+    reviews = [
+        e["review"]
+        for e in ask(door, "transactions", {"from": "2000-01-01", "limit": 200})["entries"]
+        if e.get("review")
+    ]
+    symbols = sorted(
+        {"USD"}
+        | {h["symbol"] for a in ask(door, "holdings").get("accounts", []) for h in a["held"]}
+    )
+    per_key: dict[str, list[dict[str, Any]]] = {
+        "from": [{}],
+        "to": [{}],
+        "offset": [{}],
+        "limit": [{}],
+        "account": [{"account": i} for i in ids],
+        "category": [{"category": c} for c in ("Expenses", "Income")],
+        "categories": [{"categories": ["Expenses:Zq:Snacks"]}],
+        "text": [{"text": "Zq"}],
+        "show": [{"show": s.value} for s in Show],
+        "within": [{"within": w} for w in sorted(WITHIN)],
+        "security": [{"account": i, "security": s} for i in ids for s in symbols],
+        "cost": [{"account": i, "cost": True} for i in ids],
+        "valuation": [{"within": "across", "valuation": v} for v in ("cost", "market")],
+        "merchant_of": [{"merchant_of": r} for r in reviews[:3]],
+    }
+    untaught = set(_TRANSACTIONS) - set(per_key)
+    assert not untaught, f"teach the comparison the doorway's new asks: {untaught}"
+    found = [{**whole, **given} for key in sorted(per_key) for given in per_key[key]]
+    # And every way of showing on each account, as an account's page asks.
+    found += [{**whole, "account": i, "show": s.value} for i in ids for s in Show]
+    return found
 
 
 def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
@@ -179,13 +278,9 @@ def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
     asks: list[tuple[str, dict[str, Any]]] = [
         (screen, {}) for screen in ("overview", "accounts", "holdings", "review", "banks", "kept")
     ]
-    whole = {"from": "2000-01-01", "limit": 200}
-    asks += [("transactions", given) for given in (whole, {**whole, "show": "unreviewed"})]
-    asks += [("transactions", {**whole, "within": "statements"}), ("transactions", {})]
-    asks += [("transactions", {**whole, "show": "balance_checks"})]
+    asks += [("transactions", given) for given in narrowings(door, listed)]
     for account in listed:
         asks += [("account", {"id": account["id"]})]
-        asks += [("transactions", {**whole, "account": account["id"]})]
     for period in ({}, {"from": "2026-08-01", "to": "2026-10-15"}):
         asks += [("statement_summary", period), ("balance_sheet", period)]
         asks += [("income_statement", {**period, "columns": "month"})]
