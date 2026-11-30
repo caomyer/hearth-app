@@ -205,9 +205,79 @@ def enter(world: World, username: str, account: str, number: str, category: str)
     world.recompute()
 
 
-def answers(world: World, viewer: str) -> list[Any]:
-    door = Doorway(world.settings, world.bookkeeper, viewer)
-    return [door.answer(screen, {}) for screen in asks.SCREENS if screen not in NARROWED]
+QUANTITIES = frozenset({"units", "price", "prices", "ratio", "rate", "savings_rate"})
+"""Where a figure is no money (``native.common.quantity``): written with every place it has."""
+
+NUMBER = re.compile(r"-?\d+(\.\d+)?")
+NAMES = frozenset({"id", "key", "mask", "says", "version", "entry"})
+"""What is written in digits but names something: no figure at all."""
+
+
+def money_fields(found: object, path: tuple[str, ...] = ()) -> list[tuple[str, str]]:
+    """Every figure of money in an answer, by where it is: every string that is a plain
+    number, but under a key of `QUANTITIES`."""
+    if isinstance(found, dict):
+        return [
+            got
+            for key, value in found.items()
+            if key not in QUANTITIES
+            for got in money_fields(value, (*path, str(key)))
+        ]
+    if isinstance(found, list):
+        return [got for value in found for got in money_fields(value, path)]
+    if isinstance(found, str) and NUMBER.fullmatch(found) and path and path[-1] not in NAMES:
+        return [("/".join(path), found)]
+    return []
+
+
+def test_every_figure_of_money_on_every_screen_follows_the_one_rule(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Every screen the app asks for, Review's among them (its queue, each row with its
+    merchant's history and the entry as the books hold it, "Where did it go?" and the
+    sitting): every figure of money is written to at least its currency's places, never in
+    exponent form and never "-0"; a row's own amount and every sum of rows listed with it
+    are exact, so the bank's 1.005 and 2.0025 of interest read as sent and their group adds up
+    to 3.0075; and a household figure is to the cent."""
+    fresh = first_day(tmp_path, clock, institutions=(MARSH,))
+    fresh.link("avery", MARSH.id)
+    fresh.map(fresh.signed_in("avery"), {"4321": SAVINGS})
+    until_booked(fresh, SAVINGS)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    found: list[Any] = [
+        door.answer(screen, {}) for screen in asks.SCREENS if screen not in NARROWED
+    ]
+    review: Any = door.answer("review", {})
+    ids = [row for group in review["groups"] for row in group["rows"]]
+    rows: list[Any] = [door.answer("review_row", {"id": row}) for row in ids]
+    entries = [door.answer("entry", {"id": row}) for row in ids]
+    sitting = door.answer("review_sitting", {"since": 0, "since_leave": 0})
+    found += [review, *rows, *entries, sitting]
+    listed: Any = door.answer("accounts", {})
+    account = next(a["id"] for g in listed["groups"] for a in g["accounts"])
+    found += [
+        door.answer("account", {"id": account}),
+        door.answer("transactions", {"account": account, "limit": 50}),
+    ]
+    assert all(answer["state"] == "ready" for answer in found), [a["state"] for a in found]
+
+    fields = [field for answer in found for field in money_fields(answer)]
+    assert len(fields) > 50
+    for where, figure in fields:
+        assert re.fullmatch(r"-?\d+\.\d{2,}", figure), (where, figure)
+        assert Decimal(figure) != 0 or not figure.startswith("-"), (where, figure)
+
+    interest = next(g for g in review["groups"] if len(g["rows"]) == 2)
+    assert (interest["total"], interest["moved"]) == ("3.0075", "3.0075")
+    assert review["remaining"]["moved"] == "43.0075"
+    told = {r["row"]["amount"] for r in rows}
+    assert {"1.005", "2.0025", "-40.00"} <= told
+    history = next(r for r in rows if r["row"]["amount"] == "2.0025")
+    assert [b["amount"] for b in history["before"]["rows"]] == ["1.005"]
+    assert [e["amount"] for e in history["earlier"]] == ["1.005"]
+    assert "2.0025 USD" in history["entry"]
+    overview: Any = found[list(asks.SCREENS).index("overview")]
+    assert re.fullmatch(r"-?\d+\.\d{2}", overview["net_worth"]["value"])
 
 
 FINER = f"""

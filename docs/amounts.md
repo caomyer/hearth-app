@@ -30,7 +30,7 @@ Figures that are sums of rows a person can see listed are written the same way: 
 These are:
 - an account's running balance, and its journal's `sum`;
 - its balance on its page and in the Accounts list, and the points of its balance over time;
-- what rests on review;
+- what rests on review, and in Review a group's total, what its rows move, and what the queue's rows move;
 - an opening, a carried account's difference with its bank, and a count's difference.
 
 So every step of a running balance is its row's amount to the last digit, the rows add up to `sum`, and the check against a bank's balance holds exactly whatever the rows carry.

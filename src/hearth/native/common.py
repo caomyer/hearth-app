@@ -251,8 +251,9 @@ def money(value: Decimal | None, currency: str = CURRENCY) -> str | None:
 
 
 def row_amount(value: Decimal | None, currency: str = CURRENCY) -> str | None:
-    """A row's own amount, or a share of it: as it is, padded to at least its currency's
-    places and never cut (``amounts.written``)."""
+    """A row's own amount, a share of it, or a sum of rows the viewer sees listed (a running
+    balance, a journal's or a review group's sum): as it is, padded to at least its
+    currency's places and never cut (``amounts.written``)."""
     return None if value is None else format(amounts.written(value, currency), "f")
 
 

@@ -392,7 +392,7 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
         rows.append(
             {
                 "date": day(entry.date),
-                "amount": money(entry.amount),
+                "amount": row_amount(entry.amount),
                 "booked": label,
                 "category": _category(category),
                 "by": _decided_by(desk, entry),
@@ -525,7 +525,7 @@ def where_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     page = where(items, desk.learned(alike))
     return {
         "rows": page.rows,
-        "moved": money(page.moved),
+        "moved": row_amount(page.moved),
         "groups": [_where(found) for found in answers(desk, page, items)],
     }
 
@@ -830,7 +830,8 @@ def _required(given: Given, key: str, longest: int) -> str:
 
 
 def _tally(tally: Tally) -> Answer:
-    return {"rows": tally.rows, "moved": money(tally.moved)}
+    # The rows it counts are listed: what they move is their sum, exactly (``amounts``).
+    return {"rows": tally.rows, "moved": row_amount(tally.moved)}
 
 
 def _choice(choice: Choice) -> Answer:
@@ -860,8 +861,9 @@ def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
         "name": group.name,
         "title": asking.group.title if asking is not None else group_title(group.name),
         "size": group.size,
-        "total": money(group.total),
-        "moved": money(group.tally.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.tally.moved),
         "suggested": [_category(name) for name in group.suggested],
         "one_decision": group.one_decision,
         "least_sure": group.lowest,
@@ -946,8 +948,9 @@ def _asks(found: WhereAnswer) -> Answer:
         "key": group.key,
         "title": group.title,
         "question": group.question.value,
-        "total": money(group.total),
-        "moved": money(group.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.moved),
         "since": day(group.since),
         "mask": group.mask,
         "described_once": group.described_once,
