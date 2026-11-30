@@ -809,6 +809,8 @@ private struct EntryRow: View {
         case .bank: return "Balance matches bank"
         case .brokerage: return "Holdings match brokerage"
         case .books, nil: return "Balance check passed"
+        // A member's word of what it held; who counted it is not told.
+        case .count: return "Counted"
         }
     }
 
@@ -906,7 +908,8 @@ private struct CategoryCell: View {
 
     private var words: String {
         switch (entry.kind, entry.waiting) {
-        case (.balance, _): "Balance check"
+        case (.balance, _): entry.checked == .count ? "Count" : "Balance check"
+        case (_, .difference): "To confirm in Review"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
         case (_, .difference): "To confirm in Review"

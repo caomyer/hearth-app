@@ -3,7 +3,7 @@
 viewer's own desk (``hearth.native.editing``). Every value is invented."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -246,6 +246,32 @@ def test_an_account_kept_by_hand_says_its_currency_and_when_it_was_counted(
     assert new["new"]["currency"] == "USD"
     account = ask(wallet, "avery", "account", {"id": cash})
     assert account["kept"]["counted_on"] == DAY.isoformat()
+    # The first count anchors the account: nothing to disagree with.
+    assert account["kept"]["waiting"] is None
+
+
+def test_what_a_count_and_the_books_disagree_by_is_told_to_its_owners_while_it_waits(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    cash = account_id(wallet, CASH)
+    later = DAY + timedelta(days=3)
+    for day, balance in ((DAY, "80.00"), (later, "61.60")):
+        done = acted(wallet, "avery", "count", account=cash, date=day.isoformat(), balance=balance)
+        assert done.outcome is Acted.COUNTED
+        recompute(wallet)
+
+    for viewer in ("avery", "blake"):
+        kept = ask(wallet, viewer, "account", {"id": cash})["kept"]
+        assert kept["waiting"] == {"date": later.isoformat(), "amount": "-18.40"}
+    # Placed under a category, it waits no longer.
+    queue = ask(wallet, "avery", "review")
+    (row,) = [r for r in queue["rows"] if r["account"]["id"] == cash]
+    booked = acted(
+        wallet, "avery", "book", row=row["id"], says=row["says"], category="Expenses:Zq:Lost"
+    )
+    assert booked.outcome is Acted.BOOKED
+    recompute(wallet)
+    assert ask(wallet, "avery", "account", {"id": cash})["kept"]["waiting"] is None
 
 
 def test_a_count_that_would_move_a_check_is_refused_as_a_counts_own(
@@ -663,6 +689,9 @@ def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
     rows = [e for e in reversed(journal["entries"]) if e["kind"] == "transaction"]
     (difference,) = [e for e in rows if e["review"]]
     assert (difference["amount"], difference["unreviewed"]) == ("-3.50", True)
+    # Called shortly, and waiting to be placed or confirmed, never asked for a category.
+    assert (difference["payee"] or difference["narration"]) == "Difference with your count"
+    assert difference["waiting"] == "difference"
     assert ask(wallet, "blake", "entry", {"id": difference["entry"]})["entry"]["from"] == "count"
     held = Decimal("100.00")
     for row in rows:
@@ -673,4 +702,5 @@ def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
     on_review = page["on_review"]
     assert (on_review["rows"], on_review["moved"]) == (1, "-3.50")
     checks = [e for e in journal["entries"] if e["kind"] == "balance"]
-    assert {e["checked"] for e in checks} == {"books"}
+    # A count's own check is told apart from a check the books hold: a member's word.
+    assert {e["checked"] for e in checks} == {"count"}

@@ -248,6 +248,26 @@ enum StartScreen {
         #endif
     }
 
+    /// The sheet of an account kept by hand to open over the books: `-byHand new` or `count`
+    /// on the account `account:<name>` opens, `name` over Accounts.
+    static var byHand: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "byHand")
+        #else
+            nil
+        #endif
+    }
+
+    /// What a sheet of an account kept by hand is drawn holding: `-byHandState typed` with what
+    /// a person would have typed into it.
+    static var countState: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "byHandState")
+        #else
+            nil
+        #endif
+    }
+
     /// The words Transactions is narrowed to.
     static var transactionWords: String? { named("transactions:find:") }
 

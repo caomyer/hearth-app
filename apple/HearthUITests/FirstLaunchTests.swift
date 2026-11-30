@@ -950,6 +950,52 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [there], timeout: timeout)
     }
 
+    /// An account kept by hand, from its naming to its first count and a transaction added by
+    /// hand, on the sample, which starts afresh at every launch: a cash jar is named on
+    /// Accounts, opens, is counted, and stands on its count; File › New Transaction opens on it,
+    /// Return adds nothing until there is an amount and a category, and Escape closes it.
+    @MainActor
+    func testAnAccountKeptByHandIsNamedCountedAndAddedTo() {
+        let app = sample(startingOn: "accounts")
+        let name = app.buttons["accounts.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 60), "Accounts offers no naming")
+        name.click()
+
+        let field = app.textFields["name.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "the naming sheet did not open")
+        app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH 'Cash'")).firstMatch.click()
+        field.click()
+        field.typeText("Zq Jar")
+        app.buttons["name.save"].click()
+
+        // Named, it opens, kept by hand: it may be counted and added to.
+        let count = app.buttons["account.count"]
+        XCTAssertTrue(count.waitForExistence(timeout: 60), "the account named did not open as kept by hand")
+        XCTAssertEqual(text(of: app.staticTexts["account.name"]), "Zq Jar")
+        count.click()
+        let balance = app.textFields["count.balance"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 30), "the count did not open")
+        balance.click()
+        balance.typeText("20.00")
+        app.buttons["count.save"].click()
+        let standing = app.descendants(matching: .any)["account.standing"].firstMatch
+        let counted = expectation(
+            for: NSPredicate(format: "label BEGINSWITH 'As you counted it on'"), evaluatedWith: standing)
+        wait(for: [counted], timeout: 60)
+
+        // File › New Transaction, on the account the window is on.
+        app.typeKey("n", modifierFlags: .command)
+        let save = app.buttons["editor.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 30), "New Transaction did not open")
+        XCTAssertEqual(save.label, "Add Transaction")
+        XCTAssertFalse(save.isEnabled, "a transaction with no amount could be added")
+        XCTAssertTrue(
+            text(of: app.descendants(matching: .any)["editor.account"].firstMatch).contains("Zq Jar"),
+            "New Transaction did not open on the account the window is on")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(save.waitForNonExistence(timeout: 30), "Escape did not close New Transaction")
+    }
+
     /// The window opens wholly on its screen at its default size, however small the screen: on
     /// a 1024-point screen a window wider than it once opened centred, its sidebar under the
     /// leading edge and its toolbar's last control past the trailing one.

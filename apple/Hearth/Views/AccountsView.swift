@@ -58,10 +58,17 @@ private struct AccountList: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Accounts")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .padding(.bottom, 4)
+                HStack(alignment: .center) {
+                    Text("Accounts")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    Spacer(minLength: 16)
+                    Button("Name an Account…") { navigator.byHand = .name }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Name an account Hearth does not see, such as cash or a loan between family")
+                        .accessibilityIdentifier("accounts.name")
+                }
+                .padding(.bottom, 4)
                 Text("Each account says when it was last updated and whether its balance agrees with its bank.")
                     .foregroundStyle(Palette.ink2)
                     .padding(.bottom, 16)
@@ -339,6 +346,7 @@ private struct AccountTop: View {
 
 private struct AccountHead: View {
     let page: AccountPage
+    @Environment(Navigator.self) private var navigator
 
     private var account: Account { page.account }
 
@@ -369,9 +377,32 @@ private struct AccountHead: View {
             }
             .padding(.top, 16)
             .accessibilityIdentifier("account.balance")
-            StandingLine(account: account, asOf: page.asOf, currency: page.currency)
-                .padding(.top, 6)
-                .accessibilityIdentifier("account.standing")
+            Group {
+                if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting == true) {
+                    // An account kept by hand stands on what its owner counted.
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: account.counting == true ? "exclamationmark.circle" : "checkmark.circle")
+                            .foregroundStyle(account.counting == true ? Palette.warning : Palette.favourable)
+                            .accessibilityHidden(true)
+                        Text(said)
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    StandingLine(account: account, asOf: page.asOf, currency: page.currency)
+                }
+            }
+            .padding(.top, 6)
+            .accessibilityIdentifier("account.standing")
+            if let kept = page.kept, let waiting = kept.waiting {
+                Text(ByHandWords.difference(waiting, currency: kept.currency))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("account.difference")
+            }
             ForEach(notes, id: \.self) { note in
                 Text(note)
                     .font(.system(size: 12))
@@ -384,6 +415,20 @@ private struct AccountHead: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.warning)
                     .padding(.top, 4)
+            }
+            if let kept = page.kept {
+                // An account kept by hand is added to and counted here.
+                HStack(spacing: 8) {
+                    Button("Add Transaction…") { navigator.byHand = .add(account: kept.id) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Add a transaction to it by hand (Command-N)")
+                        .accessibilityIdentifier("account.add")
+                    Button("Count Balance…") { navigator.byHand = .count(kept) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Say what it holds at the end of a day")
+                        .accessibilityIdentifier("account.count")
+                }
+                .padding(.top, 12)
             }
         }
     }

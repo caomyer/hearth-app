@@ -278,7 +278,16 @@ def _kept(desk: EntryDesk, account: Owned) -> Answer | None:
         **_account(desk, account),
         "currency": desk.currency_of(account.ledger_account),
         "counted_on": day(desk.counted_on(account.ledger_account)),
+        "waiting": _waiting(desk.waiting_difference(account.ledger_account)),
     }
+
+
+def _waiting(found: tuple[date, Decimal] | None) -> Answer | None:
+    """What a count and the books disagree by while it waits in Review: the day, and what
+    the difference moved the account by, below zero where the count found less."""
+    if found is None:
+        return None
+    return {"date": day(found[0]), "amount": money(found[1])}
 
 
 def _account(desk: EntryDesk, account: Owned) -> Answer:

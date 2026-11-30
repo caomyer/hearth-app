@@ -11,6 +11,8 @@ public struct EntryScreen: Screen {
     public let recomputing: Bool
     /// The row, or nil when a new entry was asked for.
     public let entry: EditableEntry?
+    /// The account kept by hand a new entry was asked for on; nil for a row.
+    public let new: Kept?
     /// Where it may go: exactly the accounts the engine's act takes, each saying who else owns
     /// it.
     public let choices: Choices
@@ -82,6 +84,14 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
         /// `amount` alone forgets of "142.10".
         public let places: Int
 
+        init(account: OwnedAccount?, category: CategoryRef?, amount: Money?, currency: String?, places: Int) {
+            self.account = account
+            self.category = category
+            self.amount = amount
+            self.currency = currency
+            self.places = places
+        }
+
         private enum CodingKeys: String, CodingKey {
             case account, category, amount, currency
         }
@@ -126,6 +136,22 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
         public let undoable: Bool
         public var id: String { ruling }
     }
+
+    /// A transaction not made yet, on one of the viewer's accounts kept by hand, dated `day`:
+    /// what the editor starts a new one from. Its account is the one it is made on, its day
+    /// and amount are the person's, and it has no history.
+    public static func blank(on kept: Kept, day: Day) -> EditableEntry {
+        let side = Posting(account: kept.owned, category: nil, amount: nil, currency: kept.currency, places: Currencies.places(kept.currency))
+        return EditableEntry(
+            id: "", from: .hand, date: day, removed: false, payee: nil, narration: nil, note: nil,
+            postings: [side], original: Original(date: day, payee: nil, narration: nil, postings: [side]),
+            says: "", version: nil, reviewed: true,
+            may: May(booking: true, payee: true, words: true, date: true, removed: false, amount: true, account: true, putBack: false),
+            fixed: nil, setAside: [], history: [])
+    }
+
+    /// Whether it is not made yet.
+    public var isNew: Bool { id.isEmpty }
 
     /// The viewer's own account it is on: the first account among its postings.
     public var account: OwnedAccount? { postings.first { $0.account != nil }?.account }
@@ -202,6 +228,9 @@ public struct EntryDraft: Sendable, Equatable {
     public var category: PartTarget?
     public var parts: [DraftPart]
     public var splitting: Bool
+    /// For a new transaction, whether its money left the account, as most do; its amount is
+    /// typed without a sign.
+    public var outgoing = true
     /// The parts whose share the person typed: any other of a split takes what is left.
     public private(set) var typed: Set<UUID> = []
 
@@ -213,6 +242,7 @@ public struct EntryDraft: Sendable, Equatable {
         dayText = Figures.date(entry.date)
         let own = entry.postings.first { $0.account != nil }
         amountText = own?.amount.map { Self.shown($0.amount, places: own?.places ?? 2) } ?? ""
+        if entry.isNew { dayText = Figures.date(entry.date) }
         account = entry.account
         let booked = entry.booking
         let targets = booked.map(Self.target)
@@ -283,7 +313,12 @@ public struct EntryDraft: Sendable, Equatable {
     public var typedDay: Day? { Figures.readDay(dayText, near: entry.date) }
 
     /// The amount as typed; nil for one that is no amount in the row's places.
-    public var typedAmount: Decimal? { Self.readAmount(amountText, places: places) }
+    public var typedAmount: Decimal? {
+        guard let read = Self.readAmount(amountText, places: places) else { return nil }
+        // A new one's amount is typed as a person says it, and its way is said beside it.
+        guard entry.isNew else { return read }
+        return outgoing ? -abs(read) : abs(read)
+    }
 
     /// Whether what was typed as its day or its amount is not one, where they may change:
     /// Save waits until it is.
@@ -307,7 +342,9 @@ public struct EntryDraft: Sendable, Equatable {
 
     /// What the row's amount comes to, as a person reads it: what left the account, or came
     /// into it, as one number, which the parts must add up to.
-    public var total: Decimal { -(entry.amount?.amount ?? 0) }
+    public var total: Decimal {
+        -((entry.may.amount ? typedAmount : nil) ?? entry.amount?.amount ?? 0)
+    }
 
     /// What the parts leave of the row, live: zero once they add up to it exactly.
     public var remainder: Decimal {
@@ -391,35 +428,68 @@ public struct EntryDraft: Sendable, Equatable {
         }
         if entry.may.account, let account, account.id != entry.account?.id { set["account"] = .text(account.id) }
         if entry.may.booking, bookingChanged || (!entry.reviewed && !splitting && category != nil) {
-            if splitting {
-                // The last part takes what the others leave, worked out by the engine: it is
-                // what this part holds once they add up.
-                let last = parts.count - 1
-                set["parts"] = .objects(
-                    parts.enumerated().map { index, part in
-                        var given = part.target?.given ?? [:]
-                        if index == last {
-                            given["rest"] = .flag(true)
-                        } else if let share = share(part) {
-                            given["amount"] = .text(Self.written(-share, places: places))
-                        }
-                        return given
-                    })
-            } else if case .category(let category) = category {
-                set["category"] = .text(category.name)
-            }
+            if let booking { set[splitting ? "parts" : "category"] = booking }
         }
         return set
+    }
+
+    /// Where its money goes, as `amend` and `enter` take it: a split's parts, the last taking
+    /// what the others leave, worked out by the engine; or one category.
+    private var booking: Asked? {
+        if splitting {
+            let last = parts.count - 1
+            return .objects(
+                parts.enumerated().map { index, part in
+                    var given = part.target?.given ?? [:]
+                    if index == last {
+                        given["rest"] = .flag(true)
+                    } else if let share = share(part) {
+                        given["amount"] = .text(Self.written(-share, places: places))
+                    }
+                    return given
+                })
+        }
+        if case .category(let category) = category { return .text(category.name) }
+        return nil
     }
 
     /// Whether Save does anything, and may: something changed, its day and amount are ones,
     /// and a split adds up.
     public var canSave: Bool {
-        entry.version != nil && !changes.isEmpty && !factsInvalid && (!splitting || splitReady)
+        if entry.isNew {
+            // One whole transaction goes to a category; to another account only as a part.
+            var categorised = false
+            if case .category? = category { categorised = true }
+            return account != nil && !factsInvalid && typedAmount != 0
+                && (splitting ? splitReady : categorised)
+        }
+        return entry.version != nil && !changes.isEmpty && !factsInvalid && (!splitting || splitReady)
     }
 
     /// What Save says: on a row nobody has reviewed, saving reviews it too.
-    public var saveLabel: String { entry.reviewed ? "Save" : "Save and Review" }
+    public var saveLabel: String {
+        entry.isNew ? "Add Transaction" : entry.reviewed ? "Save" : "Save and Review"
+    }
+
+    /// What `enter` is given for a new one: where, when, how much, where it went, and any
+    /// words the person gave it.
+    public var entering: Given {
+        var given: Given = [
+            "account": .text(account?.id ?? ""),
+            "date": .text(typedDay?.iso ?? ""),
+            "amount": .text(Self.written(typedAmount ?? 0, places: places)),
+        ]
+        if splitting, case .objects(let parts)? = booking {
+            given["parts"] = .objects(parts)
+        } else if case .category(let category)? = category {
+            given["category"] = .text(category.name)
+        }
+        for (key, text) in [("payee", payee), ("narration", narration), ("note", note)] {
+            let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !typed.isEmpty { given[key] = .text(typed) }
+        }
+        return given
+    }
 
     /// What `amend` is given: the entry as it was shown, and what changed.
     public var given: Given {
@@ -470,20 +540,63 @@ public final class EntryEditor {
     private let engine: any Acting
     private let decisions: Decisions
 
+    /// The account a new transaction is made on, while it is one not made yet.
+    public private(set) var newOn: Kept?
+    /// Every account kept by hand a new transaction may be made on, to choose among.
+    public let keptAccounts: [Kept]
+    /// The day a new transaction starts on: the household's today.
+    private let today: Day?
+    /// Whether the transaction a new one was is made, so its sheet may close.
+    public private(set) var made = false
+
     public init(id: String, engine: any Acting, decisions: Decisions) {
         self.id = id
         self.engine = engine
         self.decisions = decisions
+        keptAccounts = []
+        today = nil
+    }
+
+    /// The editor of a transaction not made yet, on `account`, one of `kept`, dated `today`.
+    public init(newOn account: Kept, kept: [Kept], today: Day, engine: any Acting, decisions: Decisions) {
+        id = ""
+        newOn = account
+        keptAccounts = kept
+        self.today = today
+        self.engine = engine
+        self.decisions = decisions
+    }
+
+    /// Makes the new transaction on another of the accounts kept by hand, keeping what was
+    /// typed but where its money went, which that account may not take.
+    public func choose(_ account: Kept) async {
+        guard newOn != nil, account != newOn else { return }
+        let kept = draft
+        newOn = account
+        await open()
+        guard var fresh = draft, let kept else { return }
+        fresh.payee = kept.payee
+        fresh.narration = kept.narration
+        fresh.note = kept.note
+        fresh.dayText = kept.dayText
+        fresh.amountText = kept.amountText
+        fresh.outgoing = kept.outgoing
+        if case .category = kept.category { fresh.category = kept.category }
+        draft = fresh
     }
 
     /// Asks for the row as it is now, and starts the draft from it, keeping nothing typed.
     public func open() async {
         do {
-            let answer = try await engine.ask("entry", with: ["id": .text(id)], as: EntryScreen.self)
+            let asked: Given = newOn.map { ["account": .text($0.id)] } ?? ["id": .text(id)]
+            let answer = try await engine.ask("entry", with: asked, as: EntryScreen.self)
             switch answer {
             case .ready(let found):
                 screen = found
-                if let entry = found.entry {
+                if let kept = found.new {
+                    draft = EntryDraft(.blank(on: kept, day: today ?? found.asOf))
+                    state = .ready
+                } else if let entry = found.entry {
                     draft = EntryDraft(entry)
                     state = .ready
                 } else {
@@ -506,6 +619,7 @@ public final class EntryEditor {
     /// The viewer's own accounts the row may move onto, its own first: exactly those the
     /// engine's `amend` takes as its account.
     public var movesTo: [OwnedAccount] {
+        if newOn != nil { return keptAccounts.map(\.owned) }
         let own = screen?.entry?.account.map { [$0] } ?? []
         return own + (screen?.choices.accounts ?? []).filter { $0.id != own.first?.id }
     }
@@ -517,6 +631,21 @@ public final class EntryEditor {
         isSaving = true
         defer { isSaving = false }
         refusal = nil
+        if draft.entry.isNew {
+            let on = newOn?.name ?? ""
+            let result = await decisions.act("enter", draft.entering) { result in
+                guard result.outcome == .entered else { return nil }
+                return Notice(
+                    text: "Added to \(on).", tone: .done, ruling: result.ruling, rows: result.rows,
+                    undoes: "New Transaction", takenBack: "Taken back. It is as it was before it was added.")
+            }
+            if result?.outcome == .entered {
+                made = true
+            } else {
+                await settle(result)
+            }
+            return
+        }
         let result = await decisions.act("amend", draft.given) { EntryWords.notice(after: draft, $0) }
         await settle(result)
     }

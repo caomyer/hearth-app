@@ -33,3 +33,10 @@ def test_the_edited_household_shows_avery_an_entry_both_members_changed(
         ("you", ["category"]),
     ]
     assert entry["may"]["put_back"] is True
+
+    # Her wallet, counted short, says by how much while the difference waits.
+    kept: dict[str, Any] = door.answer("kept")
+    (wallet,) = [a for a in kept["accounts"] if a["name"] == "Wallet"]
+    page: dict[str, Any] = door.answer("account", {"id": wallet["id"]})
+    assert page["account"]["counting"] is True
+    assert page["kept"]["waiting"]["amount"].startswith("-")
