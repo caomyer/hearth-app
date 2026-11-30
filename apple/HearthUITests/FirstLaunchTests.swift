@@ -997,15 +997,18 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(menuItem.waitForExistence(timeout: 10), "File has no New Transaction")
         XCTAssertTrue(menuItem.isEnabled, "New Transaction is not offered on an account kept by hand")
         menuItem.click()
-        let save = app.buttons["editor.save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 30), "New Transaction did not open")
-        XCTAssertEqual(save.label, "Add Transaction")
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "New Transaction did not open")
+        let save = sheet.buttons["Add Transaction"]
+        XCTAssertTrue(
+            save.waitForExistence(timeout: 30),
+            "New Transaction says only: \(sheet.staticTexts.allElementsBoundByIndex.map(\.label))")
         XCTAssertFalse(save.isEnabled, "a transaction with no amount could be added")
         XCTAssertTrue(
-            text(of: app.descendants(matching: .any)["editor.account"].firstMatch).contains("Zq Jar"),
+            sheet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zq Jar' OR value CONTAINS 'Zq Jar'")).firstMatch.exists,
             "New Transaction did not open on the account the window is on")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(save.waitForNonExistence(timeout: 30), "Escape did not close New Transaction")
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 30), "Escape did not close New Transaction")
     }
 
     /// The window opens wholly on its screen at its default size, however small the screen: on
