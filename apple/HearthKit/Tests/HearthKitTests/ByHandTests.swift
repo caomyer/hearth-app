@@ -90,4 +90,60 @@ struct ByHandTests {
         draft.split()
         #expect(draft.total == Decimal(string: "-6.50"), "the split's whole is the amount typed")
     }
+
+    @Test("a count the engine refused is not ready to send again until the day or balance changes")
+    func refusedStaysRefused() async throws {
+        let engine = Refusing(said: "That day has not come yet.")
+        let sheet = await ByHandSheet(decisions: Decisions(engine: engine))
+        var draft = CountDraft(account: Kept(id: "w", name: "Wallet"), today: today)
+        draft.dayText = "Oct 17, 2026"
+        draft.balanceText = "61.60"
+        #expect(await sheet.ready(draft))
+        await sheet.count(draft)
+        #expect(await sheet.refusal == "That day has not come yet.")
+        #expect(await !sheet.ready(draft), "the same count would only be refused again")
+        // The same balance typed another way is the same count.
+        var same = draft
+        same.balanceText = "61.6"
+        #expect(await !sheet.ready(same))
+        await sheet.count(draft)
+        #expect(await engine.sent == 1, "pressing Count again sends nothing")
+        var changed = draft
+        changed.dayText = "Oct 15, 2026"
+        #expect(await sheet.ready(changed))
+        changed = draft
+        changed.balanceText = "61.70"
+        #expect(await sheet.ready(changed))
+    }
+
+    @Test("an account the engine refused to name is not ready to send again until something changes")
+    func refusedNameStaysRefused() async throws {
+        let engine = Refusing(said: "That name is taken.")
+        let sheet = await ByHandSheet(decisions: Decisions(engine: engine))
+        var draft = NameDraft(naming: KeptScreen.Naming(kinds: ["cash"], owners: [.init(key: "1", label: "Just Avery")]))
+        draft.name = "Jar"
+        await sheet.name(draft)
+        #expect(await !sheet.ready(draft))
+        draft.name = "Holiday jar"
+        #expect(await sheet.ready(draft))
+    }
+}
+
+/// An engine that refuses every act, and counts what was sent.
+private actor Refusing: Acting {
+    let said: String
+    private(set) var sent = 0
+
+    init(said: String) { self.said = said }
+
+    func ask<Content: Decodable & Sendable>(
+        _ screen: String, with given: Given, as content: Content.Type
+    ) async throws -> Answer<Content> {
+        throw Engine.Failure.stopped
+    }
+
+    func act(_ action: String, with given: Given) async throws -> ActResult {
+        sent += 1
+        return ActResult(outcome: .refused, refused: .init(why: "refused", said: said))
+    }
 }

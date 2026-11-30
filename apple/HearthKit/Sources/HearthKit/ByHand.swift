@@ -13,7 +13,7 @@ public struct Kept: Decodable, Sendable, Equatable, Identifiable {
     public let currency: String
     /// The day it was last counted; nil before its first count.
     public let countedOn: Day?
-    /// What the latest count and the books disagree by, while it waits in Review.
+    /// The latest difference between a count and the books still waiting in Review.
     public let waiting: Waiting?
 
     public struct Waiting: Decodable, Sendable, Equatable {
@@ -78,7 +78,7 @@ public enum ByHandWords {
         return "As you counted it on \(Figures.day(day))"
     }
 
-    /// What the latest count and the books disagree by, in plain words, while it waits.
+    /// The latest difference with a count still waiting in Review, in plain words.
     public static func difference(_ waiting: Kept.Waiting, currency: String) -> String {
         // Exact, as the row it is, in its currency's own places at least (`amounts.written`).
         let size = abs(waiting.amount.amount)
@@ -201,6 +201,8 @@ public final class ByHandSheet {
     /// What a send made: the account named, by its id; or true once a count is saved.
     public private(set) var named: String?
     public private(set) var counted = false
+    /// What was sent when the engine refused it: sending it again would only be refused again.
+    private var refusedFor: Given?
 
     private let decisions: Decisions
 
@@ -208,12 +210,23 @@ public final class ByHandSheet {
         self.decisions = decisions
     }
 
+    /// Whether a count may be sent: one that can be, not on its way, and not what was just refused.
+    public func ready(_ draft: CountDraft) -> Bool {
+        draft.canSave && !isSaving && draft.given != refusedFor
+    }
+
+    /// Whether an account may be named: as `ready` for a count.
+    public func ready(_ draft: NameDraft) -> Bool {
+        draft.canSave && !isSaving && draft.given != refusedFor
+    }
+
     /// Says what an account holds at the end of a day, as one decision with the one Undo.
     public func count(_ draft: CountDraft) async {
-        guard draft.canSave, !isSaving else { return }
+        guard ready(draft) else { return }
         isSaving = true
         defer { isSaving = false }
         refusal = nil
+        refusedFor = nil
         let result = await decisions.act("count", draft.given) { result in
             guard result.outcome == .counted else { return nil }
             return Notice(
@@ -221,27 +234,29 @@ public final class ByHandSheet {
                 ruling: result.ruling, rows: result.rows, undoes: "Count",
                 takenBack: "Taken back. The count is as it was before.")
         }
-        settle(result) { counted = $0.outcome == .counted }
+        settle(result, sent: draft.given) { counted = $0.outcome == .counted }
     }
 
     /// Names an account hearth does not see. Nothing is taken back by Undo: an account named
     /// is kept as any other, and is there for the next transaction or count at once.
     public func name(_ draft: NameDraft) async {
-        guard draft.canSave, !isSaving else { return }
+        guard ready(draft) else { return }
         isSaving = true
         defer { isSaving = false }
         refusal = nil
+        refusedFor = nil
         let result = await decisions.act("name_account", draft.given) { result in
             guard result.outcome == .named else { return nil }
             return Notice(text: "Named \(draft.name). Hearth keeps it by hand: add what moves in and out of it, or count it.", tone: .done)
         }
-        settle(result) { if $0.outcome == .named { named = $0.account } }
+        settle(result, sent: draft.given) { if $0.outcome == .named { named = $0.account } }
     }
 
-    private func settle(_ result: ActResult?, _ done: (ActResult) -> Void) {
+    private func settle(_ result: ActResult?, sent: Given, _ done: (ActResult) -> Void) {
         guard let result else { return }
         if let refused = result.refused {
             refusal = refused.said
+            refusedFor = sent
             return
         }
         switch result.outcome {
@@ -249,6 +264,7 @@ public final class ByHandSheet {
             done(result)
         case .missing:
             refusal = "That account is not yours to change."
+            refusedFor = sent
         default:
             refusal = EntryWords.unknown
         }

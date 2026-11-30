@@ -173,7 +173,7 @@ private struct CountSheet: View {
                     Button("Count") { Task { await sheet?.count(draft) } }
                         .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!draft.canSave || sheet?.isSaving == true)
+                        .disabled(!(sheet?.ready(draft) ?? false))
                         .accessibilityIdentifier("count.save")
                 }
             }
@@ -310,7 +310,7 @@ private struct NameSheet: View {
                     Button("Name Account") { Task { await sheet?.name(draft) } }
                         .buttonStyle(PrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!draft.canSave || sheet?.isSaving == true)
+                        .disabled(!(sheet?.ready(draft) ?? false))
                         .accessibilityIdentifier("name.save")
                 }
             } else {
