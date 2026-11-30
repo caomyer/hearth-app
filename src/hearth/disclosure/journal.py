@@ -30,16 +30,54 @@ from beancount.core.data import Balance, Posting, Transaction
 
 from hearth.accounts import Account
 from hearth.books import REVIEW_EQUITY, Books, indexed
+from hearth.connections import PLAID
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
+from hearth.merchants import merchant
 from hearth.plaid.opening import anchors, held
 from hearth.reports.common import is_balance_sheet, root, units
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
+from hearth.review.overlay import WAS_NARRATION, WAS_PAYEE
 from hearth.review.pile import TRANSFER_PENDING
 from hearth.sharing import Facet
 
 CATEGORY_ROOTS = ("Expenses", "Income")
+
+
+class Origin(StrEnum):
+    ROW = "row"
+    """A row hearth booked from a bank, or a ledger set aside, with a review id."""
+    BANK = "bank"
+    """An entry hearth booked from its banks with no review of its own, a card payment."""
+    HAND = "hand"
+    """An entry a member made by hand (``hearth.review.hand``)."""
+    LEDGER = "ledger"
+    """An entry of the household's own ledger."""
+
+
+def merchant_of(entry: Transaction) -> str | None:
+    """The merchant an entry is from, by ``hearth.merchants`` alone, from the words its bank or
+    ledger gave it, never a member's own words for it (``review.overlay``)."""
+    meta = entry.meta or {}
+    payee = meta.get(WAS_PAYEE, entry.payee)
+    narration = meta.get(WAS_NARRATION, entry.narration)
+    return merchant(
+        payee if isinstance(payee, str) else None,
+        narration if isinstance(narration, str) else None,
+    )
+
+
+def origin_of(entry: Transaction) -> Origin:
+    meta = entry.meta or {}
+    source = meta.get("source")
+    if isinstance(meta.get("review-id"), str):
+        return Origin.ROW
+    if isinstance(source, str) and source.startswith(hand.SOURCE):
+        return Origin.HAND
+    if isinstance(source, str) and source.startswith(f"{PLAID}:"):
+        return Origin.BANK
+    return Origin.LEDGER
 
 
 class Kind(StrEnum):
@@ -128,6 +166,11 @@ class Entry:
     """For a journal narrowed to one account whose running balance may be told (`running`),
     what the account held once this entry was booked; for a balance check, what it held as
     the check's day began, which the check says too. None anywhere else."""
+    merchant: str | None = None
+    """The merchant it is from (`merchant_of`), never told: what `Filter.merchant` keeps."""
+    origin: Origin | None = None
+    """Where it came from, never told on its own: a review row, a bank's pair, an entry made
+    by hand, or the household's ledger."""
 
     @property
     def suggested(self) -> bool:
@@ -157,6 +200,12 @@ class Filter:
     statement: bool = False
     """Only the rows the viewer's statements read: entries every account of which is in them
     (``hearth.disclosure.statements``), so a figure opens onto exactly the rows it adds up."""
+    merchant: str | None = None
+    """Only the entries of one merchant, as ``hearth.merchants`` names it from the bank's own
+    words, or the ledger's."""
+    among: tuple[str, ...] = ()
+    """Only the entries moving one of these accounts, by id: a merchant's rows on the accounts
+    a row's suggestions learn from (``native.review``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +259,8 @@ def journal(
         entry = books.entries[index]
         if isinstance(entry, Transaction) and start <= entry.date <= end and not _opening(entry):
             if within is not None and not _read_by(entry, within):
+                continue
+            if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
                 continue
             found.extend(((entry.date, 0, index), e) for e in reader.entries(entry))
         elif isinstance(entry, Balance) and within is None:
@@ -280,6 +331,8 @@ def newest(
     for index in reversed(_places(books, account, start, end)):
         entry = books.entries[index]
         if not isinstance(entry, Transaction) or _opening(entry):
+            continue
+        if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
             continue
         for found in reversed(reader.entries(entry)):
             if _keeps(found, narrowed, account) and _shows(found, narrowed.show):
@@ -375,6 +428,10 @@ def _read_by(entry: Transaction, within: frozenset[str]) -> bool:
 
 def _keeps(entry: Entry, narrowed: Filter, account: Account | None) -> bool:
     if account is not None and account.id not in {a.id for a in entry.accounts}:
+        return False
+    if narrowed.merchant is not None and entry.merchant != narrowed.merchant:
+        return False
+    if narrowed.among and not {a.id for a in entry.accounts} & set(narrowed.among):
         return False
     if narrowed.categories and not set(entry.categories()) & set(narrowed.categories):
         return False
@@ -485,6 +542,8 @@ class _Reader:
             waiting=waiting,
             review=self._review(entry),
             entry=self._entry_id(entry),
+            merchant=merchant_of(entry),
+            origin=origin_of(entry),
         )
 
     def _entry_id(self, entry: Transaction) -> str | None:

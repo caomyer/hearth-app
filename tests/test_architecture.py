@@ -167,3 +167,35 @@ def test_only_the_bridge_opens_the_native_doorway() -> None:
     doorway could answer the app as someone nobody signed in as."""
     assert builders_of("Doorway") == {"hearth.native.bridge"}
     assert importers_of("hearth.native.doorway") == {"hearth.native.bridge"}
+
+
+def test_only_the_review_desk_reads_a_leave() -> None:
+    """A leave decides nothing, and its note is the row's reviewers' alone: only the desk,
+    which tells it to its author and those it is for, asks the rulings for the leaves; no
+    recompute, proposal, export or page does."""
+    callers = {
+        name
+        for name, tree in modules()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "leaves"
+    }
+    assert callers == {"hearth.review.desk"}
+    # Nor does any page ask the desk of one: a leave is told on the app's desk alone, so no
+    # page differs for one, whatever anyone shares (`test_review_flow.py` compares pages).
+    asks = {"lefts", "left", "may_leave", "leave", "undo_leave", "sitting", "sitting_starts"}
+    paging = sorted(
+        (name, node.func.attr)
+        for name, tree in modules()
+        if _imports(name, "hearth.web")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in asks
+    )
+    assert paging == []
+    # The doorway takes from it only how long a note may be.
+    assert importers_of("hearth.review.leaves") == {
+        "hearth.review.rulings",
+        "hearth.review.desk",
+        "hearth.native.review",
+    }

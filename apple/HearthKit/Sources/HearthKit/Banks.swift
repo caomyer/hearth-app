@@ -123,6 +123,15 @@ public enum ActOutcome: String, Sendable, CaseIterable {
     case counted
     /// The account hearth does not see is named.
     case named
+    /// The row is left for its other owners, waiting for them all; it decided nothing.
+    case left
+    /// Nobody else reviews the row, so there is nobody to leave it for.
+    case notShared = "not_shared"
+    /// The household was last opened by a newer hearth, so this one refuses to open it and
+    /// does nothing asked of it (`hearth.db.Newer`).
+    case newer
+    /// The data folder's database is no hearth household at all (`hearth.db.NotHousehold`).
+    case notHousehold = "not_household"
     /// It stopped on an error the engine did not expect, which it does not say.
     case failed
     /// An outcome this app does not know yet, from a newer engine: nothing is assumed of it.

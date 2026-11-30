@@ -8,6 +8,7 @@ from pathlib import Path
 DATA_DIR_VARIABLE = "HEARTH_DATA_DIR"
 LEDGER_VARIABLE = "HEARTH_LEDGER"
 DATABASE_FILE = "hearth.sqlite3"
+FEED_FILE = "feed.sqlite3"
 """The app database, whose presence in a data directory is what makes it a household's."""
 _SIGNING_KEY_FILE = "signing.key"
 
@@ -43,7 +44,7 @@ class Settings:
     def feed_database(self) -> Path:
         """What Plaid sent, kept apart from the app database, which holds none of the bank's
         money (``hearth.plaid.feed``)."""
-        return self.data_dir / "feed.sqlite3"
+        return self.data_dir / FEED_FILE
 
     @classmethod
     def in_directory(

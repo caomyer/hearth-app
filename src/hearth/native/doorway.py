@@ -25,7 +25,7 @@ screen. Days are ISO dates, and moments are UTC to the second (``2026-10-15T12:0
 import json
 import sqlite3
 from collections.abc import Callable, Hashable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from hearth import db, members
@@ -435,6 +435,7 @@ _TRANSACTIONS = frozenset(
         "within",
         "offset",
         "limit",
+        "merchant_of",
     }
 )
 
@@ -452,6 +453,9 @@ class Window:
     narrowed: Filter
     offset: int
     limit: int
+    merchant_of: str | None = None
+    """A row on the viewer's review desk whose merchant alone to show, on the accounts its
+    suggestions learn from, as its merchant's history in Review counts them."""
 
 
 def window(given: Given) -> Window:
@@ -485,6 +489,7 @@ def window(given: Given) -> Window:
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),
+        merchant_of=text_in(given, "merchant_of", LONGEST_ID),
     )
 
 
@@ -520,8 +525,12 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
     words Review gives it (``review.reasons``): only those, which the journal marks with their
     review id, as a reason says what their owners decided before."""
     assert isinstance(asked, Window)  # noqa: S101 - read by `window`
+    narrowed = asked.narrowed
+    if asked.merchant_of is not None:
+        key, among = review.merchant_scope(view, around, asked.merchant_of)
+        narrowed = replace(narrowed, merchant=key, among=among)
     found = view.journal(
-        asked.narrowed,
+        narrowed,
         offset=asked.offset,
         limit=asked.limit,
         rulings=around.rulings,
@@ -622,6 +631,7 @@ SCREENS: Mapping[str, Screen] = {
     "review": Screen(review.read_queue, review.queue_screen),
     "review_row": Screen(_one, review.row_screen),
     "where": Screen(_nothing, review.where_screen),
+    "review_sitting": Screen(review.read_sitting, review.sitting_screen),
     "statement_summary": Screen(statements.read_valued, statements.summary_screen),
     "income_statement": Screen(statements.read_columns, statements.income_statement_screen),
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),

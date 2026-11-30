@@ -25,6 +25,7 @@ from typing import NamedTuple
 
 from hearth.db import storable, transaction
 from hearth.members import MemberId
+from hearth.review.leaves import LeaveStore
 from hearth.review.pile import WAITING
 
 # beancount's rule for an account name.
@@ -287,6 +288,30 @@ class RulingStore:
         if connection.autocommit is not True:
             raise ValueError("open the connection with hearth.db.connect, in autocommit mode")
         self._db = connection
+
+    def leaves(self) -> LeaveStore:
+        """The rows left for their other owners, kept beside the rulings and never read by a
+        recompute (``hearth.review.leaves``)."""
+        return LeaveStore(self._db)
+
+    def newest_of(self, member_id: MemberId) -> int:
+        """The id of the newest ruling `member_id` made, or 0 for none."""
+        (found,) = self._db.execute(
+            "SELECT coalesce(max(id), 0) FROM review_rulings WHERE member_id = ?", (member_id,)
+        ).fetchone()
+        return int(found)
+
+    def by(self, member_id: MemberId, since: int) -> list[tuple[Ruling, list[str]]]:
+        """Every ruling `member_id` recorded after the ruling `since`, oldest first, with the
+        rows each names: a sitting's own decisions (``native.review.sitting_screen``)."""
+        ids = [
+            int(row[0])
+            for row in self._db.execute(
+                "SELECT id FROM review_rulings WHERE member_id = ? AND id > ? ORDER BY id",
+                (member_id, since),
+            )
+        ]
+        return [found for i in ids if (found := self.get(i)) is not None]
 
     def record(
         self,

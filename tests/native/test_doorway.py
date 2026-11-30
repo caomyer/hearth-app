@@ -36,6 +36,7 @@ from tests import learned as learned_household
 from tests.conftest import World, password_of
 from tests.household import USERNAMES
 from tests.learned import Learned
+from tests.native.leaving import JOINT_ROW, LEAVE_NOTE, REVIEWERS, add_joint_row, leave_it
 from tests.test_privacy_boundary import LEARNED_SCENARIOS, SCENARIOS, TAX_SCENARIOS
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -269,7 +270,16 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("year_by_year", {"valuation": v}) for v in ("market", "cost")]
     groups = [*sorted({row[4] for row in REVIEW_ROWS}), "Kites", "zz-nothing"]
     asked += [("review", {})]
-    asked += [("review", {"order": o}) for o in ("confidence", "amount", "date", "account")]
+    orders = ("confidence", "sure", "amount", "date", "oldest", "account")
+    asked += [("review", {"order": o}) for o in orders]
+    asked += [("review", {"order": o, "elsewhere": True}) for o in orders]
+    # A merchant's scope, its history's journal and the row itself, for every row there is,
+    # the joint row a leave is on among them, whoever's it is.
+    scoped = [row[0] for row in REVIEW_ROWS] + [JOINT_ROW, "no-such-row"]
+    asked += [("review", {"merchant_of": r, "elsewhere": True}) for r in scoped]
+    asked += [("transactions", {"merchant_of": r, "from": "1900-01-01"}) for r in scoped]
+    asked += [("review_row", {"id": JOINT_ROW})]
+    asked += [("review_sitting", {"since": 0, "since_leave": 0})]
     asked += [("review", {"account": i}) for i in ids]
     asked += [("review", {"category": c}) for c in ["-", *categories]]
     asked += [("review", {"group": g}) for g in groups]
@@ -432,7 +442,11 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
         found += [
             ("book", mine, {"row": review_id, "says": said, "category": "Expenses:Kites"}),
             ("exclude", mine, {"row": review_id, "says": said}),
+            # A row of one member's own is left for nobody: refused, never recorded.
+            ("leave", mine, {"row": review_id, "says": said, "note": "Note Zq crawl leave"}),
         ]
+    # A leave nobody made, or another's, is taken back by nobody.
+    found += [("undo_leave", frozenset(), {"leave": 999})]
     # Whose each ruling is, the crawl's own decisions among them, is the desk's to say.
     # A ruling on record is its author's alone to take back: an entry made by hand on the
     # joint savings is Blake's, never Avery's, though Avery owns the account too. One made
@@ -537,6 +551,9 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
         world.choose(username, shared)
 
     by_hand(world)
+    # A joint row Avery left for Blake, with a note of the leave's own.
+    add_joint_row(world)
+    leave_it(world)
     # Asked as the app asks: through a bridge the viewer signed in to with their password, once
     # it has synced every member's connection, one of which needs its member to sign in again,
     # so the banks screen has every member's outcome to keep to the viewer's own.
@@ -611,6 +628,8 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
         if text.replace(",", "") in seen
     ]
     assert not leaked, f"{viewer} could see private data: {leaked}"
+    # A leave's note is its author's and those it was left for, whatever anyone shares.
+    assert (LEAVE_NOTE in seen) == (viewer in REVIEWERS), viewer
 
     # Whatever anyone shares, nobody's queue is anyone else's: no row another member reviews,
     # not its id nor its payee, is in any review screen or any decision's reply.
@@ -624,6 +643,8 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     )
     others = [row for row in household.PILE + household.MOVED if OWNER[row[2]] != viewer]
     found = [text for row in others for text in (row[1], row[4]) if text in reviewing]
+    if viewer not in REVIEWERS:
+        found += [JOINT_ROW] if JOINT_ROW in reviewing else []
     assert not found, f"{viewer} was shown another member's review rows: {found}"
 
 

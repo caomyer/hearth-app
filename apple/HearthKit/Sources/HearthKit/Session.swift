@@ -45,6 +45,10 @@ public final class Session {
         case engineMissing
         /// The engine stopped while the app was talking to it.
         case engineStopped
+        /// The household was last opened by a newer hearth, which this one refuses to open.
+        case newer
+        /// The folder's database is no hearth household at all.
+        case notHousehold
     }
 
     /// Starts the engine for the books given, approved for what the consent allows.
@@ -151,6 +155,8 @@ public final class Session {
             case .rejected, .signedOut: screen = .signIn(.rejected)
             case .throttled: screen = .signIn(.throttled)
             case .mustChangePassword: screen = .signIn(.mustChangePassword)
+            case .newer: screen = .unavailable(.newer)
+            case .notHousehold: screen = .unavailable(.notHousehold)
             }
         } catch {
             guard mine == generation else { return }
@@ -225,6 +231,11 @@ public final class Session {
                 show(.own, on: engine)
             case .throttled:
                 screen = .signIn(.throttled)
+            case .newer:
+                // The saved sign-in is not at fault: it is kept for a copy that opens the household.
+                screen = .unavailable(.newer)
+            case .notHousehold:
+                screen = .unavailable(.notHousehold)
             case .rejected, .mustChangePassword, .signedOut:
                 try? await credentials.forget(for: setup.key)
                 guard mine == generation else { return }

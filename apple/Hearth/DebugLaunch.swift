@@ -169,12 +169,30 @@ enum DebugLaunch {
                 frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
             }
             window.setFrame(frame, display: true)
+            // The sidebar at its own width, never the one remembered from someone's last
+            // dragging of it, and remembered by no one after: a state looked at twice is drawn
+            // the same both times.
+            if let split = sidebarSplit(in: window.contentView) {
+                split.autosaveName = nil
+                split.setPosition(sidebarWidth, ofDividerAt: 0)
+            }
             // And held there, as a window on a screen too small for it to grow is: content that
             // asks for more than it is given then shows here as it would there, never hidden by
             // a window that quietly grew.
             window.maxSize = window.frame.size
             window.contentMaxSize = window.contentLayoutRect.size
         #endif
+    }
+
+    /// The split view between the sidebar and the screen beside it.
+    @MainActor
+    private static func sidebarSplit(in view: NSView?) -> NSSplitView? {
+        guard let view else { return nil }
+        if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 { return split }
+        for child in view.subviews {
+            if let found = sidebarSplit(in: child) { return found }
+        }
+        return nil
     }
 }
 
@@ -190,11 +208,15 @@ extension DebugLaunch {
                 let split = window.contentView.flatMap(splitView)
             else { return }
             split.autosaveName = nil
-            // `-sidebarWidth` draws it at another width it may be dragged to, its widest say.
-            let asked = UserDefaults.standard.double(forKey: "sidebarWidth")
-            let width = asked > 0 ? min(max(asked, Sidebar.narrowest), Sidebar.widest) : Sidebar.width
-            split.setPosition(width, ofDividerAt: 0)
+            split.setPosition(sidebarWidth, ofDividerAt: 0)
         #endif
+    }
+
+    /// The width a debug launch draws the sidebar at: the one it opens at, or another it may
+    /// be dragged to, its widest say, asked for with `-sidebarWidth`.
+    static var sidebarWidth: CGFloat {
+        let asked = UserDefaults.standard.double(forKey: "sidebarWidth")
+        return asked > 0 ? min(max(asked, Sidebar.narrowest), Sidebar.widest) : Sidebar.width
     }
 
     /// The split view the books are drawn in, the sidebar its first pane.

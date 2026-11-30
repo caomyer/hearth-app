@@ -95,6 +95,10 @@ public enum SignInOutcome: String, Decodable, Sendable, CaseIterable {
     /// use it. The engine stays signed out.
     case mustChangePassword = "must_change_password"
     case signedOut = "signed_out"
+    /// The household was last opened by a newer hearth, which this one refuses to open.
+    case newer
+    /// The data folder's database is no hearth household at all.
+    case notHousehold = "not_household"
 }
 
 /// A running engine the app can sign in to, ask, and stop: the engine, or a stand-in for it.
