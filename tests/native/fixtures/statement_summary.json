@@ -695,6 +695,16 @@
         },
         "not_spending": {
           "of": []
+        },
+        "unplaced": {
+          "rows": 8
+        },
+        "unplaced_out": {
+          "rows": 9,
+          "negated": true
+        },
+        "unplaced_in": {
+          "rows": 10
         }
       }
     },
@@ -752,6 +762,18 @@
         "categories": [
           "Expenses:FoodAndDrink:Groceries"
         ]
+      },
+      {
+        "within": "statements",
+        "show": "unplaced"
+      },
+      {
+        "within": "statements",
+        "show": "unplaced_out"
+      },
+      {
+        "within": "statements",
+        "show": "unplaced_in"
       }
     ]
   }

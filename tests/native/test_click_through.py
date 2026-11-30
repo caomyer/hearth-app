@@ -62,7 +62,6 @@ BRIDGE = (
     "rows: the journal of exactly the entries in that line of why net worth changed, each by the "
     "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
 )
-UNPLACED = "rows: the rows nothing has placed yet, each way (3b: a `show` of them)"
 BY_KIND = (
     "rows: the year's rows of the categories of that kind (3b: each year says its categories "
     "of each kind, as a summary's lines do)"
@@ -81,15 +80,6 @@ NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/difference"): (
         "of: the end, less the start and every line above it, once each leads (3b)"
     ),
-    **{
-        (screen, f"{at}/unreviewed/{key}"): UNPLACED
-        for screen, at in (
-            ("statement_summary", ""),
-            ("income_statement", ""),
-            ("income_statement", "/columns/*"),
-        )
-        for key in ("unplaced", "unplaced_out", "unplaced_in")
-    },
     **{("year_by_year", f"/years/*/{key}"): BY_KIND for key in ("pay", "spending", "tax", "saved")},
     **{
         ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
@@ -1107,3 +1097,43 @@ def test_rows_not_placed_are_not_transfers_waiting(
 
     monkeypatch.setattr(journal, "_shows", with_transfers)
     assert caught(world, "casey", OVERVIEW)
+
+
+OCTOBER = {"from": "2026-10-01", "to": "2026-10-15"}
+STATEMENTS_OF_OCTOBER: list[tuple[str, dict[str, Any]]] = [
+    ("statement_summary", OCTOBER),
+    ("income_statement", OCTOBER),
+]
+
+
+def test_a_statements_money_not_placed_leads_to_the_part_not_placed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of Avery's windfall, partly placed as a gift, only what waits is money a statement says
+    nothing has placed: a journal that summed the whole row would not add up to it."""
+    own_month(world)
+    assert not caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+    def whole(entry: Entry, show: Show) -> Decimal:
+        return entry.amount
+
+    monkeypatch.setattr(journal, "_not_placed", whole)
+    assert caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+
+def test_a_statements_rows_not_placed_are_every_row_that_waits(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A statement counts as not placed every row that waits against Review's accounts, the
+    transfer waiting to be told its other account among them: a journal of only the rows no
+    category was proposed for would leave Casey's transfer out."""
+    assert not caught(world, "casey", STATEMENTS_OF_OCTOBER)
+    shows = journal._shows
+
+    def categories_alone(entry: Entry, show: Show) -> bool:
+        if show is Show.UNPLACED:
+            return entry.unresolved is not None
+        return bool(shows(entry, show))
+
+    monkeypatch.setattr(journal, "_shows", categories_alone)
+    assert caught(world, "casey", STATEMENTS_OF_OCTOBER)

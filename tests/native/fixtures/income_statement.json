@@ -70,6 +70,19 @@
             },
             "not_spending": {
               "of": []
+            },
+            "unplaced": {
+              "rows": 11,
+              "days": "column"
+            },
+            "unplaced_out": {
+              "rows": 12,
+              "days": "column",
+              "negated": true
+            },
+            "unplaced_in": {
+              "rows": 13,
+              "days": "column"
             }
           }
         }
@@ -118,6 +131,19 @@
             },
             "not_spending": {
               "of": []
+            },
+            "unplaced": {
+              "rows": 11,
+              "days": "column"
+            },
+            "unplaced_out": {
+              "rows": 12,
+              "days": "column",
+              "negated": true
+            },
+            "unplaced_in": {
+              "rows": 13,
+              "days": "column"
             }
           }
         }
@@ -166,6 +192,19 @@
             },
             "not_spending": {
               "of": []
+            },
+            "unplaced": {
+              "rows": 11,
+              "days": "column"
+            },
+            "unplaced_out": {
+              "rows": 12,
+              "days": "column",
+              "negated": true
+            },
+            "unplaced_in": {
+              "rows": 13,
+              "days": "column"
             }
           }
         }
@@ -582,6 +621,16 @@
         },
         "not_spending": {
           "of": []
+        },
+        "unplaced": {
+          "rows": 11
+        },
+        "unplaced_out": {
+          "rows": 12,
+          "negated": true
+        },
+        "unplaced_in": {
+          "rows": 13
         }
       }
     },
@@ -637,6 +686,18 @@
           "Expenses:FoodAndDrink:Groceries"
         ],
         "within": "statements"
+      },
+      {
+        "within": "statements",
+        "show": "unplaced"
+      },
+      {
+        "within": "statements",
+        "show": "unplaced_out"
+      },
+      {
+        "within": "statements",
+        "show": "unplaced_in"
       }
     ]
   }

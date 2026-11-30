@@ -11,7 +11,7 @@ from datetime import date
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 
 from hearth.disclosure import Disclosure
-from hearth.disclosure.journal import Opening, Since
+from hearth.disclosure.journal import Opening, Show, Since
 from hearth.disclosure.statements import (
     LABELS,
     BalanceSheet,
@@ -215,6 +215,11 @@ class _UnreviewedRows:
             "tax": self.kind(self.tax),
             "spending_with_tax": self.kind(tuple(sorted({*self.spending, *self.tax}))),
             "not_spending": self.kind(self.not_spending),
+            # The rows nothing has placed yet, each by the part of it not placed: money out,
+            # which the journal says as less held, and money in.
+            "unplaced": self.lead(False, show=Show.UNPLACED.value),
+            "unplaced_out": self.lead(True, show=Show.UNPLACED_OUT.value),
+            "unplaced_in": self.lead(False, show=Show.UNPLACED_IN.value),
         }
 
 
