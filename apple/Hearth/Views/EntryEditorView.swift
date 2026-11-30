@@ -208,6 +208,7 @@ struct EntryEditorView: View {
                             .multilineTextAlignment(.trailing)
                             .onSubmit { tidyAmount() }
                             .onChange(of: focus) { was, _ in if was == .amount { tidyAmount() } }
+                            .plainTyping()
                             .accessibilityIdentifier("editor.amount")
                     }
                 }
@@ -313,6 +314,7 @@ struct EntryEditorView: View {
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
                         .frame(width: 96)
+                        .plainTyping()
                         .accessibilityIdentifier("editor.part.share")
                     Button {
                         editor.draft?.removePart(part.id)
@@ -464,6 +466,7 @@ private struct DayField: View {
                 .focused(focus, equals: .day)
                 .onSubmit(tidy)
                 .onChange(of: focus.wrappedValue) { was, _ in if was == .day { tidy() } }
+                .plainTyping()
                 .accessibilityIdentifier("editor.date")
             Button {
                 picking = true

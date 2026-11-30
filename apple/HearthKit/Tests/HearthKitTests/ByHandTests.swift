@@ -26,6 +26,11 @@ struct ByHandTests {
         let waiting = Kept.Waiting(date: Day(year: 2026, month: 10, day: 2), amount: money("-18.40"))
         let wallet = Kept(id: "w", name: "Wallet", countedOn: Day(year: 2026, month: 10, day: 2), waiting: waiting)
         #expect(ByHandWords.difference(waiting, currency: "USD").hasPrefix("You counted $18.40 less than the books held on "))
+        // In the currency's own places, and never cut: yen has none, a finer amount keeps its own.
+        let yen = Kept.Waiting(date: Day(year: 2026, month: 10, day: 2), amount: money("1840"))
+        #expect(ByHandWords.difference(yen, currency: "JPY").hasPrefix("You counted ¥1,840 more"))
+        let fine = Kept.Waiting(date: Day(year: 2026, month: 10, day: 2), amount: money("-1.005"))
+        #expect(ByHandWords.difference(fine, currency: "USD").contains("1.005"))
         #expect(ByHandWords.standing(wallet, counting: true) == "Not checked: your count and the books disagree, in Review")
         #expect(ByHandWords.standing(wallet, counting: false)?.hasPrefix("As you counted it on ") == true)
         #expect(ByHandWords.standing(Kept(id: "x", name: "Jar"), counting: false)?.hasPrefix("Not counted yet") == true)

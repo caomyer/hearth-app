@@ -138,6 +138,7 @@ private struct CountSheet: View {
                             .modifier(FieldStyle(focused: focus == .day, invalid: draft.typedDay == nil))
                             .focused($focus, equals: .day)
                             .onSubmit { tidyDay() }
+                            .plainTyping()
                             .accessibilityIdentifier("count.date")
                     }
                     .frame(width: 180)
@@ -147,6 +148,7 @@ private struct CountSheet: View {
                             .focused($focus, equals: .balance)
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
+                            .plainTyping()
                             .accessibilityIdentifier("count.balance")
                     }
                 }
@@ -266,6 +268,7 @@ private struct NameSheet: View {
                             .modifier(FieldStyle(focused: focus == .mask, invalid: !draft.mask.isEmpty && !draft.canSave && !draft.name.isEmpty))
                             .focused($focus, equals: .mask)
                             .monospacedDigit()
+                            .plainTyping()
                             .accessibilityIdentifier("name.mask")
                     }
                     .frame(width: 100)

@@ -80,7 +80,10 @@ public enum ByHandWords {
 
     /// What the latest count and the books disagree by, in plain words, while it waits.
     public static func difference(_ waiting: Kept.Waiting, currency: String) -> String {
-        let amount = Figures.cents(Money(abs(waiting.amount.amount)), currency: currency)
+        // Exact, as the row it is, in its currency's own places at least (`amounts.written`).
+        let size = abs(waiting.amount.amount)
+        let given = max(Currencies.places(currency), max(0, -size.exponent))
+        let amount = size.formatted(.currency(code: currency).precision(.fractionLength(given)))
         let more = waiting.amount.amount < 0 ? "less" : "more"
         return "You counted \(amount) \(more) than the books held on \(Figures.day(waiting.date)). The difference waits in Review, where you can say what it was or confirm it."
     }
