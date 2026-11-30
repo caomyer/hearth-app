@@ -27,9 +27,11 @@ import sqlite3
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from decimal import Decimal
+from typing import cast
 
-from hearth import db, members
-from hearth.books import Bookkeeper
+from hearth import amounts, db, members
+from hearth.books import CURRENCY, Bookkeeper
 from hearth.books import standing as standing_of
 from hearth.clock import Clock, system_clock
 from hearth.config import Settings
@@ -332,8 +334,10 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
                 {"name": part.in_prose, "yours": part.is_viewers, "joint": part.is_joint}
                 for part in headline.parts
             ],
-            "since_month_start": _money(headline.since_month_start),
-            "over_year": _money(headline.over_year),
+            # A change is the difference of the figures written, each to the cent, as a
+            # statement's is, so what it leads to adds up as written (``amounts``).
+            "since_month_start": _change(headline.value, headline.since_month_start),
+            "over_year": _change(headline.value, headline.over_year),
             "priced_on": _day(headline.priced_on),
             "stale_prices": headline.stale,
         },
@@ -542,6 +546,14 @@ def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
     }
 
 
+def _change(now: Decimal | None, change: Decimal | None) -> str | None:
+    """A change in a household figure, `now` less what it was, written as the difference of
+    the two figures as they are written, each to the cent (``amounts.money``)."""
+    if now is None or change is None:
+        return None
+    return _money(amounts.money(now, CURRENCY) - amounts.money(now - change, CURRENCY))
+
+
 def _point(point: BalancePoint) -> Answer:
     return {
         # Null to a viewer who may not see when the account last moved (`BalancePoint.day`).
@@ -722,10 +734,13 @@ def holdings(view: Disclosure, _asked: object, _around: Around) -> Answer:
     found = view.holdings()
     return {
         "priced_on": _day(found.priced_on),
-        "accounts": [_held_account(account) for account in found.accounts],
+        "accounts": (accounts := [_held_account(account) for account in found.accounts]),
         "totals": _totals(
             found.totals,
-            [(("accounts", i, "totals"), a.totals) for i, a in enumerate(found.accounts)],
+            [
+                (("accounts", i, "totals"), cast(Answer, a["totals"]))
+                for i, a in enumerate(accounts)
+            ],
         ),
         "withheld": [
             {
@@ -875,10 +890,8 @@ def _held_account(account: HeldAccount) -> Answer:
         "yours": account.part.is_viewers,
         "known": account.known,
         "why": account.why,
-        "held": [_held(held) for held in account.held],
-        "totals": _totals(
-            account.totals, [(("held", i), held) for i, held in enumerate(account.held)]
-        ),
+        "held": (held := [_held(each) for each in account.held]),
+        "totals": _totals(account.totals, [(("held", i), each) for i, each in enumerate(held)]),
     }
 
 
@@ -904,9 +917,14 @@ def _held(held: Held) -> Answer:
         "price": _price(held.price),
         "priced_in": held.priced_in,
         # Not known is never zero: a value, a cost or a gain the books do not hold is null.
+        # Each to the cent, and the gain the difference of the two as written (``amounts``).
         "value": _money(held.value),
         "cost": _money(held.cost),
-        "gain": _money(held.gain),
+        "gain": (
+            None
+            if held.gain is None or held.value is None or held.cost is None
+            else _money(amounts.money(held.value, CURRENCY) - amounts.money(held.cost, CURRENCY))
+        ),
     }
 
 
@@ -923,21 +941,30 @@ def _price(price: Price | None) -> Answer | None:
     }
 
 
-def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Held | Totals]]) -> Answer:
-    """Totals that add up each of `made` that has the figure, by where it is beside them: an
-    account's holdings, or every account's totals."""
+def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Answer]]) -> Answer:
+    """Totals that add up each of `made` that has the figure, as it is written, by where it is
+    beside them: an account's holdings, or every account's totals. A total is the sum of the
+    figures written beside it, each to the cent, so it adds up as written (``amounts``)."""
     figures: Answer = {}
     for key in ("value", "gain"):
         if getattr(totals, key) is not None:
-            told = (at for at, each in made if getattr(each, key) is not None)
+            told = (at for at, each in made if each[key] is not None)
             figures[key] = leads.of(*(leads.relative(1, *at, key) for at in told))
+
+    def written(key: str) -> str | None:
+        if getattr(totals, key) is None:
+            return None
+        return _money(
+            sum((Decimal(str(e[key])) for _, e in made if e[key] is not None), Decimal(0))
+        )
+
     return {
         **leads.told(figures),
-        "value": _money(totals.value),
+        "value": written("value"),
         "unpriced": totals.unpriced,
-        "cost": _money(totals.cost),
+        "cost": written("cost"),
         "uncosted": totals.uncosted,
-        "gain": _money(totals.gain),
+        "gain": written("gain"),
         "ungained": totals.ungained,
         "waiting": totals.waiting,
     }
