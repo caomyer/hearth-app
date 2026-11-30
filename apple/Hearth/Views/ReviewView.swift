@@ -274,6 +274,11 @@ enum ReviewLayout {
     static let compactBelow: CGFloat = 600
     static let cardWidth: CGFloat = 640
     static let legendHeight: CGFloat = 34
+    /// What the toast of what was just done takes at the foot of the row while it shows, its gap
+    /// above the legend and below the row included.
+    static let toastRoom: CGFloat = 60
+    /// The toast's gap to the legend under it and to the row above it.
+    static let toastGap: CGFloat = 12
 }
 
 /// A button of the window's toolbar drawn as a pill, accent when what it shows is shown.

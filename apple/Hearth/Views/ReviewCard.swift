@@ -71,9 +71,20 @@ struct ReviewCard: View {
                 KindPill(text: "Imported ledger", warn: true)
             }
             Spacer(minLength: 8)
-            if review.query.merchantOf == nil {
-                Text(row.groupTitle)
-                    .lineLimit(1)
+            // The bank's own words, never editable, only where they say more than the title.
+            if let words = bankWordsBeyondTitle {
+                HStack(spacing: 4) {
+                    Image(systemName: "lock")
+                        .font(.system(size: 9))
+                        .accessibilityHidden(true)
+                    Text(words)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .truncationMode(.tail)
+                }
+                .help("As the bank sent it")
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("As the bank sent it: \(words)")
+                .accessibilityIdentifier("review.bankWords")
             }
         }
         .font(.system(size: 12))
@@ -120,23 +131,15 @@ struct ReviewCard: View {
                 .foregroundStyle(Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
-        } else if !row.narration.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "lock")
-                    .font(.system(size: 10))
-                    .accessibilityHidden(true)
-                Text(row.narration)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(Palette.ink2)
-                    .truncationMode(.tail)
-                Text("· as the bank sent it")
-                    .fixedSize()
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.ink3)
-            .lineLimit(1)
-            .padding(.top, 4)
         }
+    }
+
+    /// The bank's own words for the row, when they are not what its title already says.
+    private var bankWordsBeyondTitle: String? {
+        guard !ReviewKind.isCount(row), !row.isReconciling else { return nil }
+        let words = row.narration.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, words.caseInsensitiveCompare(heading) != .orderedSame else { return nil }
+        return words
     }
 
     private var currency: String { review.queue?.currency ?? "USD" }
@@ -881,8 +884,14 @@ extension View {
         padding(.horizontal, 16)
             .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Palette.sunk))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+            // Its edge drawn under what it holds, so the search's options, which open past the
+            // box's foot, are never crossed by it.
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Palette.sunk)
+                    RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1)
+                }
+            }
     }
 }
 
