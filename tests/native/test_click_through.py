@@ -63,10 +63,6 @@ BRIDGE = (
     "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
 )
 LOTS = "rows: the lots that make up its cost, from the entries that bought them (3b)"
-UNITS = (
-    "rows: the journal of the account narrowed to the security, whose units add up to it "
-    "(3b: a `security` narrowing)"
-)
 
 NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/saved"): BRIDGE,
@@ -86,7 +82,7 @@ NOT_YET: dict[tuple[str, str], str] = {
     **{
         (screen, f"{at}/held/*/{key}"): reason
         for screen, at in (("holdings", "/accounts/*"), ("account", "/held"))
-        for key, reason in (("units", UNITS), ("cost", LOTS))
+        for key, reason in (("cost", LOTS),)
     },
     ("holdings", "/accounts/*/totals/cost"): "of: the holdings' costs, once each leads (3b)",
     ("account", "/held/totals/cost"): "of: the holdings' costs, once each leads (3b)",
@@ -368,11 +364,16 @@ class Crawl:
                     or (screen == "account" and answer.get("held") is not None)
                 )
             case "shared_total":
-                true = (screen == "account" and not answer["account"]["transactions"]) or (
-                    screen == "overview" and at.startswith(("/net_worth/", "/history/"))
+                true = (
+                    (screen == "account" and not answer["account"]["transactions"])
+                    or (screen == "overview" and at.startswith(("/net_worth/", "/history/")))
+                    or (screen == "holdings" and not self._transactions(figure.above[1]["id"]))
                 )
             case "opening":
-                true = screen == "account" and at == "/opening/value"
+                # What an account opened with, or what of a holding it opened with.
+                true = (screen == "account" and at == "/opening/value") or (
+                    screen in {"account", "holdings"} and at.endswith("/opened")
+                )
             case "difference":
                 true = (
                     screen == "account"
@@ -389,6 +390,10 @@ class Crawl:
             case _:
                 true = False
         assert true, (screen, at, reason)
+
+    def _transactions(self, identity: str) -> bool:
+        """Whether the account's own page says its transactions are the viewer's to see."""
+        return bool(ask(self.door, "account", {"id": identity})["account"]["transactions"])
 
     def _before_cut_over(self, screen: str, answer: dict[str, Any], figure: Figure) -> bool:
         """Whether a balance is a carried account's before its cut-over: its imported ledger's
@@ -1150,3 +1155,68 @@ def test_a_years_saved_from_work_leads_to_its_pay_tax_and_spending(
     kinds = {**statements.YEAR_KINDS, "saved": ((Kind.PAY, Kind.SPENDING), False)}
     monkeypatch.setattr(statements, "YEAR_KINDS", kinds)
     assert caught(world, "avery", YEARS)
+
+
+def holdings_caught(doors: list[Doorway]) -> bool:
+    """Whether the crawl finds a figure of Holdings, or of an account's page, its lead does
+    not add up to, for any of `doors`."""
+    for door in doors:
+        crawl = Crawl(door)
+        try:
+            crawl.crawl("holdings")
+            for identity in crawl.ids:
+                crawl.crawl("account", {"id": identity})
+        except AssertionError:
+            return True
+    return False
+
+
+def test_a_holdings_units_lead_to_the_units_its_rows_moved(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample's monthly purchases each move a few units of a fund: a journal that summed
+    what each row moved in money, rather than in units of the security, would not add up to
+    what the holding's rows moved."""
+    doors = _sample(tmp_path, clock, request)
+    assert not holdings_caught(doors)
+    moved_on = journal._Reader.moved_on
+
+    def in_money(self: Any, entry: Any, account: Any, commodity: str) -> list[Entry]:
+        return [replace(e, part=e.amount) for e in moved_on(self, entry, account, commodity)]
+
+    monkeypatch.setattr(journal._Reader, "moved_on", in_money)
+    assert holdings_caught(doors)
+
+
+def test_how_a_holding_came_to_be_is_told_only_with_its_transactions(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where everyone shares balances but not transactions, a holding of someone else's says
+    what it holds and leads to a total shared without its rows: told how its units came to be,
+    the viewer would be led to rows that are not theirs to see."""
+    choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
+    choices.update(SCENARIOS["everyone shares balances but not transactions"])
+    for username, shared in choices.items():
+        world.choose(username, shared)
+    doors = [doorway(world, viewer) for viewer in household.USERNAMES]
+    assert not holdings_caught(doors)
+    holdings = importlib.import_module("hearth.disclosure.holdings")
+
+    real = holdings._held
+
+    def always(valued: Any, currency: str, names: Any, rows: Any = None) -> Any:
+        found = real(valued, currency, names, rows)
+        return (
+            found
+            if rows is not None
+            else replace(
+                found,
+                rows=journal.ByRows(found.units, Decimal(0), date(2026, 1, 1), date(2026, 10, 15)),
+            )
+        )
+
+    monkeypatch.setattr(holdings, "_held", always)
+    assert holdings_caught(doors)

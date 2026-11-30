@@ -261,6 +261,13 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("transactions", {"within": "yours", "show": s.value, "limit": 200}) for s in Show]
     asked += [("transactions", {"within": "yours", "categories": [c]}) for c in categories]
     asked += [("transactions", {"within": "statements", "show": s.value}) for s in Show]
+    # Every account's journal narrowed to every security in the household, cash and one
+    # nobody holds among them.
+    asked += [
+        ("transactions", {"account": i, "security": s, "from": "2000-01-01", "limit": 200})
+        for i in ids
+        for s in [*household.SECURITIES, "USD", "ZQZZ"]
+    ]
     # Every statement, for periods that cut months, a single day, a quarter, and none, at
     # market value and at cost, split every way.
     for period in STATEMENT_PERIODS:

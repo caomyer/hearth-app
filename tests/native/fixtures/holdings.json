@@ -24,6 +24,8 @@
             "name": "Zq Total Market",
             "is_cash": false,
             "units": "15",
+            "opened": "15",
+            "moved": "0",
             "freshness": "current",
             "price": {
               "value": "1234.56",
@@ -35,7 +37,25 @@
             "priced_in": null,
             "value": "18518.40",
             "cost": "17345.60",
-            "gain": "1172.80"
+            "gain": "1172.80",
+            "leads": {
+              "units": {
+                "of": [
+                  "0/opened",
+                  "0/moved"
+                ]
+              },
+              "opened": {
+                "why": "opening"
+              },
+              "moved": {
+                "rows": 0,
+                "days": {
+                  "from": "2026-01-02",
+                  "to": "2026-10-15"
+                }
+              }
+            }
           },
           {
             "symbol": "ZQCC",
@@ -43,6 +63,8 @@
             "name": "Zq Copper Miners",
             "is_cash": false,
             "units": "3",
+            "opened": "3",
+            "moved": "0",
             "freshness": "unpriced",
             "price": null,
             "priced_in": null,
@@ -59,6 +81,22 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened",
+                  "0/moved"
+                ]
+              },
+              "opened": {
+                "why": "opening"
+              },
+              "moved": {
+                "rows": 1,
+                "days": {
+                  "from": "2026-01-02",
+                  "to": "2026-10-15"
+                }
               }
             }
           },
@@ -68,6 +106,8 @@
             "name": "Zq Dune Index",
             "is_cash": false,
             "units": "4",
+            "opened": "4",
+            "moved": "0",
             "freshness": "stale",
             "price": {
               "value": "25.00",
@@ -88,6 +128,22 @@
             "leads": {
               "value": {
                 "why": "prices"
+              },
+              "units": {
+                "of": [
+                  "0/opened",
+                  "0/moved"
+                ]
+              },
+              "opened": {
+                "why": "opening"
+              },
+              "moved": {
+                "rows": 2,
+                "days": {
+                  "from": "2026-01-02",
+                  "to": "2026-10-15"
+                }
               }
             }
           },
@@ -97,6 +153,8 @@
             "name": null,
             "is_cash": false,
             "units": "2",
+            "opened": "2",
+            "moved": "0",
             "freshness": "current",
             "price": {
               "value": "7.50",
@@ -124,6 +182,22 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened",
+                  "0/moved"
+                ]
+              },
+              "opened": {
+                "why": "opening"
+              },
+              "moved": {
+                "rows": 3,
+                "days": {
+                  "from": "2026-01-02",
+                  "to": "2026-10-15"
+                }
               }
             }
           },
@@ -133,6 +207,8 @@
             "name": null,
             "is_cash": true,
             "units": "212.30",
+            "opened": "212.30",
+            "moved": "0",
             "freshness": "current",
             "price": null,
             "priced_in": null,
@@ -149,6 +225,22 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened",
+                  "0/moved"
+                ]
+              },
+              "opened": {
+                "why": "opening"
+              },
+              "moved": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-01-02",
+                  "to": "2026-10-15"
+                }
               }
             }
           }
@@ -252,6 +344,28 @@
         ],
         "joint": true,
         "in_total": false
+      }
+    ],
+    "asks": [
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQAA"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQCC"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQDD"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQEE"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "USD"
       }
     ]
   }

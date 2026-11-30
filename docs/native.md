@@ -362,6 +362,7 @@ Every absence is its own, and none is ever written as zero:
 - `value` is null for a holding with no price, which every total then leaves out and counts in `unpriced`, so it is a floor.
 - `cost` is what its lots cost in the books (`valuation.holdings.Holding.cost`); cash costs itself.
   It is null where the books hold no cost, as for anything a brokerage reported in hearth's own books, and `gain` is then null too: never a gain against zero.
+- `opened` and `moved` tell its `units` apart, to whoever may see the account's transactions: what the account opened with, in entries no journal shows, such as an opening position or what a brokerage reported (`why: "opening"`), and what the journal's rows of it moved, which leads to the account's journal narrowed to the `security`; null to anyone else, whose `units` are a total shared without its rows (`journal.held_by_rows`).
 - `known` is false for an account whose holdings the books do not know yet, which shows no holdings and is in no total (`waiting`); `why` says why to its owners alone (`investment`: its brokerage has not said what it holds, which a bridge not approved for `holdings` never asks).
 
 `totals`, for each account and for all of them, are `value` and `cost` with how many holdings each leaves out (`unpriced`, `uncosted`), `gain` with how many holdings that are not cash it leaves out (`ungained`), and how many accounts are not known yet (`waiting`).
@@ -492,6 +493,8 @@ Beside the four chips `counts` counts, `show` takes what a figure leads to:
 - `unplaced`, the rows nothing has placed yet, waiting against Review's accounts for a category or a transfer's other side, as a statement counts them, and `unplaced_out` and `unplaced_in`, of those, the money out and the money in;
 - `unplaced_spending` and `unplaced_income`, the unreviewed rows nobody has said what they were yet that took money out or brought it in, as a member's own month counts them (`books.uncategorised`), never a transfer waiting to be told its other account.
 Under each of the last five, each entry says its `part`, the part of it not placed, in its sign, and `sum` adds those up.
+
+Narrowed to one `account`, `security` keeps only the entries that moved that commodity on it, each with its `part`, the units of it they moved there, which `sum` adds up; it takes no `within`, and a journal not narrowed to an account is malformed with it.
 
 Narrowed to one `account`, with no `within`, each entry also says its `balance`: what the account held after it, a balance check's being the balance it checks, so the newest is the account's balance today and each steps from the one before by exactly what the entry moved it.
 Narrowed further, by words, a category or a chip, it is still the account's balance after that entry, never a sum of what the filter leaves.
