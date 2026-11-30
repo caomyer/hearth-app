@@ -145,6 +145,24 @@ def test_a_sell_gives_up_lots_oldest_first_and_books_the_gain() -> None:
     assert gains(found) == [Decimal("-70.00")]
 
 
+def test_what_is_left_of_a_lot_keeps_its_place_before_a_later_lot_of_another_day() -> None:
+    """A lot sold in part comes back dated the day it was bought, so the next sell still gives
+    up the rest of it before a lot bought later."""
+    found = read(
+        [
+            act("b1", DAY, "buy", "buy", FUND, "2", "200.00"),
+            act("s1", DAY + timedelta(days=2), "sell", "sell", FUND, "-1", "-150.00"),
+            act("b2", DAY + timedelta(days=1), "buy", "buy", FUND, "2", "300.00"),
+            act("s2", DAY + timedelta(days=3), "sell", "sell", FUND, "-1", "-150.00"),
+        ]
+    )
+    # The second sell gives up the first lot's rest, at 100.00, not the later lot at 150.00.
+    assert gains(found) == [Decimal("-50.00"), Decimal("-50.00")]
+    assert [(lot.units, lot.day) for lot in found.lots["ZQFD"]] == [
+        (Decimal(2), DAY + timedelta(days=1))
+    ]
+
+
 def test_a_sell_on_the_day_of_its_buy_gives_up_what_was_bought_that_day() -> None:
     found = read(
         [
@@ -205,6 +223,11 @@ def test_what_was_paid_is_kept_whole_across_many_fractional_lots() -> None:
     part = read([*buys[:1], act("s", DAY + timedelta(days=1), "sell", "sell", FUND, "-1", "-5.00")])
     ((units, _),) = held(part, "ZQFD")
     (lot,) = part.lots["ZQFD"]
+    # What is left keeps the day it was bought, for its holding period and its place in FIFO.
+    assert lot.day == DAY
+    back_posting = part.entries[-1].postings[1]
+    assert back_posting.cost is not None
+    assert back_posting.cost.date == DAY
     given_up, back = (Decimal((p.meta or {})[PAID]) for p in part.entries[-1].postings[:2])
     paid_given = given_up - back
     assert units == Decimal(2)
