@@ -4,6 +4,11 @@
 # `-snapshot` (apple/README.md). Each state is its own launch of the app, which quits once it has
 # drawn its window, so a copy of the app someone is using is never touched.
 #
+# The app's own executable is run directly, never through `open` or its bundle id, either of
+# which can start another copy of Hearth that Launch Services knows by the same id; and the
+# process that ran is checked to be the very file given, or the script stops. The window opens
+# with its sidebar at its own width, whatever a last run remembered.
+#
 #   apple/scripts/snapshots.sh <out-dir> <path to a Debug Hearth.app> [state-name ...]
 #
 # Writes <out-dir>/<state>-<width>x<height>-<light|dark>.png, and beside it any window of its
@@ -22,6 +27,12 @@ fi
 out=${1:A}
 app=${2:A}
 shift 2
+binary=$app/Contents/MacOS/Hearth
+if [[ ! -x $binary ]]; then
+    print -u2 "no Hearth executable at $binary"
+    exit 2
+fi
+binary=${binary:A}
 repo=${0:A:h:h:h}
 if [[ $out == $repo || $out == $repo/* ]]; then
     print -u2 "snapshots go outside the repository, not into $out"
@@ -86,25 +97,36 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         fi
         args=(${args:#-household})
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
-        env=(--env HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_HOUSEHOLD --env HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+        env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_HOUSEHOLD HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
     fi
     for size in 1200x760 1000x640; do
         for look in light dark; do
             file=$out/$name-$size-$look.png
             rm -f $file
-            # Launched as a new instance, in the background, so it never takes the front from
-            # whoever is at the Mac; a state that fails to draw within its time is said and
-            # skipped, never waited on.
-            open -n -g "${env[@]}" $app --args "${books[@]}" \
-                -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 "${args[@]}"
+            # Its own process, in the background (`env` becomes the executable, keeping its
+            # pid); a state that fails to draw within its time is said and stopped, never
+            # waited on.
+            env "${env[@]}" $binary "${books[@]}" \
+                -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 \
+                "${args[@]}" >/dev/null 2>&1 &
+            pid=$!
+            # Past the fork, the process is the executable itself, not this shell.
+            sleep 1
+            ran=$(ps -o comm= -p $pid 2>/dev/null || true)
+            if [[ -n $ran && ${ran:A} != $binary ]]; then
+                kill $pid 2>/dev/null || true
+                print -u2 "ran $ran, not $binary"
+                exit 1
+            fi
             for _ in {1..60}; do
+                kill -0 $pid 2>/dev/null || break
                 sleep 0.5
-                pgrep -f -- "-snapshot $file" >/dev/null || break
             done
-            if pgrep -f -- "-snapshot $file" >/dev/null; then
-                pkill -f -- "-snapshot $file" || true
+            if kill -0 $pid 2>/dev/null; then
+                kill $pid 2>/dev/null || true
                 print -u2 "$name at $size, $look: did not finish"
             fi
+            wait $pid 2>/dev/null || true
             [[ -f $file ]] && print $file
         done
     done
