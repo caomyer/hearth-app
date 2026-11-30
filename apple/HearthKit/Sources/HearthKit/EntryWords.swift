@@ -26,7 +26,7 @@ public enum EntryWords {
         let said = "\(who) \(did(change.set)) · \(day)"
         // An undo, or the row brought back into the person's accounts, is an event, never itself
         // taken back; anything else not standing was taken back, or set aside.
-        let events: Set<String> = ["taken back", "brought back"]
+        let events: Set<String> = ["taken back", "brought back", "moved away"]
         if change.standing || !events.isDisjoint(with: change.set) { return said }
         return "\(said) · no longer stands"
     }
@@ -37,7 +37,7 @@ public enum EntryWords {
         let acts = [
             "accepted": "accepted it", "excluded": "excluded it", "split": "split it",
             "left out": "left it out", "put back": "put it back", "taken back": "took back a change",
-            "brought back": "brought it back",
+            "brought back": "brought it back", "moved away": "moved it away",
         ]
         var done = set.compactMap { acts[$0] }
         let fields = set.filter { acts[$0] == nil }.map { "the \($0)" }
