@@ -227,7 +227,7 @@ struct ReviewShapeTests {
         #expect(found.row("7a1c9e04b2")?.may == ReviewRow.May(leave: true, scope: true))
         #expect(detail.categories.map(\.used) == [4, 0, 0])
         #expect(detail.categories.last?.closes == Day(year: 2026, month: 12, day: 31))
-        #expect(detail.before?.said == "Groceries 7 times, split once")
+        #expect(detail.before?.said == "Decided as Groceries 7 times, split once")
         #expect(detail.before?.rows.map(\.by) == ["you", "Blake"])
         #expect(detail.entry?.hasPrefix("2026-10-12 !") == true)
         #expect(detail.history.first?.by == "Blake")

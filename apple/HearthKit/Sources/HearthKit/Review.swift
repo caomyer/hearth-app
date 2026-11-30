@@ -337,7 +337,7 @@ public struct ReviewDetail: Screen {
         public let rows: [Row]
         /// How many there are in all.
         public let count: Int
-        /// How they were booked, in words: "Groceries 7 times, split once".
+        /// How the decided ones were booked, in words: "Decided as Groceries 7 times, split once", or nil while none is.
         public let said: String?
         /// The categories they were booked to most that the desk would book this row to: the
         /// row's own answers, 1 and 2.

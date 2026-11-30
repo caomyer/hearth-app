@@ -513,20 +513,22 @@ def _decided_by(desk: ReviewDesk, entry: JournalEntry) -> str:
 
 
 def _said(booked: Counter[str], split: int, count: int) -> str | None:
-    """The ways a merchant's decided rows were booked, in words: "Groceries every time, 23
-    rows", "Household 3 times, Gifts twice", "Wages 11 times, split once"."""
+    """How a merchant's decided rows were booked, saying that it counts only those, which
+    stand beside rows still waiting: "Decided once, as Groceries", "Decided 23 times, as
+    Groceries", "Decided as Household 3 times, Gifts twice", "Decided as Wages 11 times, split
+    once". Nothing when none is decided yet, unless the row is the merchant's only one."""
     if not booked and not split:
         return None if count > 1 else "New merchant"
     if len(booked) == 1 and not split:
         ((name, times),) = booked.items()
-        return f"{category_label(name)} every time, {times} {'row' if times == 1 else 'rows'}"
+        return f"Decided {_times(times)}, as {category_label(name)}"
     said = [
         f"{category_label(name)} {_times(times)}"
         for name, times in sorted(booked.items(), key=lambda kv: (-kv[1], kv[0]))[:WAYS]
     ]
     if split:
         said.append(f"split {_times(split)}")
-    return ", ".join(said)
+    return "Decided as " + ", ".join(said)
 
 
 def _times(count: int) -> str:
