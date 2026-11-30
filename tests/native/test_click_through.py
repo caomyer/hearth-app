@@ -2641,6 +2641,15 @@ IN_KIND = {
   Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
   Assets:Avery:Zq:Shares  24.00 USD
 """,
+    "a buy after a cash-only stretch": IN_KIND_HEAD
+    + CASH_FIRST
+    + """\
+2026-06-15 * "Zq Bought" "Five"
+  Assets:Avery:Zq:Shares  5 ZQKD {100.00 USD}
+  Assets:Avery:Zq:Shares  -500.00 USD
+2026-07-01 price ZQKD 110.00 USD
+2026-09-01 price ZQKD 120.00 USD
+""",
     "a dividend in cash while holding": IN_KIND_HEAD
     + CASH_FIRST
     + """\
