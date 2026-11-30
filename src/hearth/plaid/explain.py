@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import pairwise
+from itertools import combinations, pairwise, product
 
 from hearth.plaid.client import Activity, Security
 from hearth.plaid.feed import Feed, Report
@@ -356,6 +356,7 @@ def _steps(
                         _beside(account.activity, within, cash_like, lo, hi, before, after)
                     )
                     misses.update(_by_position(within, cash_like, before, after, ordinals))
+                    misses.update(_subsets(within, cash_like, before, after))
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -704,6 +705,95 @@ def _by_position(
     if len(was) != len(now):
         found.add("the number of cash positions changed across it")
     return found
+
+
+SUBSET = 3
+"""The most rows a subset explaining a miss may hold, so the search never fits noise."""
+
+SEARCHED = 40
+"""The most rows of a step searched for such a subset."""
+
+TAKEN = {1: "as sent", -1: "sign turned", 2: "twice, as a sign read wrongly", -2: "twice, turned"}
+"""How a row may be taken in a subset: once either way, or twice, as a row whose sign was read
+the wrong way moves a total by twice its amount."""
+
+
+def _subsets(
+    within: Sequence[Activity], cash_like: frozenset[str], before: Report, after: Report
+) -> set[str]:
+    """Whether a miss is the sum of a few of the step's rows' amounts, each taken once either
+    way or twice, as a row with its sign read wrongly would be: the smallest such subset's kinds
+    of row, and whether it is the only one of its size, as several prove nothing; with rows on
+    cash securities and without, and with the step's fees on top or taken off. Up to `SUBSET`
+    rows of at most `SEARCHED`, so the search never fits noise."""
+    was, now = _money(before), _money(after)
+    if was is None or now is None:
+        return set()
+    moved = sum(
+        (-a.amount for a in within if a.amount is not None and a.security_id not in cash_like),
+        Decimal(0),
+    )
+    miss = now - was - moved
+    fees = sum((a.fees or Decimal(0) for a in within), Decimal(0))
+    found: set[str] = set()
+    for cash, rows in (
+        ("with rows on cash securities", [a for a in within if a.amount]),
+        (
+            "without rows on cash securities",
+            [a for a in within if a.amount and a.security_id not in cash_like],
+        ),
+    ):
+        if len(rows) > SEARCHED:
+            found.add(f"too many rows to search {cash}")
+            continue
+        for aside, target in (
+            ("", miss),
+            (", fees added", miss + fees),
+            (", fees taken off", miss - fees),
+        ):
+            if aside and not fees:
+                continue
+            fit = _fit(rows, target, cash_like)
+            if fit is None:
+                continue
+            size, kinds, alone = fit
+            said = "; ".join(sorted(kinds))
+            only = "the only one of its size" if alone else "one of several of its size"
+            found.add(
+                f"a subset of the step's rows, {_count(size)} in it, {cash}{aside}, {only}: {said}"
+            )
+    if not found:
+        found.add("no subset of the step's rows explains it")
+    return found
+
+
+def _fit(
+    rows: Sequence[Activity], target: Decimal, cash_like: frozenset[str]
+) -> tuple[int, list[str], bool] | None:
+    """The smallest subset of `rows` whose amounts, each taken as `TAKEN` says, make `target`
+    to the cent: its size, its rows' kinds and how each was taken, and whether no other of its
+    size fits too."""
+    for size in range(1, SUBSET + 1):
+        fits: list[tuple[tuple[int, int], ...]] = []
+        for chosen in combinations(range(len(rows)), size):
+            for ways in product(TAKEN, repeat=size):
+                total = sum(
+                    (
+                        -(rows[i].amount or Decimal(0)) * w
+                        for i, w in zip(chosen, ways, strict=True)
+                    ),
+                    Decimal(0),
+                )
+                if abs(total - target) <= CENT:
+                    fits.append(tuple(zip(chosen, ways, strict=True)))
+                    if len(fits) > 1:
+                        break
+            if len(fits) > 1:
+                break
+        if fits:
+            kinds = [f"{_kind(rows[i], cash_like)} {TAKEN[w]}" for i, w in fits[0]]
+            return size, kinds, len(fits) == 1
+    return None
 
 
 QUARTERS = (

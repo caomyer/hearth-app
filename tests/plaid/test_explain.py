@@ -439,6 +439,9 @@ def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World)
         "missing with the sign of its sells 1",
         "missing, against the step's sells, all 1",
         "the number of cash positions changed across it 1",
+        # The sale's amount once more, the one row that alone makes the miss up.
+        "a subset of the step's rows, 1 in it, without rows on cash securities,"
+        " the only one of its size: sell/sell on a security as sent 1",
     ):
         assert said in told, (said, told)
 
@@ -586,3 +589,47 @@ def test_a_miss_in_one_of_two_cash_positions_is_told_by_which(world: World) -> N
     assert "a report holds more than one cash position 1" in told, lines
     assert "left out 1" in told, told
     assert "alone as the cash 1" in told, told
+
+
+def test_a_miss_no_few_rows_make_up_says_so(world: World) -> None:
+    """A money fund grows by what no row of the step is near: no subset of its rows explains
+    the miss, and it says so."""
+    world.plaid.institutions[TWO_CASH.id] = TWO_CASH
+    item_id = link(world, "avery", TWO_CASH.id)
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        fund = FakeHolding("ZQMM", "Zq Money Fund", Decimal(400), Decimal("1.00"), "cash")
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "fee", day + timedelta(days=1), "fee", "account fee", amount=Decimal("7.00")
+                ),
+                FakeActivity(
+                    "paid",
+                    day + timedelta(days=1),
+                    "cash",
+                    "dividend",
+                    fund,
+                    amount=Decimal("-3.00"),
+                ),
+            ),
+        )
+        world.clock.advance(timedelta(days=3))
+        world.plaid.report(item_id, "ind", Decimal("1046.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQMM", "Zq Money Fund", Decimal(450), Decimal("1.00"), "cash"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    told = next(line for line in lines[span:] if "what cash misses" in line)
+    assert "no subset of the step's rows explains it 1" in told, told
