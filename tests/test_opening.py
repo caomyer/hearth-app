@@ -778,3 +778,42 @@ def test_a_ruling_on_record_that_would_leave_out_a_row_the_bank_counted_decides_
     ]
     assert row.flag == "!"
     assert CHECKED_ROW.endswith("balance check your ledger holds")
+
+
+def _savings_row(fresh: FirstDay, sql: str) -> None:
+    """Changes the savings account's one row in the feed, as a bank's next sync could."""
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(fresh.settings.feed_database)) as fed, fed:
+        assert fed.execute(sql, (_linked(fresh, "7707"),)).rowcount == 1
+    fresh.bookkeeper.recompute(wait=True)
+
+
+def test_a_row_with_no_currency_leaves_the_balance_not_known_until_the_bank_corrects_it(
+    filed: FirstDay,
+) -> None:
+    """The savings account, which hearth keeps itself, is sent its one row with no currency:
+    the books cannot book it, so its balance is not known and Avery is told why, never its
+    opening made up of the row's amount and shown as matching its bank. Pending, the row is
+    no row of the books, so the balance is known again; posted again, not known; and once
+    the bank removes it, known again, all by themselves."""
+    savings = PATHS["7707"]
+    assert savings not in filed.books().unanchored
+
+    _savings_row(filed, "UPDATE feed_transaction SET currency = NULL WHERE account_id = ?")
+    assert filed.books().unknown == {savings: Unknown.UNBOOKED}
+    _not_known(filed, savings, "Its bank sent a transaction in another currency")
+
+    _savings_row(filed, "UPDATE feed_transaction SET pending = 1 WHERE account_id = ?")
+    assert savings not in filed.books().unanchored
+
+    _savings_row(filed, "UPDATE feed_transaction SET pending = 0 WHERE account_id = ?")
+    assert filed.books().unknown == {savings: Unknown.UNBOOKED}
+
+    _savings_row(
+        filed,
+        "UPDATE feed_transaction SET removed_run = last_run WHERE account_id = ?",
+    )
+    assert savings not in filed.books().unanchored
+    assert filed.bookkeeper.status.failure is None
