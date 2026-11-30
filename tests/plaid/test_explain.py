@@ -285,3 +285,86 @@ def test_with_no_feed_it_says_so_and_makes_none(
     assert code == 0
     assert "nothing to explain" in capsys.readouterr().out
     assert not settings.feed_database.exists()
+
+
+ODD = FakeInstitution(
+    "ins_tamarack",
+    "Tamarack Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "5150",
+            "investment",
+            "brokerage",
+            Decimal("2000.00"),
+            holdings=(
+                FakeHolding("ZQOD", "Zq Odd Fund", Decimal(10), Decimal("100.00"), "etf"),
+                FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(500), Decimal("1.00"), "cash"),
+            ),
+        ),
+    ),
+)
+"""A brokerage that sends what booking cannot read at sight: a withdrawal paid from its sweep
+fund as the fund's units with no amount, a dividend with units below zero, and a sell at no
+price."""
+
+
+def test_odd_shapes_are_told_by_what_sits_around_them(world: World) -> None:
+    """The withdrawal names the sweep fund; cash agrees with the step only once the fund's units
+    are taken as money leaving; the dividend and the sell at no price are each explained by the
+    step their security makes, as sent."""
+    world.plaid.institutions[ODD.id] = ODD
+    item_id = link(world, "avery", ODD.id)
+    fund = FakeHolding("ZQOD", "Zq Odd Fund", Decimal(10), Decimal("100.00"), "etf")
+    sweep = FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(500), Decimal("1.00"), "cash")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "paid", day + timedelta(days=1), "cash", "withdrawal", sweep, Decimal(100)
+                ),
+                FakeActivity(
+                    "back", day + timedelta(days=2), "cash", "dividend", fund, Decimal("-0.5")
+                ),
+                FakeActivity("gone", day + timedelta(days=3), "sell", "sell", fund, Decimal(-1)),
+            ),
+        )
+        world.clock.advance(timedelta(days=7))
+        world.plaid.report(item_id, "ind", Decimal("1750.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (
+                FakeHolding("ZQOD", "Zq Odd Fund", Decimal("8.5"), Decimal("100.00"), "etf"),
+                FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(400), Decimal("1.00"), "cash"),
+            ),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    text = "\n".join(lines)
+    (withdrawal,) = [
+        line for line in lines if line.startswith("  cash/withdrawal naming a security with no")
+    ]
+    assert "a cash security 1" in withdrawal, text
+    (dividend,) = [line for line in lines if line.startswith("  a dividend with units below zero")]
+    assert "its step agrees with it as sent 1" in dividend, text
+    assert "same day: " not in dividend, text
+    (sell,) = [line for line in lines if line.startswith("  a sell at no price")]
+    assert "its step agrees with it as sent 1" in sell, text
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: disagree 1", text
+    assert lines[span + 3].startswith("    where cash disagrees, steps with rows of: "), text
+    assert "cash/withdrawal on cash 1" in lines[span + 3], text
+    assert lines[span + 4] == (
+        "    where cash disagrees, steps it agrees in:"
+        " with cash securities' units counted as money, sign turned 1"
+    ), text

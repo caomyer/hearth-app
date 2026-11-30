@@ -17,7 +17,7 @@ short lowercase words Plaid's lists use; anything else reads ``other``.
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -107,6 +107,7 @@ def explain(feed: Feed) -> list[str]:
     lines += _overview(accounts, known, feed)
     lines += _shapes([a for k in accounts.values() for a in k.activity], cash_like)
     lines += _holdings(accounts.values())
+    lines += _odd(accounts.values(), known, cash_like)
     for ordinal, (_, account) in enumerate(sorted(accounts.items()), start=1):
         lines += _steps(f"account {_count(ordinal)}", account, cash_like, ordinals)
     return lines
@@ -304,6 +305,8 @@ def _steps(
         cash: Counter[str] = Counter()
         unasked = 0
         astray: dict[str, Counter[str]] = defaultdict(Counter)
+        kinds: Counter[str] = Counter()
+        readings: Counter[str] = Counter()
         for before, after in pairs:
             lo, hi = _day(before), _day(after)
             if not _covered(account.covered, lo, hi):
@@ -328,7 +331,12 @@ def _steps(
                 units[verdict] += 1
                 if not verdict.startswith("agree"):
                     astray[security][verdict] += 1
-            cash[_cash(account.activity, cancelled, cash_like, lo, hi, before, after)] += 1
+            verdict = _cash(account.activity, cancelled, cash_like, lo, hi, before, after)
+            cash[verdict] += 1
+            if verdict == "disagree":
+                within = [a for a in account.activity if lo < a.day <= hi]
+                kinds.update({_kind(a, cash_like) for a in within})
+                readings.update(_readings(within, cash_like, before, after))
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -339,6 +347,9 @@ def _steps(
         )
         lines.append("    securities: " + _tally(units))
         lines.append("    cash: " + _tally(cash))
+        if kinds:
+            lines.append("    where cash disagrees, steps with rows of: " + _tally(kinds))
+            lines.append("    where cash disagrees, steps it agrees in: " + _tally(readings))
         for security, verdicts in sorted(astray.items(), key=lambda s: ordinals[s[0]]):
             lines.append(f"    security {_count(ordinals[security])}: " + _tally(verdicts))
     lines.append("")
@@ -464,3 +475,184 @@ def _money(report: Report) -> Decimal | None:
                 return None
             total += p.value
     return total
+
+
+def _kind(a: Activity, cash_like: frozenset[str]) -> str:
+    """A row's type and subtype, and whether it names a cash security, as a fixed label."""
+    on = (
+        ""
+        if a.security_id is None
+        else " on cash"
+        if a.security_id in cash_like
+        else " on a security"
+    )
+    return f"{_word(a.type)}/{_word(a.subtype)}{on}"
+
+
+def _readings(
+    within: Sequence[Activity], cash_like: frozenset[str], before: Report, after: Report
+) -> set[str]:
+    """Each other reading under which a step's cash agrees with its rows, as sent and on their
+    own days: a cash security's rows counted by their amount, as a sweep's are not; their units
+    counted as money, either way; or one kind of row left out. Asked only of a step whose cash
+    disagrees under every reading `_cash` tries."""
+    was, now = _money(before), _money(after)
+    if was is None or now is None:
+        return set()
+    step = now - was
+    found: set[str] = set()
+
+    def moved(row_of: Callable[[Activity], Decimal | None]) -> Decimal | None:
+        total = Decimal(0)
+        for a in within:
+            counted = row_of(a)
+            if counted is not None:
+                total += counted
+        return total
+
+    def plain(a: Activity) -> Decimal | None:
+        if a.amount is None or a.security_id in cash_like:
+            return None
+        return -a.amount
+
+    tried: dict[str, Callable[[Activity], Decimal | None]] = {
+        "with cash securities' rows counted by amount": lambda a: (
+            None if a.amount is None else -a.amount
+        ),
+        "with cash securities' units counted as money": lambda a: (
+            a.quantity if a.security_id in cash_like and a.quantity is not None else plain(a)
+        ),
+        "with cash securities' units counted as money, sign turned": lambda a: (
+            -a.quantity if a.security_id in cash_like and a.quantity is not None else plain(a)
+        ),
+    }
+    for kind in sorted({_kind(a, cash_like) for a in within}):
+        tried[f"without {kind}"] = _without(kind, cash_like, plain)
+    for label, row_of in tried.items():
+        total = moved(row_of)
+        if total is not None and abs(total - step) <= CENT:
+            found.add(label)
+    return found or {"none of these"}
+
+
+def _without(
+    kind: str, cash_like: frozenset[str], plain: Callable[[Activity], Decimal | None]
+) -> Callable[[Activity], Decimal | None]:
+    """Money as `_cash` reads it, with one kind of row (`_kind`) left out."""
+
+    def row_of(a: Activity) -> Decimal | None:
+        return None if _kind(a, cash_like) == kind else plain(a)
+
+    return row_of
+
+
+ODD: dict[str, Callable[[Activity], bool]] = {
+    "cash/withdrawal naming a security with no amount": lambda a: (
+        a.type == "cash"
+        and a.subtype == "withdrawal"
+        and a.security_id is not None
+        and not a.amount
+        and bool(a.quantity)
+    ),
+    "cash/withdrawal naming a security with an amount and no units": lambda a: (
+        a.type == "cash"
+        and a.subtype == "withdrawal"
+        and a.security_id is not None
+        and bool(a.amount)
+        and not a.quantity
+    ),
+    "a dividend with units below zero": lambda a: (
+        "dividend" in (a.subtype or "") and a.quantity is not None and a.quantity < 0
+    ),
+    "a sell at no price": lambda a: a.type == "sell" and not a.price,
+    "transfer/transfer": lambda a: a.type == "transfer" and a.subtype == "transfer",
+    "transfer/split": lambda a: a.type == "transfer" and a.subtype == "split",
+}
+"""Shapes booking cannot read at sight, each told by what sits around it."""
+
+
+def _odd(
+    accounts: Iterable[_Account], known: dict[str, Security], cash_like: frozenset[str]
+) -> list[str]:
+    """What sits around each row of a shape booking cannot read at sight (`ODD`): the type of
+    the security it names; the rows of its account on its day, by kind; whether one of them
+    moves the opposite units of the same security, the same units of another, or money equal
+    to its units, as a sweep's fund at one dollar would; and, where its security is not cash,
+    whether the step between reports it falls in agrees with it as sent, only without it, or
+    only with its units turned."""
+    lines = ["Shapes booking cannot read at sight, by what sits around each row:"]
+    for name, odd in ODD.items():
+        seen: Counter[str] = Counter()
+        rows = 0
+        for account in accounts:
+            for a in account.activity:
+                if not odd(a):
+                    continue
+                rows += 1
+                seen.update(_around(a, account, known, cash_like))
+        if rows:
+            lines.append(f"  {name}: {_count(rows)} - " + _tally(seen))
+    if len(lines) == 1:
+        lines.append("  none.")
+    lines.append("")
+    return lines
+
+
+def _around(
+    a: Activity, account: _Account, known: dict[str, Security], cash_like: frozenset[str]
+) -> set[str]:
+    security = known.get(a.security_id) if a.security_id else None
+    found = {
+        "a cash security"
+        if a.security_id in cash_like
+        else f"a security of type {_word(security.type if security else None)}"
+    }
+    near = [o for o in account.activity if o is not a and abs((o.day - a.day).days) <= 3]
+    same_day = [o for o in near if o.day == a.day]
+    for o in same_day:
+        which = (
+            "its security"
+            if o.security_id == a.security_id
+            else "another security"
+            if o.security_id
+            else "no security"
+        )
+        found.add(f"same day: {_word(o.type)}/{_word(o.subtype)} on {which}")
+    if a.quantity:
+        if any(o.security_id == a.security_id and o.quantity == -a.quantity for o in same_day):
+            found.add("same day: the opposite units of its security")
+        elif any(o.security_id == a.security_id and o.quantity == -a.quantity for o in near):
+            found.add("within three days: the opposite units of its security")
+        if any(o.security_id != a.security_id and o.quantity == a.quantity for o in same_day):
+            found.add("same day: the same units of another security")
+        if any(o.amount is not None and abs(o.amount) == abs(a.quantity) for o in same_day):
+            found.add("same day: money equal to its units")
+    if a.amount and any(o.amount == -a.amount for o in same_day):
+        found.add("same day: the opposite amount")
+    if a.security_id and a.security_id not in cash_like and a.quantity is not None:
+        found.add(_against_step(a, account))
+    return found
+
+
+def _against_step(a: Activity, account: _Account) -> str:
+    """Whether the step between reports `a` falls in agrees for its security with `a` as sent,
+    only without it, or only with its units turned."""
+    reports = sorted(account.reports, key=lambda r: r.reported_at)
+    for before, after in pairwise(reports):
+        lo, hi = _day(before), _day(after)
+        if not lo < a.day <= hi or not _covered(account.covered, lo, hi):
+            continue
+        assert a.security_id is not None  # noqa: S101 - asked only of a row on a security
+        assert a.quantity is not None  # noqa: S101 - as above
+        step = _units(after).get(a.security_id, Decimal(0)) - _units(before).get(
+            a.security_id, Decimal(0)
+        )
+        moved = _moved(account.activity, set(), a.security_id, lo, hi, WAYS[0])
+        if moved == step:
+            return "its step agrees with it as sent"
+        if moved - a.quantity == step:
+            return "its step agrees only without it"
+        if moved - 2 * a.quantity == step:
+            return "its step agrees only with its units turned"
+        return "its step disagrees either way"
+    return "in no step two reports bound"
