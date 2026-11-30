@@ -1,0 +1,166 @@
+import Foundation
+
+/// The Accounts screen's tree as it is drawn: which of the engine's places show, by what is
+/// open, what the filter says, and whether closed and empty accounts show. It decides what is
+/// on screen and nothing else; every figure in it is the engine's.
+public struct AccountTree: Sendable, Equatable {
+    /// One line of the tree: a place, how deep it is, and whether it is open.
+    public struct Row: Sendable, Equatable, Identifiable {
+        public let group: String
+        public let node: Accounts.Node
+        /// The account kept here; nil for a parent only.
+        public let account: Account?
+        /// 0 for a place at the top of its group.
+        public let depth: Int
+        /// The row this one is beneath, by its id; nil at the top of its group.
+        public let parent: String?
+        /// Whether anything beneath it is shown when it is open.
+        public let hasChildren: Bool
+        public let isOpen: Bool
+
+        public var id: String { AccountTree.key(group: group, place: node.id) }
+    }
+
+    /// One group, as it is drawn: its name and total, and its rows.
+    public struct Section: Sendable, Equatable, Identifiable {
+        public let group: Accounts.Group
+        public let rows: [Row]
+
+        public var id: String { group.name }
+    }
+
+    public let accounts: Accounts
+    /// The places closed by the person, by `key`: everything else is open.
+    public var closed: Set<String>
+    /// What the person typed to narrow the tree; empty narrows nothing.
+    public var filter: String
+    /// Whether closed accounts and accounts holding nothing show.
+    public var showsQuiet: Bool
+
+    public init(accounts: Accounts, closed: Set<String> = [], filter: String = "", showsQuiet: Bool = false) {
+        self.accounts = accounts
+        self.closed = closed
+        self.filter = filter
+        self.showsQuiet = showsQuiet
+    }
+
+    /// A place's key: its group and its id (`Accounts.Node.id`), so two groups' places of one
+    /// path are apart.
+    public static func key(group: String, place: String) -> String { "\(group)\u{1F}\(place)" }
+
+    /// Whether an account is one shown only on asking: closed, or holding exactly nothing
+    /// by a balance the viewer is told. One whose balance is not told, or not known, is never
+    /// quiet: nothing says it holds nothing.
+    public static func isQuiet(_ account: Account) -> Bool {
+        if account.closed { return true }
+        guard let value = account.known, account.balance?.isFloor != true else { return false }
+        return value.amount == 0
+    }
+
+    /// How many accounts the tree leaves out because they are closed or hold nothing.
+    public var quietCount: Int {
+        accounts.groups.flatMap(\.accounts).filter(Self.isQuiet).count
+    }
+
+    /// Every group with rows to show, in the engine's order.
+    public var sections: [Section] {
+        accounts.groups.compactMap { group in
+            let rows = rows(of: group)
+            return rows.isEmpty ? nil : Section(group: group, rows: rows)
+        }
+    }
+
+    /// Every row shown, top to bottom.
+    public var rows: [Row] { sections.flatMap(\.rows) }
+
+    private var words: String { filter.trimmingCharacters(in: .whitespaces) }
+
+    private func rows(of group: Accounts.Group) -> [Row] {
+        let byId = Dictionary(uniqueKeysWithValues: group.accounts.map { ($0.id, $0) })
+        var out: [Row] = []
+        for node in group.tree {
+            append(node, group: group.name, accounts: byId, depth: 0, parent: nil, matched: false, into: &out)
+        }
+        return out
+    }
+
+    /// Whether the place shows at all: it, or something beneath it, is an account that is not
+    /// left out and, while the tree is narrowed, is or is beneath a place the words match.
+    private func shows(_ node: Accounts.Node, accounts: [String: Account], matched: Bool) -> Bool {
+        let matched = matched || matches(node)
+        if matched, let id = node.account, let account = accounts[id], showsQuiet || !Self.isQuiet(account) {
+            return true
+        }
+        return node.children.contains { shows($0, accounts: accounts, matched: matched) }
+    }
+
+    private func matches(_ node: Accounts.Node) -> Bool {
+        let words = words
+        guard !words.isEmpty else { return true }
+        return node.name.localizedStandardContains(words)
+            || node.path?.localizedStandardContains(words) == true
+    }
+
+    private func append(
+        _ node: Accounts.Node, group: String, accounts: [String: Account], depth: Int, parent: String?,
+        matched: Bool, into out: inout [Row]
+    ) {
+        guard shows(node, accounts: accounts, matched: matched) else { return }
+        let matched = matched || matches(node)
+        let key = Self.key(group: group, place: node.id)
+        let beneath = node.children.filter { shows($0, accounts: accounts, matched: matched) }
+        // Narrowed, every place on the way to what matches is open, whatever was closed.
+        let isOpen = !words.isEmpty || !closed.contains(key)
+        out.append(
+            Row(
+                group: group, node: node, account: node.account.flatMap { accounts[$0] }, depth: depth,
+                parent: parent, hasChildren: !beneath.isEmpty, isOpen: isOpen))
+        guard isOpen else { return }
+        for child in beneath {
+            append(child, group: group, accounts: accounts, depth: depth + 1, parent: key, matched: matched, into: &out)
+        }
+    }
+}
+
+extension AccountTree {
+    /// What a key pressed on the chosen row does, by the Mac's rules for an outline: Right
+    /// opens a closed parent, then goes to its first child; Left closes an open parent, then
+    /// goes to its parent, and at the top of a group gives the keyboard back to the sidebar.
+    public enum Move: Equatable, Sendable {
+        case choose(String)
+        case open(String)
+        case close(String)
+        case toSidebar
+        case nothing
+    }
+
+    public func right(from chosen: String?) -> Move {
+        let rows = rows
+        guard let chosen, let at = rows.firstIndex(where: { $0.id == chosen }) else {
+            return rows.first.map { .choose($0.id) } ?? .nothing
+        }
+        let row = rows[at]
+        guard row.hasChildren else { return .nothing }
+        if !row.isOpen { return .open(row.id) }
+        return at + 1 < rows.count ? .choose(rows[at + 1].id) : .nothing
+    }
+
+    public func left(from chosen: String?) -> Move {
+        let rows = rows
+        guard let chosen, let row = rows.first(where: { $0.id == chosen }) else { return .toSidebar }
+        if row.hasChildren, row.isOpen, words.isEmpty { return .close(row.id) }
+        if let parent = row.parent { return .choose(parent) }
+        return .toSidebar
+    }
+
+    /// The row `step` rows on from the chosen one, kept within the tree; the first or the
+    /// last when none is chosen.
+    public func step(_ step: Int, from chosen: String?) -> String? {
+        let ids = rows.map(\.id)
+        guard !ids.isEmpty else { return nil }
+        guard let chosen, let at = ids.firstIndex(of: chosen) else {
+            return step > 0 ? ids.first : ids.last
+        }
+        return ids[min(max(at + step, 0), ids.count - 1)]
+    }
+}

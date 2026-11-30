@@ -18,8 +18,8 @@ struct TransactionsView: View {
     }
 }
 
-/// Every account the viewer may see: where it is, when it was last brought up to date, its
-/// balance to the cent, and whether that agrees with its bank.
+/// Every account the viewer may see: where the ledger keeps it, when it was last brought up to
+/// date, its balance to the cent, and whether that agrees with its bank.
 struct AccountsView: View {
     let model: ScreenModel<Accounts>
 
@@ -45,118 +45,285 @@ struct AccountsView: View {
     }
 }
 
+/// Every account the viewer may see, as the ledger nests them under the app's kinds, built for
+/// a household of a hundred accounts and more: parents that open and close, each with what is
+/// beneath it where the engine says so; closed and empty accounts left out until asked for; a
+/// filter that narrows the tree as it is typed; and the keys of an outline on the Mac.
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
-    /// The account the arrow keys have chosen, which Return opens.
+    /// The row the keys have chosen, by its key (`AccountTree.key`), which Return opens.
     @State private var chosen: String?
+    @State private var filter = ""
+    @State private var showsQuiet = false
     @FocusState private var focused: Bool
+    @FocusState private var filtering: Bool
 
-    /// Every account, in the order the page lists them.
-    private var listed: [Account] { accounts.groups.flatMap(\.accounts) }
+    private var tree: AccountTree {
+        AccountTree(accounts: accounts, closed: closedPlaces, filter: filter, showsQuiet: showsQuiet)
+    }
+
+    /// The places closed, as remembered for the household; a debug build asked to open with
+    /// every parent closed closes them all, and remembers none of it (`AccountsLaunch`).
+    private var closedPlaces: Set<String> {
+        guard AccountsLaunch.collapsed else { return navigator.desk.closedPlaces }
+        func parents(_ nodes: [Accounts.Node], in group: String) -> [String] {
+            nodes.flatMap { node in
+                (node.children.isEmpty ? [] : [AccountTree.key(group: group, place: node.id)])
+                    + parents(node.children, in: group)
+            }
+        }
+        return Set(accounts.groups.flatMap { parents($0.tree, in: $0.name) })
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Accounts")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .padding(.bottom, 4)
-                Text("Each account says when it was last updated and whether its balance agrees with its bank.")
-                    .foregroundStyle(Palette.ink2)
-                    .padding(.bottom, 16)
-                ColumnHeads()
-                ForEach(accounts.groups) { group in
-                    Text(group.name.uppercased())
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 16)
-                        .padding(.bottom, 6)
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.accounts) { account in
-                        Button {
-                            navigator.open(AccountRef(id: account.id, name: account.name))
-                        } label: {
-                            AccountLine(account: account, asOf: accounts.asOf, currency: accounts.currency)
+        let tree = tree
+        VStack(alignment: .leading, spacing: 0) {
+            head(tree)
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    // The column heads stay over the columns as the tree scrolls under them,
+                    // and are as wide as its rows.
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        Section {
+                            ForEach(tree.sections) { section in
+                                GroupHead(group: section.group, currency: accounts.currency)
+                                ForEach(section.rows) { row in
+                                    TreeLine(
+                                        row: row, asOf: accounts.asOf, currency: accounts.currency,
+                                        chosen: focused && chosen == row.id,
+                                        toggle: { toggle(row) }, open: { open(row) }
+                                    )
+                                    .id(row.id)
+                                }
+                            }
+                            if tree.sections.isEmpty {
+                                Text(filter.isEmpty ? "Every account is closed or holds nothing." : "No account matches \u{201C}\(filter)\u{201D}.")
+                                    .foregroundStyle(Palette.ink3)
+                                    .padding(.vertical, 16)
+                                    .accessibilityIdentifier("accounts.none")
+                            }
+                        } header: {
+                            ColumnHeads().background(Palette.surface)
                         }
-                        .buttonStyle(RowButtonStyle(chosen: focused && chosen == account.id))
-                        .help("Open \(account.name)")
-                        Divider().overlay(Palette.line)
                     }
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 24)
+                }
+                .onChange(of: chosen) { _, chosen in
+                    guard let chosen else { return }
+                    scroller.scrollTo(chosen)
                 }
             }
-            .font(.system(size: 13))
-            .frame(maxWidth: 880, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // The arrows choose a row, Right and Left open and close a parent, and Return
+            // opens the account, as in an outline on the Mac.
+            .focusable()
+            .focused($focused)
+            .focusEffectDisabled()
+            .onKeyPress(.downArrow) { choose(tree.step(1, from: chosen)) }
+            .onKeyPress(.upArrow) { choose(tree.step(-1, from: chosen)) }
+            .onKeyPress(.rightArrow) { act(tree.right(from: chosen)) }
+            // Left closes the chosen parent, then goes up to its parent, and from the top of
+            // a group gives the keyboard back to the sidebar.
+            .onKeyPress(.leftArrow) { act(tree.left(from: chosen)) }
+            .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
+            .onKeyPress(.return) {
+                guard let row = tree.rows.first(where: { $0.id == chosen }) else { return .ignored }
+                open(row)
+                return .handled
+            }
+            .onKeyPress(keys: ["f"]) { press in
+                guard press.modifiers == .command else { return .ignored }
+                filtering = true
+                return .handled
+            }
         }
-        // The arrows choose an account and Return opens it, as in any list on the Mac.
-        .focusable()
-        .focused($focused)
-        .focusEffectDisabled()
+        .font(.system(size: 13))
+        .frame(maxWidth: 940, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The list has the keyboard once it is in, as a list on the Mac does, unless the
         // person is arrowing through the sidebar, which keeps it (`Navigator.keepsSidebar`).
         .onAppear {
+            if let words = AccountsLaunch.filter { filter = words }
+            if AccountsLaunch.showsQuiet { showsQuiet = true }
             if !navigator.keepsSidebar { focused = true }
             navigator.shown(screenList)
         }
-        .onChange(of: listed.map(\.id)) { navigator.shown(screenList) }
+        .onChange(of: tree.rows.map(\.id)) { _, ids in
+            if let chosen, !ids.contains(chosen) { self.chosen = nil }
+            navigator.shown(screenList)
+        }
         .onDisappear { navigator.gone(Self.owner) }
-        .onKeyPress(.downArrow) { move(by: 1) }
-        .onKeyPress(.upArrow) { move(by: -1) }
-        // Left, or Shift-Tab, gives the keyboard back to the sidebar.
-        .onKeyPress(.leftArrow) { toSidebar() }
-        .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
-        .onKeyPress(.return) {
-            guard let account = listed.first(where: { $0.id == chosen }) else { return .ignored }
-            navigator.open(AccountRef(id: account.id, name: account.name))
-            return .handled
+    }
+
+    private func head(_ tree: AccountTree) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Accounts")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .padding(.bottom, 4)
+            Text("Each account says when it was last updated and whether its balance agrees with its bank.")
+                .foregroundStyle(Palette.ink2)
+                .padding(.bottom, 14)
+            HStack(spacing: 12) {
+                FilterField(text: $filter, focused: $filtering) {
+                    // Down, from the filter, into the tree, on its first row.
+                    focused = true
+                    chosen = tree.rows.first?.id
+                } leave: {
+                    filter = ""
+                    focused = true
+                }
+                .frame(width: 260)
+                Spacer(minLength: 0)
+                QuietToggle(count: tree.quietCount, shows: $showsQuiet)
+            }
+            .padding(.bottom, 14)
         }
     }
 
     private static let owner = "accounts"
 
-    /// The list as the sidebar's keys reach it: moved into, it has the keyboard on the chosen
-    /// account, or the first. It reads its own Left and Shift-Tab, so it is held by nothing.
+    /// The tree as the sidebar's keys reach it: moved into, it has the keyboard on the chosen
+    /// row, or the first. It reads its own Left and Shift-Tab, so it is held by nothing.
     private var screenList: ScreenList {
-        ScreenList(
+        let first = tree.rows.first?.id
+        return ScreenList(
             owner: Self.owner,
-            enter: { [listed] in
+            enter: {
                 focused = true
-                if chosen == nil { chosen = listed.first?.id }
+                if chosen == nil { chosen = first }
             },
             holds: { _ in false })
+    }
+
+    private func choose(_ id: String?) -> KeyPress.Result {
+        guard let id else { return .ignored }
+        chosen = id
+        return .handled
+    }
+
+    private func act(_ move: AccountTree.Move) -> KeyPress.Result {
+        switch move {
+        case .choose(let id): chosen = id
+        case .open(let id): navigator.desk.closedPlaces.remove(id)
+        case .close(let id): navigator.desk.closedPlaces.insert(id)
+        case .toSidebar: return toSidebar()
+        case .nothing: return .ignored
+        }
+        return .handled
+    }
+
+    private func toggle(_ row: AccountTree.Row) {
+        chosen = row.id
+        guard row.hasChildren, filter.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        if row.isOpen {
+            navigator.desk.closedPlaces.insert(row.id)
+        } else {
+            navigator.desk.closedPlaces.remove(row.id)
+        }
+    }
+
+    /// The account kept at the row, or, for a parent only, it opened or closed.
+    private func open(_ row: AccountTree.Row) {
+        if let account = row.account {
+            navigator.open(AccountRef(id: account.id, name: account.name))
+        } else {
+            toggle(row)
+        }
     }
 
     private func toSidebar() -> KeyPress.Result {
         navigator.focusSidebar()
         return .handled
     }
+}
 
-    private func move(by step: Int) -> KeyPress.Result {
-        let ids = listed.map(\.id)
-        guard !ids.isEmpty else { return .ignored }
-        let at = chosen.flatMap { ids.firstIndex(of: $0) }
-        chosen = ids[at.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)]
-        return .handled
+/// The filter over the tree: it narrows as it is typed. Down moves into the tree, Escape
+/// clears it and gives the tree the keyboard.
+private struct FilterField: View {
+    @Binding var text: String
+    var focused: FocusState<Bool>.Binding
+    let down: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "line.3.horizontal.decrease")
+                .foregroundStyle(Palette.ink3)
+                .accessibilityHidden(true)
+            TextField("Filter accounts", text: $text)
+                .textFieldStyle(.plain)
+                .focused(focused)
+                .onKeyPress(.downArrow) {
+                    down()
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    leave()
+                    return .handled
+                }
+                .accessibilityIdentifier("accounts.filter")
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.ink3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear the filter")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(focused.wrappedValue ? Palette.accent : Palette.control, lineWidth: focused.wrappedValue ? 2 : 1))
+        .help("Narrow the accounts to those whose name or ledger path has these words (\u{2318}F)")
     }
 }
 
-/// The "Last updated" column: wide enough for a date with its year on one line, and for the
-/// sign-in hint on two.
-private enum LastUpdated {
-    static let width: CGFloat = 160
+/// Closed accounts and accounts holding nothing: how many the tree leaves out, and shown on
+/// asking.
+private struct QuietToggle: View {
+    let count: Int
+    @Binding var shows: Bool
+
+    var body: some View {
+        if count > 0 {
+            Toggle(isOn: $shows) {
+                Text(count == 1 ? "Show 1 closed or empty" : "Show \(count) closed and empty")
+            }
+            .toggleStyle(.checkbox)
+            .foregroundStyle(Palette.ink2)
+            .accessibilityIdentifier("accounts.showQuiet")
+        }
+    }
+}
+
+/// The columns of a row, as wide at every row and over the heads.
+private enum Column {
+    static let updated: CGFloat = 156
+    static let balance: CGFloat = 112
+    static let standing: CGFloat = 200
+    static let spacing: CGFloat = 12
+    /// How far each level is set in from the one above.
+    static let indent: CGFloat = 14
+    /// The disclosure triangle's place, kept on every row so names line up by level.
+    static let disclosure: CGFloat = 14
 }
 
 private struct ColumnHeads: View {
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Column.spacing) {
             Text("Account").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Last updated").frame(width: LastUpdated.width, alignment: .leading)
-            Text("Balance").frame(width: 120, alignment: .trailing)
-            Text("Bank balance").frame(width: 200, alignment: .leading)
+            Text("Last updated").frame(width: Column.updated, alignment: .leading)
+            Text("Balance").frame(width: Column.balance, alignment: .trailing)
+            Text("Bank balance").frame(width: Column.standing, alignment: .leading)
             // Where each row's chevron is, so the headings stand over their columns.
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).hidden()
         }
@@ -167,54 +334,216 @@ private struct ColumnHeads: View {
     }
 }
 
-/// One account in the list.
-private struct AccountLine: View {
-    let account: Account
-    let asOf: Day
+/// A kind of account, as its accounts are grouped: its name and, where the engine gives one,
+/// what all of them add up to.
+private struct GroupHead: View {
+    let group: Accounts.Group
     let currency: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.name).foregroundStyle(Palette.ink)
-                if let second {
-                    Text(second).font(.system(size: 12)).foregroundStyle(Palette.ink3)
+        HStack(spacing: Column.spacing) {
+            Text(group.name.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.6)
+                .foregroundStyle(Palette.ink3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: Column.updated, height: 1)
+            Group {
+                if let total = group.total {
+                    Text(Subtotal.text(total, currency: currency))
+                        .font(.system(size: 12, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Palette.ink2)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
+            .frame(width: Column.balance, alignment: .trailing)
+            Color.clear.frame(width: Column.standing, height: 1)
+            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).hidden()
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("accounts.group.\(group.name)")
+    }
+}
+
+private enum Subtotal {
+    static func text(_ total: Accounts.Subtotal, currency: String) -> String {
+        let text = Figures.cents(total.value, currency: currency)
+        return total.isFloor ? "at least \(text)" : text
+    }
+}
+
+/// One line of the tree: an account, a parent of some, or both, on one line whatever it holds,
+/// so a hundred rows read as one list.
+private struct TreeLine: View {
+    let row: AccountTree.Row
+    let asOf: Day
+    let currency: String
+    let chosen: Bool
+    let toggle: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(alignment: .center, spacing: Column.spacing) {
+                name.frame(maxWidth: .infinity, alignment: .leading)
+                // Each column holds its place whether or not the row has anything in it.
+                ZStack(alignment: .leading) { updated }.frame(width: Column.updated, alignment: .leading)
+                ZStack(alignment: .trailing) { balance }.frame(width: Column.balance, alignment: .trailing)
+                ZStack(alignment: .leading) { standing }.frame(width: Column.standing, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.ink3)
+                    .opacity(row.account == nil ? 0 : 1)
+                    .accessibilityHidden(true)
+            }
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowButtonStyle(chosen: chosen))
+        .help(([row.account.map { "Open \($0.name)" }, row.node.path].compactMap { $0 }).joined(separator: ", "))
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(row.account.map { "accounts.row.\($0.name)" } ?? "accounts.parent.\(row.node.id)")
+        .accessibilityAddTraits(row.hasChildren ? .isButton : [])
+        .accessibilityValue(row.hasChildren ? (row.isOpen ? "open" : "closed") : "")
+    }
+
+    private var name: some View {
+        HStack(spacing: 4) {
+            Color.clear.frame(width: CGFloat(row.depth) * Column.indent, height: 1)
+            Group {
+                if row.hasChildren {
+                    Button(action: toggle) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Palette.ink3)
+                            .rotationEffect(.degrees(row.isOpen ? 90 : 0))
+                            .frame(width: Column.disclosure, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(row.isOpen ? "Close \(row.node.name)" : "Open \(row.node.name)")
+                } else {
+                    Color.clear.frame(width: Column.disclosure, height: 1)
+                }
+            }
+            // Where the ledger keeps it, and the rest, beside the name where it fits whole
+            // enough to read, and in the row's help wherever it does not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    title
+                    if let second {
+                        Text(second)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink3)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            // Judged by the room for 90 points of it, then given whatever is left.
+                            .frame(minWidth: 90, idealWidth: 90, maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                title
+            }
+        }
+    }
+
+    private var title: some View {
+        Text(row.node.name)
+            .font(.system(size: 13, weight: row.account == nil ? .medium : .regular))
+            .foregroundStyle(isClosed ? Palette.ink3 : Palette.ink)
+            .lineLimit(1)
+            .layoutPriority(1)
+    }
+
+    private var isClosed: Bool { row.account?.closed == true }
+
+    /// What the line says beside the name: where the ledger keeps an account the household
+    /// named, and where it is and whose.
+    private var second: String? {
+        guard let account = row.account else { return nil }
+        let last = row.node.path?.split(separator: ":").last.map(String.init)
+        let parts = [
+            row.node.path == nil || row.node.name == last ? nil : row.node.path,
+            account.whereAbouts, account.unseenKind, account.whose,
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var updated: some View {
+        if let account = row.account {
+            if account.closed {
+                // A closed account is not behind: nothing more is coming.
+                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
+            } else if let attention = account.attentionText {
+                Label("Sign in again", systemImage: "exclamationmark.circle.fill")
+                    .foregroundStyle(Palette.warning)
+                    .lineLimit(1)
+                    .help(attention)
+            } else {
                 Text(account.lastUpdated(asOf: asOf) ?? "")
                     .foregroundStyle(account.behind ? Palette.warning : Palette.ink2)
                     .lineLimit(1)
-                if let attention = account.attentionText {
-                    Text(attention).font(.system(size: 12)).foregroundStyle(Palette.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-            .frame(width: LastUpdated.width, alignment: .leading)
-            Text(account.balanceText(currency: currency) ?? "")
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .frame(width: 120, alignment: .trailing)
-            StandingLine(account: account, asOf: asOf, currency: currency)
-                .frame(width: 200, alignment: .leading)
-            // Every row opens its account, and says so.
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.ink3)
-                .accessibilityHidden(true)
         }
-        // Two lines high whether it has a second line or not, so the rows run evenly.
-        .frame(minHeight: 36, alignment: .top)
-        .padding(.vertical, 9)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("accounts.row.\(account.name)")
     }
 
-    private var second: String? {
-        let parts = [account.whereAbouts, account.unseenKind, account.whose].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    @ViewBuilder
+    private var balance: some View {
+        if let account = row.account, !row.hasChildren {
+            Text(account.balanceText(currency: currency) ?? "")
+                .monospacedDigit()
+                .foregroundStyle(isClosed ? Palette.ink3 : Palette.ink)
+                .lineLimit(1)
+        } else if let total = row.node.total {
+            // A parent: what everything beneath it adds up to, its own account's included.
+            Text(Subtotal.text(total, currency: currency))
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .help("What every account beneath \(row.node.name) holds, together")
+        } else if row.hasChildren {
+            Text("\u{2013}")
+                .foregroundStyle(Palette.ink3)
+                .help("Not every balance beneath \(row.node.name) is one you are told, so there is no total")
+        }
+    }
+
+    /// What the balance rests on, in full where it fits on the line, else in a word or two
+    /// with the full line as its help.
+    @ViewBuilder
+    private var standing: some View {
+        if let account = row.account {
+            let full = account.status(asOf: asOf, currency: currency)
+            ViewThatFits(in: .horizontal) {
+                StandingWords(account: account, words: full)
+                StandingWords(account: account, words: account.shortStatus)
+                    .help(full)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(full)
+        }
+    }
+}
+
+/// What a balance rests on, on one line: glyph, words, and colour last.
+private struct StandingWords: View {
+    let account: Account
+    let words: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: StandingMark.symbol(account.standing))
+                .foregroundStyle(StandingMark.colour(account.standing))
+            Text(words)
+                .foregroundStyle(account.standing == .failed ? Palette.unfavourable : Palette.ink2)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 
@@ -365,7 +694,10 @@ private struct AccountHead: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
-            if let attention = account.attentionText {
+            if account.closed {
+                // A closed account is not behind: nothing more is coming.
+                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
+            } else if let attention = account.attentionText {
                 Text(attention)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.warning)

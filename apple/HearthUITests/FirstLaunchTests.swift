@@ -679,6 +679,15 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
                 .waitForExistence(timeout: 60), "Accounts did not open")
+        // The first row is the sample's Avery, the place its checking account is kept beneath:
+        // Return on a parent closes it, and opens it again.
+        accounts.typeKey(.downArrow, modifierFlags: [])
+        accounts.typeKey(.return, modifierFlags: [])
+        let checking = accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
+        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
+        wait(for: [closed], timeout: 20)
+        accounts.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent again")
         accounts.typeKey(.downArrow, modifierFlags: [])
         accounts.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
@@ -945,7 +954,7 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// The journal lists the household's rows, narrows to words, and an account opens from
-    /// the sidebar with its balance to the cent.
+    /// Accounts with its balance to the cent.
     @MainActor
     private func assertTransactionsAndAnAccount(in app: XCUIApplication) {
         app.descendants(matching: .any)["sidebar.transactions"].firstMatch.click()
@@ -962,7 +971,10 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [gone], timeout: 20)
         XCTAssertTrue(payee("Quill Bookshop", in: app).exists, "narrowing lost the row it was for")
 
-        app.descendants(matching: .any)["sidebar.account.Everyday checking"].firstMatch.click()
+        app.descendants(matching: .any)["sidebar.accounts"].firstMatch.click()
+        let row = app.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "Accounts does not list the account")
+        row.click()
         let balance = app.staticTexts["account.balance"]
         XCTAssertTrue(balance.waitForExistence(timeout: 30), "the account did not open")
         XCTAssertEqual(text(of: balance), "$3,250.40")

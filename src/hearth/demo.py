@@ -26,7 +26,7 @@ from pathlib import Path
 
 from beancount.core.data import Transaction
 
-from hearth import accounts, auth, books, db, members, passwords
+from hearth import accounts, auth, books, db, members, names, passwords
 from hearth.books import Status
 from hearth.config import Settings
 from hearth.connections import Connections, RegisteredConnections, plaid_source
@@ -140,10 +140,77 @@ SPENDING = (
 )
 
 
+MANY_BANKS = ("Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Ginkgo", "Hazel")
+MANY_BROKERS = ("Kestrel", "Lark", "Merlin", "Nightjar")
+MANY_SLEEVES = ("Core", "Growth", "Income", "Cash")
+
+
+def many_accounts() -> tuple[DemoAccount, ...]:
+    """A hundred and more invented accounts of Avery's besides the household's own, nested
+    several levels deep as a long-kept ledger nests them, for the Accounts screen at the size
+    a real one has (`hearth demo --many-accounts`). Every other one has a name of Avery's own;
+    the rest go by where the ledger keeps them (``names.household_name``)."""
+    paths: list[str] = []
+    for bank in MANY_BANKS:
+        for kind in ("Checking", "Savings", "Reserve", "Holiday", "Taxes"):
+            paths.append(f"Assets:Avery:Banks:{bank}:{kind}")
+        paths.append(f"Liabilities:Avery:Cards:{bank}:Rewards")
+        paths.append(f"Liabilities:Avery:Cards:{bank}:Travel")
+    for broker in MANY_BROKERS:
+        for wrapper in ("Taxable", "Roth", "Traditional"):
+            for sleeve in MANY_SLEEVES:
+                paths.append(f"Assets:Avery:Invest:{broker}:{wrapper}:{sleeve}")
+    for n in range(1, 9):
+        paths.append(f"Assets:Avery:Property:Lot{n}")
+    found: list[DemoAccount] = []
+    for n, path in enumerate(paths):
+        own = n % 2 == 0
+        name = " ".join(path.split(":")[3:]) + " account" if own else names.household_name(path)
+        found.append(DemoAccount(path, name, ("avery",)))
+    return tuple(found)
+
+
+def _many_ledger(start: date) -> list[str]:
+    """What the many accounts hold: each a figure of its own, every seventh one closed after
+    moving its money on, every fifth never funded, so it holds nothing."""
+    lines: list[str] = []
+    closing = start + timedelta(days=60)
+    for n, account in enumerate(many_accounts()):
+        path = account.ledger
+        lines.append(f"{start} open {path}")
+        if n % 5 == 4:
+            continue
+        amount = Decimal(137 + (211 * n) % 9000) + Decimal(n % 100) / 100
+        if path.startswith("Liabilities"):
+            amount = -amount / 10
+        if ":Invest:" in path and not path.endswith(":Cash"):
+            fund = ("TMIX", "INTX", "BIDX", "TD55")[n % 4]
+            units = 5 + n % 40
+            posting = f"  {path}  {units} {fund} {{{FUNDS[fund]} USD}}"
+        else:
+            posting = f"  {path}  {amount:.2f} USD"
+        lines += [f'{start} * "Opening balance"', posting, "  Equity:Opening", ""]
+        if n % 7 == 3 and not path.startswith("Liabilities") and ":Invest:" not in path:
+            lines += [
+                f'{closing} * "Moved on before closing"',
+                f"  {path}  {-amount:.2f} USD",
+                "  Equity:Opening",
+                "",
+                f"{closing + timedelta(days=1)} close {path}",
+            ]
+    return lines
+
+
 def seed(
-    conn: sqlite3.Connection, ledger: Path, *, now: datetime, first_review: bool = False
+    conn: sqlite3.Connection,
+    ledger: Path,
+    *,
+    now: datetime,
+    first_review: bool = False,
+    many: bool = False,
 ) -> dict[str, str]:
-    """Create the demo household and its books, returning each member's password."""
+    """Create the demo household and its books, returning each member's password; with
+    `many`, with `many_accounts` too."""
     ids: dict[str, MemberId] = {}
     chosen: dict[str, str] = {}
     for demo in MEMBERS:
@@ -158,7 +225,7 @@ def seed(
         )
         ids[demo.username] = member.id
         chosen[demo.username] = password
-    for account in ACCOUNTS:
+    for account in (*ACCOUNTS, *(many_accounts() if many else ())):
         accounts.register(
             conn,
             ledger_account=account.ledger,
@@ -172,7 +239,10 @@ def seed(
     for quote in _quotes(prices, now):
         store.record(quote)
     review_days = FIRST_REVIEW_DAYS if first_review else SET_ASIDE_DAYS
-    ledger.write_text(_ledger(today, prices, history, review_days))
+    text = _ledger(today, prices, history, review_days)
+    if many:
+        text += "\n".join(_many_ledger(today - timedelta(days=history))) + "\n"
+    ledger.write_text(text)
     return chosen
 
 

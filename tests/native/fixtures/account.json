@@ -26,7 +26,9 @@
       "attention": false,
       "unseen_kind": null,
       "reconciling": false,
-      "counting": false
+      "counting": false,
+      "ledger": "Assets:Avery:Larkspur:Checking",
+      "closed": false
     },
     "history": [
       {"origin": "plaid", "from": "2026-09-25", "to": "2026-10-03"}

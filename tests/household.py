@@ -492,7 +492,7 @@ def secrets(account_ids: Mapping[str, str]) -> Iterator[Secret]:
         )
         yield secret(account.name, f"{account.key} name", exists)
         yield secret(account_ids[account.key], f"{account.key} id", exists)
-        # A ledger name is shown only where its owner files a connection into it: mapping.
+        # A ledger name is shown to its owners alone: mapping, and where Accounts nests it.
         yield secret(account.ledger_account, f"{account.key} ledger name", among(account.owners))
     for key in ("avery_solo", "avery_invest", "casey_checking", "casey_card", "unowned"):
         yield secret(BALANCE[key], f"{key} balance", shared(Facet.ACCOUNT_BALANCES, owners_of(key)))
@@ -885,15 +885,15 @@ def base_amendment_secrets() -> Iterator[Secret]:
         "avery's tin's name",
         any_of(shared(Facet.ACCOUNT_BALANCES, avery), shared(Facet.TRANSACTIONS, avery)),
     )
-    # A ledger name is shown only where its owner files a connection into it, and no
-    # connection is filed into either tin.
-    yield secret(TIN, "avery's tin's ledger name", never)
+    # A ledger name is told to its owners alone (``disclosure.balances``), and no page needs
+    # to show a tin's.
+    yield secret(TIN, "avery's tin's ledger name", among(avery), shown=never)
     yield secret(
         JOINT_TIN_NAME,
         "the joint tin's name",
         any_of(shared(Facet.ACCOUNT_BALANCES, JOINT), shared(Facet.TRANSACTIONS, JOINT)),
     )
-    yield secret(JOINT_TIN, "the joint tin's ledger name", never)
+    yield secret(JOINT_TIN, "the joint tin's ledger name", among(JOINT), shown=never)
     yield secret(
         JOINT_HAND_PAYEE,
         "blake's payee on an entry made by hand on the joint tin",

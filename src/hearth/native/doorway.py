@@ -42,8 +42,17 @@ from hearth.disclosure import (
     Disclosure,
     Filter,
     Withheld,
+    Worth,
 )
-from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, Standing
+from hearth.disclosure.balances import (
+    AccountHistory,
+    AccountNode,
+    BalancePoint,
+    OnReview,
+    Standing,
+    group_total,
+    tree,
+)
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.journal import Entry, Show, Side
 from hearth.names import readable
@@ -641,7 +650,26 @@ def _group(group: AccountGroup) -> Answer:
         "name": group.name,
         "yours": group.yours,
         "accounts": [_account(found) for found in group.accounts],
+        "tree": [_node(node) for node in tree(group)],
+        "total": _subtotal(group_total(group)),
     }
+
+
+def _node(node: AccountNode) -> Answer:
+    return {
+        "name": node.name,
+        "path": node.path,
+        "account": node.account.id if node.account is not None else None,
+        "total": _subtotal(node.total),
+        "children": [_node(child) for child in node.children],
+    }
+
+
+def _subtotal(total: Worth | None) -> Answer | None:
+    """What the accounts beneath a place add up to, or nothing where any of them is not told."""
+    if total is None:
+        return None
+    return {"value": _money(total.value), "is_floor": total.is_floor}
 
 
 def _account(found: AccountStanding) -> Answer:
@@ -687,6 +715,10 @@ def _account(found: AccountStanding) -> Answer:
         "reconciling": found.reconciling,
         # What its latest count and the books disagree by waits in Review, unconfirmed.
         "counting": found.counting,
+        # Its ledger's name, to its owners alone.
+        "ledger": found.ledger_account,
+        # Told with its balance, which a close says is nothing.
+        "closed": found.closed,
     }
 
 

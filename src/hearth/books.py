@@ -177,6 +177,8 @@ class Books:
     begun: frozenset[str] = frozenset()
     """Carried accounts with a ruling on one of their review rows (`begun`): from then on the
     match, and the base, are fixed."""
+    closes: Mapping[str, date] = field(default_factory=dict)
+    """Each account the books close, with the day they close it."""
     kinds: Mapping[str, Kind] = field(default_factory=dict)
     """Each income and expense account the books name, with what kind of money it is: as a
     person said, or as its name says (``hearth.categories``)."""
@@ -646,6 +648,11 @@ def compute(
         },
         reconciling=reconciling(entries),
         begun=begun(ledger, carried, {r for r, d in decided.items() if d.ruling is not None}),
+        closes={
+            account: closed
+            for account, (_, closed, _) in opens_of(entries).items()
+            if closed is not None
+        },
         kinds=categories.kinds(_categories(entries), kinds or {}),
         prices=lookup,
         price_sources=tuple(price_sources),

@@ -210,6 +210,22 @@ Cannot do here:
 - See a balance over time: the page has no chart and no table by month.
 - See a brokerage's holdings on its own page: it shows "0 entries" and nothing else.
 - See a total for each group on Accounts (Cash, Credit, Investments).
+  Done: each group, and each parent of the tree, says what everything beneath it holds where the viewer is told every balance beneath it (below).
+
+The sidebar lists the six places and nothing else.
+With a hundred accounts and more, a list of them in the sidebar was a wall that said again what Accounts says, so every account is on Accounts alone, and the sidebar's Accounts shows a mark when one of them needs its owner; the account's row says which, and what to do.
+The sidebar opens 200 points wide and may be dragged from 180 to 240, the width every screen's narrowest fit at the smallest window was measured against.
+
+Accounts is the one full list, judged against Fava's account tree:
+
+- Its accounts are grouped by the app's kinds (Cash, Credit, Investments, those Hearth does not see, then others' by whose), and within each kind nested as the ledger nests them, the kind's own part of a path (`Assets`, `Liabilities`) being no level of its own.
+- A parent opens and closes, and says what everything beneath it adds up to, its own account's balance included; the engine sums it (`disclosure.balances.tree`), and gives none where any balance beneath it is not the viewer's to be told, or not known, rather than a sum of less than all of it.
+- An account goes by the household's own name for it where it has one, else by the last part of where the ledger keeps it; its full ledger path is beside a household's name on its line, and in every line's help.
+- Closed accounts and accounts holding exactly nothing are left out until "Show N closed and empty" is ticked; one whose balance is not told, or not known, is never left out, as nothing says it holds nothing.
+- The filter narrows the tree as it is typed, by name or ledger path, with every place on the way to what matches open; a parent that matches shows everything beneath it.
+- Which places are closed is remembered for each data directory, the sample's apart.
+- The column heads stay over the tree as it scrolls; each line is one line high, whatever it holds, and what does not fit beside the name, or a balance's full standing, is in the line's help.
+- Reproduce: `-startScreen accounts -sampleMany YES` (`hearth demo --many-accounts`: 112 accounts more, five levels deep, 8 closed, 30 empty), with `-accountsCollapsed YES`, `-accountsFilter Birch` or `-accountsShowQuiet YES`.
 
 Flaws:
 
@@ -478,7 +494,8 @@ Review's keys stay as they are, and Help > Keyboard Shortcuts lists every key, a
 The row a person sees chosen in a screen's list is the row Return and Space act on, and where the keyboard is follows Mail, Finder and Notes:
 - Up and Down in the sidebar move through the places, and the sidebar keeps the keyboard, so Down three times lands three places down; no screen passed through takes it.
 - Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first row when none is chosen.
-- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar; a list whose Left closes an open row would go back only once nothing is left to close, and no list's Left closes a row yet.
+- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar, except in Accounts' tree, where Left first closes the chosen parent, then goes up to the place it is beneath, and only from the top of a group goes back to the sidebar.
+- In Accounts' tree, Right opens the chosen parent, then goes to its first line; Return opens the chosen account, or opens or closes a parent; Command-F goes to its filter, and from the filter Down goes back into the tree and Escape clears it.
 - Arriving any other way, by a click in the sidebar, the Go menu, Command and a number, Back or Forward, gives the screen's list the keyboard.
 - A click anywhere in a list gives it the keyboard, a click on a row's own words as much as on its blank space.
 - None of these keys is read in a field or a sheet, and a screen with no list (Overview, Holdings) leaves the keyboard where it is.

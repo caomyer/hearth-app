@@ -37,6 +37,17 @@ struct KeysWindow: View {
                     ("Space", "Show or hide the chosen transaction's sides"),
                 ]),
             Group(
+                title: "Accounts",
+                keys: [
+                    ("\u{2191} \u{2193}", "Choose the account or the place above or below"),
+                    ("\u{2192}", "Open the chosen place, then go into it"),
+                    ("\u{2190}", "Close the chosen place, then go up to its own, then to the sidebar"),
+                    ("Return", "Open the chosen account, or open or close a place"),
+                    ("\u{2318}F", "Filter the accounts by name or ledger path"),
+                    ("\u{2193} in the filter", "Into the accounts, on the first"),
+                    ("Esc in the filter", "Clear it, back to the accounts"),
+                ]),
+            Group(
                 title: "Review, while the queue has the keyboard",
                 keys: [
                     ("\u{2191} \u{2193}", "Previous or next"),
@@ -75,7 +86,7 @@ struct KeysWindow: View {
             }
             .padding(24)
         }
-        .frame(width: 420, height: 520)
+        .frame(width: 460, height: 640)
         .background(Palette.surface)
         .accessibilityIdentifier("keys.window")
     }
