@@ -572,6 +572,7 @@ _TRANSACTIONS = frozenset(
         "show",
         "within",
         "security",
+        "cost",
         "offset",
         "limit",
         "merchant_of",
@@ -618,7 +619,10 @@ def window(given: Given) -> Window:
         raise Malformed
     # A security is of one account's journal: what it holds of it.
     security = text_in(given, "security", LONGEST_ID)
-    if security is not None and ("account" not in given or within is not None):
+    cost = given.get("cost", False)
+    if cost is not False and cost is not True:
+        raise Malformed
+    if (security is not None or cost) and ("account" not in given or within is not None):
         raise Malformed
     return Window(
         Filter(
@@ -631,6 +635,7 @@ def window(given: Given) -> Window:
             categories=_categories(given),
             within=Within(within) if within is not None else None,
             security=security,
+            cost=cost,
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),
@@ -889,12 +894,15 @@ def _held(held: Held, account: str, asks: leads.Asks) -> Answer:
         # Its owner shares what it holds without the transactions that made it.
         figures["units"] = leads.why(leads.Why.SHARED_TOTAL)
     else:
-        figures["units"] = leads.of(leads.relative(0, "opened"), leads.relative(0, "moved"))
-        figures["opened"] = leads.why(leads.Why.OPENING)
-        figures["moved"] = asks.rows(
-            {"account": account, "security": held.commodity},
-            days=leads.days(rows.since, rows.until),
-        )
+        figures["units"] = leads.of(*(leads.relative(0, at, "units") for at in WAYS))
+    if held.cost is not None:
+        if held.is_cash:
+            # Money costs what it is.
+            figures["cost"] = leads.of(leads.relative(0, "units"))
+        elif rows is None:
+            figures["cost"] = leads.why(leads.Why.SHARED_TOTAL)
+        else:
+            figures["cost"] = leads.of(*(leads.relative(0, at, "cost") for at in WAYS))
     if held.value is not None:
         # Cash is worth what it is; anything else, what its price makes it.
         figures["value"] = (
@@ -911,10 +919,10 @@ def _held(held: Held, account: str, asks: leads.Asks) -> Answer:
         "name": held.name,
         "is_cash": held.is_cash,
         "units": _money(held.units),
-        # Of its units, what the account opened with, which no row is, and what its rows
-        # moved since: null where its owner shares what it holds without its transactions.
-        "opened": None if rows is None else _money(rows.opened),
-        "moved": None if rows is None else _money(rows.moved),
+        # Of its units and its cost, what the account opened with, which no row is, and what
+        # its rows moved since, from the entries that bought its lots: null where its owner
+        # shares what it holds without its transactions.
+        **_ways(held, account, asks),
         "freshness": held.freshness.value,
         "price": _price(held.price),
         "priced_in": held.priced_in,
@@ -922,6 +930,37 @@ def _held(held: Held, account: str, asks: leads.Asks) -> Answer:
         "value": _money(held.value),
         "cost": _money(held.cost),
         "gain": _money(held.gain),
+    }
+
+
+WAYS = ("opened", "moved")
+"""How a holding came to be held: what its account opened with, and what its rows moved."""
+
+
+def _ways(held: Held, account: str, asks: leads.Asks) -> Answer:
+    rows = held.rows
+    if rows is None:
+        return dict.fromkeys(WAYS)
+    days = leads.days(rows.since, rows.until)
+    costed = held.cost is not None
+    asked = {"account": account, "security": held.commodity}
+    moved: Answer = {"units": asks.rows(asked, days=days)}
+    if costed:
+        moved["cost"] = asks.rows({**asked, "cost": True}, days=days)
+    opened = {"units": leads.why(leads.Why.OPENING)}
+    if costed:
+        opened["cost"] = leads.why(leads.Why.OPENING)
+    return {
+        "opened": {
+            "leads": opened,
+            "units": _money(rows.opened),
+            "cost": _money(rows.opened_cost) if costed else None,
+        },
+        "moved": {
+            "leads": moved,
+            "units": _money(rows.moved),
+            "cost": _money(rows.moved_cost) if costed else None,
+        },
     }
 
 

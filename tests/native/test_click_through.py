@@ -72,18 +72,6 @@ NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/difference"): (
         "of: the end, less the start and every line above it, once each leads (3b)"
     ),
-    **{
-        ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
-        for top in ("assets",)
-        for beneath in ("/children/*/children/*",)
-        for at in ("start", "end")
-        for key in ("cost", "value")
-    },
-    **{
-        (screen, f"{at}/held/*/{key}"): reason
-        for screen, at in (("holdings", "/accounts/*"), ("account", "/held"))
-        for key, reason in (("cost", LOTS),)
-    },
     ("holdings", "/accounts/*/totals/cost"): "of: the holdings' costs, once each leads (3b)",
     ("account", "/held/totals/cost"): "of: the holdings' costs, once each leads (3b)",
     ("holdings", "/totals/cost"): "of: the accounts' costs, once each leads (3b)",
@@ -371,8 +359,10 @@ class Crawl:
                 )
             case "opening":
                 # What an account opened with, or what of a holding it opened with.
-                true = (screen == "account" and at == "/opening/value") or (
-                    screen in {"account", "holdings"} and at.endswith("/opened")
+                true = (
+                    (screen == "account" and at == "/opening/value")
+                    or (screen in {"account", "holdings"} and "/opened/" in at)
+                    or (screen == "balance_sheet" and at.endswith("/opened"))
                 )
             case "difference":
                 true = (
@@ -1220,3 +1210,37 @@ def test_how_a_holding_came_to_be_is_told_only_with_its_transactions(
 
     monkeypatch.setattr(holdings, "_held", always)
     assert holdings_caught(doors)
+
+
+def test_a_cost_leads_to_what_its_rows_lots_cost(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample's monthly purchases each buy a lot at its own cost: a journal that took
+    each row's units for what its lots cost would not add up to a holding's cost, nor to a
+    brokerage's on the balance sheet."""
+    doors = _sample(tmp_path, clock, request)
+    sheets = [("balance_sheet", {"from": "2026-01-01", "to": "2026-09-30", "valuation": "cost"})]
+
+    def anywhere() -> bool:
+        if holdings_caught(doors):
+            return True
+        for door in doors:
+            try:
+                for screen, given in sheets:
+                    Crawl(door).crawl(screen, given)
+            except AssertionError:
+                return True
+        return False
+
+    assert not anywhere()
+    moved_of = journal._moved_of
+
+    def in_units(entry: Any, ledger_account: str, commodity: Any, at_cost: Any) -> Decimal:
+        found: Decimal = moved_of(entry, ledger_account, commodity, None)
+        return found
+
+    monkeypatch.setattr(journal, "_moved_of", in_units)
+    assert anywhere()

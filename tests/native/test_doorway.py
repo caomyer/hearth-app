@@ -268,6 +268,15 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
         for i in ids
         for s in [*household.SECURITIES, "USD", "ZQZZ"]
     ]
+    asked += [
+        ("transactions", {"account": i, "cost": True, "from": "2000-01-01", "limit": 200})
+        for i in ids
+    ]
+    asked += [
+        ("transactions", {"account": i, "security": s, "cost": True, "from": "2000-01-01"})
+        for i in ids
+        for s in household.SECURITIES
+    ]
     # Every statement, for periods that cut months, a single day, a quarter, and none, at
     # market value and at cost, split every way.
     for period in STATEMENT_PERIODS:

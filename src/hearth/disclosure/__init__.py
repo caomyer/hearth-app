@@ -54,7 +54,17 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, Opening, Within, journal, newest
+from hearth.disclosure.journal import (
+    ByRows,
+    Entry,
+    Filter,
+    Journal,
+    Opening,
+    Within,
+    held_by_rows,
+    journal,
+    newest,
+)
 from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
@@ -416,6 +426,19 @@ class Disclosure:
         if account is None or not _visible(h, account):
             raise Concealed
         return journal_opening(h, account)
+
+    def at_cost(self, account_id: str, day: date) -> ByRows | None:
+        """What one account held at cost at the end of `day`, told apart as its journal tells
+        it (`journal.held_by_rows`): what it opened with, which no row is, and what its rows
+        moved, money at itself and a lot at what it cost. None to a viewer who may not see the
+        account's transactions, to whom how its cost came to be is not theirs to know."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        if not self._gate.may(Facet.TRANSACTIONS, account.owners):
+            return None
+        return held_by_rows(h, account, None, day)
 
     def journal(
         self,

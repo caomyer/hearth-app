@@ -27,6 +27,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from beancount.core.data import Balance, Posting, Transaction
+from beancount.core.position import Cost
 
 from hearth.accounts import Account
 from hearth.books import PADDED, REVIEW_EQUITY, Books, indexed, states_a_balance, uncategorised
@@ -273,6 +274,10 @@ class Filter:
     it on the account, each by the units of it they moved there (`Entry.part`), which `sum`
     adds up, so a holding opens onto exactly the rows its units are made of (`held_by_rows`).
     No balance check, which moves nothing."""
+    cost: bool = False
+    """Of a journal narrowed to an `account`, each entry by what it moved there at cost, money
+    at itself and a lot at what it cost, of the `security` alone where it names one: the rows
+    an account's or a holding's cost is made of, from the entries that bought its lots."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,12 +338,12 @@ def journal(
                 continue
             if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
                 continue
-            if narrowed.security is not None and account is not None:
-                moved = reader.moved_on(entry, account, narrowed.security)
+            if _held(narrowed) and account is not None:
+                moved = reader.moved_on(entry, account, narrowed.security, cost=narrowed.cost)
                 found.extend(((entry.date, 0, index), e) for e in moved)
                 continue
             found.extend(((entry.date, 0, index), e) for e in reader.entries(entry))
-        elif isinstance(entry, Balance) and within is None and narrowed.security is None:
+        elif isinstance(entry, Balance) and within is None and not _held(narrowed):
             check = reader.check(entry)
             if check is not None and start <= check.date <= end:
                 found.append(((check.date, 1, index), check))
@@ -575,8 +580,13 @@ def _by_part(narrowed: Filter) -> bool:
         bool(narrowed.categories)
         or narrowed.category is not None
         or _unplaced(narrowed)
-        or narrowed.security is not None
+        or _held(narrowed)
     )
+
+
+def _held(narrowed: Filter) -> bool:
+    """Whether a journal is of what an account holds: a security's units, or its cost."""
+    return narrowed.security is not None or narrowed.cost
 
 
 @dataclass(frozen=True, slots=True)
@@ -590,43 +600,56 @@ class ByRows:
     since: date
     """The day of the account's first entry, from which its rows are asked."""
     until: date
-    """The books' own day, through which they are."""
+    """The day through which they are: the books' own, or the one asked."""
+    opened_cost: Decimal = Decimal(0)
+    """What it opened with, at cost: money at itself, a lot at what it cost."""
+    moved_cost: Decimal = Decimal(0)
+    """What its rows moved, at cost."""
 
 
-def held_by_rows(h: Household, account: Account, commodity: str) -> ByRows:
-    """What `account` holds of `commodity` through the books' own day, by the one rule the
-    journal narrowed to it and the security reads (`Filter.security`): every posting of it on
-    the account, in an entry the account's journal shows or in one it never does."""
+def held_by_rows(
+    h: Household, account: Account, commodity: str | None, through: date | None = None
+) -> ByRows:
+    """What `account` holds of `commodity`, or of everything at cost, through the end of
+    `through` (the books' own day unless told), by the one rule the journal narrowed to it
+    reads (`Filter.security`, `Filter.cost`): every posting of it on the account, in an entry
+    the account's journal shows or in one it never does."""
     books = h.books
+    until = through or books.as_of
     own = indexed(books).accounts.get(account.ledger_account)
     if own is None:
-        return ByRows(Decimal(0), Decimal(0), books.as_of, books.as_of)
-    opened = moved = Decimal(0)
+        return ByRows(Decimal(0), Decimal(0), until, until)
+    found = {True: [Decimal(0), Decimal(0)], False: [Decimal(0), Decimal(0)]}
     for place in own.places:
         entry = books.entries[place]
-        if not isinstance(entry, Transaction) or entry.date > books.as_of:
+        if not isinstance(entry, Transaction) or entry.date > until:
             continue
-        units = _units_on(entry, account.ledger_account, commodity)
-        if _told(books, place, True):
-            moved += units
-        else:
-            opened += units
-    return ByRows(opened, moved, min(own.days[0], books.as_of), books.as_of)
+        told = found[_told(books, place, True)]
+        if commodity is not None:
+            told[0] += _moved_of(entry, account.ledger_account, commodity, None)
+        told[1] += _moved_of(entry, account.ledger_account, commodity, books.currency)
+    (moved, moved_cost), (opened, opened_cost) = found[True], found[False]
+    return ByRows(opened, moved, min(own.days[0], until), until, opened_cost, moved_cost)
 
 
-def _units_on(entry: Transaction, ledger_account: str, commodity: str) -> Decimal:
-    """The units of `commodity` `entry` moved `ledger_account` by."""
-    return sum(
-        (
-            p.units.number
-            for p in entry.postings
-            if p.account == ledger_account
-            and p.units is not None
-            and p.units.currency == commodity
-            and p.units.number is not None
-        ),
-        Decimal(0),
-    )
+def _moved_of(
+    entry: Transaction, ledger_account: str, commodity: str | None, at_cost: str | None
+) -> Decimal:
+    """What `entry` moved `ledger_account` by, of `commodity` or of everything: in units, or
+    with `at_cost` the books' currency, at cost, money at itself and a lot at what it cost in
+    that currency, as Holdings and the balance sheet say a cost (``valuation.holdings``)."""
+    found = Decimal(0)
+    for p in entry.postings:
+        units = p.units
+        if p.account != ledger_account or units is None or units.number is None:
+            continue
+        if commodity is not None and units.currency != commodity:
+            continue
+        if at_cost is None or units.currency == at_cost:
+            found += units.number
+        elif isinstance(p.cost, Cost) and p.cost.number is not None and p.cost.currency == at_cost:
+            found += units.number * p.cost.number
+    return found
 
 
 def _unplaced(narrowed: Filter) -> bool:
@@ -648,7 +671,7 @@ def _wanted(category: str | None, narrowed: Filter) -> bool:
 def _part(entry: Entry, narrowed: Filter) -> Entry:
     """The entry, with the part of it the categories asked for are, in the sign of what it did
     to the viewer's accounts."""
-    if not _by_part(narrowed) or narrowed.security is not None:
+    if not _by_part(narrowed) or _held(narrowed):
         # Narrowed to a security, each entry was read with its units (`_Reader.moved_on`).
         return entry
     if _unplaced(narrowed):
@@ -681,7 +704,7 @@ def _read_by(entry: Transaction, within: frozenset[str]) -> bool:
 def _keeps(entry: Entry, narrowed: Filter, account: Account | None) -> bool:
     if (
         account is not None
-        and narrowed.security is None
+        and not _held(narrowed)
         and account.id not in {a.id for a in entry.accounts}
     ):
         # Narrowed to a security, each entry already moved it on the account.
@@ -780,18 +803,22 @@ class _Reader:
             found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
         return found + [self._moved(entry, p) for p in apart]
 
-    def moved_on(self, entry: Transaction, account: Account, commodity: str) -> list[Entry]:
-        """The entry, as the account's journal shows it, by the units of `commodity` it moved on
-        the account (`Entry.part`); nothing when it moved none. Moving only a security, it has
-        no side in money for the journal to show, so it is the account's alone, which way the
-        units went its only words besides its own."""
+    def moved_on(
+        self, entry: Transaction, account: Account, commodity: str | None, *, cost: bool
+    ) -> list[Entry]:
+        """The entry, as the account's journal shows it, by what it moved on the account of
+        `commodity`, or of everything, in units or at `cost` (`Entry.part`); nothing when it
+        moved none. Moving only a security, it has no side in money for the journal to show,
+        so it is the account's alone, its own words its only ones."""
         ledger = account.ledger_account
         if not any(
-            p.account == ledger and p.units is not None and p.units.currency == commodity
+            p.account == ledger
+            and p.units is not None
+            and (commodity is None or p.units.currency == commodity)
             for p in entry.postings
         ):
             return []
-        units = _units_on(entry, ledger, commodity)
+        units = _moved_of(entry, ledger, commodity, self._currency if cost else None)
         read = self.entries(entry)
         # Its own side if it has one in money, as a sale's; else the entry its money moved in,
         # as a purchase paid from another account.
