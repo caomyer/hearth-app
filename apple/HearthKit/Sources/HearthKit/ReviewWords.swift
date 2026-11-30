@@ -11,6 +11,73 @@ public enum ReviewWords {
     /// Hearth's own words for a folder whose database is no household (`hearth.db.NOT_HOUSEHOLD_SAID`).
     public static let notHousehold = "This is not a Hearth household. Choose the folder a household is kept in."
 
+    /// What a row nothing could be suggested for is booked against while it waits
+    /// (`hearth.review.pile.UNRESOLVED`).
+    public static let unresolved = "Equity:Review:Unresolved"
+
+    /// A row a joint owner decided since it was shown: nothing of the person's was kept.
+    public static func changedUnder(by name: String?) -> String {
+        guard let name, name != "you" else {
+            return "This changed since Hearth showed it, so nothing of yours was saved. Here it is as it is now."
+        }
+        return "\(name) decided this since Hearth showed it, so nothing of yours was saved. Here it is as it is now."
+    }
+
+    /// A category the books close on the row's day, chosen: refused in place, before asking.
+    public static func closedCategory(_ label: String, on day: String) -> String {
+        "\(label) is not open on \(day) in your ledger, so the row stays as it was. Choose another category."
+    }
+
+    /// What kind of account "Where did it go?" asks about, as its answer says it.
+    public static func unseenAccount(_ asks: WhereAsk) -> String {
+        switch asks.question {
+        case .paidTo, .paidFrom: "a card of yours Hearth does not see"
+        case .loan: "a loan of yours Hearth does not see"
+        case .went, .came: "an account of yours Hearth does not see"
+        }
+    }
+
+    /// Nobody else reviews the row, so there is nobody to leave it for.
+    public static let notShared = "Nobody else reviews this transaction, so there is nobody to leave it for."
+    /// Undo, with nothing of this sitting's to take back.
+    public static let nothingToTakeBack = "Nothing to take back in this sitting."
+
+    /// A skip, taken back.
+    public static func unskipped(_ title: String) -> String {
+        "\(title) is back where it was."
+    }
+
+    /// What leaving a row for its other owners did.
+    public static func left(_ result: ActResult, row: ReviewRow, for names: [String]) -> Notice? {
+        switch result.outcome {
+        case .left:
+            let whom = names.isEmpty ? "the other owner" : names.formatted(.list(type: .and))
+            return Notice(text: "Left \(row.title) for \(whom). Either of you can still decide it.", tone: .done)
+        case .notShared:
+            return Notice(text: notShared, tone: .problem)
+        case .changed:
+            return Notice(
+                text: "That transaction changed since Hearth showed it, so it was not left. Here it is as it is now.",
+                tone: .problem)
+        case .missing:
+            return Notice(text: "That is no longer waiting for you. Here is what is waiting now.", tone: .problem)
+        default:
+            return Notice(text: "Hearth could not say what became of that. Here is what is waiting now.", tone: .problem)
+        }
+    }
+
+    /// What taking a leave back did.
+    public static func leaveUndone(_ result: ActResult) -> Notice? {
+        switch result.outcome {
+        case .undone:
+            return Notice(text: "Taken back. It waits for you alone again.", tone: .done)
+        case .missing:
+            return Notice(text: "That can no longer be taken back.", tone: .problem)
+        default:
+            return nil
+        }
+    }
+
     /// What a decision did, as the notice under the queue says it.
     public static func notice(for decision: Decision, _ result: ActResult) -> Notice? {
         let label = destination(of: decision)
@@ -23,20 +90,23 @@ public enum ReviewWords {
             }
             let text =
                 decision.count == 1 && result.rows == 1
-                ? "Accepted as \(label)." : "Accepted \(result.rows.formatted()) as \(label)."
+                ? "Accepted \(subject(of: decision))as \(label)." : "Accepted \(result.rows.formatted()) as \(label)."
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
         case .booked:
             let text: String
             if case .moveGroup = decision, result.rows > 1 {
                 text = "Saved \(result.rows.formatted()) under \(label)."
+            } else if let row = decision.row {
+                text = "Booked \(row.title) as \(label)."
             } else {
                 text = "Saved under \(label)."
             }
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
         case .moved:
             let them = result.rows == 1 ? "It moved" : "They moved"
+            let moved = decision.row.map { "Moved \($0.title) to \(label)." } ?? "Moved to \(label)."
             let text =
-                "Moved to \(label). \(them) between your accounts, so \(result.rows == 1 ? "it is" : "they are") neither spending nor income."
+                "\(moved) \(them) between your accounts, so \(result.rows == 1 ? "it is" : "they are") neither spending nor income."
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
         case .excluded:
             return Notice(
@@ -139,6 +209,12 @@ public enum ReviewWords {
             ? "1 changed since Hearth showed it, so it was left waiting."
             : "\(left.formatted()) changed since Hearth showed them, so they were left waiting."
         return "\(done) \(waiting)"
+    }
+
+    /// The row a decision of one row is about, as a notice names it, with its space; nothing
+    /// for a decision of many.
+    private static func subject(of decision: Decision) -> String {
+        decision.row.map { "\($0.title) " } ?? ""
     }
 
     private static func destination(of decision: Decision) -> String {

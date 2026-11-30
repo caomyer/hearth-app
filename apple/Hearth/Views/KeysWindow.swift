@@ -50,17 +50,13 @@ struct KeysWindow: View {
                     ("\u{2193} in the filter", "Into the accounts, on the first"),
                     ("Esc in the filter", "Clear it, back to the accounts"),
                 ]),
-            Group(
-                title: "Review, while the queue has the keyboard",
-                keys: [
-                    ("\u{2191} \u{2193}", "Previous or next"),
-                    ("Return", "Accept, or open a group that is not one decision"),
-                    ("C", "Choose another category"),
-                    ("X", "Exclude: not a transaction"),
-                    ("S", "Skip"),
-                    ("\u{2318}Z", "Undo the last decision"),
-                ]),
         ]
+            + ReviewKeyMap.groups.map { group in
+                Group(
+                    title: "Review: \(group.title.lowercased())",
+                    keys: group.keys.map { ($0.keys.joined(separator: " "), $0.long) })
+            }
+            + [Group(title: "Review: closing", keys: [("esc", "Close what is open, never undo")])]
     }
 
     var body: some View {

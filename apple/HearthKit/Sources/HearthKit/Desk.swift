@@ -41,12 +41,14 @@ public final class Desk {
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
 
     /// `ledgerAsked` says whether this member was asked on this Mac if they keep a ledger,
-    /// and `rememberLedgerAsked` keeps that they were.
+    /// and `rememberLedgerAsked` keeps that they were; `reviewOrder` is the order Review was
+    /// put in last on this Mac, which `rememberReviewOrder` keeps.
     public init(
         engine: any Acting, signedOut: @escaping @MainActor () -> Void = {},
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {},
-        closedPlaces: [String] = [], rememberClosedPlaces: @escaping ([String]) -> Void = { _ in }
+        closedPlaces: [String] = [], rememberClosedPlaces: @escaping ([String]) -> Void = { _ in },
+        reviewOrder: ReviewOrder = .size, rememberReviewOrder: @escaping @MainActor (ReviewOrder) -> Void = { _ in }
     ) {
         self.engine = engine
         self.acting = engine
@@ -58,7 +60,9 @@ public final class Desk {
         transactions = JournalModel(engine: engine, pause: pause, signedOut: signedOut)
         sync = SyncModel(engine: engine, pause: pause, signedOut: signedOut)
         decisions = Decisions(engine: engine, signedOut: signedOut)
-        review = ReviewModel(engine: engine, decisions: decisions, pause: pause, signedOut: signedOut)
+        review = ReviewModel(
+            engine: engine, decisions: decisions, order: reviewOrder, remember: rememberReviewOrder, pause: pause,
+            signedOut: signedOut)
         whereItWent = ScreenModel(engine: engine, screen: "where", pause: pause, signedOut: signedOut)
         holdings = ScreenModel(engine: engine, screen: "holdings", pause: pause, signedOut: signedOut)
         statements = StatementsModel(engine: engine, pause: pause, signedOut: signedOut)

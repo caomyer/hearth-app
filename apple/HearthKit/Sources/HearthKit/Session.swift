@@ -68,6 +68,8 @@ public final class Session {
     public let setup: Setup
 
     private let defaults: UserDefaults
+    /// Where the order Review was last put in is kept on this Mac.
+    static let reviewOrderKey = "review order"
     private let credentials: any CredentialStore
     private let consents: ConsentStore
     private let launch: Launch
@@ -265,7 +267,9 @@ public final class Session {
             ledgerAsked: { books == .sample || defaults.bool(forKey: asked) },
             rememberLedgerAsked: { defaults.set(true, forKey: asked) },
             closedPlaces: defaults.stringArray(forKey: closed) ?? [],
-            rememberClosedPlaces: { defaults.set($0, forKey: closed) })
+            rememberClosedPlaces: { defaults.set($0, forKey: closed) },
+            reviewOrder: defaults.string(forKey: Self.reviewOrderKey).flatMap(ReviewOrder.init(rawValue:)) ?? .size,
+            rememberReviewOrder: { defaults.set($0.rawValue, forKey: Self.reviewOrderKey) })
         screen = .open(books)
     }
 

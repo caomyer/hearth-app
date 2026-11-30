@@ -6,15 +6,17 @@ import Testing
 /// A review row, as the engine writes it.
 private func row(
     _ id: String, group: String, amount: String = "-10.00", suggested: String? = "Expenses:Kites",
-    excludable: Bool = true, says: String? = nil, kind: String = "transaction"
+    excludable: Bool = true, says: String? = nil, kind: String = "transaction",
+    may: (leave: Bool, scope: Bool)? = nil
 ) -> String {
+    let allowed = may.map { #","elsewhere":false,"left":null,"may":{"leave":\#($0.leave),"scope":\#($0.scope)}"# } ?? ""
     let suggestion =
         suggested.map { #"{"name":"\#($0)","label":"\#($0.split(separator: ":").last!)"}"# } ?? "null"
     return #"""
         {"id":"\#(id)","kind":"\#(kind)","group":"\#(group)","group_title":"\#(group)","date":"2026-10-04","payee":"Payee \#(id)","narration":"",
          "account":{"id":"acct-1","name":"Everyday checking"},"amount":"\#(amount)",
          "suggested":\#(suggestion),"reason":"Suggested by a rule","excludable":\#(excludable),
-         "says":"\#(says ?? "says-\(id)")"}
+         "says":"\#(says ?? "says-\(id)")"\#(allowed)}
         """#
 }
 
@@ -92,6 +94,10 @@ struct ReviewShapeTests {
         #expect(found.elsewhere.rows == 2)
         #expect(found.kept == 1)
         #expect(found.order == .size)
+        // Each row says what its amount is in; one in the books' currency says nothing beside it.
+        #expect(!found.rows.isEmpty && found.rows.allSatisfy { $0.currency == "USD" })
+        #expect(found.rows.allSatisfy { $0.currency(apartFrom: found.currency) == nil })
+        #expect(found.rows.first?.currency(apartFrom: "EUR") == "USD")
         #expect(
             found.groups.map(\.name) == [
                 "Food and drink: groceries", "Uncategorised", "Where the imported ledger and the bank disagree",
@@ -196,23 +202,56 @@ struct ReviewShapeTests {
     @Test("what the queue is narrowed to is asked for by the names the engine reads")
     func query() {
         var query = ReviewQuery()
-        #expect(query.given.isEmpty)
+        // The rows "Where did it go?" asks are always among the rest, in queue order.
+        #expect(query.given == ["elsewhere": .flag(true)])
         query.order = .amount
         query.category = ReviewQueue.Choice(value: "-", label: "Nothing suggested", rows: 1)
         query.text = "  corner   hardware "
-        #expect(query.given == ["order": .text("amount"), "category": .text("-"), "text": .text("corner hardware")])
+        query.merchantOf = "k1"
+        #expect(
+            query.given == [
+                "elsewhere": .flag(true), "order": .text("amount"), "category": .text("-"),
+                "text": .text("corner hardware"), "merchant_of": .text("k1"),
+            ])
+    }
+
+    @Test("a queue, a row and a sitting carry what the flow is drawn from")
+    func flowShapes() throws {
+        guard case .ready(let found) = try replyDecoder().decode(Reply<ReviewQueue>.self, from: fixture("review")).answer,
+            case .ready(let detail) = try replyDecoder().decode(Reply<ReviewDetail>.self, from: fixture("review_row")).answer,
+            case .ready(let sitting) = try replyDecoder().decode(Reply<ReviewSitting>.self, from: fixture("review_sitting")).answer
+        else {
+            Issue.record("the examples are ready answers")
+            return
+        }
+        #expect(found.progress == ReviewQueue.Progress(at: 4, of: 8, reviewed: 3))
+        #expect(found.left?.said == "Blake left one transaction for you.")
+        let left = try #require(found.row("7a1c9e04b2")?.left)
+        #expect(left.by == "Blake" && left.for == ["you"] && !left.undoable)
+        #expect(found.row("7a1c9e04b2")?.may == ReviewRow.May(leave: true, scope: true))
+        #expect(detail.categories.map(\.used) == [4, 0, 0])
+        #expect(detail.categories.last?.closes == Day(year: 2026, month: 12, day: 31))
+        #expect(detail.before?.said == "Decided as Groceries 7 times, split once")
+        #expect(detail.before?.rows.map(\.by) == ["you", "Blake"])
+        #expect(detail.entry?.hasPrefix("2026-10-12 !") == true)
+        #expect(detail.history.first?.by == "Blake")
+        #expect(sitting.starts.since == "K4WZQ7HD2MXVNA3B")
+        #expect(sitting.steps.map(\.said) == ["Booked Linen Loft as Gifts", "Left Greenleaf Market for Blake"])
+        #expect(sitting.steps.last?.leave == "H3MGV5ZT2QXCKW7E")
     }
 }
 
 @Suite("Working through Review")
 @MainActor
 struct ReviewModelTests {
-    private func model(_ engine: ScriptedReview) -> (ReviewModel, Desk) {
-        let desk = Desk(engine: engine, pause: { _ in })
+    private func model(_ engine: ScriptedReview, order: ReviewOrder = .size, remember: @escaping @MainActor (ReviewOrder) -> Void = { _ in })
+        -> (ReviewModel, Desk)
+    {
+        let desk = Desk(engine: engine, pause: { _ in }, reviewOrder: order, rememberReviewOrder: remember)
         return (desk.review, desk)
     }
 
-    @Test("the queue opens on its first group, with a group that is one decision closed")
+    @Test("the flow opens on the queue's first row, every row in the queue's order")
     func opens() async {
         let engine = ScriptedReview(["review": [full]])
         let (review, _) = model(engine)
@@ -220,62 +259,56 @@ struct ReviewModelTests {
         await review.reload()
 
         #expect(review.state == .ready)
-        #expect(review.selection == .group("Kites"))
-        #expect(review.items == [.group("Kites"), .group("Unsure"), .row("u1")])
-    }
-
-    @Test("up and down move between items, and stop at either end")
-    func moves() async throws {
-        let (review, _) = model(ScriptedReview(["review": [full]]))
-        await review.reload()
-
-        review.move(1)
-        #expect(review.selection == .group("Unsure"))
-        review.move(1)
-        review.move(1)
-        #expect(review.selection == .row("u1"))
-        review.move(-5)
-        #expect(review.selection == .group("Kites"))
-        review.toggle(try #require(review.queue?.group("Kites")))
-        review.move(1)
         #expect(review.selection == .row("k1"))
+        #expect(review.items == [.row("k1"), .row("k2"), .row("k3"), .row("u1")])
     }
 
-    @Test("opening or closing a group is seen by whatever drew the items")
-    func toggleIsObserved() async throws {
-        let (review, _) = model(ScriptedReview(["review": [full]]))
+    @Test("J and K move between rows, deciding nothing, and stop at either end")
+    func moves() async {
+        let engine = ScriptedReview(["review": [full]])
+        let (review, _) = model(engine)
         await review.reload()
-        let kites = try #require(review.queue?.group("Kites"))
-        let changed = Flag()
-        withObservationTracking {
-            _ = review.items
-        } onChange: {
-            changed.raise()
-        }
 
-        review.toggle(kites)
-
-        #expect(changed.raised, "a list drawn from the items would not show the group's rows")
-        #expect(review.items == [.group("Kites"), .row("k1"), .row("k2"), .row("k3"), .group("Unsure"), .row("u1")])
+        review.move(1)
+        #expect(review.selection == .row("k2"))
+        review.move(5)
+        #expect(review.selection == .row("u1"))
+        review.move(-9)
+        #expect(review.selection == .row("k1"))
+        #expect(await engine.acted.isEmpty)
     }
 
-    @Test("Return accepts a group that is one decision, bound to its rows, and lands on the next")
-    func acceptsAGroup() async throws {
+    @Test("a row of a group that is one decision offers it, its rows bound to the accept")
+    func offersAGroup() async throws {
         let after = queue([("Unsure", ["u1"], false)], rows: [unsure])
         let engine = ScriptedReview(
-            ["review": [full, after], "overview": [], "where": []],
+            ["review": [full, after], "overview": []],
             results: [ActResult(outcome: .accepted, ruling: "R7", rows: 3)])
         let (review, desk) = model(engine)
         await review.reload()
 
-        await review.acceptSelected()
+        let offer = try #require(review.offer)
+        await review.accept(offer)
 
         let acted = await engine.acted
         #expect(acted.map(\.0) == ["accept_group"])
         #expect(acted.first?.1["rows"] == .table(["k1": "Expenses:Kites", "k2": "Expenses:Kites", "k3": "Expenses:Kites"]))
-        #expect(review.selection == .group("Unsure"))
+        #expect(review.selection == .row("u1"))
         #expect(desk.decisions.notice?.text == "Accepted 3 as Kites.")
-        #expect(desk.decisions.canUndo)
+    }
+
+    @Test("a group that is not one decision, or of one row, is never offered")
+    func noOffer() async {
+        let engine = ScriptedReview(["review": [full]])
+        let (review, _) = model(engine)
+        await review.reload()
+        review.selection = .row("u1")
+
+        #expect(review.offer == nil)
+        await review.acceptSelected()
+        #expect(await engine.acted.isEmpty, "nothing suggested is nothing to accept")
+        #expect(review.needsChoosing, "Return opens the search instead")
+        #expect(!review.canExcludeSelected)
     }
 
     @Test("a difference with a bank is only confirmed: Return accepts it, nothing excludes or rebooks it")
@@ -286,15 +319,13 @@ struct ReviewModelTests {
         let before = queue([("Where the imported ledger and the bank disagree", ["d1"], false)], rows: [difference])
         let after = queue([], rows: [])
         let engine = ScriptedReview(
-            ["review": [before, after], "overview": [], "where": []],
+            ["review": [before, after], "overview": []],
             results: [ActResult(outcome: .accepted, ruling: "R9", rows: 1)])
         let (review, desk) = model(engine)
         await review.reload()
-        review.selection = .row("d1")
         let shown = try #require(review.selectedRow)
 
         #expect(shown.isReconciling)
-        // Even were the engine to offer it, a difference is never excluded nor given a category.
         #expect(!review.canExcludeSelected)
         #expect(!review.canChooseForSelected)
         await review.exclude(shown)
@@ -305,6 +336,7 @@ struct ReviewModelTests {
         #expect(acted.map(\.0) == ["accept"])
         #expect(acted.first?.1 == ["row": .text("d1"), "shown": .text("Equity:Ledger-Bank-Difference")])
         #expect(desk.decisions.notice?.text == "Confirmed. The difference stays booked as it is.")
+        #expect(review.selectedRow == nil, "the end: nothing waits")
     }
 
     @Test("a row kind this app does not know is read as a transaction, not a failed queue")
@@ -318,91 +350,131 @@ struct ReviewModelTests {
         #expect(found.row("n1")?.kind == .transaction)
     }
 
-    @Test("a group that is not one decision is never accepted at once; Return opens its first row")
-    func groupOfGuesses() async {
-        let engine = ScriptedReview(["review": [full]])
-        let (review, _) = model(engine)
-        await review.reload()
-        review.selection = .group("Unsure")
-
-        await review.acceptSelected()
-        await review.accept(review.queue!.group("Unsure")!)
-
-        #expect(await engine.acted.isEmpty)
-        #expect(review.selection == .row("u1"))
-        // Nothing suggested is nothing to accept, and its bank counts it, so no Exclude.
-        await review.acceptSelected()
-        #expect(!review.canExcludeSelected)
-        await review.exclude(review.selectedRow!)
-        #expect(await engine.acted.isEmpty)
-    }
-
-    @Test("after a row is decided the next row is chosen, as the queue was")
+    @Test("after a row is decided the next row comes in, as the queue was")
     func keepsPlace() async throws {
         let rest = queue([("Kites", ["k2", "k3"], true), ("Unsure", ["u1"], false)], rows: Array(kites[1...]) + [unsure])
         let engine = ScriptedReview(
             ["review": [full, rest], "overview": []], results: [ActResult(outcome: .accepted, ruling: "R8", rows: 1)])
-        let (review, _) = model(engine)
+        let (review, desk) = model(engine)
         await review.reload()
-        review.toggle(review.queue!.group("Kites")!)
-        review.selection = .row("k1")
 
         await review.acceptSelected()
 
         #expect(await engine.acted.first?.1 == ["row": .text("k1"), "shown": .text("Expenses:Kites")])
         #expect(review.selection == .row("k2"))
-        #expect(review.isOpen(review.queue!.group("Kites")!), "the group the person opened stays open")
+        #expect(desk.decisions.notice?.text == "Accepted Payee k1 as Kites.")
     }
 
-    @Test("a row that changed since it was shown stays where it is, and the person is told")
-    func stale() async throws {
-        let changed = queue(
-            [("Kites", ["k1", "k2", "k3"], true), ("Unsure", ["u1"], false)],
-            rows: [row("k1", group: "Kites", amount: "-30.00", says: "says-k1-now")] + Array(kites[1...]) + [unsure])
+    @Test("a row decided under the person stays in front as it is now, until they go on")
+    func changedUnder() async throws {
+        let rest = queue([("Kites", ["k2", "k3"], true), ("Unsure", ["u1"], false)], rows: Array(kites[1...]) + [unsure])
         let engine = ScriptedReview(
-            ["review": [full, changed], "overview": []], results: [ActResult(outcome: .changed, changed: 1)])
+            ["review": [full, rest], "overview": []], results: [ActResult(outcome: .changed, changed: 1)])
         let (review, desk) = model(engine)
         await review.reload()
-        review.toggle(review.queue!.group("Kites")!)
-        review.selection = .row("k1")
-        let before = review.revision
 
         await review.book(review.selectedRow!, to: .typed("Expenses:Garden"))
 
         #expect(review.selection == .row("k1"))
-        #expect(review.selectedRow?.amount == money("-30.00"))
-        #expect(review.revision > before, "the detail on screen is asked for again")
-        let notice = try #require(desk.decisions.notice)
-        #expect(notice.tone == .problem)
-        #expect(notice.text.hasPrefix("That transaction changed since Hearth showed it"))
-        #expect(!desk.decisions.canUndo, "nothing was decided, so there is nothing to take back")
+        #expect(review.changedUnder?.id == "k1")
+        #expect(review.selectedRow?.id == "k1")
+        #expect(review.offer == nil, "nothing is offered with a row decided under the person")
+        #expect(desk.decisions.notice?.tone == .problem)
+        await review.acceptSelected()
+        #expect(review.selection == .row("k2"), "Return goes on")
+        #expect(review.changedUnder == nil)
+        #expect(await engine.acted.count == 1)
     }
 
-    @Test("Undo takes back exactly the last decision, and is offered only until the next")
-    func undo() async throws {
+    @Test("a refusal is said in place, on the row, which stays in front")
+    func refusedInPlace() async throws {
+        let engine = ScriptedReview(["review": [full], "overview": []], results: [ActResult(outcome: .notOpen)])
+        let (review, _) = model(engine)
+        await review.reload()
+
+        await review.book(review.selectedRow!, to: .typed("Expenses:Garden"))
+
+        #expect(review.selection == .row("k1"))
+        let refusal = try #require(review.refusal)
+        #expect(refusal.contains("Your books close that category before the day of this transaction"))
+        review.move(1)
+        #expect(review.refusal == nil, "said of that row alone")
+    }
+
+    @Test("S skips for later: the row waits at the end, and Undo brings it back first")
+    func skips() async {
+        let engine = ScriptedReview(["review": [full], "overview": []])
+        let (review, desk) = model(engine)
+        await review.reload()
+
+        review.skip()
+
+        #expect(review.selection == .row("k2"))
+        #expect(review.items == [.row("k2"), .row("k3"), .row("u1"), .row("k1")])
+        #expect(review.later.map(\.id) == ["k1"])
+        await review.undo()
+        #expect(review.later.isEmpty)
+        #expect(review.selection == .row("k1"))
+        #expect(desk.decisions.notice?.text == "Payee k1 is back where it was.")
+        #expect(await engine.acted.isEmpty, "a skip is the app's own: the engine is told nothing")
+    }
+
+    @Test("Undo steps back through this sitting, newest first, each taking back exactly one")
+    func undoSteps() async throws {
+        let starts = #"{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"}"#
+        func sitting(_ steps: String) -> String {
+            #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":\#(starts),"steps":[\#(steps)]}"#
+        }
+        let two = #"{"ruling":"R12","leave":null,"said":"Excluded Payee k2","rows":1,"at":"2026-10-15T11:59:00Z","undoable":true},{"ruling":"R11","leave":null,"said":"Accepted Payee k1 as Kites","rows":1,"at":"2026-10-15T11:58:00Z","undoable":true}"#
+        let one = #"{"ruling":"R12","leave":null,"said":"Excluded Payee k2","rows":1,"at":"2026-10-15T11:59:00Z","undoable":false},{"ruling":"R11","leave":null,"said":"Accepted Payee k1 as Kites","rows":1,"at":"2026-10-15T11:58:00Z","undoable":true}"#
         let engine = ScriptedReview(
-            ["review": [full], "overview": []],
+            ["review": [full], "overview": [], "review_sitting": [sitting(""), sitting(""), sitting(""), sitting(two), sitting(two), sitting(one), sitting(one)]],
             results: [
                 ActResult(outcome: .accepted, ruling: "R11", rows: 1),
                 ActResult(outcome: .excluded, ruling: "R12", rows: 1),
                 ActResult(outcome: .undone, rows: 1),
+                ActResult(outcome: .undone, rows: 1),
             ])
         let (review, desk) = model(engine)
+        await review.sitting.refresh()
         await review.reload()
-        let k1 = review.queue!.row("k1")!
-        let k2 = review.queue!.row("k2")!
 
-        await review.accept(k1)
-        await review.exclude(k2)
+        await review.accept(review.queue!.row("k1")!)
+        await review.exclude(review.queue!.row("k2")!)
+        await review.undo()
         await review.undo()
 
         let acted = await engine.acted
-        #expect(acted.map(\.0) == ["accept", "exclude", "undo"])
-        #expect(acted.last?.1 == ["ruling": .text("R12")])
+        #expect(acted.map(\.0) == ["accept", "exclude", "undo", "undo"])
+        #expect(acted[2].1 == ["ruling": .text("R12")])
+        #expect(acted[3].1 == ["ruling": .text("R11")])
         #expect(desk.decisions.notice?.text == "Taken back. That transaction is waiting for review again.")
-        #expect(!desk.decisions.canUndo, "an undo is not taken back")
+        let asked = await engine.asked.filter { $0.0 == "review_sitting" }
+        #expect(asked.first?.1 == [:], "a sitting begins by asking where it begins")
+        #expect(asked.last?.1 == ["since": .text("AAAAAAAAAAAAAAAA"), "since_leave": .text("BBBBBBBBBBBBBBBB")])
+    }
+
+    @Test("F leaves a joint row for the other owner, and Undo takes the leave back")
+    func leaves() async throws {
+        let joint = row("j1", group: "Joint", may: (leave: true, scope: true))
+        let start = queue([("Joint", ["j1"], false)], rows: [joint])
+        let starts = #"{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"}"#
+        let left = #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":\#(starts),"steps":[{"ruling":null,"leave":"LLLLLLLLLLLLLLLL","said":"Left Payee j1 for Blake","rows":1,"at":"2026-10-15T11:59:00Z","undoable":true}]}"#
+        let engine = ScriptedReview(
+            ["review": [start], "overview": [], "review_sitting": [left]],
+            results: [ActResult(outcome: .left, leave: "LLLLLLLLLLLLLLLL"), ActResult(outcome: .undone)])
+        let (review, desk) = model(engine)
+        await review.reload()
+
+        await review.leave(review.selectedRow!, note: "Half is a gift", for: ["Blake"])
+        #expect(desk.decisions.notice?.text == "Left Payee j1 for Blake. Either of you can still decide it.")
         await review.undo()
-        #expect(await engine.acted.count == 3)
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["leave", "undo_leave"])
+        #expect(acted[0].1 == ["row": .text("j1"), "says": .text("says-j1"), "note": .text("Half is a gift")])
+        #expect(acted[1].1 == ["leave": .text("LLLLLLLLLLLLLLLL")])
+        #expect(review.selection == .row("j1"))
     }
 
     @Test("choosing the suggestion is accepting it")
@@ -424,8 +496,6 @@ struct ReviewModelTests {
             ["review": [full], "overview": []], results: [ActResult(outcome: .booked, ruling: "R4", rows: 1)])
         let (review, desk) = model(engine)
         await review.reload()
-        review.toggle(review.queue!.group("Kites")!)
-        review.selection = .row("k1")
         #expect(review.chosen == .category(CategoryRef(name: "Expenses:Kites", label: "Kites")))
 
         review.chosen = .typed("Expenses:Garden")
@@ -438,7 +508,7 @@ struct ReviewModelTests {
         let acted = await engine.acted
         #expect(acted.map(\.0) == ["book"])
         #expect(acted.first?.1["category"] == .text("Expenses:Garden"))
-        #expect(desk.decisions.notice?.text == "Saved under Garden.")
+        #expect(desk.decisions.notice?.text == "Booked Payee k1 as Garden.")
     }
 
     @Test("a decision refused is said in words and decides nothing")
@@ -453,21 +523,6 @@ struct ReviewModelTests {
         let notice = try #require(desk.decisions.notice)
         #expect(notice.tone == .problem)
         #expect(notice.text.contains("Its bank counts it in the balance it reports"))
-        #expect(!desk.decisions.canUndo)
-    }
-
-    @Test("a category the books close on the row's day is refused in the page's words")
-    func notOpen() async throws {
-        let engine = ScriptedReview(
-            ["review": [full], "overview": []], results: [ActResult(outcome: .notOpen)])
-        let (review, desk) = model(engine)
-        await review.reload()
-
-        await desk.decisions.make(.book(review.queue!.row("k1")!, to: .typed("Expenses:Garden")))
-
-        let notice = try #require(desk.decisions.notice)
-        #expect(notice.tone == .problem)
-        #expect(notice.text.contains("Your books close that category before the day of this transaction"))
         #expect(!desk.decisions.canUndo)
     }
 
@@ -499,30 +554,35 @@ struct ReviewModelTests {
         #expect(ReviewWords.unplaced(Overview.Waiting(waiting: 4), month: "October", currency: "USD") == [])
     }
 
-    @Test("narrowing asks again with what it is narrowed to")
-    func narrows() async {
+    @Test("an order chosen is asked for, and remembered")
+    func orders() async {
+        var remembered: [ReviewOrder] = []
         let engine = ScriptedReview(["review": [full]])
-        let (review, _) = model(engine)
+        let (review, _) = model(engine, order: .oldest, remember: { remembered.append($0) })
         await review.reload()
+        #expect(await engine.asked.last?.1["order"] == .text("oldest"), "the order chosen last opens the queue")
         var query = review.query
         query.order = .confidence
         query.text = "kite"
 
         await review.apply(query)
 
-        let asked = await engine.asked
-        #expect(asked.last?.1 == ["order": .text("confidence"), "text": .text("kite")])
+        #expect(await engine.asked.last?.1 == ["elsewhere": .flag(true), "order": .text("confidence"), "text": .text("kite")])
+        #expect(remembered == [.confidence])
     }
 
-    @Test("one by one lists every row in the queue's order")
-    func oneByOne() async {
-        let (review, _) = model(ScriptedReview(["review": [full]]))
+    @Test("M narrows the queue to the row's merchant, and back")
+    func merchant() async {
+        let scoped = row("k1", group: "Kites", may: (leave: false, scope: true))
+        let start = queue([("Kites", ["k1"], true)], rows: [scoped])
+        let engine = ScriptedReview(["review": [start]])
+        let (review, _) = model(engine)
         await review.reload()
 
-        review.showOneByOne(true)
-
-        #expect(review.items == [.row("k1"), .row("k2"), .row("k3"), .row("u1")])
-        #expect(review.selection == .row("k1"))
+        await review.scopeToMerchant()
+        #expect(await engine.asked.last?.1["merchant_of"] == .text("k1"))
+        await review.scopeToMerchant()
+        #expect(await engine.asked.last?.1["merchant_of"] == nil)
     }
 
     @Test("an engine that says nobody is signed in ends the screen")

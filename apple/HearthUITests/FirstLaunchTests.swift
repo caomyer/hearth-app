@@ -164,10 +164,11 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
     }
 
-    /// Review, as a member works through it: the Overview says what waits and leads there, a
-    /// group that is one decision is accepted in one go and the count falls with the Overview's
-    /// banner following, one row is booked against another category, and Undo takes exactly
-    /// that back. The fixture's bank sent two market rows Plaid filed as groceries
+    /// Review, as a member works through it: the Overview says what waits and leads there; the
+    /// row in front offers its group, which is one decision, and its sheet shows every row before
+    /// one accept settles them, the Overview's banner following; one row found by its merchant
+    /// is booked against another category from the search under its decision, and Undo takes
+    /// exactly that back. The fixture's bank sent two market rows Plaid filed as groceries
     /// (`tests/native/on_disk.py`).
     @MainActor
     func testReviewSettlesAGroupAndARowAndTakesTheLastBack() throws {
@@ -190,56 +191,52 @@ final class FirstLaunchTests: XCTestCase {
         let waiting = try XCTUnwrap(count(in: text(of: banner)), "\(text(of: banner)) is not a count")
         app.buttons["overview.review"].click()
 
-        let remaining = app.staticTexts["review.remaining"]
+        let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 30), "Review did not open")
-        // The Overview counts everything waiting; Review counts the fixture's one transfer
-        // apart, under "Where did it go?".
-        XCTAssertEqual(count(in: text(of: remaining)), waiting - 1)
-        // The group the queue opens on, chosen, accepts beside the queue, and is not offered its
-        // accept a second time in its own line.
-        let groceries = app.buttons["review.decideGroup"]
-        XCTAssertTrue(groceries.waitForExistence(timeout: 10), "the group that is one decision has no accept")
-        waitFor(groceries, toSay: "Accept 2 as Groceries")
-        XCTAssertFalse(
-            app.buttons["review.acceptGroup.Food and drink: groceries"].exists, "the chosen group offers its accept twice")
-        groceries.click()
-        waitFor(remaining, toSay: "\(waiting - 3)")
+        // One queue: the fixture's one transfer, which asks where it went, is in it too.
+        waitFor(remaining, toBegin: "\(waiting) waiting")
+        // The queue opens on its largest group, which one decision settles, offered from its row.
+        let offer = app.buttons["review.offer.accept"]
+        XCTAssertTrue(offer.waitForExistence(timeout: 20), "the row in front offers no group")
+        offer.click()
+        let accept = app.buttons["review.sheet.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 10), "the group's rows were not shown before its accept")
+        XCTAssertTrue(app.staticTexts["Accept all 2 as Groceries?"].exists, "the sheet does not say what it accepts")
+        accept.click()
+        waitFor(remaining, toBegin: "\(waiting - 2) waiting")
         let notice = app.staticTexts["review.notice"]
-        XCTAssertEqual(text(of: notice), "Accepted 2 as Groceries.")
+        waitFor(notice, toSay: "Accepted 2 as Groceries.")
 
         app.descendants(matching: .any)["sidebar.overview"].firstMatch.click()
         waitFor(banner, toSay: "\(waiting - 2) transactions to review")
 
         app.descendants(matching: .any)["sidebar.review"].firstMatch.click()
         XCTAssertTrue(remaining.waitForExistence(timeout: 30))
-        // Plaid gave the bookshop's row no category, so its group is open, row by row.
-        let bookshop = app.staticTexts.matching(
-            NSPredicate(format: "identifier == 'review.payee' AND value == 'Quill Bookshop'")
-        ).firstMatch
-        XCTAssertTrue(bookshop.waitForExistence(timeout: 10), "the bookshop's row is not in the queue")
-        bookshop.click()
-        let other = app.buttons["review.other"]
-        XCTAssertTrue(other.waitForExistence(timeout: 20), "the row's detail offers no other category")
-        other.click()
-        let field = app.descendants(matching: .any)["review.chooser.field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "choosing another category offered nothing")
-        // Return takes the first category the member's own rows use.
-        field.typeText("\r")
-        let decide = app.buttons["review.decide"]
-        XCTAssertTrue(decide.label.hasPrefix("Save as "), "\(decide.label) does not book another category")
-        decide.click()
-        waitFor(remaining, toSay: "\(waiting - 4)")
-        XCTAssertTrue(text(of: notice).hasPrefix("Saved under "), "\(text(of: notice)) is not what was decided")
+        // Plaid gave the bookshop's row no category: found by its merchant, it is in front.
+        // Command-F brings the queue, folded away or not, and its field takes the keyboard.
+        app.typeKey("f", modifierFlags: .command)
+        let find = app.textFields["review.find"]
+        XCTAssertTrue(find.waitForExistence(timeout: 10), "the queue has no field to find a merchant")
+        app.typeText("Quill")
+        let payee = app.staticTexts["review.payee"]
+        waitFor(payee, toSay: "Quill Bookshop")
+        app.buttons["review.typer"].click()
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the search under the decision did not open")
+        // Return books the first category the member's own rows use, and moves on.
+        search.typeText("\r")
+        waitFor(remaining, toBegin: "\(waiting - 3) waiting")
+        XCTAssertTrue(text(of: notice).hasPrefix("Booked Quill Bookshop as "), "\(text(of: notice)) is not what was decided")
 
         app.buttons["review.undo"].click()
-        waitFor(remaining, toSay: "\(waiting - 3)")
-        XCTAssertEqual(text(of: notice), "Taken back. That transaction is waiting for review again.")
-        XCTAssertFalse(app.buttons["review.undo"].exists, "an undo was offered to be taken back")
+        waitFor(remaining, toBegin: "\(waiting - 2) waiting")
+        waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
     }
 
-    /// "Where did it go?", as a member answers it: the transfer the fixture's bank sent to an
-    /// account nobody connected is one group, answered as someone else's with a category, which
-    /// empties the section, and Undo puts it back as it was, for the household's other tests.
+    /// "Where did it go?", asked in the same flow: the transfer the fixture's bank sent to an
+    /// account nobody connected is found by its words, answered as someone else's with a
+    /// category, which takes it out of the queue, and Undo puts it back as it was, for the
+    /// household's other tests.
     @MainActor
     func testWhereDidItGoAnswersAGroupAndTakesItBack() throws {
         let environment = ProcessInfo.processInfo.environment
@@ -256,141 +253,125 @@ final class FirstLaunchTests: XCTestCase {
         app.launchArguments += ["-openBooks", "own", "-signInAs", "avery", "-startScreen", "review"]
         app.launch()
 
-        let elsewhere = app.buttons["review.elsewhere"]
-        XCTAssertTrue(elsewhere.waitForExistence(timeout: 60), "Review did not say what waits elsewhere")
-        XCTAssertEqual(elsewhere.label, "1 more needs to know where the money went")
-        elsewhere.click()
-
-        let group = app.descendants(matching: .any)["where.group.Online transfer to SAV 0417"].firstMatch
-        XCTAssertTrue(group.waitForExistence(timeout: 30), "the transfer is not a group of its own")
-        let save = app.buttons["where.save"]
-        XCTAssertEqual(save.label, "Save")
-        // Nothing is chosen for the person: the account they would name is not named yet.
-        XCTAssertFalse(save.isEnabled, "an answer was chosen for the person")
-        app.radioButtons["Someone else"].click()
-        let category = app.popUpButtons["where.category"]
-        XCTAssertTrue(category.waitForExistence(timeout: 10), "someone else's offered no category")
-        XCTAssertEqual(category.value as? String, "Groceries")
-        XCTAssertTrue(save.isEnabled, "a category chosen could not be saved")
-        save.click()
+        let remaining = progress(in: app)
+        XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
+        let waiting = try XCTUnwrap(count(in: remaining.label))
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["review.find"].waitForExistence(timeout: 10), "Command-F found no field")
+        app.typeText("SAV")
+        // Nothing is chosen for the person: the account they would name is not named yet, so
+        // the answers are another account of theirs, or someone else.
+        let someoneElse = app.buttons["review.elsewhere.2"]
+        XCTAssertTrue(someoneElse.waitForExistence(timeout: 30), "the transfer does not ask where it went")
+        XCTAssertTrue(app.buttons["review.elsewhere.1"].exists)
+        someoneElse.click()
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "someone else's offered no category")
+        XCTAssertTrue(app.descendants(matching: .any)["review.option.Groceries"].firstMatch.exists)
+        search.typeText("Groceries\r")
 
         let notice = app.staticTexts["review.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "what the answer did was not said")
-        waitFor(notice, toSay: "Saved under Groceries.")
-        // With nothing left there, the screen is the queue again, and says nothing waits elsewhere.
-        XCTAssertTrue(app.staticTexts["review.remaining"].waitForExistence(timeout: 30))
-        XCTAssertFalse(group.exists)
-        XCTAssertFalse(elsewhere.exists, "an answered transfer still waits elsewhere")
+        XCTAssertTrue(text(of: notice).hasPrefix("Booked "), "\(text(of: notice)) is not what was answered")
+        waitFor(remaining, toBegin: "\(waiting - 1) waiting")
 
         app.buttons["review.undo"].click()
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
-        XCTAssertTrue(elsewhere.waitForExistence(timeout: 30), "the transfer did not come back")
-        XCTAssertEqual(elsewhere.label, "1 more needs to know where the money went")
+        waitFor(remaining, toBegin: "\(waiting) waiting")
     }
 
-    /// The queue from the keyboard alone, as the Review menu offers it: the arrows move, C
-    /// chooses another category by typing it, Return saves it, Command-Z takes it back, Return
-    /// accepts a group that is one decision, S skips and X excludes. The sample, as it stood on
-    /// `sampleDay`, waits on two rows: Kibble Co, a group one accept settles, and Greenleaf
-    /// Market, in the group of guesses the import was unsure of.
+    /// The queue from the keyboard alone, as the Review menu offers it: the arrows and J and K
+    /// move, C opens the search and typing narrows it, Return books and moves on, Command-Z
+    /// steps back, Return accepts as suggested, S skips for later, Return at the end brings the
+    /// skipped back, and X excludes. The sample, as it stood on `sampleDay`, waits on two rows:
+    /// Kibble Co, and Greenleaf Market, which the import was unsure of.
     @MainActor
     func testTheQueueIsWorkedFromTheKeyboard() {
         let app = sample(startingOn: "review")
 
-        let remaining = app.staticTexts["review.remaining"]
+        let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
-        waitFor(remaining, toSay: "2")
-        let group = app.staticTexts["review.detail.group"]
-        XCTAssertTrue(group.waitForExistence(timeout: 20), "the queue did not open on its first group")
-        XCTAssertEqual(text(of: group), "Kibble Co")
+        waitFor(remaining, toBegin: "2 waiting")
+        let payee = app.staticTexts["review.payee"]
+        XCTAssertTrue(payee.waitForExistence(timeout: 20), "no row is in front")
+        waitFor(payee, toSay: "Kibble Co")
 
-        // The queue has the keyboard as it opens.
+        // The row has the keyboard as Review opens.
         app.typeKey(.downArrow, modifierFlags: [])
-        waitFor(group, toSay: "Set aside by the import")
-        app.typeKey(.downArrow, modifierFlags: [])
-        let payee = app.staticTexts["review.detail.payee"]
-        XCTAssertTrue(payee.waitForExistence(timeout: 20), "down did not reach the group's row")
-        XCTAssertEqual(text(of: payee), "Greenleaf Market")
-        app.typeKey(.upArrow, modifierFlags: [])
-        waitFor(group, toSay: "Set aside by the import")
-        app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(payee.waitForExistence(timeout: 20))
-        let decide = app.buttons["review.decide"]
-        XCTAssertTrue(decide.waitForExistence(timeout: 20), "the row offers no decision")
-        waitFor(decide, toSay: "Accept as Groceries")
+        waitFor(payee, toSay: "Greenleaf Market")
+        app.typeKey("k", modifierFlags: [])
+        waitFor(payee, toSay: "Kibble Co")
+        app.typeKey("j", modifierFlags: [])
+        waitFor(payee, toSay: "Greenleaf Market")
 
-        // C opens the chooser, typing narrows it, and Return takes what is left.
+        // C opens the search, typing narrows it, and Return books what is chosen and goes on.
         app.typeKey("c", modifierFlags: [])
-        let field = app.descendants(matching: .any)["review.chooser.field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "C did not offer another category")
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "C did not open the search")
         app.typeText("pets")
-        XCTAssertTrue(app.buttons["review.option.Pets"].waitForExistence(timeout: 10), "typing lost the category")
-        XCTAssertFalse(app.buttons["review.option.Groceries"].exists, "typing narrowed nothing")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["review.option.Pets"].firstMatch.waitForExistence(timeout: 10),
+            "typing lost the category")
+        XCTAssertFalse(app.descendants(matching: .any)["review.option.Groceries"].firstMatch.exists, "typing narrowed nothing")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(decide, toSay: "Save as Pets")
-        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: field)
-        wait(for: [closed], timeout: 10)
-        XCTAssertTrue(app.buttons["review.choice.Pets"].exists, "the category chosen is not shown on")
-
-        // Return, back in the queue, saves it; Command-Z takes it back.
-        app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toSay: "1")
+        waitFor(remaining, toBegin: "1 waiting")
         let notice = app.staticTexts["review.notice"]
-        waitFor(notice, toSay: "Saved under Pets.")
+        waitFor(notice, toSay: "Booked Greenleaf Market as Pets.")
         app.typeKey("z", modifierFlags: .command)
-        waitFor(remaining, toSay: "2")
+        waitFor(remaining, toBegin: "2 waiting")
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
+        // The row taken back is in front again.
+        waitFor(payee, toSay: "Greenleaf Market")
 
-        // The queue is on the item after the one decided, as it was: Kibble Co's group, which
-        // Return accepts whole.
-        waitFor(group, toSay: "Kibble Co")
+        // Return accepts as suggested.
+        app.typeKey("k", modifierFlags: [])
+        waitFor(payee, toSay: "Kibble Co")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toSay: "1")
-        waitFor(notice, toSay: "Accepted as Pets.")
+        waitFor(remaining, toBegin: "1 waiting")
+        waitFor(notice, toSay: "Accepted Kibble Co as Pets.")
 
-        // On to the next group; S leaves it waiting and moves on to its row, and X excludes that.
-        waitFor(group, toSay: "Set aside by the import")
+        // S leaves the last row for later: the end says what is left, Return brings it back,
+        // and X excludes it.
+        waitFor(payee, toSay: "Greenleaf Market")
         app.typeKey("s", modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["review.caughtUp"].waitForExistence(timeout: 30), "the end did not come")
+        app.typeKey(.return, modifierFlags: [])
         waitFor(payee, toSay: "Greenleaf Market")
         app.typeKey("x", modifierFlags: [])
         waitFor(notice, toSay: "Marked as not a transaction. It books nothing.")
         XCTAssertTrue(app.staticTexts["review.caughtUp"].waitForExistence(timeout: 30), "nothing said all is done")
         app.typeKey("z", modifierFlags: .command)
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
-        waitFor(remaining, toSay: "1")
+        waitFor(remaining, toBegin: "1 waiting")
     }
 
-    /// Choosing another category with the pointer: Other… opens the chooser, which lists the
+    /// Choosing another category with the pointer: the search under the decision lists the
     /// categories the member's own rows use (the sample's Avery uses Groceries and Pets) and
-    /// offers any other typed in full; a click takes it, and the decision books there.
+    /// offers any other typed in full; a click takes it, and the row books there.
     @MainActor
     func testAnotherCategoryIsChosenFromTheChooser() {
         let app = sample(startingOn: "review")
 
-        let row = app.staticTexts.matching(
-            NSPredicate(format: "identifier == 'review.payee' AND value == 'Greenleaf Market'")
-        ).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "the sample's guess is not in the queue")
-        row.click()
-        let other = app.buttons["review.other"]
-        XCTAssertTrue(other.waitForExistence(timeout: 20), "the row's detail offers no other category")
-        other.click()
-        let field = app.descendants(matching: .any)["review.chooser.field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "Other… offered nothing")
-        XCTAssertTrue(app.buttons["review.option.Pets"].exists, "a category the member uses is not offered")
-        field.typeText("Expenses:Garden")
-        let typed = app.buttons["review.option.typed"]
+        XCTAssertTrue(progress(in: app).waitForExistence(timeout: 60), "Review did not open")
+        // The sample's guess, found by its merchant, is in front.
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["review.find"].waitForExistence(timeout: 10), "Command-F found no field")
+        app.typeText("Greenleaf")
+        waitFor(app.staticTexts["review.payee"], toSay: "Greenleaf Market")
+        app.buttons["review.typer"].click()
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the search offered nothing")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["review.option.Pets"].firstMatch.waitForExistence(timeout: 10),
+            "a category the member uses is not offered")
+        search.typeText("Expenses:Garden")
+        let typed = app.descendants(matching: .any)["review.option.typed"].firstMatch
         XCTAssertTrue(typed.waitForExistence(timeout: 10), "a full name typed was not offered")
-        XCTAssertFalse(app.buttons["review.option.Pets"].exists, "typing narrowed nothing")
+        XCTAssertFalse(app.descendants(matching: .any)["review.option.Pets"].firstMatch.exists, "typing narrowed nothing")
         typed.click()
 
-        let decide = app.buttons["review.decide"]
-        waitFor(decide, toSay: "Save as Garden")
-        XCTAssertTrue(app.buttons["review.choice.Garden"].exists, "the category chosen is not shown on")
-        XCTAssertTrue(app.buttons["review.choice.Groceries"].exists, "the suggestion is no longer offered")
-        decide.click()
-        waitFor(app.staticTexts["review.notice"], toSay: "Saved under Garden.")
-        waitFor(app.staticTexts["review.remaining"], toSay: "1")
+        waitFor(app.staticTexts["review.notice"], toSay: "Booked Greenleaf Market as Garden.")
+        waitFor(progress(in: app), toBegin: "1 waiting")
     }
 
     /// Statements opens on the Summary: net worth in whole dollars, why it changed adding up to
@@ -519,7 +500,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(settled.waitForExistence(timeout: 30), "the detail did not say what was decided")
         waitFor(settled, toSay: "Reviewed: booked as Groceries.")
         let notice = app.staticTexts["review.notice"]
-        waitFor(notice, toSay: "Accepted as Groceries.")
+        waitFor(notice, toSay: "Accepted Greenleaf Market as Groceries.")
         // Reviewed now, it leaves the unreviewed journal; its detail and Undo stay.
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: market)
         wait(for: [gone], timeout: 30)
@@ -567,16 +548,18 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertEqual(text(of: name), "Joint brokerage")
     }
 
-    /// At the smallest window, the queue's rows keep their day and why each is suggested so,
-    /// whatever else gives way; and a holding's price opened beside Holdings leaves the sidebar
+    /// At the smallest window, the queue folds away and the row in front keeps its merchant
+    /// and its amount whole; and a holding's price opened beside Holdings leaves the sidebar
     /// whole, rather than taking its leading edge.
     @MainActor
     func testTheSmallestWindowCutsNothing() {
         let app = sample(startingOn: "review", size: "1000x560")
-        let caption = app.staticTexts.matching(identifier: "review.caption").firstMatch
-        XCTAssertTrue(caption.waitForExistence(timeout: 60), "the queue shows no row")
-        let said = text(of: caption)
-        XCTAssertTrue(said.hasPrefix("Nov\u{00A0}21 · Confident"), "\(said) does not keep its day and reason")
+        let amount = app.staticTexts["review.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 60), "no row is in front")
+        let reviewed = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(amount.frame.maxX, reviewed.maxX, "the amount runs past the window")
+        XCTAssertFalse(app.descendants(matching: .any)["review.rail"].firstMatch.exists, "the queue did not fold away")
+        XCTAssertTrue(app.staticTexts["review.payee"].exists, "the merchant is not shown")
         app.terminate()
 
         // A Statements tab's table scrolls within itself; it never widens the window.
@@ -1113,8 +1096,23 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// The first whole number in a piece of text.
+    /// How many rows wait in Review, as the progress beside the row in front says it, which is
+    /// there whether the queue beside it is shown or folded away.
+    @MainActor
+    private func progress(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["review.progress"].firstMatch
+    }
+
     private func count(in text: String) -> Int? {
         text.firstMatch(of: /\d[\d,]*/).flatMap { Int($0.output.replacingOccurrences(of: ",", with: "")) }
+    }
+
+    /// Waits until what `element` says begins with `words`, as Review's progress says how many
+    /// wait before where the row in front is.
+    @MainActor
+    private func waitFor(_ element: XCUIElement, toBegin words: String, timeout: TimeInterval = 30) {
+        let said = expectation(for: NSPredicate(format: "label BEGINSWITH %@", words + ","), evaluatedWith: element)
+        wait(for: [said], timeout: timeout)
     }
 
     /// Waits until `element` says `words`.
