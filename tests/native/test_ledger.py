@@ -1522,11 +1522,15 @@ def test_asking_again_while_the_books_change_runs_one_check_not_one_an_ask(
     given = {"path": str(slow)}
     most = 0
     n = 0
+    # A deadline, not a count of polls: on a loaded machine the one check runs for longer, and
+    # a check started over at every ask is caught by the count of children below, not by time.
+    deadline = time.monotonic() + 300
     while (told := door.answer("ledger_check", given))["state"] == "loading":
         _claim_elsewhere(fresh, f"Assets:Zq:Poll{n}")
         n += 1
         most = max(most, _running(children))
-        assert n < 150, "started over at every ask, the check never answered"
+        assert len(children) <= 1, "started over at an ask"
+        assert time.monotonic() < deadline, "the check never answered"
         time.sleep(0.2)
 
     assert n > 3, "the check was over before the books changed"
