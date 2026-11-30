@@ -64,15 +64,23 @@ struct ReviewView: View {
                     let compact = proxy.size.height < ReviewLayout.compactBelow
                     let folds = proxy.size.width + Sidebar.width < ReviewLayout.railFoldsBelow
                     HStack(spacing: 0) {
-                        if ui.railShown, !ui.listing {
-                            ReviewRail(review: review, ui: ui, focus: $focus)
-                                .frame(width: ReviewLayout.railWidth)
-                            Rectangle().fill(Palette.line).frame(width: 1)
+                        if ui.railShown, !ui.listing, !folds {
+                            rail
                         }
                         if ui.listing {
                             ReviewList(desk: desk, ui: ui, focus: $focus, queue: queue)
                         } else {
                             ReviewFocusPane(desk: desk, ui: ui, focus: $focus, queue: queue, compact: compact)
+                        }
+                    }
+                    // A window too narrow for the queue beside the row has it over the row, as
+                    // a drawer, when the person asks for it: the row keeps its own width.
+                    .overlay(alignment: .leading) {
+                        if ui.railShown, !ui.listing, folds {
+                            rail
+                                .background(Palette.surface)
+                                .shadow(color: .black.opacity(0.16), radius: 16, x: 6)
+                                .transition(.move(edge: .leading))
                         }
                     }
                     .onChange(of: folds, initial: true) { _, folded in ui.folded = folded }
@@ -93,6 +101,15 @@ struct ReviewView: View {
                     if open == nil, focus != .rail { focus = .flow }
                 }
             }
+        }
+    }
+
+    /// The queue, and the line between it and the row.
+    private var rail: some View {
+        HStack(spacing: 0) {
+            ReviewRail(review: review, ui: ui, focus: $focus)
+                .frame(width: ReviewLayout.railWidth)
+            Rectangle().fill(Palette.line).frame(width: 1)
         }
     }
 

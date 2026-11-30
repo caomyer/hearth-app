@@ -445,6 +445,10 @@ enum StartScreen {
         case "list": ui.listing = true
         case "entry": ui.entryShown = true
         case "hidden": ui.railChosen = false
+        case "rail": ReviewActions(desk: desk, ui: ui).run(.rail)
+        case "find":
+            ReviewActions(desk: desk, ui: ui).run(.find)
+            ui.find = words ?? ""
         case "decide":
             // The rows in front accepted as suggested, one after another, as Return would.
             for _ in 0..<(Int(words ?? "1") ?? 1) {
