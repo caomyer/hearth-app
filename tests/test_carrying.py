@@ -49,6 +49,7 @@ from hearth.ledger_import import ImportRefused, import_ledger
 from hearth.members import find
 from hearth.months import Month
 from hearth.native.doorway import SCREENS, Doorway
+from hearth.plaid import opening
 from hearth.plaid.booking import _Legs, _legs
 from hearth.plaid.client import Transaction as Row
 from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
@@ -1755,3 +1756,123 @@ def test_a_match_confirmed_onto_another_currency_before_hearth_refused_one_is_se
     household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
     household.sync()
     assert household.fresh.bookkeeper.status.failure is None
+
+
+def _on(found: Books, account: str) -> list[Transaction]:
+    return [
+        e
+        for e in found.entries
+        if isinstance(e, Transaction) and any(p.account == account for p in e.postings)
+    ]
+
+
+def _feed(household: Household, sql: str, *given: object) -> int:
+    """Changes the feed as a bank's next sync could leave it."""
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(household.settings.feed_database)) as fed, fed:
+        return fed.execute(sql, given).rowcount
+
+
+def test_a_row_in_another_currency_on_a_carried_account_is_set_aside_not_the_account(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Carried on in dollars, the checking account's bank sends one row in euros: whether it is
+    carried is its balance's currency alone, so it stays carried and every other row stays in
+    the books; only that row is counted and not booked, the balance not known and said why,
+    never the account set aside wholesale or a recompute failing."""
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    before = household.sync()
+    assert CHECKING in before.carried
+    on_it = len(_on(before, CHECKING))
+
+    changed = _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'EUR' WHERE rowid = (SELECT max(rowid)"
+        " FROM feed_transaction WHERE account_id = ?)",
+        household.accounts["chk"],
+    )
+    after = household.books()
+
+    assert changed == 1
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in after.carried
+    assert after.unknown[CHECKING] is opening.Unknown.UNBOOKED
+    # The one row is not booked; the base's entries and every other row of the bank's are.
+    assert on_it - 2 <= len(_on(after, CHECKING)) < on_it
+
+
+def test_a_bank_that_omits_its_currency_fails_no_recompute(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Rows and a balance with no currency at all, as Plaid sends for some currencies: none is
+    booked, the balance is not known, and every recompute holds, carried on or matched onto a
+    base kept in euros alike."""
+    for base, match in ((EARLY, ("chk",)), (IN_EUROS, ())):
+        household = build(
+            tmp_path / str(len(match)), clock, match=match, base=base, claims=(CHECKING,)
+        )
+        household.sync()
+        _feed(household, "UPDATE feed_transaction SET currency = NULL")
+        _feed(household, "UPDATE feed_balance SET currency = NULL")
+        if not match:
+            conn = household.fresh.connect()
+            try:
+                (checking,) = [
+                    a for a in accounts.all_accounts(conn) if a.ledger_account == CHECKING
+                ]
+                Registry(conn).confirm(household.accounts["chk"], checking.id, by=None, now=NOW)
+            finally:
+                conn.close()
+        found = household.books()
+        assert household.fresh.bookkeeper.status.failure is None, base
+        assert CHECKING in found.unknown or CHECKING not in found.carried, base
+
+
+def test_whether_the_ledger_keeps_an_account_in_another_currency_reads_its_open_first() -> None:
+    """An `open` that names the currencies it takes decides, whatever the account holds: one
+    taking only euros refuses a bank in dollars though it holds nothing yet, and one taking
+    dollars and euros takes it. With no currency named, what it holds decides. Nothing is
+    refused while the bank has said nothing of its currency."""
+    nothing_yet = (
+        'option "operating_currency" "USD"\n'
+        f"2026-05-01 open {CHECKING} EUR\n"
+        "2026-05-01 open Equity:Zq:Opening\n"
+    )
+    either = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING} USD,EUR")
+    held_euros = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING}")
+    for base, refused in ((nothing_yet, True), (either, False), (held_euros, True), (EARLY, False)):
+        held = carrying.read(_entries(base))
+        assert carrying.other_currency(held, CHECKING, {"USD"}) is refused, base
+        assert carrying.other_currency(held, CHECKING, ()) is False, base
+
+
+def _entries(text: str) -> list[Directive]:
+    from beancount import loader
+
+    entries, errors, _ = loader.load_string(text)
+    assert not errors, errors
+    return list(entries)
+
+
+def test_a_ledger_holding_euros_with_no_currency_named_is_not_matched_to_dollars(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The base's checking names no currency but holds euros: matching refuses its bank in
+    dollars, and a match written before it did is set aside, every recompute holding."""
+    undeclared = IN_EUROS.replace(f"open {CHECKING} EUR", f"open {CHECKING}")
+    household = build(tmp_path, clock, match=(), base=undeclared, claims=(CHECKING,))
+    household.sync()
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+    assert refused.value.why is matching.Refusal.CURRENCY
+    conn = household.fresh.connect()
+    try:
+        (checking,) = [a for a in accounts.all_accounts(conn) if a.ledger_account == CHECKING]
+        Registry(conn).confirm(household.accounts["chk"], checking.id, by=None, now=NOW)
+    finally:
+        conn.close()
+    found = household.sync()
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING not in found.carried

@@ -243,16 +243,18 @@ def kept_in(held: Held, account: str) -> frozenset[str]:
 
 
 def other_currency(held: Held, account: str, banked: Collection[str]) -> bool:
-    """Whether the base keeps `account` in another currency than `banked`, the ones its bank
-    reports it in: hearth books a bank's rows in the bank's own currency, so carried on, an
+    """Whether the base keeps `account` in another currency than `banked`, the one its bank's
+    balance is in: hearth books a bank's rows in the bank's own currency, so carried on, an
     account kept in another would take rows its `open` refuses, or hold two currencies as one
-    balance. Never while the bank has reported nothing, or the base holds nothing on it and
-    allows anything."""
+    balance. Where its `open` names the currencies it takes, whether those take the bank's;
+    else whether it holds any other. Never while the bank has said nothing of its currency."""
     banks = frozenset(banked)
     if not banks:
         return False
-    kept = kept_in(held, account)
-    return bool(kept - banks) or (bool(held.currencies.get(account)) and bool(banks - kept))
+    allowed = held.currencies.get(account)
+    if allowed:
+        return bool(banks - allowed)
+    return bool(kept_in(held, account) - banks)
 
 
 def _described(number: int, entry: Transaction) -> BaseEntry:

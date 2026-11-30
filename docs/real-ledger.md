@@ -224,7 +224,8 @@ A change stands until its author takes it back or the entry is put back as the l
 Once every change of facts on an account is taken back or put back, its entries are the ledger's again, so it may be matched: nothing then rests on a member's change, and should an undo bring a change of facts back after the match, the recompute sets it aside, the account being its bank's (`review.entries.KEPT`).
 The Connect page never makes this move; it sends the member to the command.
 
-No connection is matched to or moved onto an account the base keeps in another currency than its bank reports it in (`carrying.other_currency`, `Refusal.CURRENCY`): the currencies its `open` allows, where it names any, else every one it holds.
+No connection is matched to or moved onto an account the base keeps in another currency than its bank reports it in (`carrying.other_currency`, `Refusal.CURRENCY`): where its `open` names the currencies it takes, whether they take the bank's; else whether it holds any other.
+The bank's currency is the one its balance is in, never any one row's, so a row in another currency never changes whether an account is carried: that row is booked, or counted and not booked where the account's `open` does not take it, and the balance is not known until the bank's balance and rows agree (`docs/books.md`, "What stays not known").
 Hearth books a bank's rows in the bank's own currency, so carried on, such an account would take rows its `open` refuses, and the recompute would fail, or hold two currencies as one balance.
 A match a household confirmed onto one before matching refused it is set aside: the account is not carried (`carrying.carried`, `carrying.set_aside`), its history ends where the base's does, every recompute holds, and the command and the app say why (`Facing.other_currency`).
 

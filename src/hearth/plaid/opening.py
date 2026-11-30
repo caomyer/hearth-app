@@ -114,10 +114,21 @@ class Unknown(StrEnum):
     """The balance is not in the currency of the account's rows."""
     GAP = "gap"
     """The account was connected again, and the rows between its connections are not all in."""
+    UNBOOKED = "unbooked"
+    """Its bank sent a row the books cannot book on it, in no currency or in another than the
+    account's (``booking.strays``): counted, never booked, so its rows no longer make up what
+    its bank reports."""
 
 
 PASSING = frozenset(
-    {Unknown.INVESTMENT, Unknown.NO_BALANCE, Unknown.UNFINISHED, Unknown.CURRENCY, Unknown.GAP}
+    {
+        Unknown.INVESTMENT,
+        Unknown.NO_BALANCE,
+        Unknown.UNFINISHED,
+        Unknown.CURRENCY,
+        Unknown.GAP,
+        Unknown.UNBOOKED,
+    }
 )
 """Reasons an opening is not known yet that a later sync, or a later ask for a brokerage's
 holdings, can clear: an account unknown only for one of these is, like one anchored, an
@@ -220,6 +231,9 @@ def derive(registry: Registry, feed: Feed, booked: booking.Booked) -> Openings:
     securities: dict[str, str] = {}
     twice = [{a.account_id for a in group} for group in registry.connected_twice()]
     for account, linked in sorted(booked.fed.items()):
+        if booked.stray.get(account):
+            unknown[account] = Unknown.UNBOOKED
+            continue
         found = _anchor(registry, feed, account, linked, booked.taken[account], twice)
         if isinstance(found, Invested):
             invested.add(account)
@@ -410,6 +424,9 @@ def carried(registry: Registry, feed: Feed, booked: booking.Booked) -> Carried:
         item = items[newest.item_id]
         if len(linked) > 1 and not any({a.account_id for a in linked} <= group for group in twice):
             unknown[account] = Unknown.SHARED
+            continue
+        if booked.stray.get(account):
+            unknown[account] = Unknown.UNBOOKED
             continue
         found = _current(feed, newest, item, linked, items, rows)
         if isinstance(found, Unknown):
