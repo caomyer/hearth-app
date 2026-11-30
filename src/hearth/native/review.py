@@ -14,14 +14,16 @@ it said then (``PileItem.says``). A row that changed in between is left waiting,
 is told.
 """
 
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 
-from hearth.disclosure import Disclosure
+from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.common import Unreviewed
+from hearth.disclosure.journal import Entry as JournalEntry
 from hearth.disclosure.journal import Filter as JournalFilter
-from hearth.disclosure.journal import Kind
+from hearth.disclosure.journal import Kind, Origin, Waiting
 from hearth.merchants import merchant
 from hearth.native.common import (
     LONGEST_ID,
@@ -34,6 +36,7 @@ from hearth.native.common import (
     Malformed,
     count_in,
     day,
+    moment,
     money,
     only,
     row_amount,
@@ -49,12 +52,15 @@ from hearth.review.desk import (
     BanksRow,
     Checked,
     ItemView,
+    Left,
     NotOneDecision,
     NotOpen,
+    NotShared,
     NotTheirs,
     ReviewDesk,
     State,
 )
+from hearth.review.leaves import LONGEST_NOTE
 from hearth.review.queue import (
     NOTHING_SUGGESTED,
     Choice,
@@ -131,25 +137,33 @@ def reasons(view: Disclosure, around: Around, review_ids: Collection[str]) -> Ma
 
 @dataclass(frozen=True, slots=True)
 class Narrowed:
-    """What the queue was asked for: what to put first, and what to narrow it to."""
+    """What the queue was asked for: what to put first, what to narrow it to, whether to take
+    in the rows waiting to be told where their money went, and a row whose merchant alone to
+    show."""
 
     order: Order
     filter: Filter
+    elsewhere: bool = False
+    merchant_of: str | None = None
 
 
-_QUEUE = frozenset({"order", "account", "category", "group", "text"})
+_QUEUE = frozenset({"order", "account", "category", "group", "text", "elsewhere", "merchant_of"})
 
 
 def read_queue(given: Given) -> Narrowed:
     """What the queue takes, as ``review.queue`` offers it: an order, an account by its id, a
-    suggested account or `NOTHING_SUGGESTED`, a group, and words. Anything else is
-    malformed."""
+    suggested account or `NOTHING_SUGGESTED`, a group, words, `elsewhere` (true) to take in
+    the rows "Where did it go?" asks, and `merchant_of`, a row on the viewer's desk whose
+    merchant alone to show. Anything else is malformed."""
     only(given, _QUEUE)
     order = text_in(given, "order", LONGEST_TEXT)
     if order is not None and order not in {o.value for o in Order}:
         raise Malformed
     category = text_in(given, "category", LONGEST_TEXT)
     if category is not None and category != NOTHING_SUGGESTED and not ACCOUNT.fullmatch(category):
+        raise Malformed
+    elsewhere = given.get("elsewhere", False)
+    if not isinstance(elsewhere, bool):
         raise Malformed
     text = text_in(given, "text", LONGEST_TEXT)
     return Narrowed(
@@ -160,7 +174,14 @@ def read_queue(given: Given) -> Narrowed:
             group=text_in(given, "group", LONGEST_TEXT) or "",
             text=" ".join(text.split()) if text is not None else "",
         ),
+        elsewhere,
+        text_in(given, "merchant_of", LONGEST_ID),
     )
+
+
+NO_MERCHANT = "\x00"
+"""What a queue scoped to a row with no merchant is narrowed to: no merchant's rows at all, as
+a row with no merchant is the same merchant as nothing (``hearth.merchants``)."""
 
 
 def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
@@ -168,9 +189,31 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     the groups in the order asked, and every row the filter leaves in that order.
 
     A group lists its rows by id; each row is written once, in `rows`, in the queue's order.
+    Asked with `elsewhere`, the rows "Where did it go?" asks are in it too, each group of them
+    answered as one (``hearth.review.where``), and counted in what is left. A row left for the
+    viewer comes first, and one they left last, in every order (``ReviewDesk.left``).
     """
     assert isinstance(asked, Narrowed)  # noqa: S101 - read by `read_queue`
-    found = queue(_desk(view, around).items(), asked.order, asked.filter)
+    desk = _desk(view, around)
+    items = desk.items()
+    narrow = asked.filter
+    if asked.merchant_of is not None:
+        key = _merchant(desk.item(asked.merchant_of))
+        narrow = replace(narrow, merchant=key or NO_MERCHANT)
+    lefts = desk.lefts()
+    asking: dict[str, WhereAnswer] = {}
+    elsewhere: dict[str, str] | None = None
+    if asked.elsewhere:
+        page = where(items, desk.learned(alike))
+        asking = {a.group.key: a for a in answers(desk, page, items)}
+        elsewhere = {row.item.review_id: g.key for g in page.groups for row in g.rows}
+    found = queue(
+        items,
+        asked.order,
+        narrow,
+        elsewhere=elsewhere,
+        left={review_id: told.mine for review_id, told in lefts.items()},
+    )
     return {
         "order": found.order.value,
         "remaining": _tally(found.remaining),
@@ -178,22 +221,69 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         "filtered": found.filter.active,
         "reviewed": found.reviewed,
         "total": found.total,
+        # Where the viewer is in the whole queue: the next row is the one after those done.
+        "progress": {
+            "at": min(found.reviewed + 1, found.total),
+            "of": found.total,
+            "reviewed": found.reviewed,
+        },
         "groups_waiting": found.group_count,
         "oldest": day(found.oldest),
         "changed": found.changed,
         "revised": found.revised,
         "kept": found.kept,
         "elsewhere": _tally(found.one_sided),
+        "left": _lefts(lefts),
         "accounts": [_choice(choice) for choice in found.accounts],
         "categories": [_choice(choice) for choice in found.categories],
-        "groups": [_group(group) for group in found.groups],
-        "rows": [_row(row) for row in found.rows],
+        "groups": [_group(group, asking.get(group.name)) for group in found.groups],
+        "rows": [
+            _row(
+                row,
+                asking=(asking.get(elsewhere[row.item.review_id]) if elsewhere else None)
+                if row.one_sided
+                else None,
+                left=lefts.get(row.item.review_id),
+                may_leave=desk.may_leave(row),
+            )
+            for row in found.rows
+        ],
     }
+
+
+def _lefts(lefts: Mapping[str, Left]) -> Answer:
+    """How many rows were left for the viewer and how many they left, in the queue's words."""
+    for_you = [told for told in lefts.values() if not told.mine]
+    by_you = [told for told in lefts.values() if told.mine]
+    authors = sorted({told.by for told in for_you})
+    told_for = sorted({name for told in by_you for name in told.left_for})
+    words: list[str] = []
+    if for_you:
+        who = authors[0] if len(authors) == 1 else "Your joint owners"
+        words.append(f"{who} left {_rows(len(for_you))} for you")
+    if by_you:
+        words.append(f"You left {_rows(len(by_you))} for {_names(told_for)}")
+    return {
+        "for_you": len(for_you),
+        "by_you": len(by_you),
+        "said": ". ".join(words) + "." if words else None,
+    }
+
+
+def _rows(count: int) -> str:
+    return "one transaction" if count == 1 else f"{count} transactions"
+
+
+def _names(names: Sequence[str]) -> str:
+    if len(names) <= 1:
+        return names[0] if names else "the other owner"
+    return ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     """One row on the viewer's desk, as its detail shows it: where it stands, what it could be
-    booked against, and the rows from the same merchant before it."""
+    booked against, how its merchant was booked before, the entry as the books hold it, who
+    changed it, and whether it waits under a leave."""
     assert isinstance(asked, str)  # noqa: S101 - read by `_one`
     desk = _desk(view, around)
     found = desk.item(asked)
@@ -211,17 +301,24 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         key=lambda v: (v.item.date, v.item.review_id),
         reverse=True,
     )[:EARLIER]
+    used = Counter(
+        i.decision.account
+        for i in items
+        if i.decision.state is State.REVIEWED and i.decision.account is not None
+    )
+    told = desk.left(asked)
     return {
-        "row": _row(found),
+        "row": _row(found, left=told, may_leave=desk.may_leave(found)),
         "decision": _standing(found),
         "booked": _category(found.decision.account),
-        # Only the viewer's own rows name a category here, as the page's list does.
+        # Only the viewer's own rows name a category here, as the page's list does: the most
+        # used first, each saying whether the desk would book this row there (`NotOpen`).
         "categories": [
-            _category(name)
+            _offered(desk, found, name, used[name])
             for name in sorted(
                 {i.item.proposed for i in items if i.item.proposed}
                 | {i.decision.account for i in items if i.decision.account},
-                key=lambda name: (category_label(name).casefold(), name),
+                key=lambda name: (-used[name], category_label(name).casefold(), name),
             )
             if name.split(":")[0] in FREE
         ],
@@ -232,9 +329,153 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
             if a.ledger_account != found.item.account
         ],
         "earlier": _before(view, found, [_earlier(other) for other in earlier]),
+        "before": merchant_history(view, desk, found),
+        # The entry exactly as the books file holds it, for reading; null where it touches an
+        # account that is not the viewer's.
+        "entry": desk.booked_text(asked),
         # Who changed it, by name, as a joint account's owners own its rows together.
         "history": history(desk.history(asked)),
     }
+
+
+def _offered(desk: ReviewDesk, found: ItemView, name: str, used: int) -> Answer:
+    opens, closes = desk.open_for(found.item.review_id, name)
+    return {"name": name, "label": category_label(name), "used": used, "open": opens} | (
+        {"closes": day(closes)} if closes is not None else {"closes": None}
+    )
+
+
+def _left(told: Left) -> Answer:
+    """A leave as the row's reviewers are told it: by whom, for whom, when, and its own
+    note, never the row's note."""
+    return {
+        "leave": told.leave_id,
+        "by": "you" if told.mine else told.by,
+        "for": list(told.left_for) if told.mine else ["you"],
+        "at": moment(told.at),
+        "note": told.note,
+        "undoable": told.mine,
+    }
+
+
+HISTORY_ROWS = 5
+"""How many of a merchant's rows its history shows; the rest are a journal ask away."""
+
+WAYS = 3
+"""How many of the ways a merchant was booked before a row offers as its own answers."""
+
+
+def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Answer:
+    """How the row's merchant was booked before, from the books: every row of the merchant
+    (``hearth.merchants`` alone) on an account with exactly the row's owners, which is what
+    its suggestions learn from (``access.may_learn``), read through the viewer's own journal,
+    so it holds nothing the viewer's Transactions do not. The newest `HISTORY_ROWS` but the
+    row itself, each with who decided it; how the decided ones were booked, counted over all
+    of them; the categories they were booked to most that the desk would book this row to;
+    and the journal ask that lists every one of them."""
+    key = _merchant(found)
+    accounts = tuple(a.id for a in desk.alike(found.item.review_id))
+    if key is None or not accounts:
+        return {"rows": [], "count": 0, "said": None, "ways": [], "all": None}
+    entries = list(view.newest(JournalFilter(start=_FIRST_DAY, merchant=key, among=accounts)))
+    booked: Counter[str] = Counter()
+    split = 0
+    rows: list[Answer] = []
+    for entry in entries:
+        label, category = _booked_as(entry)
+        if not entry.unreviewed and category is not None:
+            booked[category] += 1
+        elif not entry.unreviewed and label.startswith("Split"):
+            split += 1
+        if entry.entry == found.item.review_id or len(rows) >= HISTORY_ROWS:
+            continue
+        rows.append(
+            {
+                "date": day(entry.date),
+                "amount": money(entry.amount),
+                "booked": label,
+                "category": _category(category),
+                "by": _decided_by(desk, entry),
+            }
+        )
+    ways = [
+        _category(name)
+        for name, _ in sorted(booked.items(), key=lambda kv: (-kv[1], kv[0]))
+        if desk.open_for(found.item.review_id, name)[0]
+    ][:WAYS]
+    return {
+        "rows": rows,
+        "count": len(entries),
+        "said": _said(booked, split, len(entries)),
+        "ways": ways,
+        # Every one of them, in Transactions: the same rows, by the same rule.
+        "all": {"merchant_of": found.item.review_id, "from": day(_FIRST_DAY)},
+    }
+
+
+def _booked_as(entry: JournalEntry) -> tuple[str, str | None]:
+    """How the books hold one of the merchant's rows, in words, and its one category."""
+    categories = entry.categories()
+    if entry.waiting is not None:
+        return ("Nothing suggested" if entry.waiting is Waiting.CATEGORY else "Waiting"), None
+    if len(categories) == 1 and not any(s.elsewhere for s in entry.sides):
+        return category_label(categories[0]), categories[0]
+    if len(categories) > 1:
+        return f"Split across {len(categories)}", None
+    named = [s.account.name for s in entry.sides if s.account is not None and s.amount > 0]
+    if entry.kind is Kind.TRANSFER and len(entry.accounts) > 1 and named:
+        return named[0], None
+    return "Another account", None
+
+
+def _decided_by(desk: ReviewDesk, entry: JournalEntry) -> str:
+    """Who decided one of the merchant's rows: "you", a joint owner by name, "waiting" for a
+    row nobody has, "your ledger" for the household's own, "by hand", or "the bank" for one
+    nobody needed to."""
+    if entry.origin is Origin.HAND:
+        return "by hand"
+    if entry.origin is Origin.LEDGER:
+        return "your ledger"
+    if entry.unreviewed:
+        return "waiting"
+    if entry.entry is not None:
+        try:
+            ruling = desk.item(entry.entry).decision.ruling
+        except Concealed:
+            ruling = None
+        if ruling is not None:
+            return desk.name_of(ruling.member_id)
+    return "the bank"
+
+
+def _said(booked: Counter[str], split: int, count: int) -> str | None:
+    """The ways a merchant's decided rows were booked, in words: "Groceries every time, 23
+    rows", "Household 3 times, Gifts twice", "Wages 11 times, split once"."""
+    if not booked and not split:
+        return None if count > 1 else "New merchant"
+    if len(booked) == 1 and not split:
+        ((name, times),) = booked.items()
+        return f"{category_label(name)} every time, {times} {'row' if times == 1 else 'rows'}"
+    said = [
+        f"{category_label(name)} {_times(times)}"
+        for name, times in sorted(booked.items(), key=lambda kv: (-kv[1], kv[0]))[:WAYS]
+    ]
+    if split:
+        said.append(f"split {_times(split)}")
+    return ", ".join(said)
+
+
+def _times(count: int) -> str:
+    return "once" if count == 1 else "twice" if count == 2 else f"{count} times"
+
+
+def merchant_scope(view: Disclosure, around: Around, review_id: str) -> tuple[str, tuple[str, ...]]:
+    """What a journal narrowed to a row's merchant reads (`merchant_history`'s "all"): the
+    merchant, and the accounts with exactly the row's owners. A row not on the viewer's desk is
+    concealed, as one that does not exist."""
+    desk = _desk(view, around)
+    key = _merchant(desk.item(review_id))
+    return key or NO_MERCHANT, tuple(a.id for a in desk.alike(review_id)) or ("",)
 
 
 _FIRST_DAY = date(1900, 1, 1)
@@ -521,6 +762,52 @@ def _undo(desk: ReviewDesk, asked: object) -> Decided:
     return Decided(Acted.UNDONE, rows=found[1] if found is not None else 0)
 
 
+@dataclass(frozen=True, slots=True)
+class Leaving:
+    row: str
+    says: str
+    note: str | None
+
+
+def _read_leave(given: Given) -> Leaving:
+    only(given, frozenset({"row", "says", "note"}))
+    note = text_in(given, "note", LONGEST_NOTE)
+    return Leaving(
+        _required(given, "row", LONGEST_ID),
+        _required(given, "says", LONGEST_ID),
+        note if note is not None and note.strip() else None,
+    )
+
+
+def _leave(desk: ReviewDesk, asked: object) -> Decided:
+    """Leave one row for its other owners, with a note of its own: it decides nothing, so
+    nothing is recomputed, and it waits for all of them."""
+    assert isinstance(asked, Leaving)  # noqa: S101 - read by `_read_leave`
+    try:
+        left = desk.leave(asked.row, asked.says, asked.note)
+    except NotShared:
+        return Decided(Acted.NOT_SHARED)
+    except ValueError:
+        raise Concealed from None
+    if left is None:
+        return Decided(Acted.CHANGED, changed=1)
+    return Decided(Acted.LEFT, leave=left.id)
+
+
+def _read_undo_leave(given: Given) -> int:
+    only(given, frozenset({"leave"}))
+    if "leave" not in given:
+        raise Malformed
+    return count_in(given, "leave", 1, LONGEST_RULING, default=0)
+
+
+def _undo_leave(desk: ReviewDesk, asked: object) -> Decided:
+    """Take back one of the viewer's own leaves: from then on it tells nobody anything."""
+    assert isinstance(asked, int)  # noqa: S101 - read by `_read_undo_leave`
+    desk.undo_leave(asked)
+    return Decided(Acted.UNDONE)
+
+
 DECISIONS: Mapping[str, Decision] = {
     "accept": Decision(_read_accept, _accept),
     "accept_group": Decision(_read_accept_group, _accept_group),
@@ -529,6 +816,8 @@ DECISIONS: Mapping[str, Decision] = {
     "move_group": Decision(_read_move_group, _move_group),
     "move_row": Decision(_read_booking, _move_row),
     "undo": Decision(_read_undo, _undo),
+    "leave": Decision(_read_leave, _leave),
+    "undo_leave": Decision(_read_undo_leave, _undo_leave),
 }
 """Every review decision the app may make, by the name it asks with."""
 
@@ -564,10 +853,12 @@ def group_title(name: str) -> str:
     return SET_ASIDE_TITLE if name.casefold() in UNCERTAIN_GROUPS else name
 
 
-def _group(group: QueueGroup) -> Answer:
+def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
+    """One group of the queue; for a group "Where did it go?" asks, what it asks and what may
+    answer it, as `where` says, answered as one (`move_group`) and never accepted."""
     return {
         "name": group.name,
-        "title": group_title(group.name),
+        "title": asking.group.title if asking is not None else group_title(group.name),
         "size": group.size,
         "total": money(group.total),
         "moved": money(group.tally.moved),
@@ -575,18 +866,25 @@ def _group(group: QueueGroup) -> Answer:
         "one_decision": group.one_decision,
         "least_sure": group.lowest,
         "rows": [row.item.review_id for row in group.rows],
+        "where": _asks(asking) if asking is not None else None,
     }
 
 
-def _row(view: ItemView) -> Answer:
+def _row(
+    view: ItemView,
+    *,
+    asking: WhereAnswer | None = None,
+    left: Left | None = None,
+    may_leave: bool | None = None,
+) -> Answer:
     item = view.item
-    return {
+    found: Answer = {
         "id": item.review_id,
         # A carried account's difference with its bank is its own kind of row, which is
         # confirmed, never booked elsewhere, excluded or accepted with a group.
         "kind": "reconciling" if item.reconciling else "transaction",
-        "group": item.group,
-        "group_title": group_title(item.group),
+        "group": asking.group.key if asking is not None else item.group,
+        "group_title": asking.group.title if asking is not None else group_title(item.group),
         "date": day(item.date),
         "payee": item.payee or None,
         "narration": item.narration,
@@ -597,6 +895,15 @@ def _row(view: ItemView) -> Answer:
         # A row its bank counts in the balance it reports cannot be left out (`BanksRow`).
         "excludable": not view.bank_counts,
         "says": item.says,
+    }
+    if may_leave is None:
+        return found
+    # Told only on the viewer's own desk: whether the row waits to be told where its money
+    # went, the leave it stands under, and what else the desk would do with it.
+    return found | {
+        "elsewhere": view.one_sided,
+        "left": _left(left) if left is not None else None,
+        "may": {"leave": may_leave, "scope": _merchant(view) is not None},
     }
 
 
@@ -628,6 +935,11 @@ def _earlier(view: ItemView) -> Answer:
 
 
 def _where(found: WhereAnswer) -> Answer:
+    return _asks(found) | {"rows": [_row(row) for row in found.group.rows]}
+
+
+def _asks(found: WhereAnswer) -> Answer:
+    """What one group of "Where did it go?" asks, and what may answer it."""
     group = found.group
     learned = group.learned
     return {
@@ -651,5 +963,54 @@ def _where(found: WhereAnswer) -> Answer:
         "categories": [_category(name) for name in found.categories],
         "chosen": found.chosen,
         "by_account": found.by_account,
-        "rows": [_row(row) for row in group.rows],
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class Since:
+    """Where a sitting began: the newest ruling and the newest leave on record then, or None
+    for a sitting about to begin."""
+
+    ruling: int | None
+    leave: int | None
+
+
+def read_sitting(given: Given) -> Since:
+    """`since` and `since_leave`, both or neither: what `starts` said when the sitting began."""
+    only(given, frozenset({"since", "since_leave"}))
+    if ("since" in given) != ("since_leave" in given):
+        raise Malformed
+    if "since" not in given:
+        return Since(None, None)
+    return Since(
+        count_in(given, "since", 0, LONGEST_RULING, default=0),
+        count_in(given, "since_leave", 0, LONGEST_RULING, default=0),
+    )
+
+
+def sitting_screen(view: Disclosure, asked: object, around: Around) -> Answer:
+    """What the viewer decided in Review since a sitting began, newest first, each in words
+    and whether Undo still takes it back (``ReviewDesk.sitting``), so Command-Z steps back
+    through the sitting one decision at a time; and where a sitting beginning now begins,
+    which the app keeps for as long as it runs: a sitting ends when the app quits."""
+    assert isinstance(asked, Since)  # noqa: S101 - read by `read_sitting`
+    desk = _desk(view, around)
+    # The viewer's own newest of each, never anyone's: how many others ruled is not theirs.
+    since, since_leave = desk.sitting_starts()
+    starts = {"since": since, "since_leave": since_leave}
+    if asked.ruling is None or asked.leave is None:
+        return {"starts": starts, "steps": []}
+    return {
+        "starts": starts,
+        "steps": [
+            {
+                "ruling": step.ruling,
+                "leave": step.leave,
+                "said": step.said,
+                "rows": step.rows,
+                "at": moment(step.at),
+                "undoable": step.undoable,
+            }
+            for step in desk.sitting(asked.ruling, asked.leave)
+        ],
     }

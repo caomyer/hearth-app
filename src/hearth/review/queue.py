@@ -10,13 +10,14 @@ Everything here is worked out from the member's own desk, so nothing in it can d
 anyone else's pile.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+from hearth.merchants import merchant
 from hearth.names import readable
 from hearth.review.decision import (
     KEPT_IN,
@@ -49,6 +50,10 @@ class Order(StrEnum):
     """Most money first, either way."""
     DATE = "date"
     """Newest first."""
+    OLDEST = "oldest"
+    """Oldest first, as a statement reads."""
+    SURE = "sure"
+    """Most sure first: what a member decided before, or the ledger books, then the rest."""
     ACCOUNT = "account"
     """By the account the money moved through."""
     CATEGORY = "category"
@@ -64,6 +69,8 @@ ORDER_LABELS = {
     Order.CONFIDENCE: "Lowest confidence",
     Order.AMOUNT: "Largest amount",
     Order.DATE: "Newest",
+    Order.OLDEST: "Oldest",
+    Order.SURE: "Most sure",
     Order.ACCOUNT: "Account",
     Order.CATEGORY: "Category",
 }
@@ -184,6 +191,8 @@ class Filter:
     group: str = ""
     text: str = ""
     """Words the row's merchant or description contains, in any case."""
+    merchant: str = ""
+    """A merchant, as ``hearth.merchants`` names one: only its rows."""
 
     def matches(self, view: ItemView) -> bool:
         return (
@@ -191,11 +200,17 @@ class Filter:
             and (not self.category or _category_key(view) == self.category)
             and (not self.group or view.item.group == self.group)
             and (not self.text or self.text.casefold() in _described(view))
+            and (not self.merchant or merchant_of(view) == self.merchant)
         )
 
     @property
     def active(self) -> bool:
-        return bool(self.account or self.category or self.group or self.text)
+        return bool(self.account or self.category or self.group or self.text or self.merchant)
+
+
+def merchant_of(view: ItemView) -> str | None:
+    """The merchant a row is from, by ``hearth.merchants``, the one rule suggestions use."""
+    return merchant(view.item.payee, view.item.narration)
 
 
 def _described(view: ItemView) -> str:
@@ -229,6 +244,9 @@ class QueueGroup:
     """The group's unreviewed rows that pass the filter, in the queue's order."""
     waiting: tuple[ItemView, ...]
     """All the group's unreviewed rows, filtered or not."""
+    elsewhere: bool = False
+    """Whether it is a group of rows waiting to be told where their money went, answered as
+    one (``hearth.review.where``), never accepted."""
 
     @property
     def size(self) -> int:
@@ -256,7 +274,7 @@ class QueueGroup:
     @property
     def one_decision(self) -> bool:
         """Whether the whole group, not just the filtered rows, is one kind of transaction."""
-        return one_decision(self.name, [v.item for v in self.waiting])
+        return not self.elsewhere and one_decision(self.name, [v.item for v in self.waiting])
 
     @property
     def lowest(self) -> str:
@@ -323,14 +341,29 @@ class Queue:
     one_sided: Tally = field(default_factory=Tally)
     """Rows waiting to be told where their money went (`ItemView.one_sided`), whatever the
     filter: counted apart from what is left, as they are answered a group at a time on a page
-    of their own (``hearth.review.where``)."""
+    of their own (``hearth.review.where``), unless the queue takes them in (`elsewhere`)."""
+    left: Mapping[str, bool] = field(default_factory=dict)
+    """The rows that stand under a leave, by review id, each with whether the member left it:
+    one left for them comes first in every order, one they left last."""
 
     @property
     def rows(self) -> tuple[ItemView, ...]:
-        """Every row that passes the filter, one after another in the queue's order."""
+        """Every row that passes the filter, one after another in the queue's order: first
+        those left for the member, last those the member left, each in the queue's order."""
         if self.order is Order.SIZE:
-            return tuple(view for group in self.groups for view in group.rows)
-        return tuple(sorted((v for g in self.groups for v in g.rows), key=_row_key(self.order)))
+            ordered = tuple(view for group in self.groups for view in group.rows)
+        else:
+            ordered = tuple(
+                sorted((v for g in self.groups for v in g.rows), key=_row_key(self.order))
+            )
+        if not self.left:
+            return ordered
+
+        def place(view: ItemView) -> int:
+            mine = self.left.get(view.item.review_id)
+            return 1 if mine is None else 2 if mine else 0
+
+        return tuple(sorted(ordered, key=place))
 
     @property
     def shown(self) -> Tally:
@@ -358,16 +391,34 @@ class Page:
     """How many filtered rows come before this page."""
 
 
-def queue(views: Sequence[ItemView], order: Order, narrow: Filter) -> Queue:
-    """The member's queue over `views`, all of them rows on their own desk."""
-    waiting = [v for v in views if v.actionable]
+def queue(
+    views: Sequence[ItemView],
+    order: Order,
+    narrow: Filter,
+    *,
+    elsewhere: Mapping[str, str] | None = None,
+    left: Mapping[str, bool] | None = None,
+) -> Queue:
+    """The member's queue over `views`, all of them rows on their own desk.
+
+    `elsewhere`, given, takes the rows waiting to be told where their money went into the
+    queue, each in the group of ``hearth.review.where`` it names by review id, so one queue
+    orders them with the rest and counts them in what is left. `left` are the rows that stand
+    under a leave (`Queue.left`)."""
+    within = elsewhere is not None
+    waiting = [v for v in views if v.actionable or (within and v.one_sided)]
     decided = [v for v in views if v.decision.state is not State.UNREVIEWED]
     by_group: dict[str, list[ItemView]] = {}
+    apart: set[str] = set()
     for view in waiting:
-        by_group.setdefault(view.item.group, []).append(view)
+        name = view.item.group
+        if within and view.one_sided:
+            name = (elsewhere or {})[view.item.review_id]
+            apart.add(name)
+        by_group.setdefault(name, []).append(view)
     row_key = _row_key(Order.DATE if order is Order.SIZE else order)
     groups = [
-        QueueGroup(name, tuple(sorted(shown, key=row_key)), tuple(rows))
+        QueueGroup(name, tuple(sorted(shown, key=row_key)), tuple(rows), name in apart)
         for name, rows in by_group.items()
         if (shown := [v for v in rows if narrow.matches(v)])
     ]
@@ -388,7 +439,8 @@ def queue(views: Sequence[ItemView], order: Order, narrow: Filter) -> Queue:
         decided=tuple(
             sorted(decided, key=lambda v: v.decision.ruling.id if v.decision.ruling else 0)[::-1]
         ),
-        one_sided=Tally.of([v for v in views if v.one_sided]),
+        one_sided=Tally.of([] if within else [v for v in views if v.one_sided]),
+        left=dict(left or {}),
     )
 
 
@@ -434,6 +486,10 @@ def _row_key(order: Order) -> Callable[[ItemView], Any]:
             return lambda v: (v.account.name.casefold() if v.account else "", *newest(v))
         case Order.CATEGORY:
             return lambda v: (_category_order(v), *newest(v))
+        case Order.SURE:
+            return lambda v: (-_rank(v), -_score(v), *newest(v))
+        case Order.OLDEST:
+            return lambda v: (v.item.date.toordinal(), v.item.review_id)
         case Order.DATE | Order.SIZE:
             return newest
 

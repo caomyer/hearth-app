@@ -7,24 +7,59 @@
     "currency": "USD",
     "recomputing": false,
     "order": "size",
-    "remaining": {"rows": 5, "moved": "271.32"},
-    "shown": {"rows": 5, "moved": "271.32"},
+    "remaining": {
+      "rows": 5,
+      "moved": "271.32"
+    },
+    "shown": {
+      "rows": 5,
+      "moved": "271.32"
+    },
     "filtered": false,
     "reviewed": 3,
     "total": 8,
+    "progress": {
+      "at": 4,
+      "of": 8,
+      "reviewed": 3
+    },
     "groups_waiting": 3,
     "oldest": "2026-09-28",
     "changed": 1,
     "revised": 0,
     "kept": 1,
-    "elsewhere": {"rows": 2, "moved": "600.00"},
+    "elsewhere": {
+      "rows": 2,
+      "moved": "600.00"
+    },
+    "left": {
+      "for_you": 1,
+      "by_you": 0,
+      "said": "Blake left one transaction for you."
+    },
     "accounts": [
-      {"value": "eDUVDA9IScyfzS3o", "label": "Rewards card", "rows": 3},
-      {"value": "h1LQFxEvalLFwj4a", "label": "Everyday checking", "rows": 1}
+      {
+        "value": "eDUVDA9IScyfzS3o",
+        "label": "Rewards card",
+        "rows": 3
+      },
+      {
+        "value": "h1LQFxEvalLFwj4a",
+        "label": "Everyday checking",
+        "rows": 1
+      }
     ],
     "categories": [
-      {"value": "Expenses:FoodAndDrink:Groceries", "label": "Groceries", "rows": 3},
-      {"value": "-", "label": "Nothing suggested", "rows": 1}
+      {
+        "value": "Expenses:FoodAndDrink:Groceries",
+        "label": "Groceries",
+        "rows": 3
+      },
+      {
+        "value": "-",
+        "label": "Nothing suggested",
+        "rows": 1
+      }
     ],
     "groups": [
       {
@@ -33,10 +68,20 @@
         "size": 3,
         "total": "-171.93",
         "moved": "171.93",
-        "suggested": [{"name": "Expenses:FoodAndDrink:Groceries", "label": "Groceries"}],
+        "suggested": [
+          {
+            "name": "Expenses:FoodAndDrink:Groceries",
+            "label": "Groceries"
+          }
+        ],
         "one_decision": true,
         "least_sure": "Suggested by a rule",
-        "rows": ["7a1c9e04b2", "c3f0d815aa", "0e92b4d7c1"]
+        "rows": [
+          "7a1c9e04b2",
+          "c3f0d815aa",
+          "0e92b4d7c1"
+        ],
+        "where": null
       },
       {
         "name": "Uncategorised",
@@ -47,7 +92,10 @@
         "suggested": [],
         "one_decision": false,
         "least_sure": "Moved onto an account that now takes only its bank's transactions",
-        "rows": ["91d2e6f0a8"]
+        "rows": [
+          "91d2e6f0a8"
+        ],
+        "where": null
       },
       {
         "name": "Where the imported ledger and the bank disagree",
@@ -55,10 +103,18 @@
         "size": 1,
         "total": "-12.00",
         "moved": "12.00",
-        "suggested": [{"name": "Equity:Ledger-Bank-Difference", "label": "Ledger bank difference"}],
+        "suggested": [
+          {
+            "name": "Equity:Ledger-Bank-Difference",
+            "label": "Ledger bank difference"
+          }
+        ],
         "one_decision": false,
         "least_sure": "A difference to confirm",
-        "rows": ["d40a7be915"]
+        "rows": [
+          "d40a7be915"
+        ],
+        "where": null
       }
     ],
     "rows": [
@@ -70,12 +126,33 @@
         "date": "2026-10-12",
         "payee": "Cobble Street Market",
         "narration": "COBBLE ST MKT 0412",
-        "account": {"id": "eDUVDA9IScyfzS3o", "name": "Rewards card"},
+        "account": {
+          "id": "eDUVDA9IScyfzS3o",
+          "name": "Rewards card"
+        },
         "amount": "-84.12",
-        "suggested": {"name": "Expenses:FoodAndDrink:Groceries", "label": "Groceries"},
+        "suggested": {
+          "name": "Expenses:FoodAndDrink:Groceries",
+          "label": "Groceries"
+        },
         "reason": "Suggested by a rule",
         "excludable": false,
-        "says": "9f4b67c004"
+        "says": "9f4b67c004",
+        "elsewhere": false,
+        "left": {
+          "leave": 3,
+          "by": "Blake",
+          "for": [
+            "you"
+          ],
+          "at": "2026-10-14T18:02:11Z",
+          "note": "Half of it is a gift",
+          "undoable": false
+        },
+        "may": {
+          "leave": true,
+          "scope": true
+        }
       },
       {
         "id": "c3f0d815aa",
@@ -85,12 +162,24 @@
         "date": "2026-10-05",
         "payee": "Cobble Street Market",
         "narration": "COBBLE ST MKT 0412",
-        "account": {"id": "eDUVDA9IScyfzS3o", "name": "Rewards card"},
+        "account": {
+          "id": "eDUVDA9IScyfzS3o",
+          "name": "Rewards card"
+        },
         "amount": "-46.50",
-        "suggested": {"name": "Expenses:FoodAndDrink:Groceries", "label": "Groceries"},
+        "suggested": {
+          "name": "Expenses:FoodAndDrink:Groceries",
+          "label": "Groceries"
+        },
         "reason": "Suggestion changed since you accepted it",
         "excludable": false,
-        "says": "6fc2aaf11b"
+        "says": "6fc2aaf11b",
+        "elsewhere": false,
+        "left": null,
+        "may": {
+          "leave": false,
+          "scope": true
+        }
       },
       {
         "id": "0e92b4d7c1",
@@ -100,12 +189,24 @@
         "date": "2026-09-28",
         "payee": null,
         "narration": "POS PURCHASE 3381",
-        "account": {"id": "eDUVDA9IScyfzS3o", "name": "Rewards card"},
+        "account": {
+          "id": "eDUVDA9IScyfzS3o",
+          "name": "Rewards card"
+        },
         "amount": "-41.31",
-        "suggested": {"name": "Expenses:FoodAndDrink:Groceries", "label": "Groceries"},
+        "suggested": {
+          "name": "Expenses:FoodAndDrink:Groceries",
+          "label": "Groceries"
+        },
         "reason": "Suggested by a rule",
         "excludable": false,
-        "says": "e56feaa1ba"
+        "says": "e56feaa1ba",
+        "elsewhere": false,
+        "left": null,
+        "may": {
+          "leave": false,
+          "scope": true
+        }
       },
       {
         "id": "91d2e6f0a8",
@@ -115,12 +216,21 @@
         "date": "2026-10-09",
         "payee": "Corner Hardware",
         "narration": "CORNER HDWE #22",
-        "account": {"id": "h1LQFxEvalLFwj4a", "name": "Everyday checking"},
+        "account": {
+          "id": "h1LQFxEvalLFwj4a",
+          "name": "Everyday checking"
+        },
         "amount": "-87.39",
         "suggested": null,
         "reason": "Moved onto an account that now takes only its bank's transactions",
         "excludable": true,
-        "says": "370f0a842d"
+        "says": "370f0a842d",
+        "elsewhere": false,
+        "left": null,
+        "may": {
+          "leave": false,
+          "scope": true
+        }
       },
       {
         "id": "d40a7be915",
@@ -130,12 +240,24 @@
         "date": "2026-09-02",
         "payee": null,
         "narration": "The imported ledger and Larkspur Savings Bank disagree by this much as of Sep 2, 2026",
-        "account": {"id": "h1LQFxEvalLFwj4a", "name": "Everyday checking"},
+        "account": {
+          "id": "h1LQFxEvalLFwj4a",
+          "name": "Everyday checking"
+        },
         "amount": "-12.00",
-        "suggested": {"name": "Equity:Ledger-Bank-Difference", "label": "Ledger bank difference"},
+        "suggested": {
+          "name": "Equity:Ledger-Bank-Difference",
+          "label": "Ledger bank difference"
+        },
         "reason": "Confirm it once you know why they differ, or put the cause right, such as a transaction the ledger or the bank is missing, and it shrinks or goes at the next update.",
         "excludable": false,
-        "says": "b81e3c09d7"
+        "says": "b81e3c09d7",
+        "elsewhere": false,
+        "left": null,
+        "may": {
+          "leave": false,
+          "scope": true
+        }
       }
     ]
   }

@@ -55,12 +55,14 @@ from decimal import Decimal
 from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
 
+from hearth import printed
 from hearth.accounts import Account
 from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
+from hearth.names import readable
 from hearth.review.decision import (
     NOT_OPEN,
     SET_ASIDE_DECISION,
@@ -75,9 +77,12 @@ from hearth.review.decision import (
 )
 from hearth.review.hand import DIFFERENCE
 from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
+from hearth.review.leaves import Leave
+from hearth.review.leaves import TakenBack as LeaveTakenBack
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
+from hearth.review.reasons import WORDS as REASON_WORDS
 from hearth.review.rulings import (
     BOOKING,
     FINEST,
@@ -104,12 +109,15 @@ __all__ = [
     "GroupView",
     "ItemView",
     "Learned",
+    "Left",
     "Moved",
     "NotOneDecision",
     "NotOpen",
+    "NotShared",
     "NotTheirs",
     "ReviewDesk",
     "State",
+    "Step",
     "one_decision",
     "resolve",
 ]
@@ -332,6 +340,65 @@ This is the owner's open question 1 (``docs/editing.md``, "Open questions"), dec
 its recommendation until the owner answers: saving the editor books the row as shown and marks
 it reviewed. Flipping it to False makes words alone review nothing; a booking or a split
 always reviews its row either way. It is read in one place, `ReviewDesk.amend`."""
+
+
+TOLD_META = ("note", REASON_WORDS)
+"""The metadata of a row's entry its reviewer is told with it (`ReviewDesk.booked_text`): its
+note, which its owners wrote and every owner is shown on the row already, and why it is
+suggested as it is, in the words Review gives it beside the row, which is told to whoever
+reviews the row. Nothing else: not its review id, group or score, its bank's `source`, the
+ruling that `amended` it, nor the `was-` words a member replaced."""
+
+
+class NotShared(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """Nobody else reviews the row and owns every account it is on, so there is nobody to
+    leave it for."""
+
+    def __init__(self) -> None:
+        super().__init__("Nobody else reviews this transaction, so it cannot be left for them.")
+
+
+@dataclass(frozen=True, slots=True)
+class Left:
+    """A leave a row stands under, as one of its reviewers is told it."""
+
+    leave_id: int
+    mine: bool
+    by: str
+    """Who left it, by name."""
+    left_for: tuple[str, ...]
+    """Who it was left for, by name, but the member told it."""
+    at: datetime
+    note: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """One decision of a sitting (`ReviewDesk.sitting`): a ruling or a leave, by its id, what
+    it did in words, how many rows of the member's desk it covers, when, and whether Undo
+    still takes it back."""
+
+    ruling: int | None
+    leave: int | None
+    said: str
+    rows: int
+    at: datetime
+    undoable: bool
+
+
+def _called(item: PileItem) -> str:
+    """A row as a sitting names it: its merchant's name as the bank gave it."""
+    return item.payee or item.narration or "a transaction"
+
+
+def _label(account: str) -> str:
+    return readable(account.rsplit(":", 1)[-1])
+
+
+def _listed(names: Sequence[str]) -> str:
+    if len(names) <= 1:
+        return names[0] if names else "the other owner"
+    return ", ".join(names[:-1]) + " and " + names[-1]
 
 
 class NotOneDecision(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -843,6 +910,118 @@ class ReviewDesk:
             return None
         return self.reject(review_id)
 
+    def sitting_starts(self) -> tuple[int, int]:
+        """Where a sitting beginning now begins: the member's own newest ruling and newest
+        leave, or 0 for none, never anyone else's, so it tells nothing of what others did."""
+        return self._rulings.newest_of(self._member), self._rulings.leaves().newest_of(self._member)
+
+    def sitting(self, since: int, since_leave: int) -> list[Step]:
+        """What the member decided in Review since the ruling `since` and the leave
+        `since_leave` were the newest on record, newest first: each decision on rows of their
+        desk, in words, and whether Undo still takes it back, so Undo steps back through them
+        one decision at a time. A take-back is no step of its own: the step it took back says
+        it no longer stands."""
+        steps: list[Step] = []
+        for ruling, covered in self._rulings.by(self._member, since):
+            rows = self._on_desk(covered)
+            if ruling.withdraws is not None or not rows:
+                continue
+            if ruling.action in (Action.FACTS, Action.ENTER, Action.COUNT):
+                continue
+            undoable = self.ruling(ruling.id) is not None and not (
+                ruling.action is Action.REOPEN and self._rulings.words(ruling.id) is None
+            )
+            steps.append(
+                Step(ruling.id, None, self._said(ruling, rows), len(rows), ruling.at, undoable)
+            )
+        store = self._rulings.leaves()
+        withdrawn = store.withdrawn()
+        for leave in store.by(self._member, since_leave):
+            if leave.withdraws is not None or leave.review_id not in self._mine:
+                continue
+            item = self._mine[leave.review_id]
+            for_whom = [
+                self._names.get(m, "")
+                for m in sorted(self._owners(item))
+                if m != self._member and self._may_review(m, self._owners(item))
+            ]
+            said = f"Left {_called(item)} for {_listed(for_whom)}"
+            steps.append(Step(None, leave.id, said, 1, leave.at, leave.id not in withdrawn))
+        return sorted(steps, key=lambda s: (s.at, s.ruling or 0, s.leave or 0), reverse=True)
+
+    def _said(self, ruling: Ruling, rows: Sequence[str]) -> str:
+        """One decision of the member's, in words, as a sitting lists it."""
+        first = self._mine[rows[0]]
+        what = _called(first) if len(rows) == 1 else f"{len(rows)} transactions"
+        match ruling.action:
+            case Action.ACCEPT:
+                accepted = {
+                    c.accepted
+                    for c in self._rulings.covering(rows)
+                    if c.ruling.id == ruling.id and c.accepted is not None
+                }
+                if len(accepted) == 1:
+                    return f"Accepted {what} as {_label(accepted.pop())}"
+                return f"Accepted {what} as suggested"
+            case Action.ACCOUNT if ruling.account is not None:
+                if ruling.account.split(":")[0] in FREE:
+                    return f"Booked {what} as {_label(ruling.account)}"
+                own = next((a for a in self._accounts if a.ledger_account == ruling.account), None)
+                return f"Moved {what} to {own.name if own is not None else 'another account'}"
+            case Action.REJECT:
+                return f"Said {what} is not a transaction"
+            case Action.SPLIT:
+                return f"Split {what}"
+            case Action.WORDS:
+                return f"Changed the words of {what}"
+            case Action.REOPEN:
+                return f"Put {what} back"
+        return f"Changed {what}"
+
+    def name_of(self, member_id: MemberId) -> str:
+        """A member as the member at the desk is told of them: "you", or their name, as a
+        joint account's owners are told each other's."""
+        return "you" if member_id == self._member else self._names.get(member_id, "")
+
+    def alike(self, review_id: str) -> list[Account]:
+        """The accounts with exactly the row's owners: those whose rows its suggestions learn
+        from (``access.may_learn``), and its merchant's history is read on."""
+        owners = self._owners(self._row(review_id))
+        return [a for a in self._accounts if owners and a.owners == owners]
+
+    def open_for(self, review_id: str, account: str) -> tuple[bool, date | None]:
+        """Whether `account` may take the row on its day, as the desk would book it
+        (`NotOpen`), and the day the books close it, if they do."""
+        opens = self._opens.get(account)
+        if opens is None:
+            return True, None
+        return _open_for(self._row(review_id), opens), opens[1]
+
+    def booked_text(self, review_id: str) -> str | None:
+        """The row as the latest books hold it, as a person reads an entry in a ledger: its
+        flag, day, payee, description and postings, and only the metadata that is the member's
+        to read (`TOLD_META`), written by the very printer the books file is written with
+        (``hearth.printed``, as ``ownbooks.render`` writes it), so each line is a line of the
+        books file. For reading, never read back. hearth's own ids (the row's review id, its
+        bank's transaction, the ruling that changed it) and the bank's words a member replaced
+        are left out: a ruling's id there can be one the member's history rightly does not
+        tell. None when the books hold it on an account the member does not own, as a part
+        split onto another owner's account is, whose name is that owner's alone; or hold it
+        not at all, as an excluded row."""
+        item = self._row(review_id)
+        entry = self._booked.get(item.review_id)
+        if entry is None:
+            return None
+        held = [p.account for p in entry.postings if p.account.split(":")[0] in HELD]
+        if not self._owns(item, held):
+            return None
+        meta = entry.meta or {}
+        told = entry._replace(
+            meta={key: meta[key] for key in TOLD_META if key in meta},
+            postings=[p._replace(meta=None) for p in entry.postings],
+        )
+        return printed.entry(told)
+
     def movable(self) -> list[Account]:
         """The member's own accounts a row may be moved onto: open in the books, or named, and
         not one whose balance its bank reports."""
@@ -946,30 +1125,11 @@ class ReviewDesk:
         entitled to make it, is told to nobody. What stands is what the books hold: a ruling
         they set aside does not stand."""
         item = self._row(review_id)
-        undecided = _told_apart_by_nothing([item], self._rulings)
-        trusted = {k: v for k, v in lineage([item]).items() if k not in undecided}
-        covering = sorted(
-            self._rulings.covering([item.review_id], trusted), key=lambda c: c.ruling.id
-        )
         formerly = self._rulings.formerly().get(item.account, ())
         applied: list[Covered] = []
         told: list[tuple[Covered, tuple[str, ...] | None]] = []
-        for covered in covering:
-            before = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
-            counts = applies(
-                item,
-                covered,
-                applied,
-                formerly,
-                owners=self._owners,
-                of=self._owners_of,
-                may_review=self._may_review,
-                may_amend=self._may_amend,
-            )
-            if not counts:
-                continue
+        for covered, before, after in self._counting(item, formerly):
             applied.append(covered)
-            after = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
             if before and after:
                 told.append((covered, None))
             elif before or after:
@@ -1013,11 +1173,172 @@ class ReviewDesk:
             booked = [item.proposed]
         return [a for a in booked if a.split(":")[0] in HELD]
 
-    def _owns(self, item: PileItem, accounts: Sequence[str]) -> bool:
-        """Whether the member owns every account the row is on with `accounts` its other side."""
+    def _owns(
+        self, item: PileItem, accounts: Sequence[str], member: MemberId | None = None
+    ) -> bool:
+        """Whether the member, or `member`, owns every account the row is on with `accounts`
+        its other side."""
         return self._may_amend(
-            self._member, [self._owners_of(a) for a in dict.fromkeys([item.account, *accounts])]
+            self._member if member is None else member,
+            [self._owners_of(a) for a in dict.fromkeys([item.account, *accounts])],
         )
+
+    def _counting(
+        self, item: PileItem, formerly: Iterable[str]
+    ) -> list[tuple[Covered, bool, bool]]:
+        """Every ruling that counted on the row, oldest first, by the very rule the books
+        decide it by (`applies`), each with whether the member owned every account the row was
+        on just before it and just after it."""
+        undecided = _told_apart_by_nothing([item], self._rulings)
+        trusted = {k: v for k, v in lineage([item]).items() if k not in undecided}
+        covering = sorted(
+            self._rulings.covering([item.review_id], trusted), key=lambda c: c.ruling.id
+        )
+        formerly = tuple(formerly)
+        applied: list[Covered] = []
+        found: list[tuple[Covered, bool, bool]] = []
+        for covered in covering:
+            before = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
+            counts = applies(
+                item,
+                covered,
+                applied,
+                formerly,
+                owners=self._owners,
+                of=self._owners_of,
+                may_review=self._may_review,
+                may_amend=self._may_amend,
+            )
+            if not counts:
+                continue
+            applied.append(covered)
+            after = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
+            found.append((covered, before, after))
+        return found
+
+    def may_leave(self, view: ItemView) -> bool:
+        """Whether the member may leave the row for its other owners (`leave`), by the very
+        rule `leave` refuses by."""
+        return bool(self._left_for(view, self._member))
+
+    def _left_for(self, view: ItemView, author: MemberId) -> tuple[MemberId, ...]:
+        """Who a leave by `author` would be for, now: the row waits, `author` reviews it and
+        owns every account it is on as the books hold it, and so does each of them; nobody
+        when the row is decided, or wholly one member's (docs/review.md, "Leaving a row for
+        the other owner")."""
+        item = view.item
+        owners = self._owners(item)
+        if not view.unreviewed or not self._may_review(author, owners):
+            return ()
+        sides = self._other_side(item, view.decision)
+        if not self._owns(item, sides, author):
+            return ()
+        return tuple(
+            sorted(
+                m
+                for m in owners
+                if m != author and self._may_review(m, owners) and self._owns(item, sides, m)
+            )
+        )
+
+    def leave(self, review_id: str, says: str, note: str | None = None) -> Leave | None:
+        """Leave one row for its other owners, with a note of its own, while it waits and
+        still says `says`: None when it changed since it was shown, `NotShared` when nobody
+        else could be told. It decides nothing."""
+        view = self.item(review_id)
+        formerly = self._rulings.formerly().get(view.item.account, ())
+        if says not in view.item.said(formerly) or not view.unreviewed:
+            return None
+        if not self._left_for(view, self._member):
+            raise NotShared
+        return self._rulings.leaves().record(
+            member_id=self._member,
+            review_id=view.item.review_id,
+            says=view.item.says,
+            note=note,
+            at=self._clock(),
+        )
+
+    def left(self, review_id: str) -> Left | None:
+        """The leave the row stands under, as the member is told it, or None (`_left`)."""
+        return self._left(self.item(review_id))
+
+    def _left(self, view: ItemView, found: Sequence[Leave] | None = None) -> Left | None:
+        """The newest leave on the row not taken back, while the row still waits, says what it
+        said when it was left, and no ruling that counts on it and says how it is booked came
+        after it; and while its author and the member both still review it and own every
+        account it is on as the books hold it now. So a decision ends it, taking that decision
+        back brings it back, as an undo brings back whatever stood before, and a row moved
+        onto one owner's own account takes it, note and all, from the other, until it comes
+        back. Told only to its author and those it is for."""
+        item = view.item
+        if not view.unreviewed:
+            return None
+        if found is None:
+            found = self._rulings.leaves().on([item.review_id])
+        withdrawn = {leave.withdraws for leave in found if leave.withdraws is not None}
+        kept_leaves = [
+            leave
+            for leave in found
+            if leave.review_id == item.review_id
+            and leave.withdraws is None
+            and leave.id not in withdrawn
+        ]
+        if not kept_leaves:
+            return None
+        latest = kept_leaves[-1]
+        formerly = self._rulings.formerly().get(item.account, ())
+        if latest.says not in item.said(formerly):
+            return None
+        kept, _ = standing([c for c, _, _ in self._counting(item, formerly)])
+        if any(c.ruling.action in BOOKING and c.ruling.id > latest.after for c in kept):
+            return None
+        told = self._left_for(view, latest.member_id)
+        mine = latest.member_id == self._member
+        if not told or not (mine or self._member in told):
+            return None
+        return Left(
+            latest.id,
+            mine,
+            self._names.get(latest.member_id, ""),
+            tuple(self._names.get(m, "") for m in told if m != self._member),
+            latest.at,
+            latest.note,
+        )
+
+    def lefts(self) -> dict[str, Left]:
+        """Every row on the member's desk that stands under a leave, as they are told it."""
+        leaves = self._rulings.leaves().on(self._mine)
+        if not leaves:
+            return {}
+        by_row: defaultdict[str, list[Leave]] = defaultdict(list)
+        for leave in leaves:
+            by_row[leave.review_id].append(leave)
+        found = {}
+        for view in self._views(self._mine[r] for r in by_row):
+            told = self._left(view, by_row[view.item.review_id])
+            if told is not None:
+                found[view.item.review_id] = told
+        return found
+
+    def undo_leave(self, leave_id: int) -> Leave:
+        """Take back one of the member's own leaves: from then on it tells nobody anything.
+        Anyone else's, one taken back already, an undo itself, or one not on the member's
+        desk, is concealed like a missing one."""
+        store = self._rulings.leaves()
+        found = store.get(leave_id)
+        if (
+            found is None
+            or found.member_id != self._member
+            or found.withdraws is not None
+            or found.review_id not in self._mine
+            or found.id in store.withdrawn()
+        ):
+            raise Concealed
+        try:
+            return store.withdraw(found, member_id=self._member, at=self._clock())
+        except LeaveTakenBack:
+            raise Concealed from None
 
     def version(self, review_id: str) -> int:
         """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
