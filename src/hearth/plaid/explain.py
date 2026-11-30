@@ -300,6 +300,7 @@ def _steps(
         a.activity_id for a in account.activity if a.cancels or a.type == "cancel"
     }
     steps = list(pairwise(reports))
+    twice = _sent_twice(account.activity)
     for label, pairs in (("each step", steps), ("whole span", [(reports[0], reports[-1])])):
         units: Counter[str] = Counter()
         cash: Counter[str] = Counter()
@@ -308,7 +309,7 @@ def _steps(
         kinds: Counter[str] = Counter()
         readings: Counter[str] = Counter()
         misses: Counter[str] = Counter()
-        for before, after in pairs:
+        for at, (before, after) in enumerate(pairs):
             lo, hi = _day(before), _day(after)
             if not _covered(account.covered, lo, hi):
                 unasked += 1
@@ -328,6 +329,7 @@ def _steps(
                     hi,
                     was.get(security),
                     now.get(security),
+                    twice,
                 )
                 units[verdict] += 1
                 if not verdict.startswith("agree"):
@@ -338,6 +340,15 @@ def _steps(
                 within = [a for a in account.activity if lo < a.day <= hi]
                 kinds.update({_kind(a, cash_like) for a in within})
                 agrees = _readings(within, cash_like, before, after)
+                if at + 1 < len(pairs):
+                    # A sale's money not yet in cash on the report's morning is in the next.
+                    later = pairs[at + 1][1]
+                    if _covered(account.covered, lo, _day(later)):
+                        joined = _cash(
+                            account.activity, cancelled, cash_like, lo, _day(later), before, later
+                        )
+                        if joined.startswith("agree"):
+                            agrees = (agrees - {"none of these"}) | {"joined with the next step"}
                 readings.update(agrees)
                 if agrees == {"none of these"}:
                     misses.update(_missing(within, cash_like, before, after))
@@ -416,8 +427,11 @@ def _security(
     hi: date,
     was: Decimal | None,
     now: Decimal | None,
+    twice: frozenset[str] = frozenset(),
 ) -> str:
-    """How one security's step compares with its activity, as a fixed label."""
+    """How one security's step compares with its activity, as a fixed label: and, where no
+    reading agrees, whether one does with each row alike another but for its id counted once
+    (`_sent_twice`)."""
     step = (now or Decimal(0)) - (was or Decimal(0))
     moved = {way: _moved(activity, cancelled, security, lo, hi, way) for way in WAYS}
     for way in WAYS:
@@ -426,6 +440,9 @@ def _security(
     for way in WAYS:
         if abs(moved[way] - step) <= UNIT:
             return way.label() + " within a thousandth of a unit"
+    once = [a for a in activity if a.activity_id not in twice]
+    if twice and _moved(once, cancelled, security, lo, hi, WAYS[0]) == step:
+        return "agree with rows alike but for their id counted once"
     if not was or not now:
         return "disagree, the security came or went entirely"
     ratio = max(abs(now), abs(was)) / min(abs(now), abs(was))
@@ -682,6 +699,18 @@ def _around(
     if a.security_id and a.security_id not in cash_like and a.quantity is not None:
         found.add(_against_step(a, account))
     return found
+
+
+def _sent_twice(activity: Sequence[Activity]) -> frozenset[str]:
+    """Each row alike an earlier one in every field but its id (`_alike`), the earlier by id:
+    the same activity sent twice, perhaps, or two equal trades, which only a report can tell."""
+    found: set[str] = set()
+    seen: list[Activity] = []
+    for a in sorted(activity, key=lambda a: a.activity_id):
+        if any(_alike(a, o) for o in seen):
+            found.add(a.activity_id)
+        seen.append(a)
+    return frozenset(found)
 
 
 def _alike(one: Activity, other: Activity) -> bool:

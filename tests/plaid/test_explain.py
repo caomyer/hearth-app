@@ -432,3 +432,100 @@ def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World)
         " missing one row's amount: sell/sell on a security 1;"
         " missing with the sign of its sells 1"
     ), lines
+
+
+LATE = FakeInstitution(
+    "ins_hazel",
+    "Hazel Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "8181",
+            "investment",
+            "brokerage",
+            Decimal("1500.00"),
+            holdings=(
+                FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(10), Decimal("100.00"), "etf"),
+                FakeHolding("ZQTW", "Zq Twice Fund", Decimal(2), Decimal("50.00"), "etf"),
+            ),
+        ),
+    ),
+)
+"""A brokerage whose sale's money reaches cash a report late, and which sends one buy under two
+ids."""
+
+
+def test_a_late_sale_and_a_buy_sent_twice_are_told_by_the_readings_that_explain_them(
+    world: World,
+) -> None:
+    world.plaid.institutions[LATE.id] = LATE
+    item_id = link(world, "avery", LATE.id)
+    hazel = FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(10), Decimal("100.00"), "etf")
+    twice = FakeHolding("ZQTW", "Zq Twice Fund", Decimal(2), Decimal("50.00"), "etf")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "sold",
+                    day + timedelta(days=1),
+                    "sell",
+                    "sell",
+                    hazel,
+                    Decimal(-4),
+                    Decimal("100.00"),
+                    Decimal("-400.00"),
+                ),
+                FakeActivity(
+                    "once",
+                    day + timedelta(days=1),
+                    "buy",
+                    "buy",
+                    twice,
+                    Decimal(1),
+                    Decimal("50.00"),
+                    Decimal("50.00"),
+                ),
+                FakeActivity(
+                    "once-again",
+                    day + timedelta(days=1),
+                    "buy",
+                    "buy",
+                    twice,
+                    Decimal(1),
+                    Decimal("50.00"),
+                    Decimal("50.00"),
+                ),
+            ),
+        )
+        moved = (
+            FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(6), Decimal("100.00"), "etf"),
+            FakeHolding("ZQTW", "Zq Twice Fund", Decimal(3), Decimal("50.00"), "etf"),
+        )
+        # The next morning: shares gone, the bought one in, the sale's money not in cash yet.
+        world.clock.advance(timedelta(days=2))
+        world.plaid.report(item_id, "ind", Decimal("1050.00"))
+        world.plaid.hold(item_id, "ind", moved)
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        # Two days on: the sale's money is in.
+        world.clock.advance(timedelta(days=2))
+        world.plaid.report(item_id, "ind", Decimal("1450.00"))
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    text = "\n".join(lines)
+    each = lines.index("  each step: compared 2")
+    assert "agree with rows alike but for their id counted once 1" in lines[each + 1], text
+    # The step the sale is in, and the one its money lands in, each disagree; joined, they
+    # agree, and so does the whole span.
+    assert lines[each + 2] == "    cash: disagree 2", text
+    assert "joined with the next step 1" in lines[each + 4], text
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: agree 1", text

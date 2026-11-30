@@ -270,6 +270,7 @@ Each shape booking cannot read at sight, a withdrawal naming a security with uni
 Where an account's cash disagrees with its activity, it says which kinds of row fall in those steps, and which other reading makes them agree: a cash security's rows counted by their amount, their units counted as money either way, or one kind of row left out.
 Where none does, it says what the step misses by, never how much: whether it is one row's amount or fees, and which kind of row that is, or all the step's fees together, whether it has the sign of the step's sells, and its size in buckets of money.
 Each row is told beside the others of its day, never itself, and whether one of them says the same in every field but its id, as a row sent twice would.
+Where a security's step disagrees under every reading, it says whether the step agrees once each row alike another but for its id is counted once; where a step's cash disagrees, whether it agrees joined with the next step, as a sale's money not yet in cash on the report's morning would.
 What it prints is meant to be shown outside the household, so it holds no symbol, name, id, quantity, price, amount or day: accounts and securities are ordinals, and every digit is a count, an ordinal or one of its own bounds (`tests/plaid/test_explain.py`).
 
 ## Handing rows to a ledger kept elsewhere
