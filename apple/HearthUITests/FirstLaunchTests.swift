@@ -897,7 +897,9 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(avery.exists, "the sample's Avery is not a parent row")
 
         // The tree has the keyboard once it is in: Down chooses Avery, Left closes it.
+        let chosen = NSPredicate(format: "selected == true")
         app.typeKey(.downArrow, modifierFlags: [])
+        wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.leftArrow, modifierFlags: [])
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
         wait(for: [gone], timeout: 20)
@@ -911,12 +913,12 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey(.leftArrow, modifierFlags: [])
         app.typeKey(.upArrow, modifierFlags: [])
         waitForPlace(app, "Statements")
-        // Accounts again, with Avery as it was left, closed; Right opens it.
+        // Accounts again, with Avery as it was left, closed and still chosen; Right opens it.
         app.typeKey("6", modifierFlags: .command)
         waitForPlace(app, "Accounts")
         XCTAssertTrue(avery.waitForExistence(timeout: 30))
         XCTAssertFalse(checking.exists, "Avery was not remembered closed")
-        app.typeKey(.downArrow, modifierFlags: [])
+        wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent")
 

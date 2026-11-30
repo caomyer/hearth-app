@@ -455,6 +455,8 @@ private struct TreeLine: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(row.account.map { "accounts.row.\($0.name)" } ?? "accounts.parent.\(row.node.id)")
         .accessibilityAddTraits(row.hasChildren ? .isButton : [])
+        // The chosen row says so, as a chosen row of a list on the Mac does.
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityValue(row.hasChildren ? (row.isOpen ? "open" : "closed") : "")
     }
 
