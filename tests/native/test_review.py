@@ -90,8 +90,8 @@ def kites(world: World) -> World:
 def test_the_queue_is_the_viewers_own_counted_as_the_desk_counts_it(kites: World) -> None:
     answer = ready(bridge(kites, "casey").answer("review"))
 
-    assert answer["remaining"] == {"rows": 4, "moved": "56.45"}
-    assert answer["elsewhere"] == {"rows": 1, "moved": "55.55"}
+    assert answer["remaining"] == {"rows": 4, "moved": "56.45", "left_out": []}
+    assert answer["elsewhere"] == {"rows": 1, "moved": "55.55", "left_out": []}
     assert answer["reviewed"] == 1
     assert answer["total"] == 5
     assert answer["groups_waiting"] == 2
@@ -126,7 +126,7 @@ def test_the_queue_is_ordered_and_narrowed_as_the_page_orders_and_narrows_it(
     assert [r["id"] for r in largest["rows"]][:3] == ["casey-row-1", "casey-kite-3", "casey-kite-2"]
     found = ready(casey.answer("review", {"text": "KITE-2"}))
     assert [r["id"] for r in found["rows"]] == ["casey-kite-2"]
-    assert found["shown"] == {"rows": 1, "moved": "11.00"}
+    assert found["shown"] == {"rows": 1, "moved": "11.00", "left_out": []}
     assert found["filtered"] is True
     assert found["remaining"]["rows"] == 4
     nothing = ready(casey.answer("review", {"category": "-"}))
@@ -299,6 +299,72 @@ def test_a_row_in_another_currency_says_its_amount_in_it(world: World) -> None:
     assert (row["amount"], row["currency"]) == ("-12.50", "EUR")
     assert (detail["amount"], detail["currency"]) == ("-12.50", "EUR")
     assert all(r["currency"] == "USD" for r in listed["rows"] if r["id"] != "casey-euro-1")
+
+
+def _euro_row(world: World, review_id: str, account: str, amount: str, *, priced: bool) -> None:
+    """A row booked in euros, unreviewed, on `account`; with `priced`, a rate for euros."""
+    text = world.ledger.read_text()
+    if priced:
+        text += "\n2026-09-01 price EUR 1.10 USD\n"
+    text += (
+        f'\n2026-10-04 ! "Payee Shrike {review_id}" ""\n  review-id: "{review_id}"\n'
+        '  review-group: "Kites"\n  model-confidence: 0.5\n'
+        f"  {account}  {amount} EUR\n  Expenses:Kites\n"
+    )
+    world.ledger.write_text(text)
+    world.recompute()
+
+
+def test_a_sum_leaves_out_and_names_the_rows_nothing_converts(world: World) -> None:
+    """The queue's sums are in the books' dollars: a row in euros nothing prices moves none of
+    them and is told apart, by its currency, beside every sum it would have been in, so the
+    figure is never a sum of dollars and euros (``docs/review.md``)."""
+    add_rows(world, ("casey-row-9", "Kites", "-40.00", KITES))
+    casey = bridge(world, "casey")
+    before = ready(casey.answer("review", {}))
+    _euro_row(world, "casey-euro-1", "Assets:Zq:CaseyChecking", "-12.5", priced=False)
+
+    found = ready(casey.answer("review", {}))
+    kites = next(g for g in found["groups"] if "casey-euro-1" in g["rows"])
+
+    apart = [{"currency": "EUR", "rows": 1}]
+    assert found["remaining"]["rows"] == before["remaining"]["rows"] + 1
+    assert found["remaining"]["moved"] == before["remaining"]["moved"]
+    assert (found["remaining"]["left_out"], found["shown"]["left_out"]) == (apart, apart)
+    assert kites["left_out"] == apart
+    before_kites = next(g for g in before["groups"] if g["name"] == kites["name"])
+    assert (kites["total"], kites["moved"]) == (before_kites["total"], before_kites["moved"])
+    assert before["remaining"]["left_out"] == []
+
+
+def test_a_row_a_rate_converts_is_in_the_sum_at_that_rate(world: World) -> None:
+    """With a rate for euros, a row in euros is in every sum at that currency's rate on its
+    day, as the journal converts it, exactly, and nothing is left out."""
+    casey = bridge(world, "casey")
+    before = ready(casey.answer("review", {}))
+    _euro_row(world, "casey-euro-1", "Assets:Zq:CaseyChecking", "-12.5", priced=True)
+
+    found = ready(casey.answer("review", {}))
+
+    moved = Decimal(found["remaining"]["moved"]) - Decimal(before["remaining"]["moved"])
+    assert moved == Decimal("13.750")
+    assert found["remaining"]["left_out"] == []
+
+
+def test_what_a_sum_leaves_out_tells_nobody_of_rows_they_are_not_told(world: World) -> None:
+    """A row in euros on Blake's own account is on Blake's desk alone: Casey's queue, every sum
+    and what it leaves out, is exactly as it was."""
+    casey = bridge(world, "casey")
+    before = ready(casey.answer("review", {}))
+    _euro_row(world, "blake-euro-1", "Assets:Zq:BlakeSolo", "-12.5", priced=False)
+
+    after = ready(casey.answer("review", {}))
+    blake = ready(bridge(world, "blake").answer("review", {}))
+
+    assert {k: v for k, v in after.items() if k != "computed_at"} == {
+        k: v for k, v in before.items() if k != "computed_at"
+    }
+    assert blake["remaining"]["left_out"] == [{"currency": "EUR", "rows": 1}]
 
 
 def test_a_row_that_is_not_the_viewers_has_no_detail(kites: World) -> None:

@@ -34,7 +34,7 @@
       <div class="hero">
         <h2 id="os-h" class="hero-label" style="font-size: var(--t-md); line-height: var(--lh-md)">Seen from one side</h2>
         <p class="hero-value">{{ "{:,}".format(page.rows) }}</p>
-        <p class="muted"><span class="tnum">{{ page.moved | money }}</span> moved, in {{ plural(page.groups | length, "group") }}. None of it is spending or income until you say.</p>
+        <p class="muted"><span class="tnum">{{ page.moved | money }}</span> moved{% if page.left_out %}, {{ not_counting(page.left_out) }}{% endif %}, in {{ plural(page.groups | length, "group") }}. None of it is spending or income until you say.</p>
       </div>
       {% if matched %}
       <div class="review-bulk">
@@ -89,7 +89,7 @@
       </div>
       <dl class="rgroup-figs">
         <div><dt>Transactions</dt><dd class="tnum">{{ "{:,}".format(count) }}</dd></div>
-        <div><dt>Total</dt><dd class="tnum{% if g.total > 0 %} amt-in{% endif %}">{% if g.total > 0 %}+{% endif %}{{ g.total | money }}</dd></div>
+        <div><dt>Total</dt><dd class="tnum{% if g.total > 0 %} amt-in{% endif %}">{% if g.total > 0 %}+{% endif %}{{ g.total | money }}{% if g.left_out %} <span class="faint">{{ not_counting(g.left_out) }}</span>{% endif %}</dd></div>
         <div><dt>Since</dt><dd>{{ g.since | month_year }}</dd></div>
       </dl>
       <div class="rgroup-act"></div>

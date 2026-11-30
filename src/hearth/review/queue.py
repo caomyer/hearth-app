@@ -29,7 +29,7 @@ from hearth.review.decision import (
     UNMATCHED,
     State,
 )
-from hearth.review.desk import ItemView, one_decision
+from hearth.review.desk import ItemView, one_decision, summed
 from hearth.review.reasons import Why
 
 PAGE_SIZE = 50
@@ -227,14 +227,18 @@ def _category_key(view: ItemView) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Tally:
-    """A count of rows and the money they move, in either direction."""
+    """A count of rows and the money they move, in either direction, in the books' currency:
+    every row is counted, and a row nothing converts into it moves nothing here, counted
+    instead in `left_out`, by its currency (`summed`)."""
 
     rows: int = 0
     moved: Decimal = Decimal(0)
+    left_out: tuple[tuple[str, int], ...] = ()
 
     @classmethod
     def of(cls, views: Sequence[ItemView]) -> Tally:
-        return cls(len(views), sum((abs(v.item.amount) for v in views), Decimal(0)))
+        found = summed(views)
+        return cls(len(views), found.moved, found.left_out)
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,7 +287,9 @@ class QueueGroup:
 
     @property
     def total(self) -> Decimal:
-        return sum((v.item.amount for v in self.rows), Decimal(0))
+        """What its rows add up to in the books' currency, each converted as the journal
+        converts it; one nothing converts is in `tally.left_out` instead."""
+        return summed(self.rows).total
 
 
 _CONFIDENCE_RANK = [

@@ -28,7 +28,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from hearth.accounts import Account, Kind
-from hearth.review.desk import FREE, ItemView, Learned, ReviewDesk
+from hearth.review.desk import FREE, ItemView, Learned, ReviewDesk, summed
 from hearth.review.pile import Moved, PileItem
 from hearth.review.queue import category_label
 from hearth.review.rulings import Action, Ruling, Scope
@@ -86,11 +86,17 @@ class WhereGroup:
 
     @property
     def total(self) -> Decimal:
-        return sum((view.item.amount for view in self.rows), Decimal(0))
+        """Its rows added up in the books' currency, as the journal converts (`summed`)."""
+        return summed(self.rows).total
 
     @property
     def moved(self) -> Decimal:
-        return sum((abs(view.item.amount) for view in self.rows), Decimal(0))
+        return summed(self.rows).moved
+
+    @property
+    def left_out(self) -> tuple[tuple[str, int], ...]:
+        """Its rows nothing converts into the books' currency, by currency: in no sum."""
+        return summed(self.rows).left_out
 
     @property
     def since(self) -> date:
@@ -127,7 +133,11 @@ class WherePage:
 
     @property
     def moved(self) -> Decimal:
-        return sum((group.moved for group in self.groups), Decimal(0))
+        return summed(view for group in self.groups for view in group.rows).moved
+
+    @property
+    def left_out(self) -> tuple[tuple[str, int], ...]:
+        return summed(view for group in self.groups for view in group.rows).left_out
 
     def group(self, key: str) -> WhereGroup | None:
         return next((group for group in self.groups if group.key == key), None)
@@ -326,7 +336,7 @@ def settled(desk: ReviewDesk, items: Sequence[ItemView]) -> list[Settled]:
             Settled(
                 ruling=ruling,
                 rows=len(rows),
-                moved=sum((abs(view.item.amount) for view in rows), Decimal(0)),
+                moved=summed(rows).moved,
                 to=target.name if target else category_label(ruling.account),
                 unseen=target is not None and target.named is not None,
                 question=question(rows[0]),

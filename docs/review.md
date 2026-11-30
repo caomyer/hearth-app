@@ -371,6 +371,13 @@ A row with nothing proposed has nothing to accept, so its button saves the categ
 A row its bank counts in the balance it reports offers no Exclude, which the desk would refuse; on a household whose every account is anchored to its bank, that is every row.
 A row whose other side hearth does not see is not in the queue at all: it is counted apart, "N more need to know where the money went", whatever the filter, and answered on its own page (below).
 
+### What the queue's sums count
+
+Every sum of a member's rows, what the queue and each of its groups move, a group's total and what "Where did it go?" moves, is in the books' currency (`desk.summed`).
+A row in another currency is in it at that currency's rate on the row's day, the one rate the journal and every statement convert by (`reports.statements.converted`), exactly, as a sum of rows the member sees listed is (`docs/amounts.md`).
+A row nothing ever priced is in no sum, never added in as if it were the books' money: it is counted apart by its currency (`left_out`), and the sum says so beside it, "not counting 2 in EUR".
+What a sum leaves out is counted only of rows on the member's own desk, so it tells nobody of a row they are not told.
+
 ## Where did it go?
 
 Money moves between accounts, and hearth often sees one side only: a transfer to savings at a bank nobody connected, a car loan's payment, a card paid from a checking account hearth has never been shown, money from a person.

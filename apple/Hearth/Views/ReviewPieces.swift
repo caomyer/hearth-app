@@ -568,7 +568,10 @@ struct GroupSheet: View {
             .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
             HStack(spacing: 10) {
-                Text("\(ReviewWords.transactions(rows.count)) · \(Figures.exact(total(rows), currency: review.queue?.currency ?? "USD"))")
+                // What the engine says they move, never a sum made here, and what it leaves out.
+                Text(
+                    "\(ReviewWords.transactions(rows.count)) · \(Figures.exact(group.moved, currency: review.queue?.currency ?? "USD"))"
+                        + (group.notCounting.map { ", \($0)" } ?? ""))
                     .foregroundStyle(Palette.ink2)
                 Spacer()
                 ActButton(title: "Cancel", key: "esc") { ui.close() }
@@ -611,10 +614,6 @@ struct GroupSheet: View {
     private var explained: String {
         let as_ = group.suggested.first?.label ?? "suggested"
         return "Each is suggested as \(as_). These are the ones waiting now; one that arrives later waits to be seen. One Undo takes all of them back."
-    }
-
-    private func total(_ rows: [ReviewRow]) -> Money {
-        Money(rows.reduce(Decimal(0)) { $0 + abs($1.amount.amount) })
     }
 
     private func accept() {

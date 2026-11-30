@@ -597,6 +597,7 @@ def where_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     return {
         "rows": page.rows,
         "moved": row_amount(page.moved),
+        "left_out": _apart(page.left_out),
         "groups": [_where(found) for found in answers(desk, page, items)],
     }
 
@@ -908,8 +909,19 @@ def _required(given: Given, key: str, longest: int) -> str:
 
 
 def _tally(tally: Tally) -> Answer:
-    # The rows it counts are listed: what they move is their sum, exactly (``amounts``).
-    return {"rows": tally.rows, "moved": row_amount(tally.moved)}
+    # The rows it counts are listed: what they move is their sum, exactly (``amounts``), in
+    # the books' currency; the rows nothing converts into it are counted apart, by currency.
+    return {
+        "rows": tally.rows,
+        "moved": row_amount(tally.moved),
+        "left_out": _apart(tally.left_out),
+    }
+
+
+def _apart(left_out: Sequence[tuple[str, int]]) -> list[Answer]:
+    """Rows a sum leaves out, as the journal tells them (`Journal.left_out`): by the currency
+    each is in, which nothing converts into the books'; of the viewer's own desk alone."""
+    return [{"currency": currency, "rows": rows} for currency, rows in left_out]
 
 
 def _choice(choice: Choice) -> Answer:
@@ -942,6 +954,7 @@ def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
         # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
         "total": row_amount(group.total),
         "moved": row_amount(group.tally.moved),
+        "left_out": _apart(group.tally.left_out),
         "suggested": [_category(name) for name in group.suggested],
         "one_decision": group.one_decision,
         "least_sure": group.lowest,
@@ -1033,6 +1046,7 @@ def _asks(found: WhereAnswer) -> Answer:
         # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
         "total": row_amount(group.total),
         "moved": row_amount(group.moved),
+        "left_out": _apart(group.left_out),
         "since": day(group.since),
         "mask": group.mask,
         "described_once": group.described_once,

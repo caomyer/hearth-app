@@ -90,7 +90,7 @@
       <div class="hero">
         <h2 id="rq-h" class="hero-label" style="font-size: var(--t-md); line-height: var(--lh-md)">Waiting for you</h2>
         <p class="hero-value">{{ "{:,}".format(remaining.rows) }}</p>
-        <p class="muted"><span class="tnum">{{ remaining.moved | money }}</span> moved, across {{ plural(q.group_count, "group") }}. Oldest from {{ q.oldest | year_day if q.oldest.year != today.year else q.oldest | day }}.</p>
+        <p class="muted"><span class="tnum">{{ remaining.moved | money }}</span> moved{% if remaining.left_out %}, {{ not_counting(remaining.left_out) }}{% endif %}, across {{ plural(q.group_count, "group") }}. Oldest from {{ q.oldest | year_day if q.oldest.year != today.year else q.oldest | day }}.</p>
         {% if q.one_sided.rows %}
         <p class="sm mt-2"><a href="/review/where">{{ "{:,}".format(q.one_sided.rows) }} more {{ "needs" if q.one_sided.rows == 1 else "need" }} to know where the money went</a> <span class="faint">&middot; counted apart</span></p>
         {% endif %}
@@ -153,7 +153,7 @@
       </form>
       {% if q.filter.active %}
       <p class="sm mt-4 rleft" role="status">
-        {% if q.shown.rows %}Showing <strong class="tnum">{{ "{:,}".format(q.shown.rows) }}</strong> of {{ "{:,}".format(remaining.rows) }} waiting, <span class="tnum">{{ q.shown.moved | money }}</span> moved{% if where.filter.group %}, in {{ where.filter.group }}{% endif %}{% if where.filter.text %}, matching &ldquo;{{ where.filter.text }}&rdquo;{% endif %}.{% else %}Nothing waiting matches this filter.{% endif %}
+        {% if q.shown.rows %}Showing <strong class="tnum">{{ "{:,}".format(q.shown.rows) }}</strong> of {{ "{:,}".format(remaining.rows) }} waiting, <span class="tnum">{{ q.shown.moved | money }}</span> moved{% if q.shown.left_out %}, {{ not_counting(q.shown.left_out) }}{% endif %}{% if where.filter.group %}, in {{ where.filter.group }}{% endif %}{% if where.filter.text %}, matching &ldquo;{{ where.filter.text }}&rdquo;{% endif %}.{% else %}Nothing waiting matches this filter.{% endif %}
         <a href="{{ where.cleared() }}">Show everything</a>
       </p>
       {% endif %}
@@ -191,7 +191,7 @@
       </div>
       <dl class="rgroup-figs">
         <div><dt>Transactions</dt><dd class="tnum">{% if group.rows | length < group.size %}{{ "{:,}".format(group.rows | length) }} <span class="faint">of {{ "{:,}".format(group.size) }}</span>{% else %}{{ "{:,}".format(group.size) }}{% endif %}</dd></div>
-        <div><dt>Total</dt><dd class="tnum">{{ group.total | money }}</dd></div>
+        <div><dt>Total</dt><dd class="tnum">{{ group.total | money }}{% if group.tally.left_out %} <span class="faint">{{ not_counting(group.tally.left_out) }}</span>{% endif %}</dd></div>
         <div><dt>Suggested</dt><dd>{% if suggested | length == 1 %}{{ category_label(suggested[0]) }}{% elif suggested %}Varies{% else %}<span class="faint">None</span>{% endif %}</dd></div>
       </dl>
       <div class="rgroup-act">
