@@ -38,7 +38,7 @@ DAY = date(2026, 10, 15)
 def stated(text: str, currency: str = "USD") -> PriceTable:
     entries, errors, _ = loader.load_string(text)
     assert not errors, errors
-    return PriceTable.of(ledgerprices.quotes(entries, currency, READ_AT))
+    return PriceTable.of(ledgerprices.quotes(entries, currency, READ_AT), currency)
 
 
 def worth(table: PriceTable, commodity: str, units: str = "10") -> Any:
@@ -129,6 +129,61 @@ def test_a_stored_price_in_the_books_currency_keeps_a_ledger_price_in_another_ou
 
     assert table.price("ZQAA", DAY, "USD") == Decimal("10.25")
     assert worth(table, "ZQAA").freshness is Freshness.CURRENT
+
+
+def test_a_stored_price_in_another_currency_never_hides_the_ledgers_in_the_books_own() -> None:
+    """A price is looked for among those in the currency asked: a brokerage's price in euros,
+    on the ledger's day or a day after it, is no price in dollars, and the ledger's stands."""
+    entries, _, _ = loader.load_string(
+        "2026-01-01 commodity ZQEU\n2026-10-13 price ZQEU 10.00 USD\n"
+    )
+    stated = ledgerprices.quotes(entries, "USD", READ_AT)
+    fetched = READ_AT - timedelta(hours=1)
+    for day in (date(2026, 10, 13), date(2026, 10, 14)):
+        stored = PriceTable.of(
+            [Quote("ZQEU", day, Decimal("9.00"), "EUR", "plaid", "sec", fetched)], "USD"
+        )
+        table = stored.stating(stated)
+
+        assert table.price("ZQEU", DAY, "USD") == Decimal("10.00"), day
+        valued = worth(table, "ZQEU")
+        assert valued.value == Decimal("100.00"), day
+        assert [(q.as_of, q.price) for q in table.closes("ZQEU", DAY, "USD")] == [
+            (date(2026, 10, 13), Decimal("10.00"))
+        ]
+        assert [q.price for q in table.closes("ZQEU", DAY, "EUR")] == [Decimal("9.00")]
+
+
+def test_of_two_stored_prices_a_newer_one_in_another_currency_hides_nothing() -> None:
+    """As between a stored price and the ledger's, so between two stored prices."""
+    fetched = READ_AT - timedelta(hours=1)
+    table = PriceTable.of(
+        [
+            Quote("ZQAA", date(2026, 10, 13), Decimal("10.25"), "USD", "eodhd", "ZQAA", fetched),
+            Quote("ZQAA", date(2026, 10, 14), Decimal("9.50"), "EUR", "plaid", "sec", fetched),
+        ],
+        "USD",
+    )
+
+    assert table.price("ZQAA", DAY, "USD") == Decimal("10.25")
+    assert table.day("ZQAA", DAY, "USD") == date(2026, 10, 13)
+    assert worth(table, "ZQAA").value == Decimal("102.50")
+
+
+def test_a_holding_is_priced_in_another_currency_only_with_no_price_in_the_books_own() -> None:
+    fetched = READ_AT - timedelta(hours=1)
+    table = PriceTable.of(
+        [
+            Quote("ZQAA", date(2026, 10, 1), Decimal("9.50"), "EUR", "plaid", "sec", fetched),
+            Quote("ZQAA", date(2026, 10, 20), Decimal("10.25"), "USD", "eodhd", "ZQAA", fetched),
+        ],
+        "USD",
+    )
+
+    # By the day asked, the only price it has is in euros: it says so.
+    valued = worth(table, "ZQAA")
+    assert valued.value is None
+    assert valued.reason == "priced in EUR, and currency conversion is not supported"
 
 
 def test_a_ledger_of_many_currencies_never_stops_a_recompute() -> None:
@@ -349,6 +404,21 @@ def test_a_file_of_prices_made_where_an_include_finds_it_is_seen(world: World) -
     (folder / "b.beancount").write_text(f"{household.PRICED} price ZQBB 701.00 USD\n")
 
     assert books.standing(world.settings) != before
+
+
+def test_the_net_worth_page_never_calls_a_price_the_ledger_states_fetched(world: World) -> None:
+    """A ledger's price is read with the books, never fetched: once every holding Avery sees is
+    valued at the ledger's, the page names no time anything was fetched."""
+    before = world.signed_in("avery").get("/net-worth").text
+    assert "Fetched" in before
+    newer = household.PRICED + timedelta(days=1)
+    stated = "".join(f"\n{newer} price {symbol} 1300.00 USD" for symbol in household.SECURITIES)
+    world.ledger.write_text(household.ledger_text() + stated + "\n")
+    world.recompute()
+
+    page = world.signed_in("avery").get("/net-worth").text
+    assert "your own ledger" in page
+    assert "Fetched" not in page
 
 
 def test_a_ledger_price_on_the_day_of_a_stored_one_gives_way_to_it(world: World) -> None:

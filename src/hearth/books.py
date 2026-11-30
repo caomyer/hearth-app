@@ -1286,7 +1286,7 @@ def remembered_prices(
 ) -> PriceTable:
     """`stored_prices` for `symbols`, read once and held compactly in memory: the books keep
     it, so any day can be valued after the database is closed, by the same rule."""
-    return PriceTable.read(store, symbols, sources)
+    return PriceTable.read(store, symbols, sources, CURRENCY)
 
 
 def commodities(entries: Iterable[Directive]) -> frozenset[str]:

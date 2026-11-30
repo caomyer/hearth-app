@@ -70,10 +70,11 @@ They are read exactly as beancount's own price map reads them (`beancount.core.p
 - A price of nothing (`price ZQOP 0 USD`), as a worthless option is written, values the holding at nothing from that day; it is never passed over for an older price.
   It is the one price of nothing hearth keeps: no source it fetches from quotes one.
 - A commodity nothing prices in the books' currency, neither the ledger nor a stored price, keeps the prices the ledger gives it in other currencies, so it is unpriced for what it is, priced in a currency hearth does not convert, and says so (`priced_in` on the doorway's holding), never as though nothing priced it.
-  A price the ledger gives in another currency never hides one in the books' own, the ledger's or a stored one.
+  A holding is priced in another currency only when nothing at all prices it in the books' own by the day it is valued.
   Two hops, a fund priced in a currency that is itself priced in the books' currency, are never multiplied into a price: a product of two prices has no one day it is the price of, so its age could not be told honestly.
 
-Against a stored price, the newest day wins, as between any two sources.
+A price is only ever looked for among the prices in the currency asked (`PriceTable`): a price in another currency, however new, the ledger's or a stored one, never hides one in the books' own.
+Among the prices in one currency, against a stored price, the newest day wins, as between any two sources.
 On the same day a stored price, fetched from a brokerage or EODHD or typed by a member, wins over the ledger's: it was taken after the ledger was written, and a frozen base can no longer be corrected.
 A ledger price as old as a month values its holding all the same, marked stale with its day and age, as an old quote is; it is never dropped.
 

@@ -47,26 +47,44 @@ class _Series:
 
 
 class PriceTable:
-    """Every current price of the symbols it was built for, from the sources named."""
+    """Every current price of the symbols it was built for, from the sources named.
 
-    def __init__(self) -> None:
-        self._series: dict[str, _Series] = {}
+    Each symbol's prices are kept apart by the currency they are in, and a price is only ever
+    looked for among those in the currency asked: the newest day wins, and on one day a stored
+    price over the ledger's, only between prices in one currency. A price in another currency
+    is never one in the currency asked, however new; it is told only of a symbol with no price
+    at all in it by the day asked, so that symbol is said to be priced in that other currency
+    (``networth``) rather than not priced at all.
+    """
+
+    def __init__(self, currency: str | None = None) -> None:
+        self.currency = currency
+        """The currency a symbol is valued in when no currency is asked (`__call__`): the
+        books'. None for a table that prefers none."""
+        self._series: dict[tuple[str, str], _Series] = {}
+        self._in: dict[str, list[str]] = {}
+        """Each symbol's currencies, as it first had a price in each."""
         self._currencies: list[str] = []
         self._sources: list[str] = []
-        self._firsts: dict[tuple[str, str], date | None] = {}
 
     @classmethod
-    def read(cls, store: PriceStore, symbols: Iterable[str], sources: Sequence[str]) -> PriceTable:
+    def read(
+        cls,
+        store: PriceStore,
+        symbols: Iterable[str],
+        sources: Sequence[str],
+        currency: str | None = None,
+    ) -> PriceTable:
         """Every current price of `symbols` from `sources`, in one pass over the store."""
-        table = cls()
+        table = cls(currency)
         wanted = set(symbols)
-        for symbol, as_of, price, currency, source, ref, fetched in store.current(sources):
+        for symbol, as_of, price, priced_in, source, ref, fetched in store.current(sources):
             if symbol in wanted:
                 table._add(
                     symbol,
                     date.fromisoformat(as_of),
                     price,
-                    currency,
+                    priced_in,
                     source,
                     ref,
                     datetime.fromisoformat(fetched),
@@ -75,9 +93,9 @@ class PriceTable:
         return table
 
     @classmethod
-    def of(cls, quotes: Iterable[Quote]) -> PriceTable:
+    def of(cls, quotes: Iterable[Quote], currency: str | None = None) -> PriceTable:
         """A table of the quotes given, for tests and for prices held anywhere but a store."""
-        table = cls()
+        table = cls(currency)
         for quote in quotes:
             table.add(quote)
         table._order()
@@ -85,14 +103,15 @@ class PriceTable:
 
     def stating(self, quotes: Iterable[Quote]) -> PriceTable:
         """This table with `quotes` too, as a new table: this one is left as it is."""
-        table = PriceTable()
+        table = PriceTable(self.currency)
         table._currencies = list(self._currencies)
         table._sources = list(self._sources)
-        for symbol, series in self._series.items():
+        table._in = {symbol: list(found) for symbol, found in self._in.items()}
+        for key, series in self._series.items():
             copied = _Series(ref_names=list(series.ref_names), wide=list(series.wide))
             for name in _COLUMNS:
                 getattr(copied, name).extend(getattr(series, name))
-            table._series[symbol] = copied
+            table._series[key] = copied
         for quote in quotes:
             table.add(quote)
         table._order()
@@ -119,7 +138,11 @@ class PriceTable:
         ref: str,
         fetched: datetime,
     ) -> None:
-        series = self._series.setdefault(symbol, _Series())
+        key = (symbol, currency)
+        series = self._series.get(key)
+        if series is None:
+            series = self._series[key] = _Series()
+            self._in.setdefault(symbol, []).append(currency)
         mantissa, exponent = _digits(price)
         if not (-_MOST < mantissa < _MOST and WIDE < exponent <= _MOST_EXPONENT):
             # Never rounded: a price that does not pack is kept whole.
@@ -136,7 +159,7 @@ class PriceTable:
     def _order(self) -> None:
         # Sorted stably, so of two prices alike the one added last stays last.
         stated = _index(self._sources, ledgerprices.SOURCE)
-        for symbol, series in self._series.items():
+        for key, series in self._series.items():
             order = sorted(
                 range(len(series.days)),
                 key=lambda i: (
@@ -151,22 +174,31 @@ class PriceTable:
             for name in _COLUMNS:
                 old, new = getattr(series, name), getattr(ordered, name)
                 new.extend(old[i] for i in order)
-            self._series[symbol] = ordered
+            self._series[key] = ordered
 
-    def _at(self, symbol: str, day: date) -> tuple[_Series, int] | None:
-        series = self._series.get(symbol)
+    def _at(self, symbol: str, day: date, currency: str) -> tuple[_Series, int] | None:
+        series = self._series.get((symbol, currency))
         if series is None:
             return None
         index = bisect_right(series.days, day.toordinal())
         return (series, index - 1) if index else None
 
     def __call__(self, symbol: str, on_or_before: date) -> Quote | None:
-        """The price of `symbol` on or before the day, as `books.stored_prices` would give it."""
-        found = self._at(symbol, on_or_before)
-        if found is None:
-            return None
-        series, i = found
-        return self._quote(symbol, series, i)
+        """The price of `symbol` on or before the day in the table's currency, as
+        `books.stored_prices` would give it; with none in it by then, the newest it has in any
+        other, which says what it is priced in."""
+        if self.currency is not None:
+            found = self._at(symbol, on_or_before, self.currency)
+            if found is not None:
+                return self._quote(symbol, *found)
+        newest: tuple[_Series, int] | None = None
+        for currency in self._in.get(symbol, ()):
+            found = self._at(symbol, on_or_before, currency)
+            if found is not None and (
+                newest is None or found[0].days[found[1]] > newest[0].days[newest[1]]
+            ):
+                newest = found
+        return self._quote(symbol, *newest) if newest is not None else None
 
     def _quote(self, symbol: str, series: _Series, i: int) -> Quote:
         return Quote(
@@ -181,49 +213,33 @@ class PriceTable:
 
     def price(self, symbol: str, on_or_before: date, currency: str) -> Decimal | None:
         """Just the price, in `currency`, or None: what valuing needs, with no `Quote` made."""
-        found = self._at(symbol, on_or_before)
-        if found is None:
-            return None
-        series, i = found
-        if self._currencies[series.currencies[i]] != currency:
-            return None
-        return _price(series, i)
+        found = self._at(symbol, on_or_before, currency)
+        return _price(*found) if found is not None else None
 
     def closes(self, symbol: str, through: date, currency: str) -> tuple[Quote, ...]:
-        """The price of `symbol` each day it has one in `currency`, through `through`, oldest
+        """The price of `symbol` in `currency` each day it has one, through `through`, oldest
         first: on each, the one a valuation of that day takes."""
-        series = self._series.get(symbol)
+        series = self._series.get((symbol, currency))
         if series is None:
             return ()
         last = bisect_right(series.days, through.toordinal())
-        found: list[Quote] = []
-        for i in range(last):
-            if i + 1 < last and series.days[i + 1] == series.days[i]:
-                continue  # a later price of the same day stands for it
-            if self._currencies[series.currencies[i]] != currency:
-                continue
-            found.append(self._quote(symbol, series, i))
-        return tuple(found)
+        return tuple(
+            self._quote(symbol, series, i)
+            for i in range(last)
+            # A later price of the same day stands for it.
+            if i + 1 == last or series.days[i + 1] != series.days[i]
+        )
 
-    def day(self, symbol: str, on_or_before: date) -> date | None:
+    def day(self, symbol: str, on_or_before: date, currency: str) -> date | None:
         """The day of the price `price` would give."""
-        found = self._at(symbol, on_or_before)
+        found = self._at(symbol, on_or_before, currency)
         return date.fromordinal(found[0].days[found[1]]) if found is not None else None
 
     def first(self, symbol: str, currency: str) -> date | None:
         """The first day `symbol` has a price in `currency` on: before it, nothing says what it
         was worth in it."""
-        key = (symbol, currency)
-        if key not in self._firsts:
-            series = self._series.get(symbol)
-            wanted = self._currencies.index(currency) if currency in self._currencies else None
-            days = series.days if series is not None else array("l")
-            currencies = series.currencies if series is not None else array("H")
-            self._firsts[key] = next(
-                (date.fromordinal(d) for d, c in zip(days, currencies, strict=True) if c == wanted),
-                None,
-            )
-        return self._firsts[key]
+        series = self._series.get((symbol, currency))
+        return date.fromordinal(series.days[0]) if series is not None and series.days else None
 
     def __len__(self) -> int:
         return sum(len(series.days) for series in self._series.values())

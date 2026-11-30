@@ -1028,7 +1028,7 @@ def _priced(entries: tuple[Directive, ...], currency: str, now: datetime) -> Pri
     """Every price the ledger states in `currency`, as the books take them
     (``valuation.ledgerprices``): the newest on or before a day, so an imported ledger is
     valued here exactly as the books will value it."""
-    return PriceTable.of(ledgerprices.quotes(entries, currency, now))
+    return PriceTable.of(ledgerprices.quotes(entries, currency, now), currency)
 
 
 def describe(outcome: Outcome) -> list[str]:

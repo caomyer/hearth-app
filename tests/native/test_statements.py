@@ -723,7 +723,7 @@ def test_a_price_typed_by_hand_is_kept_as_it_was_checked(
     world.recompute()
     status = world.bookkeeper.status
     assert status.books is not None
-    series = status.books.prices._series["ZQAA"]
+    series = status.books.prices._series["ZQAA", "USD"]
     i = list(series.days).index(date(2026, 10, 14).toordinal())
     assert series.exponents[i] != WIDE
 
