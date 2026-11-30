@@ -20,6 +20,7 @@ from hearth.valuation.pricestore import PriceStore
 from hearth.valuation.quotes import Quote
 from tests import household
 from tests.conftest import FakeClock, World
+from tests.native.test_click_through import bare
 from tests.native.test_doorway import differences
 from tests.test_positions import HOLDINGS, TRUST, connected
 
@@ -95,7 +96,7 @@ def test_each_holding_has_its_units_price_value_cost_and_gain_to_the_cent(world:
     assert [a["name"] for a in answer["accounts"]] == ["Wombat Shares"]
     zqaa = held(answer, "Wombat Shares")["ZQAA"]
     assert zqaa["units"] == "10"
-    assert zqaa["price"] == {
+    assert bare(zqaa["price"]) == {
         "value": "1234.56",
         "day": household.PRICED.isoformat(),
         "source": "eodhd",
@@ -156,7 +157,7 @@ def test_every_absence_in_an_account_is_its_own(mixed: World) -> None:
     assert list(wombat) == ["ZQCC", "ZQDD", "ZQEE", "ZQAA"]
 
     totals = answer["accounts"][0]["totals"]
-    assert totals == {
+    assert bare(totals) == {
         "value": "18633.40",
         "unpriced": 1,
         "cost": "17575.60",
@@ -165,7 +166,7 @@ def test_every_absence_in_an_account_is_its_own(mixed: World) -> None:
         "ungained": 2,
         "waiting": 0,
     }
-    assert answer["totals"] == totals
+    assert bare(answer["totals"]) == bare(totals)
 
 
 def test_anothers_positions_are_withheld_and_inside_their_total_only_where_it_is_shared(

@@ -24,9 +24,9 @@ screen. Days are ISO dates, and moments are UTC to the second (``2026-10-15T12:0
 
 import json
 import sqlite3
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 from hearth import db, members
 from hearth.books import Bookkeeper
@@ -45,9 +45,10 @@ from hearth.disclosure import (
 )
 from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, Standing
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
+from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side
 from hearth.names import readable
-from hearth.native import editing, ledger, review, statements
+from hearth.native import editing, leads, ledger, review, statements
 from hearth.native.common import (
     CATEGORY,
     DAY,
@@ -313,9 +314,11 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
     for the viewer in Review."""
     household = view.household()
     headline = household.headline
+    figures = _Worth.of(view, household)
     return {
         "connected": household.connected,
         "net_worth": {
+            **leads.told(figures.headline(headline)),
             "value": _money(headline.value),
             "is_known": headline.is_known,
             "is_partial": headline.is_partial,
@@ -333,7 +336,12 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
             "stale_prices": headline.stale,
         },
         "history": [
-            {"day": _day(point.day), "value": _money(point.value), "is_floor": point.is_floor}
+            {
+                "day": _day(point.day),
+                "value": _money(point.value),
+                "is_floor": point.is_floor,
+                **leads.told(figures.on(point.day)),
+            }
             for point in household.history
         ],
         "review": review.waiting(view, around),
@@ -341,6 +349,56 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
         # anything: judged on what their statements read, and nothing else.
         "taxed": view.statements_taxed(),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class _Worth:
+    """What the household's net worth leads to: the balance sheet of the day, where it adds up
+    exactly the parts the viewer's statements read in full; a total another member shares
+    without its transactions otherwise. Its change since a day is the history's point of that
+    day where the history has one, and the balance sheet's change since then where not."""
+
+    as_of: date
+    known: bool
+    whole: bool
+    days: tuple[date, ...]
+    """The day of each point of the history, in its order."""
+
+    @classmethod
+    def of(cls, view: Disclosure, found: HouseholdView) -> _Worth:
+        headline = found.headline
+        books = view.books
+        assert books is not None  # noqa: S101 - asked only once there are books
+        named = {part.name for part in headline.parts}
+        whole = not headline.without and named == view.statement_parts()
+        days = tuple(p.day for p in found.history)
+        return cls(books.as_of, headline.is_known, whole, days)
+
+    def on(self, day: date) -> Answer:
+        if not self.known:
+            return {"value": leads.why(leads.Why.NOT_KNOWN)}
+        if not self.whole:
+            return {"value": leads.why(leads.Why.SHARED_TOTAL)}
+        return {"value": leads.sheet(day, day, market=True, at="end")}
+
+    def since(self, day: date) -> Answer:
+        """Net worth's change since the end of `day`."""
+        if day in self.days:
+            at = leads.pointer("history", self.days.index(day), "value")
+            return leads.of("/net_worth/value", at, by="difference")
+        if not self.known:
+            return leads.why(leads.Why.NOT_KNOWN)
+        if not self.whole:
+            return leads.why(leads.Why.SHARED_TOTAL)
+        return leads.sheet(day + timedelta(days=1), self.as_of, market=True, at="change")
+
+    def headline(self, found: Headline) -> Answer:
+        told = self.on(self.as_of)
+        if found.since_month_start is not None and found.month_start is not None:
+            told["since_month_start"] = self.since(found.month_start)
+        if found.over_year is not None and found.year_before is not None:
+            told["over_year"] = self.since(found.year_before)
+        return told
 
 
 def accounts(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -361,11 +419,21 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
     """One account the viewer may see, as it is listed, with how far its history reaches."""
     assert isinstance(asked, str)  # noqa: S101 - read by `_one`
     found = view.standing(asked, around.connections)
+    history = view.history(asked)
     spans = () if isinstance(found.spans, Withheld) else found.spans
     unseen = None if isinstance(found.unseen_between, Withheld) else found.unseen_between
     held = None if isinstance(found.held_back, Withheld) else found.held_back
+    told = _account(found)
+    books = view.books
+    assert books is not None  # noqa: S101 - asked only once there are books
+    asks = leads.Asks()
+    first = min((s.earliest for s in spans), default=books.as_of)
+    figures = _Balance(found.id, books.as_of, history, asks, bool(told["transactions"]), first)
+    balance = told["balance"]
+    if isinstance(balance, dict):
+        balance["leads"] = figures.balance(balance["value"] is not None)
     return {
-        "account": _account(found),
+        "account": told,
         "history": [
             {"origin": s.origin, "from": _day(s.earliest), "to": _day(s.latest)} for s in spans
         ],
@@ -374,22 +442,98 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         # An account its imported ledger holds back: its data ends on `through`, and its
         # bank's transactions are brought in only from `from`, the ledger's entry ahead.
         "held_back": None if held is None else {"through": _day(held[0]), "from": _day(held[1])},
-        **_account_history(view.history(asked)),
+        **_account_history(history, figures),
         # Whether the viewer keeps it by hand, so may make entries on it and count it, in
         # which currency, and when they last counted it.
         "kept": editing.kept_of(view, asked, around),
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
-def _account_history(found: AccountHistory) -> Answer:
+@dataclass(frozen=True, slots=True)
+class _Balance:
+    """What an account's balances lead to, each by the one reason that is true of it: its rows
+    from its opening, where its running balance is told; what prices make it worth, for what
+    it holds; a total its owner shares without its transactions, for a viewer who may see its
+    balance alone; what its imported ledger held, before a carried account's cut-over."""
+
+    id: str
+    as_of: date
+    history: AccountHistory
+    asks: leads.Asks
+    rows: bool
+    """Whether the viewer may see its transactions (`AccountRow.transactions`)."""
+    first: date
+    """The first day of its history, from which every row on it is in its journal."""
+
+    def on(self, day: date | None, *, ledger: bool = False) -> Answer:
+        opening = self.history.opening
+        if opening is not None and day is not None and day >= opening.day:
+            return leads.parts([self.id], day)
+        if day is None or isinstance(self.history.points, Withheld) or not self.rows:
+            return leads.why(leads.Why.SHARED_TOTAL)
+        if self.history.held is not None:
+            return leads.why(leads.Why.PRICES)
+        if ledger:
+            return leads.why(leads.Why.LEDGER)
+        return leads.why(leads.Why.NOT_KNOWN)
+
+    def balance(self, known: bool) -> Answer:
+        return {"value": self.on(self.as_of)} if known else {}
+
+    def point(self, point: BalancePoint) -> Answer:
+        day = None if isinstance(point.day, Withheld) else point.day
+        return {"value": self.on(day, ledger=point.ledger)}
+
+    def on_review(self) -> Answer:
+        opening = self.history.opening
+        start = opening.day if opening is not None else self.first
+        days = {"from": start.isoformat(), "to": self.as_of.isoformat()}
+        lead = self.asks.rows({"account": self.id, "show": "unreviewed"}, days=days)
+        return {"rows": lead, "moved": lead}
+
+
+def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
     """What an account held over time, what it holds, and what of its balance rests on review:
     each null where the viewer may not see it (`Disclosure.history`)."""
     points = None if isinstance(found.points, Withheld) else found.points
+    on_review = _on_review(found.on_review)
+    if on_review is not None:
+        on_review["leads"] = figures.on_review()
     return {
-        "balances": None if points is None else [_point(point) for point in points],
+        "balances": (
+            None
+            if points is None
+            else [{**_point(point), **leads.told(figures.point(point))} for point in points]
+        ),
         "held": None if found.held is None else _held_account(found.held),
-        "on_review": _on_review(found.on_review),
+        "on_review": on_review,
         "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
+        # What it held before the first entry its running balance runs through, so its balance
+        # on any day is this and its entries since (`journal.opening`).
+        # `since` says what it starts again from where it does not run from its first entry:
+        # a carried account's imported ledger at its last `difference` with its bank, that
+        # difference in it and waiting in Review, or an account a member named at its first
+        # `count`.
+        "opening": (
+            None
+            if found.opening is None
+            else {
+                "day": _day(found.opening.day),
+                "value": _money(found.opening.value),
+                "since": None if found.opening.since is None else found.opening.since.value,
+                "difference": _money(found.opening.difference),
+                "leads": {
+                    "value": leads.why(leads.Why.OPENING),
+                    **(
+                        {"difference": leads.why(leads.Why.DIFFERENCE)}
+                        if found.opening.difference is not None
+                        else {}
+                    ),
+                },
+            }
+        ),
     }
 
 
@@ -571,7 +715,10 @@ def holdings(view: Disclosure, _asked: object, _around: Around) -> Answer:
     return {
         "priced_on": _day(found.priced_on),
         "accounts": [_held_account(account) for account in found.accounts],
-        "totals": _totals(found.totals),
+        "totals": _totals(
+            found.totals,
+            [(("accounts", i, "totals"), a.totals) for i, a in enumerate(found.accounts)],
+        ),
         "withheld": [
             {
                 "name": withheld.part.name,
@@ -683,6 +830,10 @@ def _account(found: AccountStanding) -> Answer:
                 "asserted": _money(found.failed.asserted),
                 "computed": _money(found.failed.computed),
                 "as_of": _day(found.failed.as_of),
+                "leads": {
+                    "asserted": leads.why(leads.Why.FAILED_CHECK),
+                    "computed": leads.why(leads.Why.FAILED_CHECK),
+                },
             }
         ),
         "updated": None if isinstance(found.updated, Withheld) else _day(found.updated),
@@ -701,6 +852,8 @@ def _account(found: AccountStanding) -> Answer:
 
 
 def _held_account(account: HeldAccount) -> Answer:
+    """An account's holdings: each worth what prices make it, its totals what its holdings add
+    up to, each lead relative to it, so they read the same on Holdings and the account's page."""
     return {
         "id": account.id,
         "name": account.name,
@@ -709,12 +862,25 @@ def _held_account(account: HeldAccount) -> Answer:
         "known": account.known,
         "why": account.why,
         "held": [_held(held) for held in account.held],
-        "totals": _totals(account.totals),
+        "totals": _totals(
+            account.totals, [(("held", i), held) for i, held in enumerate(account.held)]
+        ),
     }
 
 
 def _held(held: Held) -> Answer:
+    figures: Answer = {}
+    if held.value is not None:
+        # Cash is worth what it is; anything else, what its price makes it.
+        figures["value"] = (
+            leads.of(leads.relative(0, "units")) if held.is_cash else leads.why(leads.Why.PRICES)
+        )
+    if held.gain is not None:
+        figures["gain"] = leads.of(
+            leads.relative(0, "value"), leads.relative(0, "cost"), by="difference"
+        )
     return {
+        **leads.told(figures),
         "symbol": held.commodity,
         "ticker": held.ticker,
         "name": held.name,
@@ -734,6 +900,7 @@ def _price(price: Price | None) -> Answer | None:
     if price is None:
         return None
     return {
+        "leads": {"value": leads.why(leads.Why.PRICES)},
         "value": _money(price.value),
         "day": _day(price.day),
         "source": price.source,
@@ -742,8 +909,16 @@ def _price(price: Price | None) -> Answer | None:
     }
 
 
-def _totals(totals: Totals) -> Answer:
+def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Held | Totals]]) -> Answer:
+    """Totals that add up each of `made` that has the figure, by where it is beside them: an
+    account's holdings, or every account's totals."""
+    figures: Answer = {}
+    for key in ("value", "gain"):
+        if getattr(totals, key) is not None:
+            told = (at for at, each in made if getattr(each, key) is not None)
+            figures[key] = leads.of(*(leads.relative(1, *at, key) for at in told))
     return {
+        **leads.told(figures),
         "value": _money(totals.value),
         "unpriced": totals.unpriced,
         "cost": _money(totals.cost),

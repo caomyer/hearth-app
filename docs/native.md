@@ -228,6 +228,30 @@ Money is a decimal string, never a JSON number, so nothing passes through a bina
 Days are ISO dates; moments are UTC to the second, always in the shape `2026-10-15T12:00:00Z`.
 Every ready answer says what its books are: `computed_at`, `as_of`, `currency` and `recomputing`.
 
+### What each figure leads to
+
+Every figure on Overview, an account's page, Holdings and the four statements says what it is made of, so the app can open exactly that in one ask (`hearth.native.leads`, `docs/experience.md`, "Click-through, as a rule").
+An object holding figures has `leads`, keyed by each figure's own key, written only where it has any; a lead is one of:
+
+- `rows`: the journal rows that make the figure up.
+  It names an entry of the answer's `asks`, which holds everything a `transactions` ask takes but its days, and says its days in `days`: the answer's `period` when it says none, its `against`, the `column` the figure is in (cell `i` of a row of cells is column `i`), or days of its own.
+  Asked with those days, the journal's `sum` is the figure, or the figure with its sign turned where `negated` is true (money spent, which the journal says as money out), and its `total` is a figure that counts rows.
+  An answer names each ask once, however many figures lead to it.
+- `parts`: a balance, the `accounts` it adds up `on` a day, each account's `opening` and its rows from then through that day.
+- `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`; with `without`, the ids of accounts that sheet shows with no start, its start is what its rows of every other account held, as why net worth changed starts without an account first valued inside the period.
+- `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, or a `ratio`.
+- `why`: none of these, and why, the one reason that is true of the figure, which its own answer already shows: `prices`, a value prices make; `shared_total`, a total another part of the household shares without its transactions; `not_known`; `opening`, what an account opened with, which no row is; `ledger`, a carried account's balance before its cut-over, its imported ledger's own figure; `difference`, what a carried account's imported ledger and its bank disagree by at its cut-over; `first_valued`, what an account first valued inside a period held at the end of that day, and what its rows before then moved in the lines, which that holds; or `failed_check`, what a balance check asserted and what the recompute it failed worked out, neither of which is in the books shown.
+
+A lead carries nothing its answer does not already say: its days, its categories, ids of accounts the viewer may see.
+Whether a figure leads to rows or to a shared total follows from what its own page already tells, so a lead never says that a part of the household exists, or has rows, where the page keeps that back (`tests/native/test_click_through.py`).
+Narrowed to a `category`, the journal says each entry's `part` booked to it or beneath it and sums those, as an income statement's row adds them up.
+
+`account` also says its `opening`: what it held before the first entry its running balance runs through, and the day it came to hold it, so its balance at the end of any day since is that and its rows from then; null wherever the running balance is not told.
+Its `since` says what the running balance starts again from, where it does not run from the account's first entry: `difference`, a carried account's imported ledger at its last difference with its bank, that `difference` in it, or `count`, an account a member named at its first count; either is what the account held at the start of that day, the day's rows after it.
+A carried account's difference with its bank is a row of the journal of every account but its own, under `show: "unreviewed"` with its review id, waiting as `difference`, called "Difference with the bank", so everything Review waits on is a row the journal shows; on its own page it is in the opening instead, its running balance starting from it.
+What a later count and the books disagree by is one of its account's rows, and so is a pad or any entry against equity after an account's rows ("Balance adjustment" for a pad), so an account's balance always leads to its parts.
+The `entry` and `kept` screens add nothing up: an entry's amounts are the entry itself, and they carry no leads.
+
 ## The screens
 
 | Ask | Takes | Answers |
@@ -482,7 +506,7 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
   The app shows one or the other whole, by its switch, and adds nothing up: saved from work is the same either way, and a savings rate, being a ratio, could not be had by adding.
   Pay is labelled by the engine (`statements.pay_label`): "Pay before tax" where every pay posting is booked beside its tax, "Take-home pay" where none is, and "Pay" where the books do some of each; Year by year sends its column's heading as `pay_label`.
   Tax is signed: a period with more refunded than paid has a negative tax, labelled "Tax, less refunds", and `review.tax` is negative.
-- `why` is null while a balance is not known; otherwise `start`, `saved`, `investment_income`, `market` (null at cost), `other` and each of `others` by `key` and `label`, `end`, and `difference`, which is shown, never hidden.
+- `why` is null while a balance is not known; otherwise `start`, `first_valued`, `saved`, `investment_income`, `market` (null at cost), `other` and each of `others` by `key` and `label`, `end`, and `difference`, which is shown, never hidden.
 - `is_floor` says net worth leaves out holdings with no price, so is at least what it says; `late` names the accounts whose holdings the books know only from inside the period, which net worth's start, and why it changed, are without.
 - `valuing` says the day of the newest price (`priced_on`), the holdings with no price, not valued at market value (`unpriced`), those with neither a price nor a cost, left out (`unvalued`), how many positions are at a stale price (`stale`), and how many amounts, booked before anything priced them, were converted at the first price there was (`later`); the income statement says `later` of its whole period too.
 - `unreviewed` says how many rows nobody has checked yet (`rows`), what of income and expenses rests on them, and how many nothing has placed yet (`unplaced`), with the money they moved each way.

@@ -40,7 +40,38 @@
           "not_spending": "0",
           "unplaced": 0,
           "unplaced_out": "0",
-          "unplaced_in": "0"
+          "unplaced_in": "0",
+          "leads": {
+            "rows": {
+              "rows": 0,
+              "days": "column"
+            },
+            "income": {
+              "rows": 1,
+              "days": "column"
+            },
+            "expenses": {
+              "rows": 2,
+              "days": "column",
+              "negated": true
+            },
+            "spending": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "tax": {
+              "of": []
+            },
+            "spending_with_tax": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "not_spending": {
+              "of": []
+            }
+          }
         }
       },
       {
@@ -57,7 +88,38 @@
           "not_spending": "0",
           "unplaced": 0,
           "unplaced_out": "0",
-          "unplaced_in": "0"
+          "unplaced_in": "0",
+          "leads": {
+            "rows": {
+              "rows": 0,
+              "days": "column"
+            },
+            "income": {
+              "rows": 1,
+              "days": "column"
+            },
+            "expenses": {
+              "rows": 2,
+              "days": "column",
+              "negated": true
+            },
+            "spending": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "tax": {
+              "of": []
+            },
+            "spending_with_tax": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "not_spending": {
+              "of": []
+            }
+          }
         }
       },
       {
@@ -74,7 +136,38 @@
           "not_spending": "0",
           "unplaced": 0,
           "unplaced_out": "0",
-          "unplaced_in": "0"
+          "unplaced_in": "0",
+          "leads": {
+            "rows": {
+              "rows": 0,
+              "days": "column"
+            },
+            "income": {
+              "rows": 1,
+              "days": "column"
+            },
+            "expenses": {
+              "rows": 2,
+              "days": "column",
+              "negated": true
+            },
+            "spending": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "tax": {
+              "of": []
+            },
+            "spending_with_tax": {
+              "rows": 3,
+              "days": "column",
+              "negated": true
+            },
+            "not_spending": {
+              "of": []
+            }
+          }
         }
       }
     ],
@@ -99,7 +192,16 @@
             "2604.19"
           ],
           "total": "4826.90",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 4,
+              "days": "column"
+            },
+            "total": {
+              "rows": 4
+            }
+          }
         },
         {
           "name": "Income:Aardwork",
@@ -111,7 +213,16 @@
             "3113.58"
           ],
           "total": "3113.58",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 5,
+              "days": "column"
+            },
+            "total": {
+              "rows": 5
+            }
+          }
         },
         {
           "name": "Income:Salary",
@@ -123,9 +234,27 @@
             "1000.00"
           ],
           "total": "1000.00",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 5,
+              "days": "column"
+            },
+            "total": {
+              "rows": 5
+            }
+          }
         }
-      ]
+      ],
+      "leads": {
+        "cells": {
+          "rows": 6,
+          "days": "column"
+        },
+        "total": {
+          "rows": 6
+        }
+      }
     },
     "expenses": {
       "name": "Expenses",
@@ -148,7 +277,18 @@
             "1927.53"
           ],
           "total": "1927.53",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Jointery",
@@ -160,7 +300,18 @@
             "1640.84"
           ],
           "total": "1640.84",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Avocados",
@@ -172,7 +323,18 @@
             "1311.07"
           ],
           "total": "1399.90",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Junipers",
@@ -184,7 +346,18 @@
             "0"
           ],
           "total": "468.35",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Taxes",
@@ -196,7 +369,18 @@
             "300.00"
           ],
           "total": "300.00",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Bunting",
@@ -208,7 +392,18 @@
             "0"
           ],
           "total": "246.13",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         },
         {
           "name": "Expenses:Umbrellas",
@@ -220,9 +415,31 @@
             "0"
           ],
           "total": "19.06",
-          "children": []
+          "children": [],
+          "leads": {
+            "cells": {
+              "rows": 8,
+              "days": "column",
+              "negated": true
+            },
+            "total": {
+              "rows": 8,
+              "negated": true
+            }
+          }
         }
-      ]
+      ],
+      "leads": {
+        "cells": {
+          "rows": 9,
+          "days": "column",
+          "negated": true
+        },
+        "total": {
+          "rows": 9,
+          "negated": true
+        }
+      }
     },
     "net": {
       "cells": [
@@ -230,7 +447,23 @@
         "1400.34",
         "1538.33"
       ],
-      "total": "2938.67"
+      "total": "2938.67",
+      "leads": {
+        "cells": {
+          "of": [
+            "/income/cells",
+            "/expenses/cells"
+          ],
+          "by": "difference"
+        },
+        "total": {
+          "of": [
+            "/income/total",
+            "/expenses/total"
+          ],
+          "by": "difference"
+        }
+      }
     },
     "totals": [
       {
@@ -249,7 +482,18 @@
           "Expenses:Jointery",
           "Expenses:Junipers",
           "Expenses:Umbrellas"
-        ]
+        ],
+        "leads": {
+          "cells": {
+            "rows": 10,
+            "days": "column",
+            "negated": true
+          },
+          "total": {
+            "rows": 10,
+            "negated": true
+          }
+        }
       },
       {
         "key": "tax",
@@ -262,7 +506,15 @@
         "total": "300.00",
         "categories": [
           "Expenses:Taxes"
-        ]
+        ],
+        "leads": {
+          "cells": {
+            "of": []
+          },
+          "total": {
+            "of": []
+          }
+        }
       },
       {
         "key": "spending_with_tax",
@@ -281,7 +533,18 @@
           "Expenses:Junipers",
           "Expenses:Taxes",
           "Expenses:Umbrellas"
-        ]
+        ],
+        "leads": {
+          "cells": {
+            "rows": 10,
+            "days": "column",
+            "negated": true
+          },
+          "total": {
+            "rows": 10,
+            "negated": true
+          }
+        }
       }
     ],
     "unreviewed": {
@@ -294,8 +557,87 @@
       "not_spending": "0",
       "unplaced": 0,
       "unplaced_out": "0",
-      "unplaced_in": "0"
+      "unplaced_in": "0",
+      "leads": {
+        "rows": {
+          "rows": 0
+        },
+        "income": {
+          "rows": 1
+        },
+        "expenses": {
+          "rows": 2,
+          "negated": true
+        },
+        "spending": {
+          "rows": 3,
+          "negated": true
+        },
+        "tax": {
+          "of": []
+        },
+        "spending_with_tax": {
+          "rows": 3,
+          "negated": true
+        },
+        "not_spending": {
+          "of": []
+        }
+      }
     },
-    "later": 0
+    "later": 0,
+    "asks": [
+      {
+        "within": "statements",
+        "show": "unreviewed"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "category": "Income"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "category": "Expenses"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "categories": [
+          "Expenses:FoodAndDrink:Groceries"
+        ]
+      },
+      {
+        "category": "Income:Wages",
+        "within": "statements"
+      },
+      {
+        "category": "Income:InterestEarned",
+        "within": "statements"
+      },
+      {
+        "category": "Income",
+        "within": "statements"
+      },
+      {
+        "category": "Expenses:FoodAndDrink:Groceries",
+        "within": "statements"
+      },
+      {
+        "category": "Expenses:FoodAndDrink",
+        "within": "statements"
+      },
+      {
+        "category": "Expenses",
+        "within": "statements"
+      },
+      {
+        "categories": [
+          "Expenses:FoodAndDrink:Groceries"
+        ],
+        "within": "statements"
+      }
+    ]
   }
 }

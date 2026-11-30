@@ -16,7 +16,25 @@ from decimal import Decimal
 
 from beancount.core.data import Balance, Directive, Open, Transaction
 
-from hearth.plaid.opening import reconciling
+from hearth.plaid.opening import anchors, reconciling
+from hearth.reports.common import root
+from hearth.review import hand
+
+REVIEW_EQUITY = "Equity:Review:"
+"""Where a row waits for review (``hearth.review.pile.WAITING``): never what an account held."""
+
+
+def opens(entry: Transaction) -> bool:
+    """An opening balance: hearth's, or any entry that balances an account against equity
+    outside review, as `books.unanchored` reads one. Never what a count and the books disagree
+    by, which is a row of its account's journal, waiting in Review: every step of the running
+    balance has a row (``review.hand``)."""
+    if (entry.meta or {}).get(hand.BASIS) == hand.COUNT_DIFFERENCE:
+        return False
+    return anchors(entry) or any(
+        root(p.account) == "Equity" and not p.account.startswith(REVIEW_EQUITY)
+        for p in entry.postings
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,10 +48,25 @@ class Account:
     held: tuple[Decimal, ...]
     """What the account held after each entry, in the books' currency: every posting on it in
     that currency added up in the books' order, which puts a day's balance check before the
-    day's transactions, so a check's is the balance it checks."""
+    day's transactions, so a check's is the balance it checks. On the day of its `restart`,
+    as if the restart came first that day, as it says what the account held at the day's end
+    whatever order the day's entries are in."""
     starts: int = 0
-    """The first of `places` a running balance is told from: the one after the account's last
-    difference with its bank (`opening.reconciling`), which no journal shows."""
+    """The first of `places` a running balance is told from: the first on the day of the
+    account's `restart`, which no journal shows."""
+    restart: int | None = None
+    """Of `places`, the account's last entry a running balance starts again from: its last
+    difference with its bank (`opening.reconciling`), or the opening a first count gives an
+    account a member named (``review.hand``), before which its rows from nothing say nothing
+    of what it held. None when its running balance runs from its first entry."""
+    before: Decimal = Decimal(0)
+    """What it held before `places[starts]`, the restart counted in: what its running balance
+    starts from."""
+
+
+def _same_day(earlier: Directive, entry: Transaction) -> bool:
+    """Whether `earlier` is a transaction on `entry`'s day."""
+    return isinstance(earlier, Transaction) and earlier.date == entry.date
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,31 +78,53 @@ class EntryIndex:
     accounts: Mapping[str, Account] = field(default_factory=dict)
     opened: frozenset[str] = frozenset()
     """Every account the books open."""
+    adjusts: frozenset[int] = frozenset()
+    """The places of entries against equity that come after a row on an account they post
+    to, as a pad does: an adjustment, which is a row of the journal, never an opening, as rows
+    alone would not otherwise make the balance up. Never hearth's own anchor, a bank's opening
+    or what a brokerage reported, which says what was held, nor a restart."""
 
     @classmethod
     def of(cls, entries: Sequence[Directive], currency: str) -> EntryIndex:
         places: dict[str, list[int]] = {}
         held: dict[str, list[Decimal]] = {}
         totals: dict[str, Decimal] = {}
-        starts: dict[str, int] = {}
+        restarts: dict[str, tuple[int, int, Decimal]] = {}
         opened: set[str] = set()
+        moved: set[str] = set()
+        adjusts: set[int] = set()
         for place, entry in enumerate(entries):
             if isinstance(entry, Open):
                 opened.add(entry.account)
             elif isinstance(entry, Transaction):
-                named: dict[str, None] = {}
+                named: dict[str, Decimal] = {}
                 for posting in entry.postings:
-                    named[posting.account] = None
+                    named.setdefault(posting.account, Decimal(0))
                     units = posting.units
                     if units is None or units.currency != currency or units.number is None:
                         continue
+                    named[posting.account] += units.number
                     totals[posting.account] = totals.get(posting.account, Decimal(0)) + units.number
-                difference = reconciling(entry)
-                for account in named:
-                    places.setdefault(account, []).append(place)
-                    held.setdefault(account, []).append(totals.get(account, Decimal(0)))
-                    if difference:
-                        starts[account] = len(places[account])
+                again = reconciling(entry) or hand.opens_count(entry)
+                if not opens(entry):
+                    moved.update(named)
+                elif not again and not anchors(entry) and moved.intersection(named):
+                    adjusts.add(place)
+                for account, by in named.items():
+                    own = places.setdefault(account, [])
+                    kept = held.setdefault(account, [])
+                    if again:
+                        # As if first on its day: the day's transactions before it hold it
+                        # too, never a check, which is of what it held as the day began.
+                        first = len(own)
+                        while first and _same_day(entries[own[first - 1]], entry):
+                            first -= 1
+                        for at in range(first, len(own)):
+                            kept[at] += by
+                        start = kept[first - 1] if first else Decimal(0)
+                        restarts[account] = (first, len(own), start + by)
+                    own.append(place)
+                    kept.append(totals.get(account, Decimal(0)))
             elif isinstance(entry, Balance):
                 places.setdefault(entry.account, []).append(place)
                 held.setdefault(entry.account, []).append(totals.get(entry.account, Decimal(0)))
@@ -81,11 +136,14 @@ class EntryIndex:
                     places=tuple(found),
                     days=tuple(days[p] for p in found),
                     held=tuple(held[account]),
-                    starts=starts.get(account, 0),
+                    starts=restarts[account][0] if account in restarts else 0,
+                    restart=restarts[account][1] if account in restarts else None,
+                    before=restarts[account][2] if account in restarts else Decimal(0),
                 )
                 for account, found in places.items()
             },
             opened=frozenset(opened),
+            adjusts=frozenset(adjusts),
         )
 
     def between(self, start: date, end: date) -> range:

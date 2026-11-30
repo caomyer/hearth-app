@@ -551,14 +551,17 @@ def _known(books: Books, account: str, month: Month) -> bool:
     return synced > month or synced == month == books.month
 
 
-def last_day(books: Books, accounts: Sequence[Account]) -> date | None:
+def last_day(
+    books: Books, accounts: Sequence[Account], *, ends: Mapping[str, date] | None = None
+) -> date | None:
     """The last day the data behind `accounts`, one part's, is known through, by the rule
     `covers` decides months by: the part's newest known day, held back to the day each account
     its connection vouches for is known through. An account is known through its own last day
     in the ledger, or its vouched connection's last sync if that is later; a vouched account's
     own last day ignores entries another connection booked, as `covers` explains. An account
-    hearth does not see has no data of its own to stop (`covers`), so it is left out."""
-    ends = books.account_ends
+    hearth does not see has no data of its own to stop (`covers`), so it is left out. `ends`
+    are each account's own last days, `books.account_ends` unless given."""
+    ends = books.account_ends if ends is None else ends
     known = {
         account.ledger_account: max(
             ends[account.ledger_account], books.synced.get(account.ledger_account, date.min)

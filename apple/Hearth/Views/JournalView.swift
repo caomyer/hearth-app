@@ -672,7 +672,7 @@ private struct EntryRow: View {
             if open, !entry.sides.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(entry.sides.enumerated()), id: \.offset) { _, side in
-                        SideLine(side: side)
+                        SideLine(side: side, confirming: entry.waiting == .difference)
                     }
                 }
                 .padding(.leading, (dated ? JournalFit.date + JournalFit.spacing : 0) + 20)
@@ -892,6 +892,7 @@ private struct CategoryCell: View {
         case (.balance, _): "Balance check"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
+        case (_, .difference): "To confirm in Review"
         case (.transfer, nil): "Transfer"
         case (.transaction, nil): split
         }
@@ -902,6 +903,9 @@ private struct CategoryCell: View {
 /// ledger's signs, as `SideWording.chosen` says.
 private struct SideLine: View {
     let side: Side
+    /// Whether the entry is what a balance and the books disagree by, whose waiting side is
+    /// confirmed in Review rather than placed in a category.
+    var confirming = false
     @Environment(\.journalRuns) private var runs
 
     var body: some View {
@@ -917,7 +921,7 @@ private struct SideLine: View {
                 } else if let category = side.category {
                     CategoryLink(category: category)
                 } else if side.waiting {
-                    Text("Uncategorized").foregroundStyle(Palette.warning)
+                    Text(confirming ? "To confirm in Review" : "Uncategorized").foregroundStyle(Palette.warning)
                 } else {
                     Text("Another account").foregroundStyle(Palette.ink2)
                 }

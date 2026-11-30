@@ -29,17 +29,18 @@ from enum import StrEnum
 from beancount.core.data import Balance, Posting, Transaction
 
 from hearth.accounts import Account
-from hearth.books import REVIEW_EQUITY, Books, indexed
+from hearth.books import PADDED, REVIEW_EQUITY, Books, indexed, states_a_balance
 from hearth.connections import PLAID
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.merchants import merchant
-from hearth.plaid.opening import anchors, held
+from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.common import is_balance_sheet, root, units
+from hearth.reports.entries import opens
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
 from hearth.review.overlay import WAS_NARRATION, WAS_PAYEE
-from hearth.review.pile import TRANSFER_PENDING
+from hearth.review.pile import LEDGER_BANK, TRANSFER_PENDING
 from hearth.sharing import Facet
 
 CATEGORY_ROOTS = ("Expenses", "Income")
@@ -104,6 +105,21 @@ class Waiting(StrEnum):
     """Where the money went: nothing could be proposed for it."""
     TRANSFER = "transfer"
     """The other side of a card payment, which has not been found yet."""
+    DIFFERENCE = "difference"
+    """What a balance and the books disagree by, which its member confirms in Review: a
+    carried account's difference with its bank as of its cut-over (``books.reconciling``), or a
+    count's (``review.hand``). Its side against equity waits too."""
+
+
+ADJUSTED = "Balance adjustment"
+"""What an entry a `pad` made is called in the journal, whose own words are beancount's."""
+
+CONFIRMED = frozenset({LEDGER_BANK, hand.DIFFERENCE})
+"""What a balance and the books disagree by is booked against, a carried account's with its
+bank and a count's, each a row waiting in Review to be confirmed (`Waiting.DIFFERENCE`)."""
+
+DIFFERENCE = "Difference with the bank"
+"""What a carried account's difference with its bank is called in the journal."""
 
 
 class Checked(StrEnum):
@@ -160,8 +176,9 @@ class Entry:
     imported ledger with the bank, which nobody has confirmed yet (``books.reconciling``): it
     is not shown as matching its bank."""
     part: Decimal | None = None
-    """For a journal narrowed to `Filter.categories`, the part of `amount` that is theirs, in
-    its sign: of an entry split across categories, only what a statement's line adds up."""
+    """For a journal narrowed to `Filter.categories` or a `Filter.category`, the part of
+    `amount` booked to them, in its sign: of an entry split across categories, only what a
+    statement's line or row adds up."""
     balance: Decimal | None = None
     """For a journal narrowed to one account whose running balance may be told (`running`),
     what the account held once this entry was booked; for a balance check, what it held as
@@ -190,7 +207,8 @@ class Filter:
     account: str | None = None
     """An account's id; one the viewer may not see the transactions of is not there."""
     category: str | None = None
-    """A category's ledger name, which takes in the categories beneath it."""
+    """A category's ledger name, which takes in the categories beneath it: an income statement's
+    row, whose entries each say the part of them booked to it or beneath it."""
     text: str | None = None
     """Words to find in a payee or a description, in any case."""
     show: Show = Show.EVERYTHING
@@ -257,7 +275,11 @@ def journal(
     one = account is not None and within is None
     for index in _places(books, account if one else None, start, end + timedelta(days=1)):
         entry = books.entries[index]
-        if isinstance(entry, Transaction) and start <= entry.date <= end and not _opening(entry):
+        if (
+            isinstance(entry, Transaction)
+            and start <= entry.date <= end
+            and _told(books, index, one)
+        ):
             if within is not None and not _read_by(entry, within):
                 continue
             if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
@@ -292,6 +314,18 @@ def journal(
     )
 
 
+def _told(books: Books, place: int, one: bool) -> bool:
+    """Whether the journal shows the transaction at `place`: never an opening balance, but an
+    adjustment after an account's rows (`EntryIndex.adjusts`), and a carried account's
+    difference with its bank wherever it is not that account's own running journal, which
+    starts from it (`opening`), so everything that waits in Review is a row of it."""
+    entry = books.entries[place]
+    assert isinstance(entry, Transaction)  # noqa: S101 - asked only of transactions
+    if not _opening(entry) or place in indexed(books).adjusts:
+        return True
+    return not one and reconciling(entry)
+
+
 def _places(books: Books, account: Account | None, start: date, end: date) -> Sequence[int]:
     """The places in the books of the entries dated `start` through `end`: only the account's
     own when it is given, found by day in the index, never by reading the whole history."""
@@ -305,7 +339,7 @@ def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
     """What `entry` moved in and out of the viewer's accounts, as `Journal.sum` adds it up."""
     if entry.kind is Kind.BALANCE:
         return Decimal(0)
-    if narrowed.categories:
+    if _by_part(narrowed):
         return entry.part or Decimal(0)
     return sum(
         (
@@ -330,7 +364,7 @@ def newest(
     reader = _Reader(h, accounts)
     for index in reversed(_places(books, account, start, end)):
         entry = books.entries[index]
-        if not isinstance(entry, Transaction) or _opening(entry):
+        if not isinstance(entry, Transaction) or not _told(books, index, account is not None):
             continue
         if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
             continue
@@ -364,9 +398,87 @@ def runs_from(h: Household, account: Account) -> date | None:
     running balance across it would step by what no entry shows; before it, the account's
     history is the imported ledger's, which its bank's balance does not meet."""
     own = indexed(h.books).accounts.get(account.ledger_account)
-    if own is None or own.starts == 0:
+    if own is None or own.restart is None:
         return None
-    return own.days[own.starts - 1]
+    if not reconciling(h.books.entries[own.places[own.restart]]):
+        return None
+    return own.days[own.restart]
+
+
+class Since(StrEnum):
+    """What an account's running balance starts again from, where it does not run from its
+    first entry (`Opening.since`)."""
+
+    DIFFERENCE = "difference"
+    """What its imported ledger held at its last difference with its bank, that difference
+    in it (`opening.reconciling`)."""
+    COUNT = "count"
+    """What a member counted it at, the first time, of an account a member named
+    (``review.hand``): its rows before then add up from nothing, which says nothing."""
+
+
+@dataclass(frozen=True, slots=True)
+class Opening:
+    """What an account held before the first entry its running balance runs through, and the
+    day it came to hold it: its opening's, its difference with its bank's, its first count's,
+    or its first entry's. Its balance at the end of any day from then on is this and what the
+    journal's entries on the account from `day` through that day moved it by."""
+
+    day: date
+    value: Decimal
+    since: Since | None = None
+    """What it starts again from, where it does not run from its first entry."""
+    difference: Decimal | None = None
+    """For `Since.DIFFERENCE`, what the imported ledger and the bank disagree by: in `value`,
+    and a row of the journal of every account, waiting in Review, never of this one's."""
+
+
+def opening(h: Household, account: Account) -> Opening | None:
+    """The account's `Opening`, when `runs` allows its running balance: an opening balance is
+    never an entry (``_opening``), so it is what one leaves the account holding, or what it held
+    at the start of the day its running balance starts again on, a first count or the imported
+    ledger's last difference with its bank in it (`EntryIndex.restart`), or nothing at all.
+    None where an opening comes after the first entry the journal shows, as rows alone would
+    not then make the balance up."""
+    if not runs(h, account):
+        return None
+    books = h.books
+    own = indexed(books).accounts.get(account.ledger_account)
+    if own is None:
+        return Opening(books.as_of, Decimal(0))
+    adjusts = indexed(books).adjusts
+    held, since, after, difference = own.before, None, None, None
+    if own.restart is not None:
+        since = own.days[own.restart]
+        restart = books.entries[own.places[own.restart]]
+        after = Since.DIFFERENCE if reconciling(restart) else Since.COUNT
+        if after is Since.DIFFERENCE and isinstance(restart, Transaction):
+            difference = _moved_on(restart, account.ledger_account)
+    shown = False
+    for at in range(own.starts, len(own.places)):
+        entry = books.entries[own.places[at]]
+        if at == own.restart:
+            continue
+        if isinstance(entry, Transaction) and _opening(entry) and own.places[at] not in adjusts:
+            if shown:
+                return None
+            held, since = own.held[at], own.days[at]
+        elif not shown:
+            shown = True
+            since = since or own.days[at]
+    return Opening(since or books.as_of, held, after, difference)
+
+
+def _moved_on(entry: Transaction, ledger_account: str) -> Decimal:
+    """What `entry` moved `ledger_account` by."""
+    return sum(
+        (
+            p.units.number
+            for p in entry.postings
+            if p.account == ledger_account and p.units is not None and p.units.number is not None
+        ),
+        Decimal(0),
+    )
 
 
 def _ran(entry: Entry, balance: Decimal | None) -> Entry:
@@ -397,25 +509,35 @@ def running(h: Household, account: Account) -> Running | None:
 
 
 def _opening(entry: Transaction) -> bool:
-    """An opening balance: hearth's, or any entry that balances an account against equity
-    outside review, as `books.unanchored` reads one. Never what a count and the books disagree
-    by, which is a row of its account's journal, waiting in Review: every step of the running
-    balance has a row (``review.hand``)."""
-    if (entry.meta or {}).get(hand.BASIS) == hand.COUNT_DIFFERENCE:
+    """An opening balance (`entries.opens`), which is never a row of the journal unless it
+    adjusts an account after its rows (`EntryIndex.adjusts`)."""
+    return opens(entry)
+
+
+def _by_part(narrowed: Filter) -> bool:
+    """Whether a journal is narrowed to categories, so each entry says, and its sum adds up,
+    only the part of it booked to them."""
+    return bool(narrowed.categories) or narrowed.category is not None
+
+
+def _wanted(category: str | None, narrowed: Filter) -> bool:
+    """Whether a side booked to `category` is one `narrowed` asks for: one of its categories
+    where it names some, and its category or one beneath it where it names one, both where it
+    names both. The one rule for which entries are kept and which of their parts are summed."""
+    if category is None or not _by_part(narrowed):
         return False
-    return anchors(entry) or any(
-        root(p.account) == "Equity" and not p.account.startswith(REVIEW_EQUITY)
-        for p in entry.postings
-    )
+    if narrowed.categories and category not in narrowed.categories:
+        return False
+    branch = narrowed.category
+    return branch is None or category == branch or category.startswith(f"{branch}:")
 
 
 def _part(entry: Entry, narrowed: Filter) -> Entry:
     """The entry, with the part of it the categories asked for are, in the sign of what it did
     to the viewer's accounts."""
-    if not narrowed.categories:
+    if not _by_part(narrowed):
         return entry
-    wanted = set(narrowed.categories)
-    mine = sum((s.amount for s in entry.sides if s.category in wanted), Decimal(0))
+    mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
     return replace(entry, part=-mine)
 
 
@@ -433,12 +555,8 @@ def _keeps(entry: Entry, narrowed: Filter, account: Account | None) -> bool:
         return False
     if narrowed.among and not {a.id for a in entry.accounts} & set(narrowed.among):
         return False
-    if narrowed.categories and not set(entry.categories()) & set(narrowed.categories):
+    if _by_part(narrowed) and not any(_wanted(c, narrowed) for c in entry.categories()):
         return False
-    if narrowed.category is not None:
-        wanted = narrowed.category
-        if not any(c == wanted or c.startswith(f"{wanted}:") for c in entry.categories()):
-            return False
     if narrowed.text is not None:
         words = narrowed.text.casefold()
         if words not in entry.payee.casefold() and words not in entry.narration.casefold():
@@ -476,6 +594,9 @@ class _Reader:
         }
         self._owns = {a.ledger_account for a in accounts if gate.may_name_other_side(a.owners)}
         self._reviews = {a.ledger_account for a in accounts if gate.may_review(a.owners)}
+        self._history = {
+            a.ledger_account for a in accounts if gate.may_see_balance_history(a.owners)
+        }
 
     def _ref(self, ledger_account: str) -> AccountRef:
         account = self._by_ledger[ledger_account]
@@ -488,6 +609,10 @@ class _Reader:
             if is_balance_sheet(p.account) and units(p, entry).currency == self._currency
         ]
         mine = [p for p in legs if p.account in self._sees]
+        if states_a_balance(entry):
+            # What a balance and the books disagree by is a statement about the balance: told
+            # only to whoever may see how the account's balance came to be.
+            mine = [p for p in mine if p.account in self._history]
         if not mine:
             return []
         seen = [p for p in mine if p.account not in self._unseen]
@@ -499,6 +624,11 @@ class _Reader:
         ]
         named = [p for p in mine if not any(p is q for q in apart)]
         found = [self._entry(entry, legs, named)] if named else []
+        if entry.flag == PADDED:
+            found = [replace(e, payee=ADJUSTED, narration="", entry=None) for e in found]
+        if reconciling(entry):
+            # Its words name the bank, which is never said; it is confirmed in Review alone.
+            found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
         return found + [self._moved(entry, p) for p in apart]
 
     def _entry(self, entry: Transaction, legs: list[Posting], named: list[Posting]) -> Entry:
@@ -510,8 +640,11 @@ class _Reader:
                 continue
             if root(p.account) in CATEGORY_ROOTS:
                 sides.append(Side(value.number, category=p.account))
-            else:
+            elif p.account.startswith(REVIEW_EQUITY) or p.account in CONFIRMED:
                 sides.append(Side(value.number, waiting=True))
+            else:
+                # Equity outside review, as a pad's or an adjustment's: no row waits on it.
+                sides.append(Side(value.number, elsewhere=True))
         others = [p for p in legs if not any(p is q for q in named)]
         if others:
             moved = sum((units(p, entry).number for p in others), Decimal(0))
@@ -523,7 +656,10 @@ class _Reader:
         if transfer and len(named) > 1:
             amount = sum((n for p in named if (n := units(p, entry).number) > 0), Decimal(0))
         waiting = None
-        if any(root(p.account) not in CATEGORY_ROOTS for p in rest):
+        if any(p.account in CONFIRMED for p in rest):
+            # What a balance and the books disagree by, which its member confirms in Review.
+            waiting = Waiting.DIFFERENCE
+        elif any(p.account.startswith(REVIEW_EQUITY) for p in rest):
             pending = any(p.account == TRANSFER_PENDING for p in rest)
             waiting = Waiting.TRANSFER if pending else Waiting.CATEGORY
         return Entry(

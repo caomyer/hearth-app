@@ -11,7 +11,9 @@
       {
         "id": "fCeIYhUVFW5MJ1eC",
         "name": "Wombat Shares",
-        "owners": ["Avery"],
+        "owners": [
+          "Avery"
+        ],
         "yours": true,
         "known": true,
         "why": null,
@@ -23,7 +25,13 @@
             "is_cash": false,
             "units": "15",
             "freshness": "current",
-            "price": {"value": "1234.56", "day": "2026-10-14", "source": "eodhd", "fetched_at": "2026-10-15T06:00:00Z", "age": 1},
+            "price": {
+              "value": "1234.56",
+              "day": "2026-10-14",
+              "source": "eodhd",
+              "fetched_at": "2026-10-15T06:00:00Z",
+              "age": 1
+            },
             "priced_in": null,
             "value": "18518.40",
             "cost": "17345.60",
@@ -40,7 +48,19 @@
             "priced_in": null,
             "value": null,
             "cost": "150.00",
-            "gain": null
+            "gain": null,
+            "leads": {
+              "value": {
+                "why": "prices"
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           {
             "symbol": "ZQDD",
@@ -49,11 +69,27 @@
             "is_cash": false,
             "units": "4",
             "freshness": "stale",
-            "price": {"value": "25.00", "day": "2026-10-05", "source": "eodhd", "fetched_at": "2026-10-06T06:00:00Z", "age": 10},
+            "price": {
+              "value": "25.00",
+              "day": "2026-10-05",
+              "source": "eodhd",
+              "fetched_at": "2026-10-06T06:00:00Z",
+              "age": 10,
+              "leads": {
+                "value": {
+                  "why": "prices"
+                }
+              }
+            },
             "priced_in": null,
             "value": "100.00",
             "cost": "80.00",
-            "gain": "20.00"
+            "gain": "20.00",
+            "leads": {
+              "value": {
+                "why": "prices"
+              }
+            }
           },
           {
             "symbol": "ZQEE",
@@ -62,11 +98,34 @@
             "is_cash": false,
             "units": "2",
             "freshness": "current",
-            "price": {"value": "7.50", "day": "2026-10-14", "source": "hand", "fetched_at": "2026-10-15T06:00:00Z", "age": 1},
+            "price": {
+              "value": "7.50",
+              "day": "2026-10-14",
+              "source": "hand",
+              "fetched_at": "2026-10-15T06:00:00Z",
+              "age": 1,
+              "leads": {
+                "value": {
+                  "why": "prices"
+                }
+              }
+            },
             "priced_in": null,
             "value": "15.00",
             "cost": null,
-            "gain": null
+            "gain": null,
+            "leads": {
+              "value": {
+                "why": "prices"
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           },
           {
             "symbol": "USD",
@@ -79,26 +138,121 @@
             "priced_in": null,
             "value": "212.30",
             "cost": "212.30",
-            "gain": null
+            "gain": null,
+            "leads": {
+              "value": {
+                "why": "prices"
+              },
+              "gain": {
+                "of": [
+                  "0/value",
+                  "0/cost"
+                ],
+                "by": "difference"
+              }
+            }
           }
         ],
-        "totals": {"value": "18845.70", "unpriced": 1, "cost": "17787.90", "uncosted": 1, "gain": "1192.80", "ungained": 2, "waiting": 0}
+        "totals": {
+          "value": "18845.70",
+          "unpriced": 1,
+          "cost": "17787.90",
+          "uncosted": 1,
+          "gain": "1192.80",
+          "ungained": 2,
+          "waiting": 0,
+          "leads": {
+            "value": {
+              "of": [
+                "1/held/1/value",
+                "1/held/2/value",
+                "1/held/3/value"
+              ]
+            },
+            "gain": {
+              "of": [
+                "1/held/1/gain",
+                "1/held/3/gain"
+              ]
+            }
+          }
+        }
       },
       {
         "id": "Kp2rS7tUvW9xYz1b",
         "name": "Juniper Brokerage",
-        "owners": ["Avery"],
+        "owners": [
+          "Avery"
+        ],
         "yours": true,
         "known": false,
         "why": "investment",
         "held": [],
-        "totals": {"value": "0", "unpriced": 0, "cost": "0", "uncosted": 0, "gain": "0", "ungained": 0, "waiting": 1}
+        "totals": {
+          "value": "0",
+          "unpriced": 0,
+          "cost": "0",
+          "uncosted": 0,
+          "gain": "0",
+          "ungained": 0,
+          "waiting": 1,
+          "leads": {
+            "value": {
+              "of": [
+                "1/held/1/value",
+                "1/held/2/value",
+                "1/held/3/value"
+              ]
+            },
+            "gain": {
+              "of": [
+                "1/held/1/gain",
+                "1/held/3/gain"
+              ]
+            }
+          }
+        }
       }
     ],
-    "totals": {"value": "18845.70", "unpriced": 1, "cost": "17787.90", "uncosted": 1, "gain": "1192.80", "ungained": 2, "waiting": 1},
+    "totals": {
+      "value": "18845.70",
+      "unpriced": 1,
+      "cost": "17787.90",
+      "uncosted": 1,
+      "gain": "1192.80",
+      "ungained": 2,
+      "waiting": 1,
+      "leads": {
+        "value": {
+          "of": [
+            "1/accounts/0/totals/value"
+          ]
+        },
+        "gain": {
+          "of": [
+            "1/accounts/0/totals/gain"
+          ]
+        }
+      }
+    },
     "withheld": [
-      {"name": "Blake", "owners": ["Blake"], "joint": false, "in_total": true},
-      {"name": "Joint accounts", "owners": ["Avery", "Casey"], "joint": true, "in_total": false}
+      {
+        "name": "Blake",
+        "owners": [
+          "Blake"
+        ],
+        "joint": false,
+        "in_total": true
+      },
+      {
+        "name": "Joint accounts",
+        "owners": [
+          "Avery",
+          "Casey"
+        ],
+        "joint": true,
+        "in_total": false
+      }
     ]
   }
 }
