@@ -302,6 +302,11 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(payee, toSay: "Greenleaf Market", telling: app)
         app.typeKey("k", modifierFlags: [])
         waitFor(payee, toSay: "Kibble Co", telling: app)
+        // The record can be read, and holds the keys the app was given, so a failure further
+        // on says what happened rather than nothing.
+        let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+        XCTAssertTrue(record.exists, "the keys are not recorded")
+        XCTAssertTrue(text(of: record).contains("key k:"), "the record does not hold the keys given: \(text(of: record))")
         app.typeKey("j", modifierFlags: [])
         waitFor(payee, toSay: "Greenleaf Market", telling: app)
 
@@ -1202,7 +1207,8 @@ final class FirstLaunchTests: XCTestCase {
         guard XCTWaiter().wait(for: [said], timeout: timeout) != .completed else { return }
         let read = element.exists ? text(of: element) : "nothing, being gone"
         let record = app.descendants(matching: .any)["debug.keys"].firstMatch
-        let keys = record.exists ? record.label : "no record"
+        // Read as any text is: its value, else its label.
+        let keys = record.exists ? text(of: record) : "no record"
         // 4 is running in the foreground (`XCUIApplication.State`).
         XCTFail(
             "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue), and before Command-Z \(offered). What the keys did:\n\(keys)")
