@@ -374,8 +374,9 @@ private struct CategoryChooser: View {
     private var words: String { text.trimmingCharacters(in: .whitespaces) }
 
     private var categories: [CategoryRef] {
-        guard !words.isEmpty else { return detail.categories }
-        return detail.categories.filter {
+        let all = detail.categories.map(\.ref)
+        guard !words.isEmpty else { return all }
+        return all.filter {
             $0.label.localizedCaseInsensitiveContains(words) || $0.name.localizedCaseInsensitiveContains(words)
         }
     }

@@ -36,14 +36,18 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
 ## Review
 
 - The sidebar's Review says how many of the member's own transactions wait, as the pages count them, and the Overview says so too, with how much of this month's own spending is not reviewed yet.
-- Review lists what waits, groups first, largest first: a group that is one decision offers Accept and its count, any other opens to its rows; or every row one by one, in any order `hearth.review.queue` offers, narrowed by account, suggested category or words.
-  Beside it, the row the person is on: its day and account, the amount, the cleaned-up name over the bank's own words, its category, the rows from the same merchant before it, and the decision.
-- Every decision is the engine's, made through the member's own review desk (`docs/native.md`, "Reviewing"), bound to the rows the screen showed; a row that changed in between is left waiting and the person is told.
-  After each, the screen moves on to the next item of the queue as it was, and what the decision did stays pinned under the queue with its Undo, offered until the next decision.
-- The Review menu carries the queue's keys while the queue has the keyboard: the arrows, Return, C, X and S; Command-Z is Edit > Undo.
-- An unreviewed row of the member's own opens the same detail beside Transactions, and is decided there.
-- Rows whose other side Hearth does not see are counted apart and answered a group at a time under "Where did it go?", or a row alone; naming a new account for them stays in Hearth in the browser.
-- There is no auto-accept, and no Split or note: the engine cannot split a row yet, and the review pages write no note.
+- Review is one flow, keyboard first: one row in front, large, with its suggestion, the reason for it in the engine's words, and how its merchant was booked before, from the books, with who decided each; beside it, the queue as an ordering ("Up next"), every row in the order `hearth.review.queue` offers, by group and largest first unless the person chose another order, which is remembered.
+  Rows "Where did it go?" asks are in the same flow, asked in place, answered 1, 2 or 3; a difference with a bank, or with a count, is only confirmed, or for a count placed under a category; a row with nothing suggested is asked plainly, its merchant's earlier ways offered as 1 and 2, and Return opens the search rather than accept a guess.
+- A row of a group that is one decision offers the group; A shows every row it would settle, and Return accepts exactly those, as one decision one Undo takes back.
+- C opens the search under the decision: typing narrows the categories by short name or ledger path, the most used first, one the books close on the row's day shown but not offered; Return books it, reviews the row and moves on, in one key.
+  T does the same for the member's own accounts, Shift-S splits the row in place (through the editor of `docs/editing.md`), N adds a note, E opens the editor for its words, X excludes it where its bank allows, S skips it for later, F leaves a joint row for its other owners, M narrows the queue to its merchant, B shows the entry as the books hold it, L widens the queue into a list, backslash hides the queue, H shows what this sitting decided and ? every key.
+- Every decision is the engine's, made through the member's own review desk (`docs/native.md`, "Reviewing"), bound to the rows the screen showed.
+  A refusal is said in place, on the row, which stays in front; a row a joint owner decided since it was shown stays in front as it is now, saying who decided it, until the person goes on; anything else moves on to the next row of the queue as it was, with a quiet notice over the legend.
+- U and Command-Z step back through this sitting's own decisions, newest first, each taking back exactly one, a skip or a leave among them (`review_sitting`); a sitting ends when the app quits.
+- Every key is a command in the Review menu, which acts only while the row or the queue has the keyboard, never while a field does; the legend at the window's foot names the keys that matter most, ? names them all over the row, and Help > Keyboard Shortcuts lists them with every other key.
+- Below 1100 points of window the queue folds away by itself, and the row shows its merchant's two latest rows; the end says what this sitting settled and what is left on purpose, rows skipped for later and rows left for the other owner.
+- An unreviewed row of the member's own opens its detail beside Transactions, and is decided there.
+- There is no auto-accept: a suggestion, and a remembered merchant, only ever suggest.
 
 ## Bringing in a ledger
 
@@ -158,8 +162,8 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-openBooks sample|own` opens those books at once.
 - `-startScreen <screen>` opens the books on a screen, and on a state of it; whatever is named is found by its name once its screen is in:
   - `overview`, `review`, `transactions`, `holdings` or `accounts`;
-  - `review:where`, Review's "Where did it go?";
-  - `review:row:<payee>`, Review on that row, and `review:choose:<payee>` with its category chooser open;
+  - `review:where`, Review on the first row "Where did it go?" asks;
+  - `review:row:<payee>`, Review on that row, the one of that payee's own group first, `review:choose:<payee>` with its search open, and `review:edit:<payee>` in its editor;
   - `transaction:<payee>`, Transactions with that entry open, beside its review when it waits for one;
   - `transactions:find:<words>`, Transactions narrowed to those words;
   - `holding:<symbol>`, Holdings with that holding's price beside the list;
@@ -179,7 +183,8 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
   The sample is drawn back from the day it is opened, so what waits in its Review changes from day to day; the UI tests that work Review pin it this way.
 - `-signInAs <username>` hands the engine that member with the password in `HEARTH_SIGN_IN_PASSWORD`, in place of the Keychain, which it leaves alone.
 - `-appearance light|dark` draws the app that way whatever the Mac is set to, to look at each screen both ways.
-- `-reviewView oneByOne` opens Review one by one; `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Statements so chosen.
+- `-reviewState <step>[,<step>...]` opens Review in a state, each step in turn, as a person would reach it: `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `entry`, `history`, `help`, `list`, `hidden` (the queue folded away), `decide:<n>` (the rows in front accepted as suggested), `group` (the group in front accepted), `leave:<note>`, `skip`, and `refusal:<category or words>` (chosen as a person would, the engine saying why not); `-reviewNotice <words>` says a notice as a decision would.
+- `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Statements so chosen.
 - `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Overview's net worth, where it opens a balance sheet), `summaryNetWorth` (the Summary's), `cell:<row>:<column>` (an income statement cell, its column counted from 0) or `balance:<account>` (an account's end figure on the balance sheet).
 - `-snapshot <path>` draws the window to a PNG at `path` once nothing on it is still working out the books, and quits (`Snapshot`): the window of an app that is not active, which a snapshot's app never is (macOS gives the front only to an app a person or Launch Services brings forward, and a snapshot never takes it from whoever is at the Mac), except that every chosen row and every material is drawn as the front window draws it, since the grey a window behind another chooses a row with is composited by the window server and draws as solid black or white; what a row's own content says, such as its words' weight, is as the inactive window draws it; the sidebar, and a popover over the window where it stands; another window, such as Settings, is written beside it as `<path>-settings.png`.
   `-snapshotAfter <seconds>` is the longest it waits, 60 unless said.

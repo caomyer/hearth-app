@@ -69,39 +69,89 @@ struct HearthApp: App {
     }
 }
 
-/// The Review menu: the queue's keys, as commands. They act only while the queue has the
-/// keyboard; elsewhere they are shown without their keys, so a letter typed in a field is only
-/// ever a letter. Command-Z is Edit > Undo, which takes back the last decision.
+/// The Review menu: every key of Review, as a command. They act only while the row or the
+/// queue has the keyboard; elsewhere they are shown without effect, so a letter typed in a field
+/// is only ever a letter. Command-Z is Edit > Undo, which steps back through this sitting.
 private struct ReviewMenu: Commands {
     @FocusedValue(\.reviewCommands) private var review
 
     var body: some Commands {
         CommandMenu("Review") {
-            if let review {
-                Button("Next") { review.next() }
-                    .keyboardShortcut(.downArrow, modifiers: [])
-                Button("Previous") { review.previous() }
-                    .keyboardShortcut(.upArrow, modifiers: [])
-                Divider()
-                Button("Accept") { review.accept() }
-                    .keyboardShortcut(.return, modifiers: [])
-                Button("Change Category…") { review.changeCategory?() }
-                    .keyboardShortcut("c", modifiers: [])
-                    .disabled(review.changeCategory == nil)
-                Button("Exclude") { review.exclude?() }
-                    .keyboardShortcut("x", modifiers: [])
-                    .disabled(review.exclude == nil)
-                Button("Skip") { review.skip() }
-                    .keyboardShortcut("s", modifiers: [])
-            } else {
-                Button("Next") {}.disabled(true)
-                Button("Previous") {}.disabled(true)
-                Divider()
-                Button("Accept") {}.disabled(true)
-                Button("Change Category…") {}.disabled(true)
-                Button("Exclude") {}.disabled(true)
-                Button("Skip") {}.disabled(true)
+            let live = review.map { !$0.closing } ?? false
+            let row = live && (review?.hasRow ?? false)
+            Button(review?.acceptTitle ?? "Accept") { review?.run(.accept) }
+                .keyboardShortcut(.return, modifiers: [])
+                .disabled(!live)
+            Button("Type a Category\u{2026}") { review?.run(.category) }
+                .keyboardShortcut("c", modifiers: [])
+                .disabled(!row || review?.canChoose != true)
+            ForEach(1...3, id: \.self) { number in
+                Button("Answer \(number)") { review?.run(.answer(number)) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [])
+                    .disabled(!row || (review?.answers ?? 0) < number)
             }
+            Button("Accept the Group\u{2026}") { review?.run(.group) }
+                .keyboardShortcut("a", modifiers: [])
+                .disabled(!row || review?.canGroup != true)
+            Button("Split into Parts\u{2026}") { review?.run(.split) }
+                .keyboardShortcut("s", modifiers: .shift)
+                .disabled(!row || review?.canSplit != true)
+            Button("Between My Accounts\u{2026}") { review?.run(.between) }
+                .keyboardShortcut("t", modifiers: [])
+                .disabled(!row || review?.canSplit != true)
+            Button("Not a Transaction") { review?.run(.exclude) }
+                .keyboardShortcut("x", modifiers: [])
+                .disabled(!row || review?.canExclude != true)
+            Button("Note\u{2026}") { review?.run(.note) }
+                .keyboardShortcut("n", modifiers: [])
+                .disabled(!row)
+            Button("Edit Payee and Description\u{2026}") { review?.run(.edit) }
+                .keyboardShortcut("e", modifiers: [])
+                .disabled(!row)
+            Divider()
+            Button("Next") { review?.run(.next) }
+                .keyboardShortcut("j", modifiers: [])
+                .disabled(!live)
+            Button("Previous") { review?.run(.previous) }
+                .keyboardShortcut("k", modifiers: [])
+                .disabled(!live)
+            Button("Skip for Later") { review?.run(.skip) }
+                .keyboardShortcut("s", modifiers: [])
+                .disabled(!row)
+            Button("Leave for the Other Owner") { review?.run(.leave) }
+                .keyboardShortcut("f", modifiers: [])
+                .disabled(!row || review?.canLeave != true)
+            Button("Undo Last Decision") { review?.run(.undo) }
+                .keyboardShortcut("u", modifiers: [])
+                .disabled(!live)
+            Button("This Sitting") { review?.run(.history) }
+                .keyboardShortcut("h", modifiers: [])
+                .disabled(review == nil)
+            Divider()
+            Button("Only This Merchant") { review?.run(.merchant) }
+                .keyboardShortcut("m", modifiers: [])
+                .disabled(!live || review?.canScope != true)
+            Menu("Order") {
+                ForEach(ReviewOrder.offered, id: \.self) { order in
+                    Button(order.title) { review?.run(.order(order)) }
+                }
+            }
+            .disabled(!live)
+            Button("Find a Merchant") { review?.run(.find) }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(review == nil)
+            Button(review?.listing == true ? "Show the Row" : "Show the List") { review?.run(.list) }
+                .keyboardShortcut("l", modifiers: [])
+                .disabled(!live)
+            Button(review?.railShown == false ? "Show the Queue" : "Hide the Queue") { review?.run(.rail) }
+                .keyboardShortcut("\\", modifiers: [])
+                .disabled(!live)
+            Button("Show the Entry") { review?.run(.entry) }
+                .keyboardShortcut("b", modifiers: [])
+                .disabled(!row)
+            Button("Every Key") { review?.run(.help) }
+                .keyboardShortcut("/", modifiers: .shift)
+                .disabled(review == nil)
         }
     }
 }

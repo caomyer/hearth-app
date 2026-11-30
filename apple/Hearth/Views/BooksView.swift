@@ -343,14 +343,23 @@ struct BooksView: View {
         }
     }
 
-    /// Edit > Undo, and Command-Z, take back exactly the last review decision while it is the
-    /// last, as the Undo beside it does; never one before it, and never an Undo.
+    /// Edit > Undo, and Command-Z: in Review, a step back through this sitting's own decisions,
+    /// newest first, each taking back exactly one; elsewhere, exactly the last decision while it
+    /// is the last, as the Undo beside it does. Never an Undo of an Undo.
     private func offerUndo(_ notice: Notice?, decisions: Decisions) {
         guard let undoManager else { return }
         undoManager.removeAllActions(withTarget: decisions)
-        guard notice?.ruling != nil else { return }
+        let review = navigator.desk.review
+        let inReview = navigator.place == .review
+        guard notice?.ruling != nil || (inReview && review.sitting.canUndo) else { return }
         undoManager.registerUndo(withTarget: decisions) { decisions in
-            Task { @MainActor in await decisions.undo() }
+            Task { @MainActor in
+                if inReview {
+                    await review.undo()
+                } else {
+                    await decisions.undo()
+                }
+            }
         }
         undoManager.setActionName(notice?.undoes ?? "Review Decision")
     }
