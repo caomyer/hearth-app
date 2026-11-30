@@ -93,6 +93,10 @@ NOT_HOUSEHOLD = "not_household"
 """The state and the outcome every request is told while the data folder's database is no
 database at all (``db.NotHousehold``)."""
 
+REFUSED = (NEWER, NOT_HOUSEHOLD)
+"""Every state a bridge over a household this hearth refuses to open is told, which is also
+the outcome of anything it is asked to do or to sign in."""
+
 
 def serve_refused(
     lines: Iterable[str], write: Callable[[str], object], state: str, said: str

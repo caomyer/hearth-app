@@ -4,6 +4,10 @@ import Foundation
 /// (`hearth.web.routes.review.OUTCOMES`).
 public enum ReviewWords {
     static let stopped = "Hearth's engine stopped, so that was not saved. Quit Hearth and open it again."
+    /// Hearth's own words for a household this copy refuses to open (`hearth.db.NEWER_SAID`).
+    public static let newer = "This household was last opened by a newer Hearth. Update this copy to open it."
+    /// Hearth's own words for a folder whose database is no household (`hearth.db.NOT_HOUSEHOLD_SAID`).
+    public static let notHousehold = "This is not a Hearth household. Choose the folder a household is kept in."
 
     /// What a decision did, as the notice under the queue says it.
     public static func notice(for decision: Decision, _ result: ActResult) -> Notice? {
@@ -81,6 +85,10 @@ public enum ReviewWords {
         case .missing:
             return Notice(
                 text: "That is no longer waiting for you. Here is what is waiting now.", tone: .problem)
+        case .newer:
+            return Notice(text: newer, tone: .problem)
+        case .notHousehold:
+            return Notice(text: notHousehold, tone: .problem)
         case .unknown, .failed:
             return Notice(
                 text: "Hearth could not say what became of that. Here is what is waiting now.", tone: .problem)
