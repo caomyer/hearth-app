@@ -26,7 +26,7 @@ from typing import Any
 
 import pytest
 
-from hearth import accounts, auth, base, books, ledger_child, ledger_import, matching
+from hearth import accounts, auth, base, books, db, ledger_child, ledger_import, matching
 from hearth.config import Settings
 from hearth.disclosure import Disclosure, may_learn, rulings_in
 from hearth.disclosure.ledger import BroughtIn
@@ -44,9 +44,34 @@ from tests.test_matching import NOW, TODAY, Household, build
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
+COMPANIONS = ("-wal", "-shm", "-journal")
+"""What SQLite keeps beside a database while connections have it open."""
+
+
 def _tree(folder: Path) -> dict[str, bytes]:
-    """Every file under `folder` and its bytes."""
-    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    """Every file under `folder` and its bytes, each SQLite database's with all its log holds
+    folded in, and without the files SQLite keeps beside one. Those come and go with whoever
+    has it open, reading alone, and two connections closing at once can each leave them
+    behind for the other, so they say nothing of what was written."""
+    for database in folder.rglob("*.sqlite3"):
+        conn = db.connect(database)
+        try:
+            busy, logged, folded = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        finally:
+            conn.close()
+        assert (busy, logged) == (0, folded), f"{database.name} was held mid-write"
+    return {
+        str(p.relative_to(folder)): p.read_bytes()
+        for p in folder.rglob("*")
+        if p.is_file() and not _companion(p)
+    }
+
+
+def _companion(path: Path) -> bool:
+    return any(
+        path.name.endswith(end) and path.with_name(path.name.removesuffix(end)).is_file()
+        for end in COMPANIONS
+    )
 
 
 def bridge(settings_of: Household | World, clock: FakeClock, username: str) -> Bridge:
@@ -151,6 +176,29 @@ def test_the_check_says_what_the_ledger_holds_as_worked_out_by_hand(
         ledgers.UNUSED
     )
     assert found["unused_kinds"] == {"plugins": 2, "custom": 2, "documents": 1}
+
+
+def test_a_folder_is_told_by_what_its_databases_hold_never_by_who_has_them_open(
+    tmp_path: Path,
+) -> None:
+    """A check reads the household's database in three places at once, the bridge, its
+    worker and the child, and one in a few hundred runs left its log behind: a read is the
+    same folder, and a write, still only in the log, is not."""
+    database = tmp_path / "hearth.sqlite3"
+    conn = db.connect(database)
+    db.use_wal(conn)
+    conn.execute("CREATE TABLE kept (a)")
+    conn.close()
+    untouched = _tree(tmp_path)
+    reading = db.connect(database)
+    try:
+        reading.execute("SELECT * FROM kept").fetchall()
+        assert (tmp_path / "hearth.sqlite3-wal").exists()
+        assert _tree(tmp_path) == untouched
+        reading.execute("INSERT INTO kept VALUES (1)")
+        assert _tree(tmp_path) != untouched
+    finally:
+        reading.close()
 
 
 def test_a_check_writes_nothing_anywhere_and_says_the_same_when_asked_again(
