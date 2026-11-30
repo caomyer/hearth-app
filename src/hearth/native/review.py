@@ -41,6 +41,7 @@ from hearth.native.common import (
     money,
     only,
     resolve,
+    row_amount,
     table_in,
     text_in,
     token_in,
@@ -394,7 +395,7 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
         rows.append(
             {
                 "date": day(entry.date),
-                "amount": money(entry.amount),
+                "amount": row_amount(entry.amount),
                 "booked": label,
                 "category": _category(category),
                 "by": _decided_by(desk, entry),
@@ -506,7 +507,7 @@ def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[An
             continue
         answer: Answer = {
             "date": day(entry.date),
-            "amount": money(entry.amount),
+            "amount": row_amount(entry.amount),
             "decision": "waiting" if entry.unreviewed else "reviewed",
             "category": _category(entry.category),
         }
@@ -527,7 +528,7 @@ def where_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     page = where(items, desk.learned(alike))
     return {
         "rows": page.rows,
-        "moved": money(page.moved),
+        "moved": row_amount(page.moved),
         "groups": [_where(found) for found in answers(desk, page, items)],
     }
 
@@ -839,7 +840,8 @@ def _required(given: Given, key: str, longest: int) -> str:
 
 
 def _tally(tally: Tally) -> Answer:
-    return {"rows": tally.rows, "moved": money(tally.moved)}
+    # The rows it counts are listed: what they move is their sum, exactly (``amounts``).
+    return {"rows": tally.rows, "moved": row_amount(tally.moved)}
 
 
 def _choice(choice: Choice) -> Answer:
@@ -869,8 +871,9 @@ def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
         "name": group.name,
         "title": asking.group.title if asking is not None else group_title(group.name),
         "size": group.size,
-        "total": money(group.total),
-        "moved": money(group.tally.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.tally.moved),
         "suggested": [_category(name) for name in group.suggested],
         "one_decision": group.one_decision,
         "least_sure": group.lowest,
@@ -899,7 +902,7 @@ def _row(
         "payee": item.payee or None,
         "narration": item.narration,
         "account": {"id": view.account.id, "name": view.account.name} if view.account else None,
-        "amount": money(item.amount),
+        "amount": row_amount(item.amount, item.currency),
         "suggested": _category(item.proposed),
         "reason": explain(view),
         # A row its bank counts in the balance it reports cannot be left out (`BanksRow`).
@@ -938,7 +941,7 @@ def _earlier(view: ItemView) -> Answer:
     booked = view.decision.account if view.decision.state is State.REVIEWED else None
     return {
         "date": day(view.item.date),
-        "amount": money(view.item.amount),
+        "amount": row_amount(view.item.amount, view.item.currency),
         "decision": _standing(view),
         "category": _category(booked or (view.item.proposed if view.unreviewed else None)),
     }
@@ -956,8 +959,9 @@ def _asks(found: WhereAnswer) -> Answer:
         "key": group.key,
         "title": group.title,
         "question": group.question.value,
-        "total": money(group.total),
-        "moved": money(group.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.moved),
         "since": day(group.since),
         "mask": group.mask,
         "described_once": group.described_once,

@@ -147,8 +147,10 @@ def adds_up(ask: Asker, account_id: str) -> int:
     on_review = page["on_review"]
     assert on_review["rows"] == len(waiting)
     assert money(on_review["moved"]) == sum((moved(e, account_id) for e in waiting), Decimal(0))
-    # To the cent, as every amount is written, never "0".
-    assert money(on_review["moved"]).as_tuple().exponent == -2
+    # At least to the cent, as every amount is written, never "0"; finer where its rows are.
+    exponent = money(on_review["moved"]).as_tuple().exponent
+    assert isinstance(exponent, int)
+    assert exponent <= -2
     return checked + 1
 
 
@@ -161,6 +163,29 @@ def test_every_figure_of_an_accounts_page_adds_up_to_its_balance(
         world.choose(who, shared)
     checked = sum(adds_up(asker(world, viewer), a["id"]) for a in accounts(world, viewer))
     assert checked
+
+
+def test_a_running_balance_steps_by_a_banks_finer_amount_exactly(world: World) -> None:
+    """Rows a bank or a ledger writes finer than the cent: every step of the running balance
+    is its row's amount to the last digit, it ends on the page's balance, and what rests on
+    review is their sum, exactly, never rounded to the cent (``amounts``)."""
+    add_rows(
+        world,
+        ("casey-finer-1", "Interest", "1.005", KITES),
+        ("casey-finer-2", "Interest", "-0.0025", KITES),
+    )
+    conn = world.connect()
+    try:
+        checking = next(
+            a.id for a in hearth_accounts.all_accounts(conn) if a.ledger_account == CHECKING
+        )
+    finally:
+        conn.close()
+    assert adds_up(asker(world, "casey"), checking)
+    entries = journal(world, "casey", checking)
+    assert {e["amount"] for e in entries} >= {"1.005", "-0.0025"}
+    page = ask(world, "casey", "account", id=checking)
+    assert money(page["account"]["balance"]["value"]).as_tuple().exponent == -4
 
 
 def test_what_rests_on_review_is_told_and_shrinks_as_rows_are_reviewed(world: World) -> None:

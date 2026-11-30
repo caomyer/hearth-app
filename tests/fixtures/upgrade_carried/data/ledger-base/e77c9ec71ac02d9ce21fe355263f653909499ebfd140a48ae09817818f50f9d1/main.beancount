@@ -1,0 +1,45 @@
+option "operating_currency" "USD"
+
+2026-08-01 open Assets:Zq:Checking USD
+2026-08-01 open Liabilities:Zq:Card USD
+2026-08-01 open Assets:Zq:Brokerage USD
+2026-08-01 open Equity:Zq:Opening USD
+2026-08-01 open Expenses:Zq:Spent USD
+2026-08-01 open Income:Zq:Pay USD
+
+2026-08-01 * "Zq" "Invented"
+  Assets:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+
+2026-08-03 * "Zq" "Invented"
+  source: "plaid:item-demo-fea4f572bd7f:tx-9ef84dc57b8485b1"
+  Assets:Zq:Checking  -40.00 USD
+  Expenses:Zq:Spent
+
+2026-08-05 * "Zq" "Invented"
+  Assets:Zq:Brokerage  1000.00 USD
+  Equity:Zq:Opening
+
+2026-08-10 * "Zq" "Invented"
+  plaid-id: "tx-d5a3e719aeef6023"
+  Assets:Zq:Checking  -25.00 USD
+  Expenses:Zq:Spent
+
+2026-08-13 * "Zq" "Invented"
+  Liabilities:Zq:Card  -50.00 USD
+  Expenses:Zq:Spent
+
+2026-08-20 * "Zq" "Invented"
+  source: "plaid:item-demo-fea4f572bd7f:tx-bf4f68018f041773"
+  Liabilities:Zq:Card  100.00 USD
+  Assets:Zq:Checking
+
+2026-08-29 * "Zq" "Invented"
+  Liabilities:Zq:Card  -70.00 USD
+  Expenses:Zq:Spent
+
+2026-09-01 * "Zq" "Invented"
+  Assets:Zq:Checking  2000.00 USD
+  Income:Zq:Pay
+
+2026-09-02 balance Assets:Zq:Checking  2835.00 USD

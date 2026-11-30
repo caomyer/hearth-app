@@ -1,0 +1,651 @@
+{
+ "amended": [
+  [
+   "ba1b50ab6c",
+   []
+  ],
+  [
+   "e47e592f2d",
+   []
+  ]
+ ],
+ "books": "; The household's books, as hearth keeps them.\n;\n; HEARTH WRITES THIS FILE. DO NOT EDIT IT: hearth never reads it back, so an edit changes\n; nothing hearth shows, and the next recompute writes the file again without it. Change the\n; books in hearth instead. A copy of this file found edited is kept beside it, renamed\n; books.edited-<when>.beancount, before it is written again.\n\noption \"title\" \"Household books\"\noption \"operating_currency\" \"USD\"\noption \"plugin_processing_mode\" \"raw\"\nplugin \"beancount.ops.balance\"\n\n; Imported: the household's ledger as it was imported, frozen in hearth's data\n; directory (digest e77c9ec71ac02d9ce21fe355263f653909499ebfd140a48ae09817818f50f9d1), which hearth reads and never writes\n; again, with every review ruling laid over it.\n\n2026-08-01 open Assets:Zq:Checking USD\n\n2026-08-01 open Liabilities:Zq:Card USD\n\n2026-08-01 open Assets:Zq:Brokerage USD\n\n2026-08-01 open Equity:Zq:Opening USD\n\n2026-08-01 open Expenses:Zq:Spent USD\n\n2026-08-01 open Income:Zq:Pay USD\n\n2026-08-01 * \"Zq\" \"Invented\"\n entry-id: \"305264dbdb\"\n Assets:Zq:Checking 1000 USD\n Equity:Zq:Opening -1000 USD\n\n2026-08-03 * \"Zq\" \"Invented\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-9ef84dc57b8485b1\"\n entry-id: \"e47e592f2d\"\n Assets:Zq:Checking -40 USD\n Expenses:Zq:Spent 40 USD\n\n2026-08-05 * \"Zq\" \"Invented\"\n entry-id: \"4c96abd6ee\"\n Assets:Zq:Brokerage 1000 USD\n Equity:Zq:Opening -1000 USD\n\n2026-08-10 * \"Zq\" \"Invented\"\n plaid-id: \"tx-d5a3e719aeef6023\"\n entry-id: \"f48b504b90\"\n Assets:Zq:Checking -25 USD\n Expenses:Zq:Spent 25 USD\n\n2026-08-13 * \"Zq\" \"Invented\"\n entry-id: \"54260a20e8\"\n Liabilities:Zq:Card -50 USD\n Expenses:Zq:Spent 50 USD\n\n2026-08-20 * \"Zq\" \"Invented\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-bf4f68018f041773\"\n entry-id: \"b0f941c0d2\"\n Liabilities:Zq:Card 100 USD\n Assets:Zq:Checking -100 USD\n\n2026-08-29 * \"Zq\" \"Invented\"\n entry-id: \"545f08806d\"\n Liabilities:Zq:Card -70 USD\n Expenses:Zq:Spent 70 USD\n\n2026-09-01 * \"Zq\" \"Invented\"\n entry-id: \"10b6483978\"\n Assets:Zq:Checking 2000 USD\n Income:Zq:Pay -2000 USD\n\n2026-09-02 balance Assets:Zq:Checking 2835 USD\n\n; One account for each bank account a member connected, opened on the first day\n; of the history asked for, each account a member named that hearth does not see\n; (seen: \"moves-only\": what it holds is not known, only what moved in and out),\n; each category the transactions below name, and each security a brokerage holds.\n\n2026-08-01 open Equity:Ledger-Bank-Difference\n\n2026-08-01 open Equity:Review:Unresolved\n\n2026-08-01 open Expenses:Zq:Lodging\n\n2026-08-01 open Expenses:Zq:Rent\n\n2026-08-01 open Income:Zq:Bonus\n\n2026-08-01 open Income:Zq:Interest\n\n; What each account held before the first transaction below, worked out from the\n; balance its bank reported less every transaction it sent, and that balance, which\n; beancount checks the transactions add up to. A brokerage account holds what its\n; brokerage said it held on the day it said it (balance: \"holdings\"), and nothing\n; says what it held before: no trades are brought in. An account carried on from\n; the imported ledger has no opening, as the ledger says what it held; its bank's\n; balance is checked against the ledger and the transactions since, and where they\n; disagree, one entry marked ! (balance: \"difference\") says by how much, on the\n; day carrying it on begins, until a member confirms it in Review.\n\n2026-09-02 * \"The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026\"\n balance: \"difference\"\n reported-by: \"Zq Carry Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n review-id: \"94bfcb516a\"\n review-group: \"Where the imported ledger and the bank disagree\"\n source: \"plaid:item-demo-fea4f572bd7f:balance\"\n Assets:Zq:Checking 1998.995 USD\n Equity:Ledger-Bank-Difference -1998.995 USD\n\n2026-10-16 balance Assets:Zq:Checking 2493 ~ 0 USD\n balance: \"current\"\n reported-by: \"Zq Carry Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n\n2026-10-16 balance Liabilities:Zq:Card 265 ~ 0 USD\n balance: \"current\"\n reported-by: \"Zq Carry Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n\n; Every transaction the banks sent. One marked ! is as hearth proposed it, and\n; nobody has reviewed it yet; one marked * a member reviewed, or is a payment\n; from a bank account to a card, which both of them sent.\n\n2026-09-06 * \"Card payment\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-56291a423ff7ef35\"\n entry-id: \"ba1b50ab6c\"\n entry-kind: \"pair\"\n note: \"Zq pair note\"\n amended: \"8\"\n Assets:Zq:Checking -300 USD\n source: \"plaid:item-demo-fea4f572bd7f:tx-56291a423ff7ef35\"\n Liabilities:Zq:Card 300 USD\n source: \"plaid:item-demo-fea4f572bd7f:tx-4ede250f8a63e480\"\n\n2026-09-12 ! \"Zq Bakery Dunlin\" \"Zq Bakery Dunlin\"\n review-id: \"d522809c1d\"\n review-group: \"Food and drink: coffee, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-b0eac9e29182d1b1\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"FOOD_AND_DRINK_COFFEE\"\n review-plain: \"Expenses:FoodAndDrink:Coffee\"\n Assets:Zq:Checking -12 USD\n Equity:Review:Unresolved 12 USD\n\n2026-09-20 ! \"Zq Hardware Heron\" \"Zq Hardware Heron\"\n review-id: \"73e272ace9\"\n review-group: \"Home improvement: hardware, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-17e6b3e9c7b8c171\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"HOME_IMPROVEMENT_HARDWARE\"\n review-plain: \"Expenses:HomeImprovement:Hardware\"\n Liabilities:Zq:Card -15 USD\n Equity:Review:Unresolved 15 USD\n\n2026-09-25 * \"Zq Interest Puffin\" \"Zq Interest Puffin\"\n review-id: \"bb7384d482\"\n review-group: \"Uncategorized, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-71bda730f3cc253a\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"\"\n review-plain: \"\"\n Assets:Zq:Checking 1.005 USD\n Income:Zq:Interest -0.505 USD\n Income:Zq:Bonus -0.5 USD\n\n2026-09-26 ! \"Zq Nothing Razorbill\" \"Zq Nothing Razorbill\"\n review-id: \"e952f2818e\"\n review-group: \"Uncategorized, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-bc90971f7b2f66a0\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"\"\n review-plain: \"\"\n Assets:Zq:Checking 0 USD\n Equity:Review:Unresolved 0 USD\n\n2026-09-27 * \"Zq Rent Skua\" \"Zq Rent Skua\"\n review-id: \"f22dd2f380\"\n review-group: \"Uncategorized, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-283904b682a1c337\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"\"\n review-plain: \"\"\n Assets:Zq:Checking -2000 USD\n Expenses:Zq:Rent 2000 USD\n\n2026-10-02 * \"Zq Diner Egret\" \"Zq Diner Egret\"\n review-id: \"375dc7e8c4\"\n review-group: \"Food and drink: restaurant, nothing suggested\"\n source: \"plaid:item-demo-fea4f572bd7f:tx-70604f8f1e5ba0bf\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"FOOD_AND_DRINK_RESTAURANT\"\n review-plain: \"Expenses:FoodAndDrink:Restaurant\"\n Assets:Zq:Checking -30 USD\n Assets:Zq:Brokerage 30 USD\n\n",
+ "by_hand": [],
+ "entries": [
+  [
+   "2026-08-01",
+   "",
+   "",
+   "305264dbdb",
+   "*"
+  ],
+  [
+   "2026-08-03",
+   "",
+   "plaid:item-demo-fea4f572bd7f:tx-9ef84dc57b8485b1",
+   "e47e592f2d",
+   "*"
+  ],
+  [
+   "2026-08-05",
+   "",
+   "",
+   "4c96abd6ee",
+   "*"
+  ],
+  [
+   "2026-08-10",
+   "",
+   "",
+   "f48b504b90",
+   "*"
+  ],
+  [
+   "2026-08-13",
+   "",
+   "",
+   "54260a20e8",
+   "*"
+  ],
+  [
+   "2026-08-20",
+   "",
+   "plaid:item-demo-fea4f572bd7f:tx-bf4f68018f041773",
+   "b0f941c0d2",
+   "*"
+  ],
+  [
+   "2026-08-29",
+   "",
+   "",
+   "545f08806d",
+   "*"
+  ],
+  [
+   "2026-09-01",
+   "",
+   "",
+   "10b6483978",
+   "*"
+  ],
+  [
+   "2026-09-02",
+   "94bfcb516a",
+   "plaid:item-demo-fea4f572bd7f:balance",
+   "",
+   "*"
+  ],
+  [
+   "2026-09-06",
+   "",
+   "plaid:item-demo-fea4f572bd7f:tx-56291a423ff7ef35",
+   "ba1b50ab6c",
+   "*"
+  ],
+  [
+   "2026-09-12",
+   "d522809c1d",
+   "plaid:item-demo-fea4f572bd7f:tx-b0eac9e29182d1b1",
+   "",
+   "!"
+  ],
+  [
+   "2026-09-20",
+   "73e272ace9",
+   "plaid:item-demo-fea4f572bd7f:tx-17e6b3e9c7b8c171",
+   "",
+   "!"
+  ],
+  [
+   "2026-09-25",
+   "bb7384d482",
+   "plaid:item-demo-fea4f572bd7f:tx-71bda730f3cc253a",
+   "",
+   "*"
+  ],
+  [
+   "2026-09-26",
+   "e952f2818e",
+   "plaid:item-demo-fea4f572bd7f:tx-bc90971f7b2f66a0",
+   "",
+   "!"
+  ],
+  [
+   "2026-09-27",
+   "f22dd2f380",
+   "plaid:item-demo-fea4f572bd7f:tx-283904b682a1c337",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-02",
+   "375dc7e8c4",
+   "plaid:item-demo-fea4f572bd7f:tx-70604f8f1e5ba0bf",
+   "",
+   "*"
+  ]
+ ],
+ "export": {
+  "1": {
+   "accounts": [
+    {
+     "account_id": "item-demo-fea4f572bd7f-ira",
+     "account_name": "ZQ BROKERAGE",
+     "account_subtype": "brokerage",
+     "account_type": "investment",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "1000.0",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": {
+      "positions": [
+       {
+        "cash": true,
+        "cost_basis": "1000.0",
+        "currency": "USD",
+        "name": "U S Dollar",
+        "quantity": "1000.0",
+        "security_id": "sec-cash-usd",
+        "ticker": "CUR:USD",
+        "value": "1000.0"
+       }
+      ],
+      "reported_at": "2026-10-15T19:00:00+00:00"
+     },
+     "institution_id": "ins_zq_carry",
+     "institution_name": "Zq Carry Bank",
+     "ledger_account": "Assets:Zq:Brokerage",
+     "mask": "0303",
+     "transaction_count": 0,
+     "transactions": []
+    },
+    {
+     "account_id": "item-demo-fea4f572bd7f-chk",
+     "account_name": "ZQ CHECKING",
+     "account_subtype": "checking",
+     "account_type": "depository",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "2493.0",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": null,
+     "institution_id": "ins_zq_carry",
+     "institution_name": "Zq Carry Bank",
+     "ledger_account": "Assets:Zq:Checking",
+     "mask": "0101",
+     "transaction_count": 10,
+     "transactions": [
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "40.0",
+       "authorized_date": "2026-08-03",
+       "category": "FOOD_AND_DRINK_GROCERIES",
+       "currency": "USD",
+       "date": "2026-08-03",
+       "merchant_name": "Zq Grocer Avocet",
+       "name": "Zq Grocer Avocet",
+       "original_description": "ZQ GROCER AVOCET",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-9ef84dc57b8485b1"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "25.0",
+       "authorized_date": "2026-08-10",
+       "category": "GENERAL_MERCHANDISE_OTHER_GENERAL_MERCHANDISE",
+       "currency": "USD",
+       "date": "2026-08-10",
+       "merchant_name": "Zq Florist Bittern",
+       "name": "Zq Florist Bittern",
+       "original_description": "ZQ FLORIST BITTERN",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-d5a3e719aeef6023"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "100.0",
+       "authorized_date": "2026-08-30",
+       "category": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+       "currency": "USD",
+       "date": "2026-08-30",
+       "merchant_name": "Payment to Zq card ending 2202",
+       "name": "Payment to Zq card ending 2202",
+       "original_description": "PAYMENT TO ZQ CARD ENDING 2202",
+       "pair": {
+        "other_account": "Liabilities:Zq:Card",
+        "other_date": "2026-08-31",
+        "other_mask": "2202",
+        "other_name": "ZQ CARD",
+        "side": "bank"
+       },
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-bf4f68018f041773"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "-2000.0",
+       "authorized_date": "2026-09-01",
+       "category": "INCOME_WAGES",
+       "currency": "USD",
+       "date": "2026-09-01",
+       "merchant_name": "Zq Payroll Curlew",
+       "name": "Zq Payroll Curlew",
+       "original_description": "ZQ PAYROLL CURLEW",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-e8269fdb3b6e5bc6"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "300.0",
+       "authorized_date": "2026-09-05",
+       "category": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+       "currency": "USD",
+       "date": "2026-09-05",
+       "merchant_name": "Payment to Zq card ending 2202",
+       "name": "Payment to Zq card ending 2202",
+       "original_description": "PAYMENT TO ZQ CARD ENDING 2202",
+       "pair": {
+        "other_account": "Liabilities:Zq:Card",
+        "other_date": "2026-09-06",
+        "other_mask": "2202",
+        "other_name": "ZQ CARD",
+        "side": "bank"
+       },
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-56291a423ff7ef35"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "12.0",
+       "authorized_date": "2026-09-12",
+       "category": "FOOD_AND_DRINK_COFFEE",
+       "currency": "USD",
+       "date": "2026-09-12",
+       "merchant_name": "Zq Bakery Dunlin",
+       "name": "Zq Bakery Dunlin",
+       "original_description": "ZQ BAKERY DUNLIN",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-b0eac9e29182d1b1"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "-1.005",
+       "authorized_date": "2026-09-25",
+       "category": null,
+       "currency": "USD",
+       "date": "2026-09-25",
+       "merchant_name": "Zq Interest Puffin",
+       "name": "Zq Interest Puffin",
+       "original_description": "ZQ INTEREST PUFFIN",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-71bda730f3cc253a"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "-0.0",
+       "authorized_date": "2026-09-26",
+       "category": null,
+       "currency": "USD",
+       "date": "2026-09-26",
+       "merchant_name": "Zq Nothing Razorbill",
+       "name": "Zq Nothing Razorbill",
+       "original_description": "ZQ NOTHING RAZORBILL",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-bc90971f7b2f66a0"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "2000.0",
+       "authorized_date": "2026-09-27",
+       "category": null,
+       "currency": "USD",
+       "date": "2026-09-27",
+       "merchant_name": "Zq Rent Skua",
+       "name": "Zq Rent Skua",
+       "original_description": "ZQ RENT SKUA",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-283904b682a1c337"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-chk",
+       "amount": "30.0",
+       "authorized_date": "2026-10-02",
+       "category": "FOOD_AND_DRINK_RESTAURANT",
+       "currency": "USD",
+       "date": "2026-10-02",
+       "merchant_name": "Zq Diner Egret",
+       "name": "Zq Diner Egret",
+       "original_description": "ZQ DINER EGRET",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-70604f8f1e5ba0bf"
+      }
+     ]
+    },
+    {
+     "account_id": "item-demo-fea4f572bd7f-card",
+     "account_name": "ZQ CARD",
+     "account_subtype": "credit card",
+     "account_type": "credit",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "-265.0",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": null,
+     "institution_id": "ins_zq_carry",
+     "institution_name": "Zq Carry Bank",
+     "ledger_account": "Liabilities:Zq:Card",
+     "mask": "2202",
+     "transaction_count": 5,
+     "transactions": [
+      {
+       "account_id": "item-demo-fea4f572bd7f-card",
+       "amount": "50.0",
+       "authorized_date": "2026-08-15",
+       "category": "GENERAL_MERCHANDISE_BOOKSTORES_AND_NEWSSTANDS",
+       "currency": "USD",
+       "date": "2026-08-15",
+       "merchant_name": "Zq Bookshop Fulmar",
+       "name": "Zq Bookshop Fulmar",
+       "original_description": "ZQ BOOKSHOP FULMAR",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-bdcb0bb8179b0ee5"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-card",
+       "amount": "-100.0",
+       "authorized_date": "2026-08-31",
+       "category": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+       "currency": "USD",
+       "date": "2026-08-31",
+       "merchant_name": "Payment Thank You",
+       "name": "Payment Thank You",
+       "original_description": "PAYMENT THANK YOU",
+       "pair": {
+        "other_account": "Assets:Zq:Checking",
+        "other_date": "2026-08-30",
+        "other_mask": "0101",
+        "other_name": "ZQ CHECKING",
+        "side": "card"
+       },
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-0d556fda96f12f2e"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-card",
+       "amount": "70.0",
+       "authorized_date": "2026-09-03",
+       "category": "HOME_IMPROVEMENT_HARDWARE",
+       "currency": "USD",
+       "date": "2026-09-03",
+       "merchant_name": "Zq Hardware Gannet",
+       "name": "Zq Hardware Gannet",
+       "original_description": "ZQ HARDWARE GANNET",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-e8ec120dc0491943"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-card",
+       "amount": "-300.0",
+       "authorized_date": "2026-09-06",
+       "category": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+       "currency": "USD",
+       "date": "2026-09-06",
+       "merchant_name": "Payment Thank You",
+       "name": "Payment Thank You",
+       "original_description": "PAYMENT THANK YOU",
+       "pair": {
+        "other_account": "Assets:Zq:Checking",
+        "other_date": "2026-09-05",
+        "other_mask": "0101",
+        "other_name": "ZQ CHECKING",
+        "side": "card"
+       },
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-4ede250f8a63e480"
+      },
+      {
+       "account_id": "item-demo-fea4f572bd7f-card",
+       "amount": "15.0",
+       "authorized_date": "2026-09-20",
+       "category": "HOME_IMPROVEMENT_HARDWARE",
+       "currency": "USD",
+       "date": "2026-09-20",
+       "merchant_name": "Zq Hardware Heron",
+       "name": "Zq Hardware Heron",
+       "original_description": "ZQ HARDWARE HERON",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-17e6b3e9c7b8c171"
+      }
+     ]
+    }
+   ],
+   "amount_convention": "plaid-native: positive = money out of the account.",
+   "generated_at": "2026-10-15T19:00:00+00:00",
+   "generator": "hearth",
+   "prices": [],
+   "schema": "buzz.plaid.v4"
+  },
+  "2": {
+   "accounts": [],
+   "amount_convention": "plaid-native: positive = money out of the account.",
+   "generated_at": "2026-10-15T19:00:00+00:00",
+   "generator": "hearth",
+   "prices": [],
+   "schema": "buzz.plaid.v4"
+  }
+ },
+ "finer": [
+  "bb7384d482"
+ ],
+ "pile": [
+  [
+   "375dc7e8c4",
+   "71d5d54327",
+   "reviewed"
+  ],
+  [
+   "73e272ace9",
+   "0ee53900b3",
+   "unreviewed"
+  ],
+  [
+   "94bfcb516a",
+   "3bd6fac922",
+   "reviewed"
+  ],
+  [
+   "bb7384d482",
+   "d2cddf5051",
+   "reviewed"
+  ],
+  [
+   "d522809c1d",
+   "926d742edc",
+   "unreviewed"
+  ],
+  [
+   "e952f2818e",
+   "c7430af9fb",
+   "unreviewed"
+  ],
+  [
+   "f22dd2f380",
+   "ea3135c66c",
+   "reviewed"
+  ]
+ ],
+ "rows": [
+  [
+   1,
+   "94bfcb516a",
+   "Equity:Ledger-Bank-Difference"
+  ],
+  [
+   2,
+   "bb7384d482",
+   null
+  ],
+  [
+   3,
+   "f22dd2f380",
+   null
+  ],
+  [
+   4,
+   "375dc7e8c4",
+   null
+  ],
+  [
+   5,
+   "f22dd2f380",
+   null
+  ],
+  [
+   6,
+   "f22dd2f380",
+   null
+  ],
+  [
+   7,
+   "e47e592f2d",
+   null
+  ],
+  [
+   8,
+   "ba1b50ab6c",
+   null
+  ],
+  [
+   9,
+   "e47e592f2d",
+   null
+  ]
+ ],
+ "rulings": [
+  [
+   1,
+   1,
+   "row",
+   null,
+   "accept",
+   null
+  ],
+  [
+   2,
+   1,
+   "row",
+   null,
+   "split",
+   null
+  ],
+  [
+   3,
+   1,
+   "row",
+   null,
+   "account",
+   "Expenses:Zq:Rent"
+  ],
+  [
+   4,
+   1,
+   "row",
+   null,
+   "account",
+   "Assets:Zq:Brokerage"
+  ],
+  [
+   5,
+   1,
+   "row",
+   null,
+   "account",
+   "Expenses:Zq:Lodging"
+  ],
+  [
+   6,
+   1,
+   "row",
+   null,
+   "reopen",
+   null
+  ],
+  [
+   7,
+   1,
+   "row",
+   null,
+   "words",
+   null
+  ],
+  [
+   8,
+   1,
+   "row",
+   null,
+   "words",
+   null
+  ],
+  [
+   9,
+   1,
+   "row",
+   null,
+   "reopen",
+   null
+  ]
+ ]
+}

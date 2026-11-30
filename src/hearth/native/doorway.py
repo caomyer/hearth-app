@@ -27,9 +27,11 @@ import sqlite3
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from decimal import Decimal
+from typing import cast
 
-from hearth import db, members
-from hearth.books import Bookkeeper
+from hearth import amounts, db, members
+from hearth.books import CURRENCY, Bookkeeper
 from hearth.books import standing as standing_of
 from hearth.clock import Clock, system_clock
 from hearth.config import Settings
@@ -71,6 +73,8 @@ from hearth.native.common import (
 from hearth.native.common import day as _day
 from hearth.native.common import moment as _moment
 from hearth.native.common import money as _money
+from hearth.native.common import quantity as _quantity
+from hearth.native.common import row_amount as _row
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.refresh import NOT_SYNCING, Syncing
@@ -335,8 +339,10 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
                 {"name": part.in_prose, "yours": part.is_viewers, "joint": part.is_joint}
                 for part in headline.parts
             ],
-            "since_month_start": _money(headline.since_month_start),
-            "over_year": _money(headline.over_year),
+            # A change is the difference of the figures written, each to the cent, as a
+            # statement's is, so what it leads to adds up as written (``amounts``).
+            "since_month_start": _change(headline.value, headline.since_month_start),
+            "over_year": _change(headline.value, headline.over_year),
             "priced_on": _day(headline.priced_on),
             "stale_prices": headline.stale,
         },
@@ -482,6 +488,9 @@ class _Balance:
             return leads.why(leads.Why.PRICES)
         if ledger:
             return leads.why(leads.Why.LEDGER)
+        if opening is not None and opening.since is None and day < opening.day:
+            # Before its opening the books hold nothing of it, as a statement's row says.
+            return leads.of()
         return leads.why(leads.Why.NOT_KNOWN)
 
     def balance(self, known: bool) -> Answer:
@@ -516,7 +525,7 @@ def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
         "on_review": on_review,
         "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
         # What it held before the first entry its running balance runs through, so its balance
-        # on any day is this and its entries since (`journal.opening`).
+        # on any day is this and its entries since (`journal.opening`): exact, as they are.
         # `since` says what it starts again from where it does not run from its first entry:
         # a carried account's imported ledger at its last `difference` with its bank, that
         # difference in it and waiting in Review, or an account a member named at its first
@@ -526,9 +535,9 @@ def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
             if found.opening is None
             else {
                 "day": _day(found.opening.day),
-                "value": _money(found.opening.value),
+                "value": _row(found.opening.value),
                 "since": None if found.opening.since is None else found.opening.since.value,
-                "difference": _money(found.opening.difference),
+                "difference": _row(found.opening.difference),
                 "leads": {
                     "value": leads.why(leads.Why.OPENING),
                     **(
@@ -542,11 +551,20 @@ def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
     }
 
 
+def _change(now: Decimal | None, change: Decimal | None) -> str | None:
+    """A change in a household figure, `now` less what it was, written as the difference of
+    the two figures as they are written, each to the cent (``amounts.money``)."""
+    if now is None or change is None:
+        return None
+    return _money(amounts.money(now, CURRENCY) - amounts.money(now - change, CURRENCY))
+
+
 def _point(point: BalancePoint) -> Answer:
     return {
         # Null to a viewer who may not see when the account last moved (`BalancePoint.day`).
         "day": None if isinstance(point.day, Withheld) else _day(point.day),
-        "value": _money(point.value),
+        # What its rows add up to, exactly, as its running balance is; at a price, money.
+        "value": _money(point.value) if point.priced is not None else _row(point.value),
         "is_floor": point.is_floor,
         # The newest price day behind the value, for an account holding anything priced.
         "priced": None if point.priced is None else _day(point.priced),
@@ -560,7 +578,8 @@ def _point(point: BalancePoint) -> Answer:
 def _on_review(found: OnReview | None) -> Answer | None:
     if found is None:
         return None
-    return {"rows": found.rows, "moved": _money(found.moved)}
+    # What rows a person can see listed add up to: exactly, never rounded.
+    return {"rows": found.rows, "moved": _row(found.moved)}
 
 
 _TRANSACTIONS = frozenset(
@@ -684,7 +703,8 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
         "total": found.total,
         # What every entry the filter leaves moved in and out of the viewer's accounts, net: of
         # a journal narrowed to categories, what their parts add up to.
-        "sum": _money(found.sum),
+        # Exactly what the rows listed add up to, so it is their sum to the last digit.
+        "sum": _row(found.sum),
         "offset": found.offset,
         "counts": {
             "everything": counts.everything,
@@ -719,10 +739,13 @@ def holdings(view: Disclosure, _asked: object, _around: Around) -> Answer:
     found = view.holdings()
     return {
         "priced_on": _day(found.priced_on),
-        "accounts": [_held_account(account) for account in found.accounts],
+        "accounts": (accounts := [_held_account(account) for account in found.accounts]),
         "totals": _totals(
             found.totals,
-            [(("accounts", i, "totals"), a.totals) for i, a in enumerate(found.accounts)],
+            [
+                (("accounts", i, "totals"), cast(Answer, a["totals"]))
+                for i, a in enumerate(accounts)
+            ],
         ),
         "withheld": [
             {
@@ -759,7 +782,7 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
         "freshness": found.freshness.value,
         "price": _price(found.price),
         "closes": [
-            {"day": _day(close.day), "price": _money(close.price), "source": close.source}
+            {"day": _day(close.day), "price": _quantity(close.price), "source": close.source}
             for close in found.closes
         ],
     }
@@ -819,7 +842,13 @@ def _account(found: AccountStanding) -> Answer:
             if isinstance(balance, Withheld) or found.standing is Standing.UNSEEN
             else {
                 # A balance not known is not one of zero, so none is written.
-                "value": _money(balance.value) if balance.is_known else None,
+                # What its rows add up to, exactly, as its running balance steps to it; an
+                # account valued at prices is money, to its currency's places.
+                "value": (
+                    (_money(balance.value) if found.priced is not None else _row(balance.value))
+                    if balance.is_known
+                    else None
+                ),
                 "is_known": balance.is_known,
                 "is_floor": balance.is_floor,
                 "unpriced": list(balance.unpriced),
@@ -832,8 +861,8 @@ def _account(found: AccountStanding) -> Answer:
             None
             if found.failed is None
             else {
-                "asserted": _money(found.failed.asserted),
-                "computed": _money(found.failed.computed),
+                "asserted": _row(found.failed.asserted),
+                "computed": _row(found.failed.computed),
                 "as_of": _day(found.failed.as_of),
                 "leads": {
                     "asserted": leads.why(leads.Why.FAILED_CHECK),
@@ -866,10 +895,8 @@ def _held_account(account: HeldAccount) -> Answer:
         "yours": account.part.is_viewers,
         "known": account.known,
         "why": account.why,
-        "held": [_held(held) for held in account.held],
-        "totals": _totals(
-            account.totals, [(("held", i), held) for i, held in enumerate(account.held)]
-        ),
+        "held": (held := [_held(each) for each in account.held]),
+        "totals": _totals(account.totals, [(("held", i), each) for i, each in enumerate(held)]),
     }
 
 
@@ -890,14 +917,19 @@ def _held(held: Held) -> Answer:
         "ticker": held.ticker,
         "name": held.name,
         "is_cash": held.is_cash,
-        "units": _money(held.units),
+        "units": _quantity(held.units),
         "freshness": held.freshness.value,
         "price": _price(held.price),
         "priced_in": held.priced_in,
         # Not known is never zero: a value, a cost or a gain the books do not hold is null.
+        # Each to the cent, and the gain the difference of the two as written (``amounts``).
         "value": _money(held.value),
         "cost": _money(held.cost),
-        "gain": _money(held.gain),
+        "gain": (
+            None
+            if held.gain is None or held.value is None or held.cost is None
+            else _money(amounts.money(held.value, CURRENCY) - amounts.money(held.cost, CURRENCY))
+        ),
     }
 
 
@@ -906,7 +938,7 @@ def _price(price: Price | None) -> Answer | None:
         return None
     return {
         "leads": {"value": leads.why(leads.Why.PRICES)},
-        "value": _money(price.value),
+        "value": _quantity(price.value),
         "day": _day(price.day),
         "source": price.source,
         "fetched_at": _moment(price.fetched_at),
@@ -914,21 +946,30 @@ def _price(price: Price | None) -> Answer | None:
     }
 
 
-def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Held | Totals]]) -> Answer:
-    """Totals that add up each of `made` that has the figure, by where it is beside them: an
-    account's holdings, or every account's totals."""
+def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Answer]]) -> Answer:
+    """Totals that add up each of `made` that has the figure, as it is written, by where it is
+    beside them: an account's holdings, or every account's totals. A total is the sum of the
+    figures written beside it, each to the cent, so it adds up as written (``amounts``)."""
     figures: Answer = {}
     for key in ("value", "gain"):
         if getattr(totals, key) is not None:
-            told = (at for at, each in made if getattr(each, key) is not None)
+            told = (at for at, each in made if each[key] is not None)
             figures[key] = leads.of(*(leads.relative(1, *at, key) for at in told))
+
+    def written(key: str) -> str | None:
+        if getattr(totals, key) is None:
+            return None
+        return _money(
+            sum((Decimal(str(e[key])) for _, e in made if e[key] is not None), Decimal(0))
+        )
+
     return {
         **leads.told(figures),
-        "value": _money(totals.value),
+        "value": written("value"),
         "unpriced": totals.unpriced,
-        "cost": _money(totals.cost),
+        "cost": written("cost"),
         "uncosted": totals.uncosted,
-        "gain": _money(totals.gain),
+        "gain": written("gain"),
         "ungained": totals.ungained,
         "waiting": totals.waiting,
     }
@@ -959,25 +1000,26 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         "waiting": entry.waiting.value if entry.waiting else None,
         "checked": entry.checked.value if entry.checked else None,
         "reason": reason,
-        "amount": _money(entry.amount),
+        "amount": _row(entry.amount),
         "sides": [_side(side) for side in entry.sides],
         "review": entry.review,
         # An entry on the viewer's own desk of entries to change, which changes it from here.
         "entry": entry.entry,
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
-        "part": _money(entry.part),
+        "part": _row(entry.part),
         # Narrowed to an account whose running balance may be told, what it held after this.
-        "balance": _money(entry.balance),
+        # Every step of it is its row's amount, exactly.
+        "balance": _row(entry.balance),
     }
 
 
 def _side(side: Side) -> Answer:
     return {
-        "amount": _money(side.amount),
+        "amount": _row(side.amount),
         # Which way the money went, and how much, so a side reads "From Salary 7,200.00"
         # rather than in the ledger's signs (`docs/experience.md`, "Decisions").
         "way": "from" if side.amount < 0 else "to",
-        "moved": _money(abs(side.amount)),
+        "moved": _row(abs(side.amount)),
         "account": {"id": side.account.id, "name": side.account.name} if side.account else None,
         "category": _category(side.category),
         "waiting": side.waiting,

@@ -24,6 +24,7 @@ from typing import Any
 from beancount.core.amount import Amount
 from beancount.core.data import Posting, Transaction
 
+from hearth.amounts import places
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.naming import Draft
 from hearth.disclosure.naming import NotTheirs as NotTheirsToName
@@ -43,9 +44,9 @@ from hearth.native.common import (
     day,
     matches,
     moment,
-    money,
     only,
     resolve,
+    row_amount,
     text_in,
     token_in,
     told,
@@ -162,7 +163,11 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: A
     decision = row.decision
     words = decision.words or {}
     account = _account(desk, row.account) if row.account is not None else None
-    side: Answer = {"account": account, "category": None, "amount": money(item.amount)}
+    side: Answer = {
+        "account": account,
+        "category": None,
+        "amount": row_amount(item.amount, item.currency),
+    }
     side["currency"] = item.currency
     booked: list[tuple[str, Decimal]]
     if decision.parts:
@@ -171,14 +176,18 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: A
         target = decision.account or item.proposed
         booked = [(target, item.amount)] if target is not None else []
     postings = [side] + [
-        {**_target(desk, reviewing, name), "amount": money(-share), "currency": item.currency}
+        {
+            **_target(desk, reviewing, name),
+            "amount": row_amount(-share, item.currency),
+            "currency": item.currency,
+        }
         for name, share in booked
     ]
     proposed = (
         [
             {
                 **_target(desk, reviewing, item.proposed),
-                "amount": money(-item.amount),
+                "amount": row_amount(-item.amount, item.currency),
                 "currency": item.currency,
             }
         ]
@@ -383,7 +392,8 @@ def _posting(desk: EntryDesk, posting: Posting) -> Answer:
         }
     else:
         side = {"account": None, "category": _category(posting.account)}
-    return {**side, "amount": money(amount), "currency": currency}
+    shown = row_amount(amount, currency) if currency is not None else row_amount(amount)
+    return {**side, "amount": shown, "currency": currency}
 
 
 def _category(name: str) -> Answer:
@@ -416,7 +426,7 @@ REFUSALS: Mapping[str, str] = {
     ),
     "not_an_account": "Enter a full category name, like Expenses:Groceries.",
     "other_currency": "An entry is in the currency of the account it is on.",
-    "not_an_amount": "Enter an amount other than nothing, to the cent.",
+    "not_an_amount": "Enter an amount other than nothing.",
     "too_large": "That amount is too large for Hearth to keep.",
     "too_much": "The parts come to more than the transaction, so nothing is left for the rest.",
     "too_many_parts": f"A transaction splits into at most {MOST_PARTS} parts.",
@@ -443,6 +453,20 @@ def refused(why: str) -> Decided:
     return Decided(Acted.REFUSED, refused=(why, REFUSALS[why]))
 
 
+def not_an_amount(currency: str | None) -> str:
+    """The refusal of an amount of nothing, or one finer than `currency` is written, said from
+    the currency's own places (``amounts.places``): whole yen, dollars to two places, a
+    Bahraini dinar to three."""
+    said = REFUSALS["not_an_amount"]
+    if currency is None:
+        return said
+    found = places(currency)
+    if found == 0:
+        return f"{said[:-1]}, in whole {currency}: {currency} has no smaller unit."
+    unit = "place" if found == 1 else "places"
+    return f"{said[:-1]}, to at most {found} decimal {unit}, as {currency} is written."
+
+
 def _refusal(error: Exception) -> Decided:
     """What a refusal of the desk's is told, every one of them of the viewer's own."""
     match error:
@@ -463,7 +487,7 @@ def _refusal(error: Exception) -> Decided:
         case NotYet():
             return refused("not_yet")
         case NotAnAmount():
-            return refused("not_an_amount")
+            return Decided(Acted.REFUSED, refused=("not_an_amount", not_an_amount(error.currency)))
         case TooLarge():
             return refused("too_large")
         case TooMuch():

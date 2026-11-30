@@ -1,0 +1,142 @@
+option "operating_currency" "USD"
+
+2026-08-01 commodity ZQAA
+2026-08-01 commodity ZQBB
+2026-08-01 open Assets:Zq:AverySolo
+2026-08-01 open Assets:Zq:AveryInvest
+2026-08-01 open Assets:Zq:Joint
+2026-08-01 open Assets:Zq:BlakeSolo
+2026-08-01 open Assets:Zq:CaseyChecking
+2026-08-01 open Liabilities:Zq:CaseyCard
+2026-08-01 open Assets:Zq:Orphan
+2026-08-01 open Expenses:Avocados
+2026-08-01 open Expenses:Bonsai
+2026-08-01 open Expenses:Bunting
+2026-08-01 open Expenses:Cartography
+2026-08-01 open Expenses:Cormorants
+2026-08-01 open Expenses:Jointery
+2026-08-01 open Expenses:Junipers
+2026-08-01 open Expenses:Kites
+2026-08-01 open Expenses:Orphanage
+2026-08-01 open Expenses:Umbrellas
+2026-08-01 open Income:Aardwork
+2026-08-01 open Income:Bittern
+2026-08-01 open Income:Curlew
+2026-08-01 open Equity:Opening
+2026-08-01 open Equity:Review:Unresolved
+
+2026-08-01 * "Opening"
+  Assets:Zq:AverySolo  51423.86 USD
+  Equity:Opening
+
+2026-08-01 * "Opening"
+  Assets:Zq:Joint  22109.61 USD
+  Equity:Opening
+
+2026-08-01 * "Opening"
+  Assets:Zq:BlakeSolo  35866.03 USD
+  Equity:Opening
+
+2026-08-01 * "Opening"
+  Assets:Zq:CaseyChecking  5211.45 USD
+  Equity:Opening
+
+2026-08-01 * "Opening"
+  Liabilities:Zq:CaseyCard  -297.91 USD
+  Equity:Opening
+
+2026-08-01 * "Opening"
+  Assets:Zq:Orphan  9151.94 USD
+  Equity:Opening
+
+2026-08-01 * "Opening position"
+  Assets:Zq:AveryInvest  10 ZQAA {1234.56 USD}
+  Equity:Opening
+
+2026-08-01 * "Opening position"
+  Assets:Zq:BlakeSolo  50 ZQBB {700.00 USD}
+  Equity:Opening
+
+2026-10-03 ! "Payee Shrike Pending" ""
+  review-id: "casey-row-1"
+  review-group: "Unsure"
+  Assets:Zq:CaseyChecking  -23.45 USD
+  Equity:Review:Unresolved
+
+2026-10-03 ! "Payee Jerboa Transfer" ""
+  review-id: "casey-where-1"
+  review-group: "Transfer out: account transfer"
+  Assets:Zq:CaseyChecking  -55.55 USD
+  Equity:Review:Unresolved
+
+2026-10-03 ! "Payee Saki Sweep" ""
+  review-id: "avery-moved-1"
+  review-group: "Transfer out: account transfer"
+  Assets:Zq:AverySolo  -777.31 USD
+  Equity:Review:Unresolved
+
+2026-10-03 ! "Payee Gecko Lender" ""
+  review-id: "casey-moved-1"
+  review-group: "Loan payments: car payment"
+  Assets:Zq:CaseyChecking  -333.17 USD
+  Equity:Review:Unresolved
+
+2026-10-03 * "Payee Avocet Market" "Memo Avocet note"
+  Assets:Zq:AverySolo  -1311.07 USD
+  Expenses:Avocados
+
+2026-09-21 * "Payee Avocet September" ""
+  Assets:Zq:AverySolo  -88.83 USD
+  Expenses:Avocados
+
+2026-09-21 * "Payee Umber Stall" ""
+  Assets:Zq:AverySolo  -19.06 USD
+  Expenses:Umbrellas
+
+2026-10-03 * "Payee Aardvark Payroll" ""
+  Assets:Zq:AverySolo  3113.58 USD
+  Income:Aardwork
+
+2026-10-03 * "Payee Jacana Hall" ""
+  Assets:Zq:Joint  -1640.84 USD
+  Expenses:Jointery
+
+2026-10-03 * "Payee Bittern Nursery" ""
+  Assets:Zq:BlakeSolo  -1927.53 USD
+  Expenses:Bonsai
+
+2026-10-03 * "Payee Bittern Wages" ""
+  Assets:Zq:BlakeSolo  2604.19 USD
+  Income:Bittern
+
+2026-10-03 * "Payee Curlew Maps" ""
+  Assets:Zq:CaseyChecking  -1045.19 USD
+  Expenses:Cartography
+
+2026-10-03 * "Payee Curlew Stipend" ""
+  Assets:Zq:CaseyChecking  1418.77 USD
+  Income:Curlew
+
+2026-10-03 * "Payee Kestrel Kites" ""
+  Liabilities:Zq:CaseyCard  -12.34 USD
+  Expenses:Kites
+
+2026-10-03 * "Payee Oriole Unowned" ""
+  Assets:Zq:Orphan  -17.36 USD
+  Expenses:Orphanage
+
+2026-09-21 * "Payee Bunting Barrow" ""
+  Assets:Zq:BlakeSolo  -246.13 USD
+  Expenses:Bunting
+
+2026-09-21 * "Payee Bittern September" ""
+  Assets:Zq:BlakeSolo  2222.71 USD
+  Income:Bittern
+
+2026-09-21 * "Payee Cormorant Coast" ""
+  Assets:Zq:CaseyChecking  -357.24 USD
+  Expenses:Cormorants
+
+2026-09-21 * "Payee Juniper Joint" ""
+  Assets:Zq:Joint  -468.35 USD
+  Expenses:Junipers

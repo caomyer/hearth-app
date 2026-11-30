@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 
+from hearth import amounts
 from hearth.disclosure import Filter
 from hearth.disclosure.journal import Entry, Opening, Show
 from hearth.native.doorway import Doorway
@@ -223,6 +224,45 @@ def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, s
     return None
 
 
+HOUSEHOLD_FIGURES = frozenset(
+    {
+        "overview",
+        "holdings",
+        "statement_summary",
+        "income_statement",
+        "balance_sheet",
+        "year_by_year",
+    }
+)
+"""Screens every figure of money on which is a household figure, to its currency's places
+(``amounts.money``); everywhere else money is a row, or a sum of rows listed, written
+exactly (``amounts.written``)."""
+
+
+def rounded(screen: str, figure: Figure) -> bool:
+    """Whether `figure` is a household figure: on a screen of `HOUSEHOLD_FIGURES`, or what an
+    account holds at prices on its own page."""
+    if screen in HOUSEHOLD_FIGURES:
+        return True
+    return screen == "account" and (
+        figure.at.startswith("/held/") or any(a.get("priced") for a in figure.above[:1])
+    )
+
+
+def judged(screen: str, figure: Figure, found: Decimal, *why: object) -> None:
+    """`figure` is what makes it up, `found`, by the one rule (``hearth.amounts``): a household
+    figure is `found` to the cent, half to even, and written to the cent; any other is `found`
+    exactly. So a lead whose rows add up to 2491.995 holds under a figure written 2492.00 on a
+    statement, and under 2491.995 on an account's page, and under nothing else."""
+    if rounded(screen, figure):
+        assert figure.value == amounts.money(found, "USD"), (screen, figure.at, found, *why)
+        assert isinstance(figure.value, Decimal), (screen, figure.at)
+        exponent = figure.value.as_tuple().exponent
+        assert exponent == -amounts.places("USD"), (screen, figure.at, figure.value, *why)
+    else:
+        assert figure.value == found, (screen, figure.at, figure.value, found, *why)
+
+
 class Crawl:
     """One viewer's doorway, following leads."""
 
@@ -301,8 +341,7 @@ class Crawl:
         if isinstance(figure.value, int):
             assert figure.value == first["total"], (screen, figure.at, figure.value, first["total"])
             return
-        found = -total if lead.get("negated") else total
-        assert found == figure.value, (screen, figure.at, given, figure.value, found)
+        judged(screen, figure, -total if lead.get("negated") else total, given)
 
     def _parts(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -321,7 +360,7 @@ class Crawl:
                 {"account": identity, "from": opening["day"], "to": on, "limit": 1},
             )
             found += Decimal(opening["value"]) + Decimal(rows["sum"])
-        assert found == figure.value, (screen, figure.at, figure.value, found)
+        judged(screen, figure, found, lead)
 
     def _sheet(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -623,6 +662,52 @@ def _sample(tmp_path: Path, _clock: FakeClock, _request: pytest.FixtureRequest) 
     return [Doorway(settings, keeper, v) for v in ("avery", "blake")]
 
 
+FINER = "Assets:Avery:Zq:Checking"
+
+
+def _finer(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    """A bank that writes interest finer than the cent: its account holds 2491.995, which its
+    page and every sum of its rows say exactly, and Overview and the statements say as
+    2492.00, to the cent (``hearth.amounts``)."""
+    from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
+    from tests.firstday import until_booked
+
+    bank = FakeInstitution(
+        "ins_zq_finer",
+        "Zq Finer Bank",
+        (
+            FakeAccount(
+                "chk",
+                "Checking",
+                "2468",
+                "depository",
+                "checking",
+                Decimal("2491.995"),
+                transactions=(
+                    FakeTransaction(
+                        "Interest", Decimal("-1.005"), date(2026, 9, 30), "INCOME_INTEREST_EARNED"
+                    ),
+                    FakeTransaction(
+                        "Interest", Decimal("-2.0025"), date(2026, 10, 1), "INCOME_INTEREST_EARNED"
+                    ),
+                    FakeTransaction("Zq Grocer", Decimal("40.0025"), date(2026, 10, 2)),
+                    FakeTransaction("Zq Pay", Decimal("-1200"), date(2026, 10, 5)),
+                ),
+            ),
+        ),
+    )
+    fresh = first_day(tmp_path, clock, institutions=(bank,))
+    fresh.link("avery", bank.id)
+    fresh.map(fresh.signed_in("avery"), {"2468": FINER})
+    until_booked(fresh, FINER)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    overview = ask(door, "overview")
+    assert overview["net_worth"]["value"] == "2492.00", overview["net_worth"]
+    account = next(a for g in ask(door, "accounts")["groups"] for a in g["accounts"])
+    assert Decimal(account["balance"]["value"]) == Decimal("2491.995"), account
+    return [door]
+
+
 HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
     "siblings": _siblings,
     "carried": _carried("plain"),
@@ -631,6 +716,7 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "an imported ledger with accounts kept by hand": _based,
     "a wallet counted twice": _wallet,
     "the sample": _sample,
+    "a bank writing finer than the cent": _finer,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 
@@ -826,7 +912,8 @@ def test_a_journal_narrowed_both_ways_keeps_and_sums_by_one_rule(world: World) -
         "transactions",
         {**days, "categories": [household.AMENDED_PART], "category": "Expenses:Cormorants"},
     )
-    assert (none["total"], none["sum"]) == (0, "0")
+    # A sum of no rows is nothing, written to the cent as every amount is (``amounts``).
+    assert (none["total"], none["sum"]) == (0, "0.00")
 
 
 def test_the_crawl_holds_a_split_to_both_its_parts(

@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import NamedTuple
 
+from hearth import amounts
 from hearth.db import storable, transaction
 from hearth.members import MemberId
 from hearth.review.leaves import LeaveStore
@@ -214,8 +215,7 @@ LARGEST = Decimal(10) ** DIGITS
 """Every amount a member gives, a split's share or an entry's amount, is less than this: a
 trillion, far beyond any household's, and well within what every sum hearth makes can carry."""
 
-CENT = Decimal("0.01")
-FINEST = -8
+FINEST = amounts.FINEST
 """The finest an amount a member gives is ever written: a hundred-millionth, as finely as any
 currency hearth meets is written."""
 

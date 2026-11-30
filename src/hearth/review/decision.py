@@ -27,6 +27,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from hearth.amounts import kept
 from hearth.review.pile import PileItem
 from hearth.review.rulings import BOOKING, Action, Covered, Part, Ruling, Scope, Words, standing
 
@@ -207,57 +208,25 @@ NOT_SPLIT = "its parts no longer add up to its amount"
 """Why a split that cannot be laid as recorded is unreviewed (`split`)."""
 
 
-CENTS = -2
-"""The finest a share may always be written: to the cent, however a bank writes the row's own
-amount, as a bank sends 2000 for 2000.00."""
-
-
-def written(number: Decimal, places: int | None) -> Decimal:
-    """`number` as the books write an amount of a currency written to `places`: padded to
-    them where it was written more coarsely, as -1.1 is -1.10 of a two-place currency and
-    -1E+1 is -10.00, so the books file never says less than its currency does; kept as it is
-    where it is as fine or finer, and as it is where the currency's places are not known.
-    The one rule both desks and the recompute write a member's amount by."""
-    if places is None or places < 0:
-        return number
-    exponent = number.as_tuple().exponent
-    if not isinstance(exponent, int) or exponent <= -places:
-        return number
-    return number.quantize(Decimal(1).scaleb(-places))
-
-
-def finest(amount: Decimal, places: int | None = None) -> int:
-    """The exponent of the finest share a row of `amount` splits into: to the cent, or as
-    finely as the bank wrote the amount itself where that is finer, and never finer than
-    that, so no share is written to more places than the row could ever hold."""
-    if places is not None:
-        # As finely as the books write the currency, which may be coarser than a cent.
-        return -places
-    exponent = amount.as_tuple().exponent
-    return min(exponent, CENTS) if isinstance(exponent, int) else CENTS
-
-
 def split(
-    amount: Decimal, parts: Sequence[Part], currency: str, places: int | None = None
+    amount: Decimal, parts: Sequence[Part], currency: str
 ) -> tuple[tuple[str, Decimal], ...] | None:
     """Each of `parts` with its share of `amount`, in `currency`, the one that takes the rest
     worked out as what the others leave; None unless there is exactly one such part, every
-    part is in `currency` with a finite share no finer than `finest` allows,
+    part is in `currency` with a finite share the app database keeps (``amounts.kept``),
     every share is of the same sign as `amount` and none is zero, so the shares add up to
-    `amount` exactly and each is part of it, written as the row's own amount is."""
+    `amount` exactly and each is part of it, written as the row's own amount is. A share on
+    record is laid as it was given: only a new one is held to its currency's places, at the
+    desk (``amounts.typed``), so no household loses a decision to an upgrade."""
     if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
         return None
-    finest_places = finest(amount, places)
     for part in parts:
         if part.currency != currency:
             return None
         number = part.number
         if number is None:
             continue
-        exponent = number.as_tuple().exponent
-        if not number.is_finite() or not isinstance(exponent, int):
-            return None
-        if exponent < finest_places:
+        if not number.is_finite() or not kept(number):
             return None
     rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
     shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)
