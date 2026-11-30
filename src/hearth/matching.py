@@ -150,7 +150,8 @@ class Connected:
     institution: str
     rows: tuple[Row, ...]
     currency: str | None = None
-    """The currency its bank's balance is in: the account's, whatever any one row is in."""
+    """The account's currency: its bank's balance's as it was matched, or, not matched, as it
+    is now; whatever any one row is in."""
 
     @property
     def side(self) -> str | None:
@@ -631,8 +632,16 @@ def _surveyed(
             continue
         for linked in registry.accounts_of(item.item_id):
             rows = tuple(fed.transactions(linked.account_id))
+            # Matched, the currency it was matched in, which a later balance never changes
+            # (``booking.banked``); else the one its bank reports now.
             balance = fed.balance(linked.account_id)
-            currency = balance.currency if balance is not None else None
+            currency = (
+                fed.currency_at(linked.account_id, linked.confirmed_at)
+                if linked.confirmed_at is not None
+                else balance.currency
+                if balance is not None
+                else None
+            )
             connected.append(Connected(linked, holder, item.institution, rows, currency))
     connected.sort(
         key=lambda c: (c.holder.display_name, c.institution, c.account.name, c.account.account_id)

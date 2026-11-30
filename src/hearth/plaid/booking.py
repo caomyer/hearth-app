@@ -366,6 +366,9 @@ class Carried:
     fed: tuple[LinkedAccount, ...]
     carry: Carry
     taken: tuple[Transaction, ...]
+    currency: str | None = None
+    """The currency it was matched in (`banked`): a balance its bank reports in another later
+    leaves its balance not known, and carrying goes on (``opening.Unknown.CURRENCY``)."""
 
 
 def book(
@@ -466,8 +469,14 @@ def book(
     for row in booked:
         ledger_account = feeds[row.account_id][1]
         taken[ledger_account] = (*taken[ledger_account], row)
+    matched_in = banked(conn, feed, opened)
     kept = {
-        account: Carried(fed.pop(account), plan, taken.pop(account))
+        account: Carried(
+            fed.pop(account),
+            plan,
+            taken.pop(account),
+            next(iter(matched_in.get(account, ())), None),
+        )
         for account, plan in plans.items()
     }
     later = (
@@ -657,9 +666,10 @@ def _carried(
 def banked(
     conn: sqlite3.Connection, feed: Feed, opened: Collection[str]
 ) -> dict[str, frozenset[str]]:
-    """Each account of `opened` a confirmed connected account feeds, with the currency its
-    bank's balance is in: the account's currency, whatever any one row is in, so one row in
-    another currency never changes whether an account is carried (`strays`)."""
+    """Each account of `opened` a confirmed connected account feeds, with the currency it was
+    matched in: its bank's balance's as the match was confirmed (`Feed.currency_at`), never
+    the one it reports now, nor any one row's, so neither a balance nor a row in another
+    currency later ever changes whether an account is carried (`strays`)."""
     named = {account.id: account.ledger_account for account in all_accounts(conn)}
     found: dict[str, set[str]] = {}
     for linked in Registry(conn).confirmed():
@@ -667,9 +677,10 @@ def banked(
         if ledger_account is None or ledger_account not in opened:
             continue
         currencies = found.setdefault(ledger_account, set())
-        balance = feed.balance(linked.account_id)
-        if balance is not None and balance.currency:
-            currencies.add(balance.currency)
+        when = linked.confirmed_at or datetime.max.replace(tzinfo=UTC)
+        matched_in = feed.currency_at(linked.account_id, when)
+        if matched_in:
+            currencies.add(matched_in)
     return {account: frozenset(currencies) for account, currencies in found.items()}
 
 

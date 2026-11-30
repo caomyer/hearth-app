@@ -434,6 +434,11 @@ def carried(registry: Registry, feed: Feed, booked: booking.Booked) -> Carried:
             continue
         assert item is not None  # noqa: S101 - `_current` found its balance through it
         balance, current, currency = found
+        if kept.currency is not None and currency != kept.currency:
+            # Its bank now reports it in another currency than it was matched in: carrying
+            # goes on, and its balance is not known, never the base's shown as known.
+            unknown[account] = Unknown.CURRENCY
+            continue
         reported = current if newest.type == "depository" else -current
         held = kept.carry.opening.get(currency, Decimal(0))
         moved = sum((-row.amount for row in rows), Decimal(0))

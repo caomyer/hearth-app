@@ -1876,3 +1876,94 @@ def test_a_ledger_holding_euros_with_no_currency_named_is_not_matched_to_dollars
     found = household.sync()
     assert household.fresh.bookkeeper.status.failure is None
     assert CHECKING not in found.carried
+
+
+def _report_in(household: Household, currency: str, at: datetime) -> None:
+    """The bank's next balance of the checking account, in `currency`."""
+    from hearth.plaid.client import BankAccount
+
+    with Feed.open(household.settings.feed_database) as feed:
+        feed.record_balances(
+            household.item,
+            [
+                BankAccount(
+                    household.accounts["chk"],
+                    "Checking",
+                    None,
+                    None,
+                    "depository",
+                    "checking",
+                    CHECKING_HELD,
+                    None,
+                    currency,
+                )
+            ],
+            now=at,
+        )
+
+
+def test_a_balance_in_another_currency_after_carrying_began_leaves_it_carried_and_not_known(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Carried on in dollars, the checking account's bank reports its balance in euros: whether
+    it is carried is judged by the currency it was matched in, never the one its bank reports
+    now, so it stays carried, every row stays in the books, and its balance is not known
+    rather than the base's frozen figure shown as known; and the next balance in dollars
+    makes it known again."""
+    household = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+    before = household.sync()
+    assert CHECKING in before.carried
+    on_it = len(_on(before, CHECKING))
+
+    _report_in(household, "EUR", NOW + timedelta(minutes=1))
+    after = household.books()
+
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING in after.carried
+    assert after.unknown[CHECKING] is opening.Unknown.CURRENCY
+    assert CHECKING in after.unanchored
+    assert len(_on(after, CHECKING)) == on_it
+
+    _report_in(household, "USD", NOW + timedelta(minutes=2))
+    again = household.books()
+    assert CHECKING in again.carried
+    assert CHECKING not in again.unknown
+
+
+def test_the_currency_an_account_was_matched_in_is_the_one_its_balance_was_in_then(
+    tmp_path: Path,
+) -> None:
+    """What the feed keeps of each currency a balance has been in: as of any moment, the one it
+    had become by then, a currency it went back to included; before its first balance, its
+    first, as a match confirmed before any balance, or before the feed began keeping them, is
+    judged by the first it holds after."""
+    from hearth.plaid.client import BankAccount
+    from hearth.plaid.feed import initialise
+
+    path = tmp_path / "feed.sqlite3"
+    initialise(path)
+    at = [NOW + timedelta(days=d) for d in range(4)]
+    with Feed.open(path) as feed:
+        assert feed.currency_at("zq-acct", at[0]) is None
+        for day, currency in ((1, "USD"), (2, "EUR"), (3, "USD")):
+            feed.record_balances(
+                "zq-item",
+                [
+                    BankAccount(
+                        "zq-acct",
+                        "Zq",
+                        None,
+                        None,
+                        "depository",
+                        "checking",
+                        Decimal(1),
+                        None,
+                        currency,
+                    )
+                ],
+                now=at[day],
+            )
+        assert feed.currency_at("zq-acct", at[0]) == "USD"
+        assert feed.currency_at("zq-acct", at[1]) == "USD"
+        assert feed.currency_at("zq-acct", at[2] + timedelta(hours=1)) == "EUR"
+        assert feed.currency_at("zq-acct", at[3]) == "USD"
