@@ -6,15 +6,19 @@ sequence of leaves, decisions, moves and undos by two owners: each is told exact
 the rule allows, read from the books' own decision of the row and of who owns where it is."""
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from beancount import loader
+from beancount.core.data import Transaction
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from hearth.accounts import Account
 from hearth.disclosure import Concealed
+from hearth.disclosure.journal import merchant_of
 from hearth.members import MemberId
 from hearth.review.decision import State
 from hearth.review.desk import NotShared, ReviewDesk, resolve
@@ -337,3 +341,83 @@ def test_the_entry_is_told_in_the_books_text_and_only_where_every_account_is_one
     assert booked_desk(BLAIR, pile, rulings, clock, split).booked_text(JOINT_ROW) is None
     assert booked_desk(ALEX, pile, rulings, clock, split).booked_text(JOINT_ROW) is not None
     assert text.booked_text(JOINT_ROW) is None
+
+
+def test_a_booking_before_a_leave_does_not_end_it(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """Alex books the row and puts it back, which still stands and leaves it waiting: a leave
+    made after holds."""
+    alex = desk(ALEX, pile, rulings, clock)
+    alex.set_account(JOINT_ROW, "Expenses:Gifts")
+    alex = desk(ALEX, pile, rulings, clock)
+    alex.put_back(JOINT_ROW, version=alex.version(JOINT_ROW), says=says(alex))
+    blair = desk(BLAIR, pile, rulings, clock)
+    blair.leave(JOINT_ROW, says(blair), NOTE)
+    assert told(ALEX, pile, rulings, clock) == (False, "Blair", (), NOTE)
+
+
+def test_a_joint_row_set_aside_onto_one_owners_account_is_left_by_nobody(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """The ledger set the joint row aside onto Alex's own checking: Blair may not see where it
+    is, so neither owner may leave it for the other."""
+    aside = [replace(i, proposed=OWN[ALEX]) if i.review_id == JOINT_ROW else i for i in pile]
+    for member in (ALEX, BLAIR):
+        shown = desk(member, aside, rulings, clock)
+        assert not shown.may_leave(shown.item(JOINT_ROW)), member
+        with pytest.raises(NotShared):
+            shown.leave(JOINT_ROW, says(shown))
+
+
+def test_a_merchant_is_the_banks_never_a_members_words() -> None:
+    entries, _, _ = loader.load_string(
+        "2026-01-01 open Assets:Joint:Checking USD\n2026-01-01 open Expenses:Gifts USD\n"
+        '2026-01-20 * "Zq my own words" ""\n'
+        '  was-payee: "BLUE HERON MKT #12"\n'
+        "  Assets:Joint:Checking  -40.00 USD\n  Expenses:Gifts  40.00 USD\n"
+    )
+    (entry,) = [e for e in entries if isinstance(e, Transaction)]
+    assert merchant_of(entry) == "blue heron mkt"
+
+
+CAREY = MemberId(3)
+TRIO = Account("t1", "Assets:Trio:Checking", "Trio checking", frozenset({ALEX, BLAIR, CAREY}))
+DUO = Account("d1", "Assets:Duo:Savings", "Duo savings", frozenset({ALEX, BLAIR}))
+
+
+def trio_desk(
+    member: MemberId, pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> ReviewDesk:
+    return ReviewDesk(
+        member,
+        pile=pile,
+        accounts=[*ACCOUNTS, TRIO, DUO],
+        rulings=rulings,
+        may_review=owners_only,
+        opened=OPENED,
+        may_move_to=lambda owners: member in owners,
+        clock=clock,
+        may_amend=owners_of_all,
+        names={ALEX: "Alex", BLAIR: "Blair", CAREY: "Carey"},
+    )
+
+
+def test_a_leave_is_told_only_to_those_who_own_where_the_row_is(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """A row of an account three members hold, set aside onto savings two of them hold: Alex
+    leaves it for Blair; Carey reviews the row too, but may not see where it is, so is not
+    told the leave, nor that it exists."""
+    trio = [
+        replace(i, account=TRIO.ledger_account, proposed=DUO.ledger_account)
+        if i.review_id == JOINT_ROW
+        else i
+        for i in pile
+    ]
+    alex = trio_desk(ALEX, trio, rulings, clock)
+    assert alex.leave(JOINT_ROW, says(alex), NOTE) is not None
+
+    assert trio_desk(ALEX, trio, rulings, clock).left(JOINT_ROW).left_for == ("Blair",)  # type: ignore[union-attr]
+    assert trio_desk(BLAIR, trio, rulings, clock).left(JOINT_ROW) is not None
+    assert trio_desk(CAREY, trio, rulings, clock).left(JOINT_ROW) is None

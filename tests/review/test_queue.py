@@ -203,3 +203,28 @@ def test_a_row_says_why_it_is_suggested_and_is_ranked_by_how_sure_that_is() -> N
     assert queue([remembered, bank], Order.SIZE, Filter()).groups[0].lowest == (
         "Bank says Groceries"
     )
+
+
+def test_card_payments_asked_where_they_went_are_never_one_decision() -> None:
+    """Two sides of card payments hearth could not match suggest the same waiting account,
+    which would read as one decision: taken into the queue, they are answered as one, never
+    accepted (`QueueGroup.elsewhere`)."""
+    pending = "Equity:Review:TransferPending"
+    rows = [row(n, "card", proposed=pending, transfer=True) for n in range(2)]
+    assert all(view.one_sided for view in rows)
+
+    found = queue(rows, Order.SIZE, Filter(), elsewhere={v.item.review_id: "k1" for v in rows})
+
+    (group,) = found.groups
+    assert group.name == "k1"
+    assert group.one_decision is False
+    assert found.remaining.rows == 2
+
+
+def test_rows_left_for_the_member_come_first_and_those_they_left_last_in_every_order() -> None:
+    rows = [row(n, "food") for n in range(5)]
+    left = {"r0002": True, "r0004": False}
+    for order in Order:
+        ids = [v.item.review_id for v in queue(rows, order, Filter(), left=left).rows]
+        assert ids[0] == "r0004", order
+        assert ids[-1] == "r0002", order
