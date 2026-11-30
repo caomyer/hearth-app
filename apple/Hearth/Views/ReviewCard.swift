@@ -267,8 +267,10 @@ struct ReviewCard: View {
 
     @ViewBuilder
     private var changedUnder: some View {
+        // Said as one element, its words its label, as a combined one is told without them.
         InPlaceRefusal(text: ReviewWords.changedUnder(by: detail?.history.last?.by), warn: true)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ReviewWords.changedUnder(by: detail?.history.last?.by))
             .accessibilityIdentifier("review.changed")
             .padding(.top, 14)
         VStack(alignment: .leading, spacing: 0) {
