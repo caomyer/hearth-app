@@ -84,6 +84,8 @@ jobs:
           echo "HEARTH_FIXTURE_LEDGER_DATA_DIR=$RUNNER_TEMP/ledger-household" >> "$GITHUB_ENV"
           ledger=$(uv run python -m tests.native.on_disk "$RUNNER_TEMP/ledger-household" --ledger "$RUNNER_TEMP/kept-ledger")
           echo "HEARTH_FIXTURE_LEDGER=$ledger" >> "$GITHUB_ENV"
+      - name: And one whose Review holds the rows the sample has none of
+        run: echo "HEARTH_UNUSUAL_DATA_DIR=$(uv run python -m tests.native.unusual "$RUNNER_TEMP/unusual")" >> "$GITHUB_ENV"
       - name: The app shows net worth from the engine it carries, for the sample and a household
         # xcodebuild hands a TEST_RUNNER_ variable to the tests without its prefix. They take
         # about ten minutes, watched (apple/scripts/ui-tests.sh): a stall of 20 seconds is
@@ -97,6 +99,7 @@ jobs:
           TEST_RUNNER_HEARTH_FIXTURE_PASSWORD: ${{ env.HEARTH_FIXTURE_PASSWORD }}
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER_DATA_DIR: ${{ env.HEARTH_FIXTURE_LEDGER_DATA_DIR }}
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER: ${{ env.HEARTH_FIXTURE_LEDGER }}
+          TEST_RUNNER_HEARTH_UNUSUAL_DATA_DIR: ${{ env.HEARTH_UNUSUAL_DATA_DIR }}
         run: >
           apple/scripts/ui-tests.sh "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/window-server-probe" --
           xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI

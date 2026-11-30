@@ -116,6 +116,14 @@ struct ReviewCard: View {
     /// The merchant, or for a count's difference, the count it is of.
     private var heading: String {
         if ReviewKind.isCount(row), let account = row.account { return "Your count of \(account.name)" }
+        // A carried account's difference is titled by who disagrees, its bank named as the
+        // engine's words name it ("The imported ledger and <bank> disagree by this much..."),
+        // the words in full beneath; words of another shape are the title as they are.
+        if row.isReconciling,
+            let bank = row.narration.firstMatch(of: #/^The imported ledger and (.+) disagree by /#)?.output.1
+        {
+            return "Your ledger and \(bank)"
+        }
         return row.title
     }
 
@@ -163,8 +171,9 @@ struct ReviewCard: View {
                 let whom = left.for.formatted(.list(type: .and))
                 return "You left this for \(whom) on \(when). Either of you can still decide it."
             }
-            let note = left.note.map { " \u{201C}\($0)\u{201D}" } ?? ""
-            return "\(left.by) left this for you on \(when).\(note) Either of you can decide it."
+            // Their note after what they did, as words of theirs, then what either may do.
+            let note = left.note.map { ": \u{201C}\($0)\u{201D}" } ?? ""
+            return "\(left.by) left this for you on \(when)\(note). Either of you can decide it."
         }
         let others = draft?.entry.account?.sharedWith ?? []
         guard !others.isEmpty, row.may?.leave ?? false else { return nil }
@@ -259,6 +268,8 @@ struct ReviewCard: View {
     @ViewBuilder
     private var changedUnder: some View {
         InPlaceRefusal(text: ReviewWords.changedUnder(by: detail?.history.last?.by), warn: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("review.changed")
             .padding(.top, 14)
         VStack(alignment: .leading, spacing: 0) {
             Text(reviewedBy)

@@ -445,6 +445,21 @@ enum StartScreen {
         case "list": ui.listing = true
         case "entry": ui.entryShown = true
         case "hidden": ui.railChosen = false
+        case "changed":
+            // The row of that payee a joint owner decided, booked as they booked it from a screen
+            // shown before they did, as a person would whose joint owner decided it meanwhile:
+            // found in Transactions, read as the engine tells it, and the engine answers that it
+            // changed. Review then shows it as it is now.
+            guard let words else { break }
+            var filter = desk.transactions.filter
+            filter.text = words
+            await desk.transactions.apply(filter)
+            // A bank's row opens in the editor by its review id.
+            guard let id = desk.transactions.entries.first(where: { $0.payee == words })?.entry else { break }
+            let detail = desk.reviewRow(id)
+            _ = await detail.refresh()
+            guard let found = detail.content, let booked = found.booked else { break }
+            await review.book(found.row.shown(saying: "as-shown-before"), to: .category(booked))
         case "rail": ReviewActions(desk: desk, ui: ui).run(.rail)
         case "find":
             ReviewActions(desk: desk, ui: ui).run(.find)

@@ -82,6 +82,20 @@ private let full = queue(
 
 @Suite("What Review is told")
 struct ReviewShapeTests {
+    @Test("a row as an older screen showed it differs in what it says, and in nothing else")
+    func shownBefore() throws {
+        guard case .ready(let found) = try replyDecoder().decode(Reply<ReviewQueue>.self, from: fixture("review")).answer,
+            let row = found.rows.first
+        else {
+            Issue.record("the example is a ready answer with rows")
+            return
+        }
+        let before = row.shown(saying: "as-shown-before")
+        #expect(before.says == "as-shown-before")
+        #expect(before.says != row.says)
+        #expect((before.id, before.amount, before.title) == (row.id, row.amount, row.title))
+    }
+
     @Test("the queue has the shape the engine writes")
     func queueShape() throws {
         guard case .ready(let found) = try replyDecoder().decode(Reply<ReviewQueue>.self, from: fixture("review")).answer
