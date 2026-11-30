@@ -154,6 +154,9 @@ class Books:
     """Accounts hearth opened for a brokerage account, whatever it holds: Plaid sends them no
     history, so none is `awaiting`, and each is an investment account whether or not its
     holdings are in yet."""
+    reported: frozenset[str] = frozenset()
+    """Accounts whose balance a bank or a brokerage reports: those a confirmed connection feeds,
+    carried on, held back or invested. Only such an account can stop arriving (`behind`)."""
     positioned: dict[str, date] = field(default_factory=dict)
     """Each account that holds what its brokerage reported, with the day it reported it
     (`positioned`). Nothing says what it held on any day before, so no month before that day
@@ -185,6 +188,8 @@ class Books:
     begun: frozenset[str] = frozenset()
     """Carried accounts with a ruling on one of their review rows (`begun`): from then on the
     match, and the base, are fixed."""
+    closes: Mapping[str, date] = field(default_factory=dict)
+    """Each account the books close, with the day they close it."""
     kinds: Mapping[str, Kind] = field(default_factory=dict)
     """Each income and expense account the books name, with what kind of money it is: as a
     person said, or as its name says (``hearth.categories``)."""
@@ -655,6 +660,7 @@ def compute(
         unknown={**(unknown or {}), **(unproved or {})},
         unseen=hidden,
         invested=invested,
+        reported=fixed,
         positioned={**positioned(entries), **counts.first},
         pile=pile,
         carried={account: c.cut_over for account, c in carried.items()},
@@ -666,6 +672,11 @@ def compute(
         },
         reconciling=reconciling(entries),
         begun=begun(ledger, carried, {r for r, d in decided.items() if d.ruling is not None}),
+        closes={
+            account: closed
+            for account, (_, closed, _) in opens_of(entries).items()
+            if closed is not None
+        },
         kinds=categories.kinds(_categories(entries), kinds or {}),
         prices=lookup,
         price_sources=tuple(price_sources),

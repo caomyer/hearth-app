@@ -60,7 +60,9 @@ struct SidebarKeys: NSViewRepresentable {
             let back =
                 (event.keyCode == SidebarKeys.left && held.isEmpty)
                 || (event.keyCode == SidebarKeys.tab && held == .shift)
-            if back, !(responder is NSText), list.holds(responder) {
+            // Left on an outline's open row, or one beneath another, is the outline's own.
+            let kept = event.keyCode == SidebarKeys.left && list.keepsLeft()
+            if back, !kept, !(responder is NSText), list.holds(responder) {
                 navigator.focusSidebar()
                 return true
             }

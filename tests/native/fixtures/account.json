@@ -43,7 +43,9 @@
       "attention": false,
       "unseen_kind": null,
       "reconciling": false,
-      "counting": false
+      "counting": false,
+      "ledger": "Assets:Avery:Larkspur:Checking",
+      "closed": false
     },
     "history": [
       {
