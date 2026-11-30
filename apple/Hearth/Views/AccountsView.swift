@@ -332,7 +332,10 @@ private struct AccountTop: View {
                     }
                 }
             } else {
+                // As wide as beside a chart at least: measured narrower, its wrapped lines
+                // would ask the window for more height than it has.
                 AccountHead(page: page)
+                    .frame(minWidth: Self.head, maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
