@@ -6,8 +6,9 @@ import Foundation
 public enum Lead: Decodable, Sendable, Equatable {
     /// The journal rows that make it up: the answer's `asks` entry `ask`, over `days`.
     case rows(ask: Int, days: Days, negated: Bool)
-    /// A balance: what each of `accounts` held at the end of `on`.
-    case parts(accounts: [String], on: Day)
+    /// A balance: what each of `accounts` held at the end of `on`, and, for one account,
+    /// what changing other money for its own moved it by, which no row holds (`exchanged`).
+    case parts(accounts: [String], on: Day, exchanged: Money?)
     /// A net worth: the balance sheet asked with `given`, at its `start`, `end` or `change`.
     case sheet(given: [String: String], at: String)
     /// The figures of the same answer, by JSON pointer, it is made of.
@@ -33,6 +34,7 @@ public enum Lead: Decodable, Sendable, Equatable {
     private struct Parts: Decodable {
         let accounts: [String]
         let on: Day
+        let exchanged: Money?
     }
 
     private struct Span: Decodable {
@@ -57,7 +59,7 @@ public enum Lead: Decodable, Sendable, Equatable {
             }
             self = .rows(ask: ask, days: days, negated: try found.decodeIfPresent(Bool.self, forKey: .negated) ?? false)
         } else if let parts = try found.decodeIfPresent(Parts.self, forKey: .parts) {
-            self = .parts(accounts: parts.accounts, on: parts.on)
+            self = .parts(accounts: parts.accounts, on: parts.on, exchanged: parts.exchanged)
         } else if let given = try found.decodeIfPresent([String: String].self, forKey: .sheet) {
             self = .sheet(given: given, at: try found.decode(String.self, forKey: .at))
         } else if let pointers = try found.decodeIfPresent([String].self, forKey: .of) {

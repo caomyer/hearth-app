@@ -18,6 +18,7 @@ from hearth.native import doorway as asks
 from hearth.native.doorway import Doorway
 from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
 from hearth.review.desk import NotAnAmount
+from hearth.review.ids import ID_LENGTH
 from hearth.review.rulings import Part, RulingStore
 from hearth.web.templating import amount
 from tests import household
@@ -209,9 +210,9 @@ QUANTITIES = frozenset({"units", "price", "prices", "ratio", "rate", "savings_ra
 """Where a figure is no money (``native.common.quantity``): written with every place it has."""
 
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
-NAMES = frozenset({"id", "key", "mask", "says", "version", "entry", "rows"})
+NAMES = frozenset({"id", "key", "mask", "says", "version", "entry", "rows", "merchant_of"})
 """What is written in digits but names something: no figure at all. A group's `rows` are its
-rows' ids, whose digest is now and then all digits."""
+rows' ids and `merchant_of` a merchant's, whose digest is now and then all digits."""
 
 
 def money_fields(found: object, path: tuple[str, ...] = ()) -> list[tuple[str, str]]:
@@ -227,8 +228,16 @@ def money_fields(found: object, path: tuple[str, ...] = ()) -> list[tuple[str, s
     if isinstance(found, list):
         return [got for value in found for got in money_fields(value, path)]
     if isinstance(found, str) and NUMBER.fullmatch(found) and path and path[-1] not in NAMES:
-        return [("/".join(path), found)]
+        return [] if _an_id(found) else [("/".join(path), found)]
     return []
+
+
+def _an_id(found: str) -> bool:
+    """Whether a string of digits is a row's or a merchant's id, not a figure: such an id is
+    `ID_LENGTH` characters of a digest, now and then all of them digits, under whatever key an
+    answer tells it by. No figure of these households runs to that many digits with nothing
+    after its point, so nothing of money is let through by it."""
+    return len(found) == ID_LENGTH and found.isdigit()
 
 
 def _paths(found: object, path: str = "") -> list[str]:

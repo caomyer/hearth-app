@@ -106,6 +106,12 @@ def main(argv: list[str] | None = None) -> None:
     activity.add_argument(
         "--approved", action="store_true", help="the captain approved this live call"
     )
+    activity.add_argument(
+        "--explain",
+        action="store_true",
+        help="say, in counts alone, how far the activity kept explains each step between what"
+        " a brokerage said it holds (no live call; reads the feed and writes nothing)",
+    )
     remove = plaid_commands.add_parser(
         "remove", help="remove one connection at Plaid, freeing its slot (live and irreversible)"
     )

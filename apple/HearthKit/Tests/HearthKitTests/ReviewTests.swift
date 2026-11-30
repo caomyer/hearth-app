@@ -47,10 +47,16 @@ private actor ScriptedReview: Acting {
     private var results: [ActResult]
     private(set) var acted: [(String, Given)] = []
     private(set) var asked: [(String, Given)] = []
+    /// Every ask and act, in the order they came: "ask <screen>" or "act <action>".
+    private(set) var order: [String] = []
 
-    init(_ answers: [String: [String]], results: [ActResult] = []) {
+    /// How long the engine takes to say where a sitting begins.
+    private let sittingTakes: Duration
+
+    init(_ answers: [String: [String]], results: [ActResult] = [], sittingTakes: Duration = .zero) {
         self.answers = answers
         self.results = results
+        self.sittingTakes = sittingTakes
     }
 
     func more(_ screen: String, _ answer: String) {
@@ -61,7 +67,14 @@ private actor ScriptedReview: Acting {
         _ screen: String, with given: Given, as content: Content.Type
     ) async throws -> Answer<Content> {
         asked.append((screen, given))
-        guard var waiting = answers[screen], !waiting.isEmpty else { throw Engine.Failure.stopped }
+        order.append("ask \(screen)")
+        if screen == "review_sitting", sittingTakes > .zero {
+            try await Task.sleep(for: sittingTakes)
+            order.append("answered \(screen)")
+        }
+        // A ready engine says where a sitting begins, though a test scripts nothing of it.
+        let unscripted = screen == "review_sitting" ? [emptySitting] : nil
+        guard var waiting = answers[screen] ?? unscripted, !waiting.isEmpty else { throw Engine.Failure.stopped }
         // The last answer of a screen stands for every later ask of it.
         let answer = waiting.count > 1 ? waiting.removeFirst() : waiting[0]
         answers[screen] = waiting
@@ -70,10 +83,33 @@ private actor ScriptedReview: Acting {
 
     func act(_ action: String, with given: Given) async throws -> ActResult {
         acted.append((action, given))
+        order.append("act \(action)")
         guard !results.isEmpty else { throw Engine.Failure.stopped }
         return results.removeFirst()
     }
 }
+
+/// A queue whose one group is "Where did it go?"'s: two transfers out to an account nobody
+/// connected, answered as one.
+private let elsewhereQueue: String = {
+    let rows = ["w1", "w2"].map { id in
+        #"{"id":"\#(id)","kind":"transaction","group":"Transfers out","group_title":"Transfers out","date":"2026-10-01","payee":null,"narration":"Online transfer to SAV 0417","account":{"id":"chk","name":"Everyday checking"},"amount":"-100.00","currency":"USD","suggested":null,"reason":"Nothing suggested","excludable":false,"says":"says-\#(id)","elsewhere":true,"left":null,"may":{"leave":false,"scope":true}}"#
+    }
+    let asks = #"{"key":"g1","title":"Transfers out","question":"went","total":"-200.00","moved":"200.00","since":"2026-10-01","mask":"0417","described_once":true,"learned":null,"accounts":[{"id":"named-1","name":"Zq savings"}],"categories":[],"chosen":"named-1","by_account":true}"#
+    return #"""
+        {"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD",
+         "recomputing":false,"order":"size","remaining":{"rows":2,"moved":"200.00"},
+         "shown":{"rows":2,"moved":"200.00"},"filtered":false,"reviewed":0,"total":2,
+         "groups_waiting":1,"oldest":null,"changed":0,"revised":0,"kept":0,
+         "elsewhere":{"rows":0,"moved":"0"},"accounts":[],"categories":[],
+         "groups":[{"name":"Transfers out","title":"Transfers out","size":2,"total":"-200.00","moved":"200.00",
+          "suggested":[],"one_decision":false,"least_sure":"Nothing suggested","rows":["w1","w2"],"where":\#(asks)}],
+         "rows":[\#(rows.joined(separator: ","))]}
+        """#
+}()
+
+/// A sitting begun with nothing in it, as a ready engine says one.
+private let emptySitting = #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"},"steps":[]}"#
 
 private let kites = [row("k1", group: "Kites"), row("k2", group: "Kites"), row("k3", group: "Kites")]
 private let unsure = row("u1", group: "Unsure", amount: "-23.45", suggested: nil, excludable: false)
@@ -466,6 +502,115 @@ struct ReviewModelTests {
         let asked = await engine.asked.filter { $0.0 == "review_sitting" }
         #expect(asked.first?.1 == [:], "a sitting begins by asking where it begins")
         #expect(asked.last?.1 == ["since": .text("AAAAAAAAAAAAAAAA"), "since_leave": .text("BBBBBBBBBBBBBBBB")])
+    }
+
+    @Test("a sitting the engine could not yet say begins before the first decision, so Undo takes it back")
+    func sittingBegunBeforeTheFirstDecision() async throws {
+        let starts = #"{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"}"#
+        func sitting(_ steps: String) -> String {
+            #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":\#(starts),"steps":[\#(steps)]}"#
+        }
+        let accepted = #"{"ruling":"R11","leave":null,"said":"Accepted Payee k1 as Kites","rows":1,"at":"2026-10-15T11:58:00Z","undoable":true}"#
+        // As the engine answers just after Hearth opens: the books are still being worked out.
+        let loading = #"{"state":"loading"}"#
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [loading, sitting(""), sitting(accepted)]],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .undone, rows: 1)])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        #expect(review.sitting.starts == nil, "the engine said nothing of the sitting yet")
+        await review.reload()
+
+        await review.accept(review.queue!.row("k1")!)
+        await review.undo()
+
+        let order = await engine.order.filter { $0.hasPrefix("act") || $0 == "ask review_sitting" }
+        #expect(Array(order.prefix(3)) == ["ask review_sitting", "ask review_sitting", "act accept"], "begun before the decision")
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["accept", "undo"])
+        #expect(acted[1].1 == ["ruling": .text("R11")])
+        #expect(desk.decisions.notice?.text == "Taken back. That transaction is waiting for review again.")
+    }
+
+    /// The engine as just after Hearth opens: it says nothing of a sitting until the books are
+    /// worked out, then where one begins.
+    private func justOpened(_ answers: [String: [String]], results: [ActResult]) -> ScriptedReview {
+        ScriptedReview(answers.merging(["review_sitting": [#"{"state":"loading"}"#, emptySitting]]) { $1 }, results: results)
+    }
+
+    /// Whether the sitting's begin was answered before `action` was sent: the second ask of
+    /// `review_sitting` (the first was answered `loading`) comes before it.
+    private func begunBefore(_ action: String, in engine: ScriptedReview) async -> Bool {
+        let order = await engine.order.filter { $0 == "ask review_sitting" || $0.hasPrefix("act") }
+        guard let acted = order.firstIndex(of: "act \(action)") else { return false }
+        return order[..<acted].filter { $0 == "ask review_sitting" }.count >= 2
+    }
+
+    @Test("accept-all, a leave, a Where answer and an entry's change are each made in a sitting begun first")
+    func everyDecisionBeginsTheSitting() async throws {
+        let joint = row("j1", group: "Joint", may: (leave: true, scope: true))
+        let cases: [(action: String, answers: [String: [String]], result: ActResult, decide: @MainActor (ReviewModel, Desk) async -> Void)] = [
+            ("accept_group", ["review": [full], "overview": []], ActResult(outcome: .accepted, ruling: "R1", rows: 3), { review, _ in
+                await review.accept(review.queue!.groups.first { $0.name == "Kites" }!)
+            }),
+            ("leave", ["review": [queue([("Joint", ["j1"], false)], rows: [joint])], "overview": []], ActResult(outcome: .left, leave: "LLLLLLLLLLLLLLLL"), { review, _ in
+                await review.leave(review.queue!.row("j1")!)
+            }),
+            ("amend", ["review": [full], "overview": []], ActResult(outcome: .amended, ruling: "R2", rows: 1), { _, desk in
+                // As the editor saves a split or a note (`EntryEditor.save`), through the desk's
+                // own decisions, as every decision is made.
+                _ = await desk.decisions.act("amend", ["entry": .text("k1")]) { _ in nil }
+            }),
+            ("move_group", ["review": [elsewhereQueue], "overview": []], ActResult(outcome: .moved, ruling: "R3", rows: 2), { review, _ in
+                let asked = review.queue!.groups.first { $0.where != nil }!
+                await review.answer(asked, to: .account(AccountRef(id: "named-1", name: "Zq savings")))
+            }),
+        ]
+        for one in cases {
+            let engine = justOpened(one.answers, results: [one.result])
+            let (review, desk) = model(engine)
+            await review.sitting.begin()
+            #expect(review.sitting.starts == nil, "the engine said nothing of the sitting yet")
+            await review.reload()
+
+            await one.decide(review, desk)
+
+            #expect(await engine.acted.map(\.0) == [one.action], "\(one.action) was not made")
+            #expect(await begunBefore(one.action, in: engine), "\(one.action) was made outside a sitting")
+        }
+    }
+
+    @Test("a decision made while the sitting's begin is with the engine waits for it, asking once")
+    func aDecisionWaitsForTheBeginUnderWay() async throws {
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting]],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1)], sittingTakes: .milliseconds(200))
+        let (review, _) = model(engine)
+        await review.reload()
+
+        async let begun = review.sitting.begin()
+        try await Task.sleep(for: .milliseconds(20))
+        await review.accept(review.queue!.row("k1")!)
+        #expect(await begun)
+
+        let order = await engine.order.filter { $0.hasSuffix("review_sitting") || $0.hasPrefix("act") }
+        // After it, the sitting is asked again what it decided.
+        #expect(Array(order.prefix(3)) == ["ask review_sitting", "answered review_sitting", "act accept"], "\(order)")
+    }
+
+    @Test("a decision while Hearth cannot yet say where the sitting begins is not made, and says why")
+    func aDecisionOutsideASittingIsNotMade() async throws {
+        let loading = #"{"state":"loading"}"#
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [loading]],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1)])
+        let (review, desk) = model(engine)
+        await review.reload()
+
+        await review.accept(review.queue!.row("k1")!)
+
+        #expect(await engine.acted.isEmpty)
+        #expect(desk.decisions.notice?.text == "Hearth is still working out your books. Try that again in a moment.")
     }
 
     @Test("F leaves a joint row for the other owner, and Undo takes the leave back")

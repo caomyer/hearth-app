@@ -159,7 +159,7 @@ final class Navigator {
     /// A balance an account held at the end of `day` (`Lead.parts`): the account's own page,
     /// its journal from its opening through that day, which with its opening make the balance
     /// up, said first in words.
-    func showBalance(of account: AccountRef, on day: Day, figure: Money) {
+    func showBalance(of account: AccountRef, on day: Day, figure: Money, exchanged: Money? = nil) {
         place = .account(account.id)
         let page = page(for: account.id, named: account.name)
         Task {
@@ -168,7 +168,8 @@ final class Navigator {
             var filter = page.journal.filter
             filter.period = .range(from: content.opening?.day ?? day, to: day)
             filter.balance = JournalFilter.BalanceOn(
-                account: account.name, day: day, figure: figure, opening: content.opening)
+                account: account.name, day: day, figure: figure, opening: content.opening,
+                exchanged: exchanged)
             await page.journal.apply(filter)
         }
     }
@@ -266,6 +267,7 @@ struct BooksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Palette.surface)
+            .modifier(KeysRecorded())
             // The window says where the person is, as every Mac window does.
             .navigationTitle(title)
             // The banner is the first thing under the toolbar, and the toolbar would otherwise
@@ -331,6 +333,7 @@ struct BooksView: View {
             if let click = DebugClick.requested { await DebugClick.perform(click, navigator: navigator) }
         }
         .onChange(of: navigator.desk.decisions.notice) { _, notice in
+            KeyRecord.shared.note("notice: \(notice?.text ?? "none")")
             offerUndo(notice, decisions: navigator.desk.decisions)
         }
         .onChange(of: navigator.place) {
@@ -359,6 +362,7 @@ struct BooksView: View {
         guard notice?.ruling != nil || inReview else { return }
         undoManager.registerUndo(withTarget: decisions) { decisions in
             Task { @MainActor in
+                KeyRecord.shared.note("window undo stack: the decision's Undo (in Review \(inReview))")
                 if inReview {
                     await review.undo()
                 } else {
@@ -533,3 +537,68 @@ extension FocusedValues {
     /// The navigator of the window in front, for the Go menu.
     @Entry var navigator: Navigator?
 }
+
+/// What Review's keys did, in a debug build asked for it (`-recordKeys YES`), for a UI test to
+/// read when one had no effect: told to accessibility as `debug.keys`, drawn as good as not at
+/// all. Nothing at all in a release build.
+private struct KeysRecorded: ViewModifier {
+    func body(content: Content) -> some View {
+        #if DEBUG
+            content
+                .overlay(alignment: .bottomLeading) {
+                    if KeyRecord.shared.on {
+                        Text(KeyRecord.shared.said)
+                            .font(.system(size: 1))
+                            .opacity(0.01)
+                            .frame(width: 1, height: 1)
+                            .allowsHitTesting(false)
+                            .accessibilityIdentifier("debug.keys")
+                    }
+                }
+                .onAppear {
+                    KeyRecord.shared.on = StartScreen.recordsKeys
+                    if KeyRecord.shared.on { KeysArriving.watch() }
+                }
+        #else
+            content
+        #endif
+    }
+}
+
+#if DEBUG
+    /// Every key the app is given, as it arrives and before anything acts on it: which key,
+    /// whether the app is active with a key window, who has the keyboard, and Edit > Undo's
+    /// title and whether it is enabled then. A key the record has no line for never reached
+    /// the app at all.
+    @MainActor
+    private enum KeysArriving {
+        static var watching: Any?
+
+        static func watch() {
+            guard watching == nil else { return }
+            watching = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                KeyRecord.shared.note(said(event))
+                return event
+            }
+        }
+
+        private static func said(_ event: NSEvent) -> String {
+            let key = event.charactersIgnoringModifiers ?? "?"
+            let command = event.modifierFlags.contains(.command) ? "Command-" : ""
+            let window = NSApp.keyWindow
+            let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            let undo = NSApp.mainMenu.flatMap(undoItem)
+            let menu = undo.map { "Edit menu item \"\($0.title)\", enabled \($0.isEnabled) as last validated" } ?? "no Undo item"
+            return "key \(command)\(key): app active \(NSApp.isActive), key window \(window != nil), first responder \(responder), \(menu)"
+        }
+
+        /// The menu item Command-Z is, wherever it is in the menu bar.
+        private static func undoItem(in menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.keyEquivalent == "z", item.keyEquivalentModifierMask == .command { return item }
+                if let found = item.submenu.flatMap(undoItem) { return found }
+            }
+            return nil
+        }
+    }
+#endif

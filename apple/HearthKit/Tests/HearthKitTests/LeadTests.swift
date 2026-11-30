@@ -70,7 +70,12 @@ struct LeadTests {
             account: "Everyday checking", day: Day(year: 2026, month: 9, day: 30), figure: money("2835.00"),
             opening: opened)
         let said = LeadWords.balance(on, total: 14, currency: "USD", locale: locale)
-        #expect(said == "Everyday checking on Sep 30, 2026: $2,835.00, from 14 transactions since it opened at $1,215.58 on Sep 24, 2026")
+        #expect(said == "Everyday checking on Sep 30, 2026: $2,835.00, from 14 transactions since its money stood at $1,215.58 on Sep 24, 2026")
+        let changed = JournalFilter.BalanceOn(
+            account: "Zq wallet", day: Day(year: 2026, month: 6, day: 30), figure: money("1074.00"),
+            opening: AccountPage.Opening(day: Day(year: 2026, month: 1, day: 2), value: money("1000.00")),
+            exchanged: money("2.00"))
+        #expect(LeadWords.balance(changed, total: 3, currency: "USD", locale: locale) == "Zq wallet on Jun 30, 2026: $1,074.00, from 3 transactions since its money stood at $1,000.00 on Jan 2, 2026, and $2.00 from changing money, which no transaction holds")
         let counted = JournalFilter.BalanceOn(
             account: "Cash", day: Day(year: 2026, month: 10, day: 3), figure: money("90.00"),
             opening: AccountPage.Opening(day: Day(year: 2026, month: 9, day: 30), value: money("100.00"), since: "count"))
