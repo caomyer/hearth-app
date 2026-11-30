@@ -159,10 +159,15 @@ def padded(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
 HOUSEHOLDS = {"carried": carried, "counted": counted, "padded": padded}
 
 
+def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> Any:
+    """The screen's answer, as JSON the app reads."""
+    return door.answer(screen, given or {})
+
+
 def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
     """Every screen the viewer is given, of every account they are listed, with each id
     written as its account's name, so the same account in two households is the same."""
-    listed = [a for g in door.answer("accounts")["groups"] for a in g["accounts"]]
+    listed = [a for g in ask(door, "accounts")["groups"] for a in g["accounts"]]
     names = {a["id"]: a["name"] for a in listed}
     asks: list[tuple[str, dict[str, Any]]] = [
         (screen, {}) for screen in ("overview", "accounts", "holdings", "review", "banks", "kept")
@@ -187,7 +192,7 @@ def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
         return f"<{names[value]}>" if isinstance(value, str) and value in names else value
 
     for screen, given in asks:
-        yield screen, named(given), named(door.answer(screen, given))
+        yield screen, named(given), named(ask(door, screen, given))
 
 
 def differences(x: Any, y: Any, at: str = "") -> Iterator[str]:
@@ -251,7 +256,7 @@ def test_the_difference_is_told_to_whoever_sees_how_the_balance_came_to_be(
 
     def rows(built: Built, viewer: str) -> int:
         door = Doorway(built.settings, built.bookkeeper, viewer)
-        return int(door.answer("transactions", {"from": "2000-01-01"})["counts"]["everything"])
+        return int(ask(door, "transactions", {"from": "2000-01-01"})["counts"]["everything"])
 
     for viewer in ("avery", "blake"):
         assert rows(differing, viewer) == rows(agreeing, viewer) + 1, viewer
@@ -274,9 +279,9 @@ def test_whoever_sees_only_the_rows_is_told_no_day_but_theirs(
     built = HOUSEHOLDS[kind](tmp_path, clock, False)
     built.share(WAYS[way])
     door = Doorway(built.settings, built.bookkeeper, "blake")
-    (listed,) = [a for g in door.answer("accounts")["groups"] for a in g["accounts"]]
-    page = door.answer("account", {"id": listed["id"]})
-    rows = door.answer("transactions", {"account": listed["id"], "from": "2000-01-01"})
+    (listed,) = [a for g in ask(door, "accounts")["groups"] for a in g["accounts"]]
+    page = ask(door, "account", {"id": listed["id"]})
+    rows = ask(door, "transactions", {"account": listed["id"], "from": "2000-01-01"})
     days = {row["date"] for row in rows["entries"]}
     assert days == {"2026-10-01"}
     named = {d for span in page["history"] for d in (span["from"], span["to"])}
