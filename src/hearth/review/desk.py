@@ -397,26 +397,22 @@ def resolve(
     undecided = _told_apart_by_nothing(pile, rulings)
     trusted = {k: v for k, v in lineage(pile).items() if k not in undecided}
     for covered in rulings.covering(by_id, trusted):
-        item, author = by_id[covered.review_id], covered.ruling.member_id
-        if not may_review(author, owners(item)):
+        item = by_id[covered.review_id]
+        counts = applies(
+            item,
+            covered,
+            applicable[covered.review_id],
+            formerly.get(item.account, ()),
+            owners=owners,
+            of=of,
+            may_review=may_review,
+            may_amend=may_amend,
+        )
+        if counts is None:
             continue
-        if _changes(covered) and not may_change(author, item, _targets(covered), of, may_amend):
+        if not counts:
             set_aside.add(covered.review_id)
             continue
-        if _replaces(covered):
-            # Nobody replaces how a row is booked now unless they own where it is booked:
-            # a split that put part of a joint row on one owner's own account stays until
-            # that owner changes it, whatever the other owner records. Read in the order the
-            # rulings were made, so the same rulings always decide the same way.
-            now = decide(item, applicable[covered.review_id], formerly.get(item.account, ()))
-            standing = posted(now)
-            if _accepts(covered):
-                allowed = may_accept(author, item, standing, of, may_amend)
-            else:
-                allowed = may_change(author, item, standing, of, may_amend)
-            if not allowed:
-                set_aside.add(covered.review_id)
-                continue
         applicable[covered.review_id].append(covered)
     decided = {
         item.review_id: decide(item, applicable[item.review_id], formerly.get(item.account, ()))
@@ -442,6 +438,38 @@ def resolve(
         if decided[review_id] is UNRULED:
             decided[review_id] = UNMATCHED_DECISION
     return decided
+
+
+def applies(
+    item: PileItem,
+    covered: Covered,
+    before: Sequence[Covered],
+    formerly: Iterable[str],
+    *,
+    owners: Callable[[PileItem], frozenset[MemberId]],
+    of: Callable[[str], frozenset[MemberId]],
+    may_review: MayReview,
+    may_amend: MayAmend,
+) -> bool | None:
+    """Whether one ruling on `item` counts, given the rulings on it before it that do
+    (`before`, in the order they were made): None when its author does not review the row at
+    all, False when it is set aside as its author may not make it, True when it counts. The
+    one rule `resolve` decides every row by, and a row's history is told by."""
+    author = covered.ruling.member_id
+    if not may_review(author, owners(item)):
+        return None
+    if _changes(covered) and not may_change(author, item, _targets(covered), of, may_amend):
+        return False
+    if _replaces(covered):
+        # Nobody replaces how a row is booked now unless they own where it is booked:
+        # a split that put part of a joint row on one owner's own account stays until
+        # that owner changes it, whatever the other owner records. Read in the order the
+        # rulings were made, so the same rulings always decide the same way.
+        standing = posted(decide(item, before, formerly))
+        if _accepts(covered):
+            return may_accept(author, item, standing, of, may_amend)
+        return may_change(author, item, standing, of, may_amend)
+    return True
 
 
 def _told_apart_by_nothing(pile: Sequence[PileItem], rulings: RulingStore) -> set[str]:
@@ -908,48 +936,76 @@ class ReviewDesk:
             raise BanksAccount
 
     def history(self, review_id: str) -> list[Change]:
-        """Every change recorded on the row, oldest first: by whom, by name, as the owners of
-        a joint account own its rows together, and what it set. Only what was done while the
-        member owned every account the row was on, before the change or after it, as the
-        desk of entries tells an entry's (``EntryDesk.history``): a move onto another member's
-        own account, and back, but nothing done to it while it was theirs."""
+        """Every change that counted on the row, oldest first: by whom, by name, as the owners
+        of a joint account own its rows together, and what it set. A change is told only if
+        the member owned every account the row was on when it was made, as the rulings before
+        it decided the row by the very rule the books decide it by (`applies`, `decide`, and
+        a carried account's guard), never by replaying what each ruling did: a move onto
+        another member's own account is told, and nothing done there, nor the move back. A
+        ruling that decided nothing, its author not entitled to make it, is told to nobody.
+        What stands is what the books hold: a ruling they set aside does not stand."""
         item = self._row(review_id)
+        undecided = _told_apart_by_nothing([item], self._rulings)
+        trusted = {k: v for k, v in lineage([item]).items() if k not in undecided}
         covering = sorted(
-            self._rulings.covering([item.review_id], lineage([item])), key=lambda c: c.ruling.id
+            self._rulings.covering([item.review_id], trusted), key=lambda c: c.ruling.id
         )
-        withdrawn = {c.ruling.withdraws for c in covering if c.ruling.withdraws is not None}
-        held: list[str] = []
-        before_each: dict[int, list[str]] = {}
-        found: list[Change] = []
+        formerly = self._rulings.formerly().get(item.account, ())
+        applied: list[Covered] = []
+        told: list[Covered] = []
         for covered in covering:
-            ruling = covered.ruling
-            before = held
-            before_each[ruling.id] = before
-            if ruling.withdraws is not None:
-                after = before_each.get(ruling.withdraws, before)
-            elif ruling.action is Action.REOPEN:
-                after = []
-            elif ruling.action is Action.SPLIT:
-                after = [p.account for p in covered.parts if p.account.split(":")[0] in HELD]
-            elif ruling.action in (Action.ACCOUNT, Action.ACCEPT):
-                target = ruling.account or covered.accepted or item.proposed
-                after = [target] if target and target.split(":")[0] in HELD else []
-            else:
-                after = before
-            held = after
-            if not any(self._owns(item, accounts) for accounts in (before, after)):
-                continue
-            found.append(
-                Change(
-                    ruling.id,
-                    self._names.get(ruling.member_id, ""),
-                    ruling.member_id == self._member,
-                    ruling.at,
-                    _sets(covered),
-                    ruling.withdraws is None and ruling.id not in withdrawn,
-                )
+            owned = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
+            counts = applies(
+                item,
+                covered,
+                applied,
+                formerly,
+                owners=self._owners,
+                of=self._owners_of,
+                may_review=self._may_review,
+                may_amend=self._may_amend,
             )
-        return found
+            if not counts:
+                continue
+            applied.append(covered)
+            if owned:
+                told.append(covered)
+        kept, _ = standing(applied)
+        stands = {c.ruling.id for c in kept}
+        # What the books set aside of what the rulings decide (a carried account it would
+        # land on, a day its account is not open, a check it would break) stands no more,
+        # whatever the rulings say: the row as the desk shows it, the books' own decision
+        # while they laid these very rulings (`_as_laid`).
+        ours = decide(item, applied, formerly)
+        shown = self._as_laid(
+            postable(item, guarded(item, ours, self._carried), self._opens, unknown_is_open=True),
+            item,
+        )
+        if ours.ruling is not None and _booked_as(shown) != _booked_as(ours):
+            stands.discard(ours.ruling.id)
+        if ours.worded is not None and (shown.worded is None or shown.worded.id != ours.worded.id):
+            stands.discard(ours.worded.id)
+        return [
+            Change(
+                c.ruling.id,
+                self._names.get(c.ruling.member_id, ""),
+                c.ruling.member_id == self._member,
+                c.ruling.at,
+                _sets(c),
+                c.ruling.id in stands,
+            )
+            for c in told
+        ]
+
+    def _other_side(self, item: PileItem, decision: Decision) -> list[str]:
+        """The balance-sheet accounts `decision` books the row to beyond its bank's side, as
+        the books would hold it: a decision that would land it on a carried account leaves it
+        where its proposal does; a row nobody decided is where its proposal is."""
+        decision = guarded(item, decision, self._carried)
+        booked = posted(decision)
+        if not booked and item.proposed is not None:
+            booked = [item.proposed]
+        return [a for a in booked if a.split(":")[0] in HELD]
 
     def _owns(self, item: PileItem, accounts: Sequence[str]) -> bool:
         """Whether the member owns every account the row is on with `accounts` its other side."""
@@ -1275,6 +1331,11 @@ class ReviewDesk:
             )
             for item in rows
         ]
+
+
+def _booked_as(decision: Decision) -> tuple[object, ...]:
+    """How a decision books its row, apart from which ruling made it."""
+    return (decision.state, decision.account, decision.parts)
 
 
 def _ruling_ids(decision: Decision) -> tuple[int | None, int | None]:

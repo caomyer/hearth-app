@@ -274,7 +274,8 @@ No answer repeats the words or the category it was asked for, so an answer never
   `shared_with` names only other owners of an account of the viewer's own, whom the viewer already knows: it is how the accounts list names a joint account's owners.
 - What a count and the books disagree by is a row of its account's journal (`from: "count"`, `fixed: "count"`), unreviewed while it waits, opening in Review and in the editor by its review id; a count's own check is a balance check row, `checked: "books"`. So every step of an account's running balance is a row.
 - `history` names who made each change, "you" for the viewer, as an entry's owners own it together; `undoable` is the viewer's own that still stands.
-  A bank's row has one too, from the rulings on record (`ReviewDesk.history`), and `review_row` gives it as well: told by the rule an entry's is, only what was done while the viewer owned every account the row was on, before the change or after it, so a move onto another member's own account and back are told, and nothing done to the row while it was theirs.
+  A bank's row has one too, from the rulings on record (`ReviewDesk.history`), and `review_row` gives it as well, by the rule an entry's is told by (`docs/review.md`, "A row's history").
+  `standing` is what the books hold: a change taken back, or one the books set aside, stands no more.
 - `transactions` gives each entry on the viewer's desk its `entry` id, and each bank's row on their review desk its review id there too, reviewed or not, beside `review`; null to everyone else.
 - `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency and the day it was last counted, or null.
 

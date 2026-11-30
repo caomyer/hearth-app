@@ -86,6 +86,7 @@ from hearth.review.rulings import (
     TakenBack,
     Words,
     check_account,
+    standing,
 )
 
 
@@ -330,14 +331,33 @@ class EntryDesk:
         return max((c.ruling.id for c in self._covering(found)), default=0)
 
     def history(self, entry_id: str) -> list[Change]:
-        """Every change recorded on the entry, oldest first: by whom, by name, which the other
-        owners of its accounts may be told, as they own it together."""
+        """Every change that counted on the entry, oldest first: by whom, by name, which the
+        other owners of its accounts may be told, as they own it together. A change is told
+        only if the member owned the entry when it was made, as the rulings before it decided
+        its layers by the very rule the books decide them by (`timeline`, `layers`): a move
+        onto another member's own account is told, and nothing done there, nor the move back.
+        A ruling that decided nothing, its author not entitled to make it, is told to nobody.
+        What stands is what the books hold: a layer they set aside does not stand."""
         found = self._found(entry_id)
-        covering = list(self._covering(found))
-        withdrawn = {c.ruling.withdraws for c in covering if c.ruling.withdraws is not None}
-        # Only what was done while the member owned the entry is theirs to be told, and the
-        # moves that took it off their accounts and back: never what was changed while it was
-        # on another member's own account.
+        steps = [
+            step
+            for step in timeline(found, self._covering(found), self._owners, self._may_amend)
+            if step.counts
+        ]
+        kept, _ = standing([step.covered for step in steps])
+        stands = {c.ruling.id for c in kept}
+        # What the books set aside of the layers the rulings decide (a check one would break)
+        # stands no more: the entry as the desk shows it, the books' own layers while they
+        # laid these very rulings (`_amended`).
+        ours = steps[-1].after if steps else Amended()
+        laid = self._amended(found)
+        for mine, theirs in (
+            (ours.booking, laid.booking),
+            (ours.words, laid.words),
+            (ours.facts, laid.facts),
+        ):
+            if mine is not None and (theirs is None or theirs.ruling.id != mine.ruling.id):
+                stands.discard(mine.ruling.id)
         return [
             Change(
                 step.covered.ruling.id,
@@ -345,10 +365,10 @@ class EntryDesk:
                 step.covered.ruling.member_id == self._member,
                 step.covered.ruling.at,
                 _sets(step.covered),
-                step.covered.ruling.withdraws is None and step.covered.ruling.id not in withdrawn,
+                step.covered.ruling.id in stands,
             )
-            for step in timeline(found, covering, self._owners, self._may_amend)
-            if self._owned(found, step.before) or self._owned(found, step.after)
+            for step in steps
+            if self._owned(found, step.before)
         ]
 
     def _owned(self, found: Editable, layered: Amended) -> bool:

@@ -264,7 +264,11 @@ No connection is matched to an account with an entry made by hand or a count on 
 
 Every row on a member's desk has a history (`ReviewDesk.history`): each ruling recorded on it, oldest first, who made it, by name, and what it set (accepted, category, split, excluded, payee, description, note, put back, taken back), as an entry of the household's own ledger has one (`EntryDesk.history`).
 A joint account's owners own its rows together, so each is told the other's changes by name, as the owner decided.
-Only what was done while the member owned every account the row was on, before the change or after it, is told: a move onto another member's own account and the move back are, and nothing done to the row while it was on that account.
+A change is told only if the member owned every account the row was on when it was made: a move onto another member's own account is told, and nothing done to the row while it was on that account, the move back among it.
+Who owned the row when is never worked out by replaying what each change did: it is what the changes before it decide, by the one rule the books decide every row by (`desk.applies`, `decision.decide`, and a carried account's guard), so the history and the books cannot disagree.
+A change whose author was not entitled to make it decided nothing, and is told to nobody.
+A change stands while the books hold it: one taken back, or one the books set aside (a check it would break, a carried account it would land on), does not.
+An entry's history is told by the same rule (`EntryDesk.history`, over `entries.timeline`).
 
 ### A bank connected again
 
