@@ -53,8 +53,12 @@ public final class Sitting {
     /// Asks where a sitting beginning now begins, once: the first time Review is open.
     func begin() async {
         guard starts == nil else { return }
-        guard let found = await ask(nil) else { return }
+        guard let found = await ask(nil) else {
+            KeyRecord.shared.note("sitting: not begun, the engine had no answer yet")
+            return
+        }
         starts = found.starts
+        KeyRecord.shared.note("sitting: begun")
     }
 
     /// Asks again what this sitting decided.

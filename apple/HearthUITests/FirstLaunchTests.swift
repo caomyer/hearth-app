@@ -288,6 +288,7 @@ final class FirstLaunchTests: XCTestCase {
     @MainActor
     func testTheQueueIsWorkedFromTheKeyboard() {
         let app = sample(startingOn: "review", extra: ["-recordKeys", "YES"])
+        offered = "nothing sent yet"
 
         let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
@@ -317,6 +318,9 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(remaining, toBegin: "1 waiting", telling: app)
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Booked Greenleaf Market as Pets.", telling: app)
+        // What the screen offered as Command-Z was sent, for the record when it has no effect:
+        // the notice's Undo shows only while this sitting has something to take back.
+        offered = "the notice's Undo \(app.buttons["review.undo"].exists ? "shown" : "not shown")"
         app.typeKey("z", modifierFlags: .command)
         waitFor(remaining, toBegin: "2 waiting", telling: app)
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.", telling: app)
@@ -1115,6 +1119,9 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [said], timeout: timeout)
     }
 
+    /// What the keyboard test's screen offered as it last sent Command-Z (`waitFor(_:toSay:toBegin:telling:)`).
+    private var offered = ""
+
     /// Waits until `element` says `words`, or begins with them: one that never does fails
     /// saying what it read instead and what each key did meanwhile, as `app`, launched with
     /// `-recordKeys YES`, recorded it (`KeyRecord`), so the failure names its cause.
@@ -1133,7 +1140,7 @@ final class FirstLaunchTests: XCTestCase {
         let keys = record.exists ? record.label : "no record"
         // 4 is running in the foreground (`XCUIApplication.State`).
         XCTFail(
-            "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue). What the keys did:\n\(keys)")
+            "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue), and before Command-Z \(offered). What the keys did:\n\(keys)")
     }
 
     /// Waits until `element` says `words`.
