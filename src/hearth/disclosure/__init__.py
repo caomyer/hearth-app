@@ -54,7 +54,8 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, journal, newest
+from hearth.disclosure.journal import Entry, Filter, Journal, Opening, journal, newest
+from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
@@ -399,6 +400,16 @@ class Disclosure:
         if account is None or not _visible(h, account):
             raise Concealed
         return history(h, account, holdings(h))
+
+    def opening(self, account_id: str) -> Opening | None:
+        """What one account the viewer may see held before the first entry its running balance
+        runs through (`journal.opening`), as its page says it: None wherever its running
+        balance is not told. The same as `history`'s, without its balances over time."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return journal_opening(h, account)
 
     def journal(
         self,

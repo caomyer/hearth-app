@@ -54,6 +54,12 @@ class Why(StrEnum):
     FIRST_VALUED = "first_valued"
     """What accounts first valued inside a period held at the end of that day, by their
     brokerage's first report or their first count, which no row and no start is."""
+    LEDGER = "ledger"
+    """What a carried account's imported ledger held before its cut-over: the ledger's own
+    figure, from its own opening, which the journal's rows of it do not start from."""
+    DIFFERENCE = "difference"
+    """What a carried account's imported ledger and its bank disagree by as of its cut-over,
+    which its member confirms in Review: one row of the journal of every account."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""

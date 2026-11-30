@@ -5,12 +5,13 @@ parts the viewer may see in full (``hearth.disclosure.statements``). What an ask
 read strictly here; whether the viewer may see what it reads is never decided here.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Context, Decimal
 
 from hearth.disclosure import Disclosure
+from hearth.disclosure.journal import Opening, Since
 from hearth.disclosure.statements import (
     LABELS,
     BalanceSheet,
@@ -129,7 +130,17 @@ def income_statement_screen(view: Disclosure, asked: object, _around: Around) ->
 
 def balance_sheet_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
     assert isinstance(asked, Asked)  # noqa: S101 - read by `read_valued`
-    return _sheet(view.balance_sheet(asked.start, asked.end, market=asked.market))
+    found = view.balance_sheet(asked.start, asked.end, market=asked.market)
+    return _sheet(found, {a: view.opening(a) for a in _accounts(found.assets, found.liabilities)})
+
+
+def _accounts(*rows: SheetRow) -> list[str]:
+    """The id of every account the rows hold, beneath them."""
+    return [
+        found
+        for row in rows
+        for found in ([row.account.id] if row.account is not None else _accounts(*row.children))
+    ]
 
 
 def years_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
@@ -301,7 +312,9 @@ class _Lines:
 
     def _lead(self, line: Line, field: str, days: str) -> Answer:
         if line.key == "savings_rate":
-            made = [self.of(key, field) for key in ("saved", "pay", "tax")]
+            # Saved over pay less tax; with tax counted as spending, over pay.
+            over = ("saved", "pay") if "with_tax" in self.here else ("saved", "pay", "tax")
+            made = [self.of(key, field) for key in over]
             return leads.of(*(m for m in made if m is not None), by="ratio")
         categories = self.categories(line)
         if not categories:
@@ -556,6 +569,8 @@ class _Held:
     """Where the figures it adds up are, for a group or a total."""
     since: date | None = None
     """The day an account's history begins, when that is inside the period."""
+    opening: Opening | None = None
+    """An account's opening, as its page says it (`Disclosure.opening`)."""
 
     def figures(self, held: Held, paid: Decimal | None) -> Answer:
         value = self._value(held)
@@ -566,9 +581,12 @@ class _Held:
                 found["cost"] = leads.of(leads.relative(0, "value"))
             elif self.account is None:
                 found["cost"] = leads.of(*(f"{c}/cost" for c in self.children))
-            if not held.unpriced:
+            if not held.unpriced and self.market:
                 at = (leads.relative(0, "value"), leads.relative(0, "cost"))
                 found["gain"] = leads.of(*at, by="difference")
+            elif not held.unpriced:
+                # At cost, its value is its cost: the gain is what prices make of it over that.
+                found["gain"] = leads.why(leads.Why.PRICES)
         return found
 
     def _value(self, held: Held) -> Answer | None:
@@ -580,7 +598,13 @@ class _Held:
         if self.since is not None and self.on < self.since:
             # Before its history began it held nothing the books know of.
             return leads.of()
-        return leads.parts([self.account], self.on)
+        opening = self.opening
+        if opening is not None and self.on >= opening.day:
+            return leads.parts([self.account], self.on)
+        if opening is not None and opening.since is Since.DIFFERENCE:
+            # Before a carried account's cut-over: its imported ledger's own figure.
+            return leads.why(leads.Why.LEDGER)
+        return leads.why(leads.Why.NOT_KNOWN)
 
 
 def _held(
@@ -602,7 +626,13 @@ def _held(
     }
 
 
-def _row(row: SheetRow, period: Period, market: bool, made: tuple[str, ...] = ()) -> Answer:
+def _row(
+    row: SheetRow,
+    period: Period,
+    market: bool,
+    openings: Mapping[str, Opening | None],
+    made: tuple[str, ...] = (),
+) -> Answer:
     """A row of the balance sheet: an account's balances lead to its rows, a group's to the
     rows beneath it, and net worth to the rows `made` names in the answer, assets and
     liabilities."""
@@ -620,7 +650,8 @@ def _row(row: SheetRow, period: Period, market: bool, made: tuple[str, ...] = ()
             if made
             else tuple(leads.relative(1, "children", i, at) for i in range(len(row.children)))
         )
-        return _Held(on, market, account, beneath, row.since)
+        opening = openings.get(account) if account is not None else None
+        return _Held(on, market, account, beneath, row.since, opening)
 
     figures: Answer = {}
     if change is not None:
@@ -635,20 +666,20 @@ def _row(row: SheetRow, period: Period, market: bool, made: tuple[str, ...] = ()
         "start": _held(row.start, row.paid[0], market, told("start", period.before)),
         "end": _held(row.end, row.paid[1], market, told("end", period.end)),
         "change": _money(change),
-        "children": [_row(child, period, market) for child in row.children],
+        "children": [_row(child, period, market, openings) for child in row.children],
         **leads.told(figures),
     }
 
 
-def _sheet(found: BalanceSheet) -> Answer:
+def _sheet(found: BalanceSheet, openings: Mapping[str, Opening | None]) -> Answer:
     period, market = found.period, found.market
     return {
         "period": _period(period),
         "valuation": "market" if market else "cost",
         "scope": _scope(found.scope, found.taxed),
-        "assets": _row(found.assets, period, market),
-        "liabilities": _row(found.liabilities, period, market),
-        "net_worth": _row(found.net_worth, period, market, ("assets", "liabilities")),
+        "assets": _row(found.assets, period, market, openings),
+        "liabilities": _row(found.liabilities, period, market, openings),
+        "net_worth": _row(found.net_worth, period, market, openings, ("assets", "liabilities")),
         "valuing": _valuing(found.valuing),
     }
 
