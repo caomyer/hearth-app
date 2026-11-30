@@ -1,0 +1,287 @@
+"""``hearth plaid activity --explain``: how far a brokerage's activity explains each step
+between what it said an account holds, told in counts alone (``hearth.plaid.explain``).
+
+Its output is meant to leave the machine, so the tests hold it to saying nothing anyone holds:
+every digit it prints is a count it makes, and no id, symbol, name or figure from the feed
+appears in it, whatever the feed holds.
+"""
+
+import argparse
+import re
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from hearth.plaid import cli as plaid_cli
+from hearth.plaid import explain as explain_module
+from hearth.plaid.activity import fetch_activity
+from hearth.plaid.explain import explain
+from hearth.plaid.fake import FakeAccount, FakeActivity, FakeHolding, FakeInstitution
+from hearth.plaid.feed import Feed
+from hearth.plaid.holdings import price_holdings
+from tests.conftest import World, link
+
+MARKET = FakeHolding("ZQMK", "Zq Whole Market", Decimal(10), Decimal("100.00"), "etf")
+TRUST = FakeHolding(None, "Sorrel Stable Value Trust", Decimal(40), Decimal("10.00"))
+SWEEP = FakeHolding("ZQSW", "Zq Sweep Fund", Decimal(500), Decimal("1.00"), "cash")
+SPLIT = FakeHolding("ZQSP", "Zq Splitting Co", Decimal(5), Decimal("80.00"), "equity")
+
+BROKERAGE = FakeInstitution(
+    "ins_sorrel",
+    "Sorrel Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "6021",
+            "investment",
+            "brokerage",
+            Decimal("3000.00"),
+            holdings=(MARKET, TRUST, SWEEP, SPLIT),
+        ),
+    ),
+)
+"""Between its two reports the account buys more of a fund, sells some of a trust with the
+sell's quantity sent positive, reinvests a dividend, sweeps cash into and out of its sweep fund,
+buys by mistake and cancels it, takes a contribution, and a stock doubles its shares in a split
+the activity never mentions."""
+
+CURRENT_AFTER = Decimal("3000.00") + Decimal("39.13") + Decimal("250.00")
+"""What the account is worth after: the reinvested dividend and the contribution are new; every
+other trade moved money and securities alike, and the split changed neither."""
+
+
+@pytest.fixture
+def explained(world: World) -> tuple[World, list[str]]:
+    world.plaid.institutions[BROKERAGE.id] = BROKERAGE
+    item_id = link(world, "avery", BROKERAGE.id)
+    conn = world.connect()
+    try:
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "more",
+                    day + timedelta(days=1),
+                    "buy",
+                    "buy",
+                    MARKET,
+                    Decimal("2.5"),
+                    Decimal("100.00"),
+                    Decimal("250.00"),
+                ),
+                FakeActivity(
+                    "trim",
+                    day + timedelta(days=1),
+                    "sell",
+                    "sell",
+                    TRUST,
+                    Decimal(4),
+                    Decimal("10.00"),
+                    Decimal("-40.00"),
+                ),
+                FakeActivity(
+                    "paid",
+                    day + timedelta(days=2),
+                    "cash",
+                    "dividend",
+                    MARKET,
+                    amount=Decimal("-39.13"),
+                ),
+                FakeActivity(
+                    "again",
+                    day + timedelta(days=2),
+                    "buy",
+                    "dividend reinvestment",
+                    MARKET,
+                    Decimal("0.3913"),
+                    Decimal("100.00"),
+                    Decimal("39.13"),
+                ),
+                FakeActivity(
+                    "in",
+                    day + timedelta(days=3),
+                    "buy",
+                    "buy",
+                    SWEEP,
+                    Decimal(300),
+                    Decimal("1.00"),
+                    Decimal("300.00"),
+                ),
+                FakeActivity(
+                    "out",
+                    day + timedelta(days=4),
+                    "sell",
+                    "sell",
+                    SWEEP,
+                    Decimal(-500),
+                    Decimal("1.00"),
+                    Decimal("-500.00"),
+                ),
+                FakeActivity(
+                    "oops",
+                    day + timedelta(days=4),
+                    "buy",
+                    "buy",
+                    MARKET,
+                    Decimal(1),
+                    Decimal("100.00"),
+                    Decimal("100.00"),
+                ),
+                FakeActivity(
+                    "undo",
+                    day + timedelta(days=4),
+                    "cancel",
+                    "cancel",
+                    MARKET,
+                    Decimal(-1),
+                    Decimal("100.00"),
+                    Decimal("-100.00"),
+                    cancels="oops",
+                ),
+                FakeActivity(
+                    "added",
+                    day + timedelta(days=5),
+                    "cash",
+                    "contribution",
+                    amount=Decimal("-250.00"),
+                ),
+            ),
+        )
+        world.clock.advance(timedelta(days=7))
+        world.plaid.report(item_id, "ind", CURRENT_AFTER)
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (
+                FakeHolding(
+                    "ZQMK", "Zq Whole Market", Decimal("12.8913"), Decimal("100.00"), "etf"
+                ),
+                FakeHolding(None, "Sorrel Stable Value Trust", Decimal(36), Decimal("10.00")),
+                FakeHolding("ZQSW", "Zq Sweep Fund", Decimal(300), Decimal("1.00"), "cash"),
+                FakeHolding("ZQSP", "Zq Splitting Co", Decimal(10), Decimal("40.00"), "equity"),
+            ),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        return world, explain(feed)
+
+
+def test_each_security_is_told_whether_its_activity_explains_its_step(
+    explained: tuple[World, list[str]],
+) -> None:
+    """The fund bought and reinvested agrees as sent; the trust agrees once its sell is taken
+    as negative; the cancelled buy nets out as sent; the split is units changed by a whole
+    multiple that no activity explains."""
+    _, lines = explained
+    text = "\n".join(lines)
+    span = lines.index("  whole span: compared 1")
+    step = lines[span + 1]
+    assert step.startswith("    securities: agree 1; "), text
+    assert "agree with sells taken as negative 1" in step, text
+    assert "disagree, units changed by a whole multiple with no activity 1" in step, text
+    assert "security " in text
+
+
+def test_the_shapes_plaid_sends_are_counted(explained: tuple[World, list[str]]) -> None:
+    _, lines = explained
+    text = "\n".join(lines)
+    assert "  buy/dividend reinvestment: 1 - " in text
+    assert "  cancel/cancel: 1 - " in text
+    assert "  sell/sell: 2 - " in text
+    assert (
+        "Rows whose subtype says reinvestment: 1;"
+        " cash dividends sharing their day and security with a buy: 1."
+    ) in lines
+    assert "Rows trading a cash security, a sweep's: 2." in lines
+    assert "Rows naming one they cancel: 1; of them naming one kept here: 1;" in text
+
+
+def test_cash_is_told_whether_activity_explains_its_step(
+    explained: tuple[World, list[str]],
+) -> None:
+    """Cash moved by every trade but the sweep's, which is cash to cash, and by the
+    contribution: as sent, they explain it."""
+    _, lines = explained
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: agree 1", lines
+
+
+def test_every_digit_it_prints_is_a_count_it_makes(
+    explained: tuple[World, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With every count it makes printed as a mark, nothing it prints holds a digit at all: no
+    figure of the feed's reaches its output except as a count."""
+    world, _ = explained
+    monkeypatch.setattr(explain_module, "_count", lambda n: "#")
+    with Feed.reading(world.settings.feed_database) as feed:
+        text = "\n".join(explain(feed))
+    assert not re.search(r"[0-9]", text), text
+
+
+def test_a_figure_is_refused_as_a_count() -> None:
+    for figure in (Decimal("12.8913"), 1.5, True, "3"):
+        with pytest.raises(TypeError):
+            explain_module._count(figure)  # type: ignore[arg-type]
+
+
+def test_nothing_anyone_holds_or_is_named_appears(explained: tuple[World, list[str]]) -> None:
+    world, lines = explained
+    text = "\n".join(lines)
+    with Feed.reading(world.settings.feed_database) as feed:
+        accounts = feed.invested()
+        securities = feed.securities()
+        kept = [a for account in accounts for a in feed.activity(account)]
+        reports = [r for account in accounts for r in feed.reports(account)]
+    told = {*accounts, *(i for r in reports for i in [r.item_id])}
+    for s in securities.values():
+        told |= {s.security_id, *(t for t in (s.ticker, s.name) if t)}
+    for a in kept:
+        told |= {a.activity_id, a.name}
+        told |= {str(n) for n in (a.quantity, a.price, a.amount) if n}
+    for r in reports:
+        for p in r.positions:
+            told |= {str(p.quantity), *(str(n) for n in (p.value, p.cost_basis) if n is not None)}
+    told -= {"0", "1"}
+    leaked = sorted(t for t in told if t and t in text and len(t) > 2)
+    assert not leaked, leaked
+    assert "Sorrel" not in text
+
+
+def test_the_command_reads_the_feed_and_writes_nothing(
+    explained: tuple[World, list[str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    world, lines = explained
+    feed = world.settings.feed_database
+    before = feed.read_bytes()
+    stamp = feed.stat().st_mtime_ns
+
+    code = plaid_cli.run(
+        argparse.Namespace(plaid_command="activity", approved=False, explain=True), world.settings
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out.splitlines() == lines
+    assert (feed.read_bytes(), feed.stat().st_mtime_ns) == (before, stamp)
+
+
+def test_with_no_feed_it_says_so_and_makes_none(
+    world: World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    settings = replace(world.settings, data_dir=tmp_path / "none")
+    code = plaid_cli.run(
+        argparse.Namespace(plaid_command="activity", approved=False, explain=True), settings
+    )
+    assert code == 0
+    assert "nothing to explain" in capsys.readouterr().out
+    assert not settings.feed_database.exists()
