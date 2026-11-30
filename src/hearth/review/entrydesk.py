@@ -598,9 +598,10 @@ class EntryDesk:
         )
 
     def waiting_difference(self, ledger_account: str) -> tuple[date, Decimal] | None:
-        """What the member's latest count of an account kept by hand and the books disagree
-        by, and the day, while it waits in Review, placed or confirmed by nobody: what the
-        difference moved the account by. None when nothing waits on it."""
+        """The latest difference between a count of an account kept by hand and the books that
+        still waits in Review, placed or confirmed by nobody, as Review holds it: its day, and
+        what it moved the account by. Once it is placed or confirmed, an earlier one still
+        waiting is the one told. None when nothing waits on the account."""
         waiting = [
             (e.date, p.units.number)
             for e in differences(self._entries)

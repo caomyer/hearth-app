@@ -329,7 +329,7 @@ No answer repeats the words or the category it was asked for, so an answer never
   A bank's row has one too, from the rulings on record (`ReviewDesk.history`), and `review_row` gives it as well, by the rule an entry's is told by (`docs/review.md`, "A row's history").
   `standing` is what the books hold: a change taken back, or one the books set aside, stands no more.
 - `transactions` gives each entry on the viewer's desk its `entry` id, and each bank's row on their review desk its review id there too, reviewed or not, beside `review`; null to everyone else.
-- `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency, the day it was last counted, and `waiting`, what its latest count and the books disagree by while that waits in Review, its `date` and the `amount` it moved the account by, below zero where the count found less (`EntryDesk.waiting_difference`), its `amount` leading to the one row of the journal that is that difference; or null.
+- `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency, the day it was last counted, and `waiting`, the latest difference between a count and the books that still waits in Review, as Review holds it (so an earlier one is told once a later one is placed or confirmed), its `date` and the `amount` it moved the account by, below zero where the count found less (`EntryDesk.waiting_difference`), its `amount` leading to the one row of the journal that is that difference; or null.
 
 ### Accounts
 

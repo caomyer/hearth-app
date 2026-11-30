@@ -157,7 +157,7 @@ public struct Account: Decodable, Sendable, Equatable, Identifiable {
     /// Whether its bank's balance meets the books only by a difference between the imported
     /// ledger and the bank that nobody has confirmed in Review yet.
     public let reconciling: Bool
-    /// Whether what its latest count and the books disagree by waits in Review, so its balance
+    /// Whether a difference between one of its counts and the books waits in Review, so its balance
     /// is not shown as checked; nil from an engine that does not say.
     public let counting: Bool?
 
