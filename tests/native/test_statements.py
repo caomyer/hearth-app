@@ -7,6 +7,7 @@ any tab, for any period and at cost or at market value, depends on a part it lea
 """
 
 import json
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -29,6 +30,7 @@ from tests import household
 from tests.conftest import FakeClock, World
 from tests.native.test_doorway import differences
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
+from tests.test_by_hand import wallet  # noqa: F401 - a fixture
 from tests.test_positions import connected
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -105,6 +107,7 @@ def test_why_net_worth_changed_adds_up_to_the_balance_sheet(world: World) -> Non
         "unpriced": 0,
         "realised": 0,
         "rounding": 0,
+        "before_valued": 0,
     }
     assert D(why["end"]) == AVERY_NET_WORTH == D(sheet["net_worth"]["end"]["value"])
     assert D(why["difference"]) == 0
@@ -132,15 +135,15 @@ def test_caseys_statement_with_rows_waiting(world: World) -> None:
     # The shrike and the jerboa rows wait, placed nowhere yet: 23.45 and 55.55 out.
     assert answer["unreviewed"] == {
         "rows": 2,
-        "income": "0",
-        "expenses": "0",
+        "income": "0.00",
+        "expenses": "0.00",
         "unplaced": 2,
         "unplaced_out": "79.00",
-        "unplaced_in": "0",
-        "spending": "0",
-        "tax": "0",
-        "spending_with_tax": "0",
-        "not_spending": "0",
+        "unplaced_in": "0.00",
+        "spending": "0.00",
+        "tax": "0.00",
+        "spending_with_tax": "0.00",
+        "not_spending": "0.00",
     }
     # The checking account held 5,211.45 before its history and the card owed 297.91.
     assert others(why)["opening"] == D("5211.45") - D("297.91")
@@ -597,9 +600,10 @@ def test_a_brokerage_known_only_from_inside_the_period_is_never_read_as_nothing_
     tmp_path: Path, clock: FakeClock
 ) -> None:
     """A brokerage connected today holds what it reported today: what it held on Jan 1 is not
-    known. Net worth's start says nothing, no change is coloured, why it changed is without
-    it and names it, its own start on the balance sheet is not known, and a period that ended
-    before today has no net worth at all."""
+    known. Net worth's start says nothing, no change is coloured, why it changed takes it in
+    at what it was first valued at and ends where net worth and the balance sheet do, its own
+    start on the balance sheet is not known, and a period that ended before today has no net
+    worth at all, so nothing to say why it changed."""
     fresh = connected(tmp_path, clock)
     door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
 
@@ -613,10 +617,15 @@ def test_a_brokerage_known_only_from_inside_the_period_is_never_read_as_nothing_
     assert summary["net_worth"]["before"] is None
     assert summary["net_worth"]["tone"] == "quiet"
     assert D(summary["net_worth"]["now"]) == D("12500.00")  # the brokerage's 10,000 in it
-    # Why it changed is without the brokerage: the checking account's 2,500, whose 500 to
-    # the brokerage is a move across the edge.
+    # Why it changed starts from nothing, takes the brokerage in at the 10,000 it was first
+    # valued at today, and ends where net worth does; the checking account's 500 out on
+    # 2 September, which nothing pairs with the brokerage, waits as money not placed.
     why = summary["why"]
-    assert D(why["end"]) == D("2500.00")
+    assert D(why["start"]) == 0
+    assert D(why["first_valued"]) == D("10000.00")
+    end = D(sheet["net_worth"]["end"]["value"])
+    assert D(why["end"]) == D(summary["net_worth"]["now"]) == end == D("12500.00")
+    assert others(why)["unplaced"] == D("-500.00")
     assert D(why["difference"]) == 0
     assert invested["children"][0]["start"] is None
     assert D(invested["children"][0]["end"]["value"]) == D("10000.00")
@@ -624,6 +633,286 @@ def test_a_brokerage_known_only_from_inside_the_period_is_never_read_as_nothing_
     september = answer("statement_summary", {"from": "2026-09-01", "to": "2026-09-30"})
     assert september["net_worth"]["now"] is None
     assert september["net_worth"]["tone"] == "quiet"
+    assert september["why"] is None
+
+
+@pytest.mark.parametrize("valuation", ["market", "cost"])
+def test_a_brokerage_first_valued_in_the_period_tells_nobody_its_statements_leave_out(
+    tmp_path: Path, clock: FakeClock, valuation: str
+) -> None:
+    """Avery's brokerage, first valued today, is in Avery's why net worth changed; to anyone
+    whose statements do not read it, every statement answers as it would had Avery connected
+    the checking account alone, so neither the line, its amount nor its absence tells them it
+    exists."""
+    from dataclasses import replace
+
+    from tests.firstday import first_day, until_booked
+    from tests.test_positions import CHECKING, FERNHILL
+
+    connected_ = connected(tmp_path / "connected", clock)
+    bank = replace(FERNHILL, accounts=FERNHILL.accounts[:1])
+    alone = first_day(tmp_path / "alone", clock, institutions=(bank,))
+    alone.link("avery", bank.id)
+    alone.map(alone.signed_in("avery"), {"3131": CHECKING})
+    until_booked(alone, CHECKING)
+    alone.bookkeeper.recompute(wait=True)
+    for viewer in ("blake", "casey"):
+        for screen in ("statement_summary", "balance_sheet", "income_statement", "year_by_year"):
+            given = {"valuation": valuation} if screen != "income_statement" else {}
+            told = [
+                {
+                    k: v
+                    for k, v in Doorway(h.settings, h.bookkeeper, viewer)
+                    .answer(screen, given)
+                    .items()
+                    if k != "computed_at"
+                }
+                for h in (connected_, alone)
+            ]
+            assert told[0] == told[1], (viewer, screen)
+
+
+RATIOS = frozenset({"share", "savings_rate", "savings_rate_with_tax"})
+"""Keys whose figures are ratios, never money."""
+
+
+def figures_of(answer: Any, at: str = "", ratio: bool = False) -> list[tuple[str, str, bool]]:
+    """Every decimal figure of a statement answer, where it is, and whether it is a ratio: one
+    under a ratio's key, or of a line whose key is the savings rate."""
+    found: list[tuple[str, str, bool]] = []
+    if isinstance(answer, list):
+        for i, item in enumerate(answer):
+            found += figures_of(item, f"{at}/{i}", ratio)
+    elif isinstance(answer, dict):
+        line_ratio = ratio or answer.get("key") in RATIOS
+        for key, value in answer.items():
+            if key in {"key", "label", "name", "year"}:
+                continue
+            here = f"{at}/{key}"
+            if isinstance(value, str) and re.fullmatch(r"-?\d+(\.\d+)?", value):
+                found.append((here, value, line_ratio or key in RATIOS))
+            else:
+                found += figures_of(value, here, line_ratio or key in RATIOS)
+    return found
+
+
+def test_every_amount_of_money_a_statement_says_is_to_the_cent(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Holdings valued at a price, a fraction of a share at a time, are worth amounts finer
+    than a cent; every statement says each amount of money to the places the books write
+    dollars to, never "12500.000000", and never "-0.00"."""
+    fresh = connected(tmp_path, clock)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    asked: list[tuple[str, dict[str, object]]] = [("year_by_year", {}), ("income_statement", {})]
+    for period in ({}, {"from": "2026-10-15", "to": "2026-10-15"}):
+        for valuation in ("market", "cost"):
+            asked += [
+                ("statement_summary", {**period, "valuation": valuation}),
+                ("balance_sheet", {**period, "valuation": valuation}),
+            ]
+    counted = 0
+    for screen, given in asked:
+        answer = door.answer(screen, given)
+        assert answer["state"] == "ready", (screen, answer)
+        for at, value, ratio in figures_of(answer):
+            if at in {"/as_of", "/computed_at"} or ratio:
+                continue
+            counted += 1
+            assert re.fullmatch(r"-?\d+\.\d{2}", value), (screen, given, at, value)
+            assert value != "-0.00", (screen, given, at)
+    assert counted > 100
+
+
+def test_a_wallet_first_counted_in_the_period_is_taken_in_at_its_count(
+    wallet: Any,  # noqa: F811
+) -> None:
+    """A wallet kept by hand, first counted on 30 September at 100.00, then 6.50 spent from it
+    and counted at 90.00 on 3 October: this year so far, why net worth changed takes it in at
+    its first count, says the 6.50 as spending and the 3.50 nobody entered as an adjustment,
+    and ends at its 90.00, as net worth and the balance sheet do; October alone starts from
+    the count and reads as any account would."""
+    from tests.test_by_hand import count, enter
+
+    count(wallet, "avery", date(2026, 9, 30), "100.00")
+    enter(wallet, "avery", date(2026, 10, 1), "-6.50")
+    count(wallet, "avery", date(2026, 10, 3), "90.00")
+    wallet.bookkeeper.recompute(wait=True)
+    assert wallet.bookkeeper.status.failure is None, wallet.bookkeeper.status.failure
+    door = Doorway(wallet.settings, wallet.bookkeeper, "avery")
+    summary: dict[str, Any] = door.answer("statement_summary", {})
+    sheet: dict[str, Any] = door.answer("balance_sheet", {})
+    why = summary["why"]
+    assert summary["late"] == ["Cash"]
+    assert summary["valued_from"] == [{"account": "Cash", "day": "2026-09-30"}]
+    assert [why["start"], why["first_valued"], why["saved"]] == ["0.00", "100.00", "-6.50"]
+    assert others(why)["opening"] == D("-3.50")
+    end = sheet["net_worth"]["end"]["value"]
+    assert why["end"] == summary["net_worth"]["now"] == end == "90.00"
+    assert D(why["difference"]) == 0
+    october: dict[str, Any] = door.answer(
+        "statement_summary", {"from": "2026-10-01", "to": "2026-10-15"}
+    )
+    assert october["late"] == []
+    assert [october["why"]["start"], october["why"]["first_valued"]] == ["100.00", "0.00"]
+    assert october["why"]["end"] == "90.00"
+
+
+OWN_CASH = "Assets:Avery:Zq:OwnCash"
+
+
+def _name_own_cash(fresh: Any, owners: tuple[str, ...] = ("avery",)) -> None:
+    from hearth import accounts as accounts_
+
+    conn = fresh.connect()
+    try:
+        accounts_.name_account(
+            conn,
+            ledger_account=OWN_CASH,
+            name="Own cash",
+            kind=accounts_.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids[o] for o in owners],
+            by=fresh.member_ids["avery"],
+            now=fresh.clock(),
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+
+
+def counted_after_spending(fresh: Any, owners: tuple[str, ...] = ("avery",)) -> None:
+    """Avery's own cash, named, 7.00 spent from it on 20 September before anyone counted it,
+    counted at 100.00 on 30 September, 6.50 spent on 1 October and counted at 90.00 on
+    3 October."""
+    from tests.test_by_hand import count, enter
+
+    cash = OWN_CASH
+    _name_own_cash(fresh, owners)
+    enter(fresh, "avery", date(2026, 9, 20), "-7.00", account=cash)
+    count(fresh, "avery", date(2026, 9, 30), "100.00", account=cash)
+    enter(fresh, "avery", date(2026, 10, 1), "-6.50", account=cash)
+    count(fresh, "avery", date(2026, 10, 3), "90.00", account=cash)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+
+
+def test_spending_before_an_account_was_first_valued_is_spending_on_both_tabs(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The 7.00 spent from the cash before its first count is spending on the summary as on
+    the income statement; why net worth changed takes it back out under "Before it was first
+    valued", as the count already holds what was left, and still ends at net worth."""
+    from tests.firstday import first_day
+
+    fresh = first_day(tmp_path, clock)
+    counted_after_spending(fresh)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    for period in ({}, {"from": "2026-09-01", "to": "2026-10-15"}):
+        summary: dict[str, Any] = door.answer("statement_summary", period)
+        income: dict[str, Any] = door.answer("income_statement", period)
+        spent = next(t for t in income["totals"] if t["key"] == "spending")
+        assert summary["spending"]["now"] == spent["total"] == "13.50", period
+        why = summary["why"]
+        assert [why["first_valued"], why["saved"]] == ["100.00", "-13.50"], period
+        assert others(why)["before_valued"] == D("7.00"), period
+        assert why["end"] == summary["net_worth"]["now"], period
+        assert D(why["difference"]) == 0, period
+    # October starts after the count: nothing comes in, nothing is taken back.
+    october: dict[str, Any] = door.answer(
+        "statement_summary", {"from": "2026-10-01", "to": "2026-10-15"}
+    )
+    assert others(october["why"])["before_valued"] == 0
+
+
+@pytest.mark.parametrize("valuation", ["market", "cost"])
+def test_what_was_spent_before_an_account_was_first_valued_tells_nobody_else(
+    tmp_path: Path, clock: FakeClock, valuation: str
+) -> None:
+    """Avery's own cash, spent from before its first count, is in no statement of Blake's: each
+    answers exactly as it would had Avery only counted it once, with nothing spent."""
+    from tests.firstday import first_day
+    from tests.test_by_hand import count
+
+    counted = first_day(tmp_path / "counted", clock)
+    counted_after_spending(counted)
+    alone = first_day(tmp_path / "alone", clock)
+    _name_own_cash(alone)
+    count(alone, "avery", date(2026, 10, 3), "90.00", account=OWN_CASH)
+    alone.bookkeeper.recompute(wait=True)
+    for screen in ("statement_summary", "balance_sheet", "income_statement", "year_by_year"):
+        given = {"valuation": valuation} if screen != "income_statement" else {}
+        told = [
+            {
+                k: v
+                for k, v in Doorway(h.settings, h.bookkeeper, "blake").answer(screen, given).items()
+                if k != "computed_at"
+            }
+            for h in (counted, alone)
+        ]
+        assert told[0] == told[1], screen
+
+
+def why_of(**figures: str) -> Any:
+    """A bridge of hand-written figures, at market value or at cost."""
+    from hearth.reports.statements import Bridge, Other
+
+    market = "movement" in figures
+    others = dict.fromkeys(Other, D(0))
+    others[Other.OPENING] = D(figures.get("opening", "0"))
+    others[Other.ROUNDING] = D(figures.get("rounding", "0"))
+    return Bridge(
+        market=market,
+        start=D(figures["start"]),
+        end=D(figures["end"]),
+        saved=D(figures["saved"]),
+        investment_income=D(0),
+        movement=D(figures["movement"]) if market else None,
+        others=others,
+    )
+
+
+@pytest.mark.parametrize("market", [True, False])
+def test_a_difference_is_said_as_it_is_and_never_written_into_another_line(market: bool) -> None:
+    """Amounts finer than a cent, and 5.00 nothing explains: written to the cent, the lines add
+    up to the end with the 5.00 said as the difference, and what the cents leave is under a
+    cent per line, in market movement at market value and the rounding line at cost."""
+    from hearth.native.statements import _why
+
+    figures = {
+        "start": "100.004",
+        "end": "1105.015",
+        "saved": "400.003",
+        "opening": "300.004",
+    }
+    if market:
+        figures["movement"] = "300.000"
+    else:
+        figures["rounding"] = "300.000"
+    found = why_of(**figures)
+    assert found.difference == D("5.004")
+    written: dict[str, Any] | None = _why(found)
+    assert written is not None
+    assert written["difference"] == "5.00"
+    parts = [D(written[k]) for k in ("start", "first_valued", "saved", "investment_income")]
+    parts += [D(written["market"] or 0), *(D(o["amount"]) for o in written["others"])]
+    assert sum(parts, D(0)) + D(written["difference"]) == D(written["end"])
+    absorbed = D(written["market"]) - D("300.000") if market else others(written)["rounding"]
+    if not market:
+        absorbed -= D("300.000")
+    # Five figures rounded, so what they leave is under five half-cents.
+    assert abs(absorbed) < D("0.025")
+
+
+def test_money_is_written_to_the_cent_half_to_even() -> None:
+    from hearth.native.statements import _money
+
+    assert [_money(D("2.505")), _money(D("2.515")), _money(D("-0.004"))] == [
+        "2.50",
+        "2.52",
+        "0.00",
+    ]
 
 
 def test_the_recompute_reads_the_ledger_once_and_every_statement_reads_that(
@@ -1031,7 +1320,7 @@ def test_a_refund_without_pay_is_no_savings_rate(world: World) -> None:
     book(world, REFUND_WITHOUT_PAY)
     summary = ask(world, "avery", "statement_summary")
 
-    assert line(summary, "pay")["now"] == "0"
+    assert line(summary, "pay")["now"] == "0.00"
     assert summary["savings_rate"]["now"] is None
     assert summary["with_tax"]["savings_rate"]["now"] is None
     (year,) = ask(world, "avery", "year_by_year")["years"]
@@ -1098,9 +1387,9 @@ def test_an_account_holding_what_nothing_prices_is_at_least_its_value_on_the_bal
     def rows(node: dict[str, Any]) -> list[dict[str, Any]]:
         return [node, *(r for child in node.get("children", []) for r in rows(child))]
 
-    (wallet,) = [r for r in rows(sheet["assets"]) if (r["account"] or {}).get("id") == identity]
-    assert wallet["end"]["value"] == "50.00"
-    assert wallet["end"]["is_floor"]
+    (euro,) = [r for r in rows(sheet["assets"]) if (r["account"] or {}).get("id") == identity]
+    assert euro["end"]["value"] == "50.00"
+    assert euro["end"]["is_floor"]
     assert sheet["assets"]["end"]["is_floor"]
     assert sheet["net_worth"]["end"]["is_floor"]
     # At cost the euros are left out as well: nothing says what they cost.
