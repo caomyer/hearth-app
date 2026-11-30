@@ -88,6 +88,10 @@ private struct AccountList: View {
         return Set(accounts.groups.flatMap { parents($0.tree, in: $0.name) })
     }
 
+    /// Whether any account's balance is checked against its bank, differs from it, or waits to
+    /// be confirmed: only then does the outline have a column for it.
+    private var checks: Bool { accounts.groups.contains { $0.accounts.contains(where: \.hasStanding) } }
+
     private var narrowed: Bool { !filter.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
@@ -138,10 +142,14 @@ private struct AccountList: View {
             }
             .width(Column.balance)
             .alignment(.trailing)
-            TableColumn("Bank balance") { line in
-                StandingCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
+            // Only where some account's balance is checked, differs, or waits to be confirmed:
+            // with none, Balance is the last column, on the right edge.
+            if checks {
+                TableColumn("Bank balance") { line in
+                    StandingCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
+                }
+                .width(Column.standing)
             }
-            .width(Column.standing)
         } rows: {
             ForEach(outline) { line in
                 OutlineRows(line: line, isOpen: { key in isOpen(key, open) })
@@ -295,7 +303,11 @@ private struct AccountList: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .padding(.bottom, 4)
-            Text("Each account says when it was last updated and whether its balance agrees with its bank.")
+            // Whether a balance agrees with its bank only where some balance is checked by one.
+            Text(
+                checks
+                    ? "Each account says when it was last updated and whether its balance agrees with its bank."
+                    : "Each account says when it was last updated.")
                 .foregroundStyle(Palette.ink2)
                 .padding(.bottom, 14)
             HStack(spacing: 12) {
