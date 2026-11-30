@@ -23,7 +23,8 @@ from beancount.core.data import Balance, Transaction
 
 from hearth import amounts, figures
 from hearth.accounts import Account
-from hearth.books import indexed
+from hearth.amounts import written_sum
+from hearth.books import CURRENCY, indexed
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed, Withheld
@@ -236,8 +237,10 @@ def _total(place: _Place) -> Worth | None:
         ):
             return None
         balances.append(balance)
+    # Each account's balance is a leaf of the total, written to the cent once, and the total
+    # what they add up to as written (``amounts.written_sum``), so the tree foots.
     return Worth(
-        value=sum((b.value for b in balances), Decimal(0)),
+        value=written_sum((b.value for b in balances), CURRENCY),
         unpriced=tuple(sorted({u for b in balances for u in b.unpriced})),
     )
 
