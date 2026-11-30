@@ -5,13 +5,24 @@ What each viewer may be told is the contract in ``tests/household.py``, checked 
 screen by the leak crawl in ``test_doorway.py``; this file checks the tree's own rules.
 """
 
+import json
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
+from hearth import members
+from hearth.connections import RegisteredConnections
+from hearth.disclosure import Disclosure
+from hearth.disclosure.balances import AccountGroup, AccountStanding, group_total, tree
+from hearth.native import doorway as asks
+from hearth.native.bridge import Bridge, Outcome
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import household
-from tests.conftest import World
-from tests.native.test_holdings import ask
+from tests.conftest import World, password_of
+from tests.native.test_doorway import NARROWED, narrowings
+from tests.native.test_holdings import ADDED, ask
 
 CLOSED = f"""
 {household.OPENED} open Assets:Zq:AverySolo:Old USD
@@ -147,3 +158,114 @@ def test_a_group_over_balances_the_viewer_is_told_sums_them(world: World) -> Non
     blakes = next(g for g in answer["groups"] if not g["yours"] and "Blake" in g["name"])
     told = sum(Decimal(a["balance"]["value"]) for a in blakes["accounts"])
     assert Decimal(blakes["total"]["value"]) == told
+
+
+def standings(world: World, viewer: str) -> tuple[AccountGroup, ...]:
+    """The viewer's groups of accounts, as disclosure gives them to the doorway."""
+    conn = world.connect()
+    try:
+        member = members.find(conn, viewer)
+        assert member is not None
+        view = Disclosure.load(conn, member, world.bookkeeper.status)
+        return view.accounts(RegisteredConnections(world.settings.database))
+    finally:
+        conn.close()
+
+
+BLAKES_CLOSED = f"""
+{household.OPENED} open Assets:Zq:BlakeSolo:Shut USD
+2026-08-03 * "Opened and emptied"
+  Assets:Zq:BlakeSolo:Shut  25.00 USD
+  Equity:Opening
+2026-09-01 * "Moved on"
+  Assets:Zq:BlakeSolo:Shut  -25.00 USD
+  Equity:Opening
+2026-09-02 close Assets:Zq:BlakeSolo:Shut
+"""
+"""A closed account of Blake's alone."""
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_a_close_is_told_only_with_the_balance_it_says_is_nothing(
+    world: World, viewer: str
+) -> None:
+    """Blake shares transactions and not balances: a close says the account holds nothing, so
+    no answer to anyone but Blake says Blake's closed account is closed."""
+    world.ledger.write_text(household.ledger_text() + BLAKES_CLOSED)
+    conn = world.connect()
+    try:
+        conn.execute(
+            "INSERT INTO accounts (id, ledger_account, name) VALUES ('zq-shut', ?, 'Shut')",
+            ("Assets:Zq:BlakeSolo:Shut",),
+        )
+        conn.execute(
+            "INSERT INTO account_owners (account_id, member_id) VALUES ('zq-shut', ?)",
+            (world.member_ids["blake"],),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    world.choose("blake", DEFAULT_SHARED | {Facet.TRANSACTIONS})
+    world.recompute()
+    door = Bridge(world.settings, world.bookkeeper, world.clock, importer=None, worker=None)
+    assert door.sign_in(viewer, password_of(viewer)) is Outcome.SIGNED_IN
+
+    answers: list[object] = [
+        door.answer(screen) for screen in asks.SCREENS if screen not in NARROWED
+    ]
+    answers += [door.answer(screen, given) for screen, given in narrowings(world)]
+    seen = json.dumps(answers)
+
+    listed: Any = door.answer("accounts")
+    shut = next(a for g in listed["groups"] for a in g["accounts"] if a["id"] == "zq-shut")
+    if viewer == "blake":
+        assert shut["closed"] is True
+    else:
+        assert shut["balance"] is None
+        assert shut["closed"] is False
+        # Nothing else of the household is closed, so no answer may say anything is.
+        assert '"closed": true' not in seen
+
+
+def test_a_total_over_an_account_hearth_does_not_see_is_none(world: World) -> None:
+    """A total is never a sum that leaves out an account hearth does not see, which would be
+    the rejected sum of its rows: over one, there is no total."""
+    groups = standings(world, "avery")
+    unseen = next(g for g in groups if g.name == "Not seen by hearth")
+    assert group_total(unseen) is None
+    assert all(node.total is None for node in tree(unseen))
+    # Beside accounts it does see, one it does not leaves their parent without a total.
+    cash = next(g for g in groups if g.name == "Cash")
+    assert group_total(cash) is not None
+    mixed = AccountGroup("Cash", (*cash.accounts, *unseen.accounts), yours=True)
+    assert group_total(mixed) is None
+
+
+def test_a_total_over_a_holding_with_no_price_is_a_floor_and_says_so(world: World) -> None:
+    world.ledger.write_text(household.ledger_text() + ADDED)
+    world.recompute()
+
+    investments = group(ask(world, "avery", "accounts"), "Investments")
+    assert investments["total"]["is_floor"] is True
+    parents = [n for n in investments["tree"] if n["children"]]
+    assert parents
+    assert all(n["total"]["is_floor"] is True for n in parents)
+
+
+def test_another_members_accounts_stand_after_every_path_by_name(world: World) -> None:
+    """An account whose ledger name the viewer is not told stands at the top of its group,
+    after every place a path makes, in the order of its name: never where its path would
+    have put it."""
+    cash = next(g for g in standings(world, "avery") if g.name == "Cash")
+    own = cash.accounts[0]
+    assert own.ledger_account is not None
+
+    def theirs(name: str) -> AccountStanding:
+        # Named to sort before and after any path, so only the rule can place them.
+        return replace(own, id=f"theirs-{name}", name=name, ledger_account=None)
+
+    mixed = AccountGroup("Cash", (theirs("Zebra"), own, theirs("Aardvark")), yours=True)
+    nodes = tree(mixed)
+
+    assert [n.path for n in nodes][:1] == [own.ledger_account.split(":")[0] + ":Zq"]
+    assert [(n.name, n.path) for n in nodes[1:]] == [("Aardvark", None), ("Zebra", None)]
