@@ -317,6 +317,10 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(remaining, toBegin: "1 waiting")
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Booked Greenleaf Market as Pets.")
+        // Edit > Undo names what it takes back.
+        XCTAssertTrue(
+            app.menuBars.menuItems["Undo Review Decision"].waitForExistence(timeout: 10),
+            "Edit > Undo does not name the decision")
         app.typeKey("z", modifierFlags: .command)
         waitFor(remaining, toBegin: "2 waiting")
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")

@@ -68,6 +68,9 @@ struct ReviewCommands {
     let order: ReviewOrder
     let listing: Bool
     let railShown: Bool
+    /// Edit > Undo's title: the decision it takes back, as its notice names it, else this
+    /// sitting's last decision.
+    let undoTitle: String
 
     @MainActor
     init(
@@ -89,6 +92,8 @@ struct ReviewCommands {
         order = review.query.order
         listing = ui.listing
         railShown = ui.railShown
+        let notice = review.decisions.notice
+        undoTitle = notice?.undoes != nil ? notice?.undoTitle ?? "Undo" : "Undo Review Decision"
     }
 }
 
