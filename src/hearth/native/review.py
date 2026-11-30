@@ -456,7 +456,12 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
         rows.append(
             {
                 "date": day(entry.date),
-                "amount": row_amount(entry.amount),
+                # As the journal tells it: in the books' currency, or, where nothing converts
+                # its money, as it is with its own currency beside it (`Entry.currency`).
+                "amount": row_amount(entry.amount, entry.currency)
+                if entry.currency
+                else row_amount(entry.amount),
+                "currency": entry.currency,
                 "booked": label,
                 "category": _category(category),
                 "by": _decided_by(desk, entry),
@@ -966,6 +971,8 @@ def _row(
         "narration": item.narration,
         "account": {"id": view.account.id, "name": view.account.name} if view.account else None,
         "amount": row_amount(item.amount, item.currency),
+        # What its amount is in: its bank's, or its ledger's, currency, never converted.
+        "currency": item.currency,
         "suggested": _category(item.proposed),
         "reason": explain(view),
         # A row its bank counts in the balance it reports cannot be left out (`BanksRow`).
@@ -1005,6 +1012,7 @@ def _earlier(view: ItemView) -> Answer:
     return {
         "date": day(view.item.date),
         "amount": row_amount(view.item.amount, view.item.currency),
+        "currency": view.item.currency,
         "decision": _standing(view),
         "category": _category(booked or (view.item.proposed if view.unreviewed else None)),
     }

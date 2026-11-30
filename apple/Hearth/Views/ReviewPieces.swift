@@ -486,9 +486,9 @@ struct SplitBox: View {
     }
 
     private func sum(_ draft: EntryDraft) -> String {
-        let whole = Figures.exact(Money(abs(draft.total)), currency: desk.review.queue?.currency ?? "USD")
+        let whole = Figures.exact(Money(abs(draft.total)), currency: row.currency(or: desk.review.queue?.currency ?? "USD"))
         if draft.remainder == 0 { return "The parts come to \(whole), the whole transaction." }
-        let left = Figures.exact(Money(abs(draft.remainder)), currency: desk.review.queue?.currency ?? "USD")
+        let left = Figures.exact(Money(abs(draft.remainder)), currency: row.currency(or: desk.review.queue?.currency ?? "USD"))
         return "\(left) is left to place of \(whole)."
     }
 
@@ -547,7 +547,7 @@ struct GroupSheet: View {
                             Text(row.account?.name ?? "")
                                 .foregroundStyle(Palette.ink3)
                                 .frame(width: 120, alignment: .leading)
-                            Text(Figures.exactAmount(row.amount, currency: review.queue?.currency ?? "USD"))
+                            Text(Figures.exactAmount(row.amount, in: row.currency(apartFrom: review.queue?.currency ?? "USD"), books: review.queue?.currency ?? "USD"))
                                 .monospacedDigit()
                                 .frame(width: 84, alignment: .trailing)
                         }

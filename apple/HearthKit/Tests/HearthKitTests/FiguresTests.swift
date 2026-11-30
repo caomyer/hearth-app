@@ -28,6 +28,15 @@ struct FiguresTests {
         #expect(Figures.exactAmount(money("-0.00"), locale: unitedStates) == "0.00")
     }
 
+    @Test("a row in another currency is written in it, its currency beside it, and money in signed")
+    func exactInItsOwnCurrency() {
+        #expect(Figures.exactAmount(money("-180"), in: "EUR", locale: unitedStates) == "\u{2212}180.00 EUR")
+        #expect(Figures.exactAmount(money("-1200"), in: "JPY", locale: unitedStates) == "\u{2212}1,200 JPY")
+        #expect(Figures.exactAmount(money("-84.1"), in: nil, locale: unitedStates) == "\u{2212}84.10")
+        #expect(Figures.exact(money("3299.6"), currency: "USD", signed: true, locale: unitedStates) == "+$3,299.60")
+        #expect(Figures.exact(money("-3299.6"), currency: "USD", signed: true, locale: unitedStates) == "\u{2212}$3,299.60")
+    }
+
     @Test("a total is whole dollars")
     func total() {
         #expect(Figures.total(money("846683.89"), currency: "USD", locale: unitedStates) == "$846,684")

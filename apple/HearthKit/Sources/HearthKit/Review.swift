@@ -192,6 +192,9 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     public let narration: String
     public let account: AccountRef?
     public let amount: Money
+    /// What `amount` is in: its bank's, or its ledger's, currency, never converted; nil from
+    /// an older engine, whose rows are all in the books' currency.
+    public let currency: String?
     public let suggested: CategoryRef?
     /// Why it is suggested, or how sure the suggestion is, in words: never a percentage.
     public let reason: String
@@ -230,7 +233,7 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, group, groupTitle, date, payee, narration, account, amount, suggested, reason
+        case id, kind, group, groupTitle, date, payee, narration, account, amount, currency, suggested, reason
         case excludable, says, elsewhere, left, may
     }
 
@@ -245,6 +248,7 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
         narration = try found.decode(String.self, forKey: .narration)
         account = try found.decodeIfPresent(AccountRef.self, forKey: .account)
         amount = try found.decode(Money.self, forKey: .amount)
+        currency = try found.decodeIfPresent(String.self, forKey: .currency)
         suggested = try found.decodeIfPresent(CategoryRef.self, forKey: .suggested)
         reason = try found.decode(String.self, forKey: .reason)
         excludable = try found.decode(Bool.self, forKey: .excludable)
@@ -253,6 +257,18 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
         elsewhere = try found.decodeIfPresent(Bool.self, forKey: .elsewhere) ?? false
         left = try found.decodeIfPresent(Left.self, forKey: .left)
         may = try found.decodeIfPresent(May.self, forKey: .may)
+    }
+
+    /// What its amount is in, where that is not `books`, the currency the queue is in: said
+    /// beside the amount, as a journal says an entry's own; nil where it is the books'.
+    public func currency(apartFrom books: String) -> String? {
+        guard let currency, currency != books else { return nil }
+        return currency
+    }
+
+    /// What its amount is in: its own currency, else the books'.
+    public func currency(or books: String) -> String {
+        currency ?? books
     }
 
     /// What the row is called on screen.
@@ -346,6 +362,9 @@ public struct ReviewDetail: Screen {
         public struct Row: Decodable, Sendable, Equatable {
             public let date: Day
             public let amount: Money
+            /// What its amount is in where nothing converts it into the books' currency, as
+            /// the journal tells an entry's own; nil for every other row.
+            public var currency: String? = nil
             /// How it was booked, in words: a category, or "Split across 2".
             public let booked: String
             public let category: CategoryRef?

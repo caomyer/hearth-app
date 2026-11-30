@@ -86,7 +86,7 @@ struct ReviewRail: View {
                             .selectionDisabled()
                     }
                     ForEach(section.rows) { row in
-                        RailRow(row: row, skipped: section.later, asOf: review.queue?.asOf)
+                        RailRow(row: row, skipped: section.later, books: review.queue?.currency ?? "USD", asOf: review.queue?.asOf)
                             .tag(ReviewItem.row(row.id))
                             .id(ReviewItem.row(row.id))
                             .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
@@ -210,6 +210,8 @@ private struct RailRow: View {
 
     let row: ReviewRow
     let skipped: Bool
+    /// The currency the queue is in, which a row in another says beside its amount.
+    var books = "USD"
     let asOf: Day?
 
     var body: some View {
@@ -220,7 +222,7 @@ private struct RailRow: View {
                     .foregroundStyle(skipped ? Palette.ink3 : Palette.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Figures.exactAmount(row.amount))
+                Text(Figures.exactAmount(row.amount, in: row.currency(apartFrom: books), books: books))
                     .font(.system(size: 13))
                     .monospacedDigit()
                     .foregroundStyle(skipped ? Palette.ink3 : row.amount.amount > 0 ? Palette.favourable : Palette.ink)
@@ -418,7 +420,7 @@ struct ReviewList: View {
                         let rows = review.rows(of: group).filter { !review.skipped.contains($0.id) }
                         let shown = opened.contains(group.name) || rows.count <= 5 ? rows : Array(rows.prefix(4))
                         ForEach(shown) { row in
-                            ListRow(row: row, asOf: queue.asOf)
+                            ListRow(row: row, asOf: queue.asOf, books: queue.currency)
                                 .tag(ReviewItem.row(row.id))
                                 .id(ReviewItem.row(row.id))
                                 .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
@@ -559,6 +561,8 @@ private struct ListAcceptStyle: ButtonStyle {
 private struct ListRow: View {
     let row: ReviewRow
     let asOf: Day
+    /// The currency the queue is in, which a row in another says beside its amount.
+    var books = "USD"
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -581,7 +585,7 @@ private struct ListRow: View {
             Text(suggested)
                 .foregroundStyle(row.suggested == nil && !row.elsewhere ? Palette.ink3 : Palette.ink2)
                 .frame(width: 140, alignment: .leading)
-            Text(Figures.exactAmount(row.amount))
+            Text(Figures.exactAmount(row.amount, in: row.currency(apartFrom: books), books: books))
                 .monospacedDigit()
                 .foregroundStyle(row.amount.amount > 0 ? Palette.favourable : Palette.ink)
                 .frame(width: 92, alignment: .trailing)

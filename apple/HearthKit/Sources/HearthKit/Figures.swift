@@ -53,10 +53,25 @@ public enum Figures {
     /// A row's own amount, or a sum of rows listed with it, as the engine writes one
     /// (`docs/amounts.md`): exact, padded to its currency's places and never cut, with the
     /// currency: "$2,000.00", "−$1.005", "¥1,200".
-    public static func exact(_ money: Money, currency: String, locale: Locale = .current) -> String {
+    /// `signed` writes money in with a plus: "+$3,299.60".
+    public static func exact(
+        _ money: Money, currency: String, signed: Bool = false, locale: Locale = .current
+    ) -> String {
         let style = Decimal.FormatStyle.Currency(code: currency, locale: locale)
             .precision(.fractionLength(places(of: money, currency: currency)))
-        return trueMinus(magnitude(money).formatted(style), negative: money.amount < 0)
+        let text = trueMinus(magnitude(money).formatted(style), negative: money.amount < 0)
+        return signed && money.amount > 0 ? "+" + text : text
+    }
+
+    /// A row's own amount as `exactAmount` writes it, in `books`' places, and, for one in
+    /// another currency (`own`), in that currency's places with the currency after it:
+    /// "\u{2212}180.00 EUR", as `amount(_:in:)` writes a journal's row.
+    public static func exactAmount(
+        _ money: Money, in own: String?, books: String = "USD", signed: Bool = true, locale: Locale = .current
+    ) -> String {
+        let text = exactAmount(money, currency: own ?? books, signed: signed, locale: locale)
+        guard let own else { return text }
+        return "\(text) \(own)"
     }
 
     /// A row's own amount written as `exact` writes it, without the currency and signed as

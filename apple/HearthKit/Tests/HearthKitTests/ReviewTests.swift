@@ -94,6 +94,10 @@ struct ReviewShapeTests {
         #expect(found.elsewhere.rows == 2)
         #expect(found.kept == 1)
         #expect(found.order == .size)
+        // Each row says what its amount is in; one in the books' currency says nothing beside it.
+        #expect(!found.rows.isEmpty && found.rows.allSatisfy { $0.currency == "USD" })
+        #expect(found.rows.allSatisfy { $0.currency(apartFrom: found.currency) == nil })
+        #expect(found.rows.first?.currency(apartFrom: "EUR") == "USD")
         #expect(
             found.groups.map(\.name) == [
                 "Food and drink: groceries", "Uncategorised", "Where the imported ledger and the bank disagree",
