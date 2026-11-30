@@ -89,7 +89,9 @@ That migration is one a hearth from before it does not know, so such a hearth re
 What the app sends back is never decoded.
 The engine resolves a token against only what the act could name, telling each candidate again and comparing in constant time: for `undo` and `undo_leave`, the viewer's own rulings or leaves; for `version`, the entry's version now, so a stale or forged one is `changed`; for a sitting, the viewer's own newest of each, a token that names none of them beginning an empty sitting.
 The moment is bound in because a household restored from an older backup keeps its key and gives what it records next the numbers it lost: a token held from before names nothing then, even once a new ruling has taken its number.
+A version is told only to a viewer who may change the row or entry now: one a joint owner moved wholly onto an account of their own is told none, as what that owner does to it then moves its version and the viewer's history rightly tells them nothing of it (`ReviewDesk.may_change`); the desk keeps such a viewer's version at the newest change their history tells them.
 The app holds every token as an opaque string, and sorts nothing by one: the engine sends lists in their order.
+A household whose key is missing is refused whole, never given a new one, which would read every token anyone holds as nothing: every command says so (`db.KeyMissing`), the bridge answers every request `no_key` with what to do, and a page says it in words.
 
 These two outcomes are any action's:
 

@@ -255,3 +255,46 @@ def test_the_doorway_tells_a_decision_as_a_token() -> None:
 
     hints = get_type_hints(Decided)
     assert hints["ruling"] == hints["leave"] == str | None
+
+
+def _told_tree() -> ast.Module:
+    return ast.parse((PACKAGE / "told.py").read_text())
+
+
+def test_hearth_told_compares_tokens_only_in_constant_time() -> None:
+    """No `==` or `!=` anywhere in `hearth.told`, so a token is only ever compared by
+    `hmac.compare_digest`, whose time says nothing of how much of it matched."""
+    tree = _told_tree()
+    equal = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops)
+    ]
+    assert equal == []
+    digests = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "compare_digest"
+    ]
+    assert digests, "nothing compares a token"
+
+
+def test_resolving_a_token_compares_every_candidate() -> None:
+    """`resolve` never leaves its loop early, so how long it takes says nothing of which of the
+    viewer's own numbers a token named, or whether it named one."""
+    (resolve,) = [
+        node
+        for node in ast.walk(_told_tree())
+        if isinstance(node, ast.FunctionDef) and node.name == "resolve"
+    ]
+    loops = [node for node in ast.walk(resolve) if isinstance(node, (ast.For, ast.While))]
+    assert len(loops) == 1
+    leaving = [
+        node.lineno
+        for node in ast.walk(loops[0])
+        if isinstance(node, (ast.Break, ast.Return, ast.Raise, ast.Continue))
+    ]
+    assert leaving == []

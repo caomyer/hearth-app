@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from hearth import db
 from hearth.members import MemberId
 
 LENGTH = 16
@@ -60,8 +61,12 @@ class Viewer:
 
 
 def key(conn: sqlite3.Connection) -> bytes:
-    """The household's key (``db``'s `household_key`)."""
-    (found,) = conn.execute("SELECT key FROM household_key").fetchone()
+    """The household's key (``db``'s `household_key`); `db.KeyMissing` when it is not there,
+    which is never made again here."""
+    row = conn.execute("SELECT key FROM household_key").fetchone()
+    if row is None:
+        raise db.KeyMissing
+    (found,) = row
     assert isinstance(found, bytes)  # noqa: S101 - the table checks it is 32 bytes
     return found
 

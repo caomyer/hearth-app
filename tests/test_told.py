@@ -25,6 +25,7 @@ from hearth.plaid.feed import Feed
 from hearth.told import Numbered, Viewer, is_token, matches, resolve
 from tests import household
 from tests.conftest import World, password_of
+from tests.test_migrations import COMMANDS
 from tests.test_review_web import KITES, add_rows
 
 AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
@@ -258,3 +259,107 @@ def newest(world: World) -> int:
     finally:
         conn.close()
     return int(found)
+
+
+# A household whose key is missing
+
+
+def keyless(path: Path) -> None:
+    """A household's database whose key was taken out of it."""
+    db.initialise(path)
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("DELETE FROM household_key")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_a_household_whose_key_is_missing_is_refused_in_words_and_given_no_new_one(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "household.sqlite3"
+    keyless(path)
+
+    with pytest.raises(db.KeyMissing, match="key is missing"):
+        db.initialise(path)
+    conn = db.connect(path)
+    try:
+        with pytest.raises(db.KeyMissing):
+            told.key(conn)
+        (count,) = conn.execute("SELECT count(*) FROM household_key").fetchone()
+    finally:
+        conn.close()
+    assert count == 0, "a new key was made"
+
+
+@pytest.mark.parametrize("argv", COMMANDS, ids=lambda argv: " ".join(argv))
+def test_every_command_says_a_household_has_no_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    from hearth import cli
+    from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE
+
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(data))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "zq.beancount").write_text('option "operating_currency" "USD"\n')
+    keyless(data / DATABASE_FILE)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(argv)
+
+    assert "key is missing" in str(stopped.value.code)
+    assert "Restore the household from a backup" in str(stopped.value.code)
+
+
+def test_the_bridge_tells_the_app_a_household_has_no_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    from hearth import cli
+    from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE
+
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(tmp_path))
+    keyless(tmp_path / DATABASE_FILE)
+    asked = [
+        {"id": 1, "sign_in": {"username": "avery", "password": "zq"}},
+        {"id": 2, "ask": "overview"},
+        {"id": 3, "act": "sync"},
+    ]
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(json.dumps(a) for a in asked) + "\n"))
+
+    cli.main(["bridge"])
+
+    said = db.NO_KEY_SAID
+    replies = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert replies == [
+        {"id": 1, "outcome": "no_key", "summary": said},
+        {"id": 2, "answer": {"state": "no_key", "summary": said}},
+        {"id": 3, "outcome": "no_key", "summary": said},
+    ]
+
+
+def test_a_key_gone_while_the_engine_runs_is_said_never_a_failure(world: World) -> None:
+    add_rows(world, ("casey-kite-1", "Kites", "-10.00", KITES))
+    casey = bridge(world, "casey")
+    conn = world.connect()
+    try:
+        conn.execute("DELETE FROM household_key")
+    finally:
+        conn.close()
+    from hearth.native import stdio
+
+    asked = stdio.reply(casey, json.dumps({"id": 1, "ask": "review_sitting"}))
+    acted = stdio.reply(
+        casey,
+        json.dumps({"id": 2, "act": "accept", "with": {"row": "casey-kite-1", "shown": KITES}}),
+    )
+
+    assert asked == {"id": 1, "answer": {"state": "no_key", "summary": db.NO_KEY_SAID}}
+    assert acted == {"id": 2, "outcome": "no_key", "summary": db.NO_KEY_SAID}
+    page = world.signed_in("casey").get("/review?outcome=accepted&undo=AAAAAAAAAAAAAAAA")
+    assert page.status_code == 503
+    assert "key is missing" in page.text

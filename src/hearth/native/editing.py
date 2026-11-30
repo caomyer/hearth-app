@@ -186,6 +186,10 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: A
         else []
     )
     counted = item.group == hand.COUNTED
+    # A row the viewer may not change now, one a joint owner moved wholly onto their own
+    # account say, is told no version: what anyone does to it then moves its version, and the
+    # viewer's history rightly tells them none of it; they could save nothing with it anyway.
+    changeable = reviewing.may_change(item.review_id)
     return {
         "id": item.review_id,
         # What a count and the books disagree by is no bank's, but follows the two of them.
@@ -203,18 +207,19 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: A
             "postings": [side, *proposed],
         },
         "says": item.says,
-        "version": _told_version(reviewing.version(item.review_id), around),
+        "version": _told_version(reviewing.version(item.review_id), around) if changeable else None,
         "reviewed": not row.unreviewed,
         "may": {
-            "booking": not item.reconciling,
-            "payee": True,
-            "words": not item.reconciling,
+            "booking": changeable and not item.reconciling,
+            "payee": changeable,
+            "words": changeable and not item.reconciling,
             "date": False,
             "removed": False,
             "amount": False,
             "account": False,
             # Only a row someone changed has anything to put back: reviewed, or given words.
-            "put_back": not item.reconciling
+            "put_back": changeable
+            and not item.reconciling
             and (decision.state is not State.UNREVIEWED or any(words.values())),
         },
         "fixed": "count" if counted else "bank",

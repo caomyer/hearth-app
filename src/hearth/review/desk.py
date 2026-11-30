@@ -1097,6 +1097,17 @@ class ReviewDesk:
             found[view.item.review_id] = Learned(targets[account], like)
         return found
 
+    def may_change(self, review_id: str) -> bool:
+        """Whether the member may change the row now, its booking as a split would: not one a
+        joint owner moved wholly onto an account of their own, say. Only to a member who may is its
+        version told (``native.editing``), as what anyone does to it while they may not is
+        nothing their history tells them."""
+        try:
+            self._changeable(self._row(review_id))
+        except NotTheirs:
+            return False
+        return True
+
     def _changeable(
         self, item: PileItem, targets: Iterable[str] = (), *, booking: bool = True
     ) -> None:
@@ -1357,8 +1368,13 @@ class ReviewDesk:
     def version(self, review_id: str) -> int:
         """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
         none: what an amendment is bound to, so a save made from a row as it was shown never
-        overwrites what anyone recorded on it since."""
+        overwrites what anyone recorded on it since. For a member who may not change the row
+        now (`may_change`), who could save nothing with it, it stays at the newest ruling their
+        history tells them, so it never moves at what a joint owner does to the row while it is
+        wholly theirs."""
         found = self._row(review_id)
+        if not self.may_change(review_id):
+            return max((change.ruling_id for change in self.history(review_id)), default=0)
         covering = self._rulings.covering([found.review_id], lineage([found]))
         return max((c.ruling.id for c in covering), default=0)
 

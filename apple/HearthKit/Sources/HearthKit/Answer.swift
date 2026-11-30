@@ -27,6 +27,8 @@ public enum Answer<Content: Decodable & Sendable>: Decodable, Sendable {
         case "failed": self = .failed(summary: try container.decode(String.self, forKey: .summary))
         case "missing": self = .missing
         case "signed_out": self = .signedOut
+        // A household whose key went missing while the app ran: what it says is all there is.
+        case "no_key": self = .failed(summary: try container.decode(String.self, forKey: .summary))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .state, in: container, debugDescription: "an answer in no known state: \(state)")
