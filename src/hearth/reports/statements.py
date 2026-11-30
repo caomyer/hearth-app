@@ -762,6 +762,9 @@ class Ledger:
         self._positions: dict[tuple[str, str], _Position] = {}
         self._first: dict[str, date] = {}
         self._leaves = False
+        self._moved: dict[int, list[tuple[str, Decimal | None, Decimal | None]]] = {}
+        """Each entry's balance-sheet legs by its place in the books, with what each moved at
+        cost and at market value, as every figure here weighs it (`moved`)."""
 
     def written(self) -> Ledger:
         """The same books, read as a statement writes them: every leaf, one account's holding
@@ -787,9 +790,9 @@ class Ledger:
 
     def _parts(
         self, entries: Iterable[Directive]
-    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date, bool]]]:
+    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date, bool, int]]]:
         order = 0
-        for entry in entries:
+        for place, entry in enumerate(entries):
             if not isinstance(entry, Transaction):
                 continue
             groups: defaultdict[str, list[Posting]] = defaultdict(list)
@@ -798,7 +801,7 @@ class Ledger:
             first = True
             for postings in groups.values():
                 order += 1
-                yield (entry.date, order), (entry, postings, entry.date, first)
+                yield (entry.date, order), (entry, postings, entry.date, first, place)
                 first = False
 
     def _rate(self, commodity: str, day: date) -> Decimal | None:
@@ -813,7 +816,27 @@ class Ledger:
         price, on its own day, and the figure says so (`Flows.later`)."""
         return converted(self.prices, commodity, day, self.currency)
 
-    def _book(self, entry: Transaction, postings: list[Posting], day: date, first: bool) -> None:
+    def moved(self, place: int, within: Collection[str], *, market: bool) -> Decimal:
+        """What the entry at `place` in the books moved the accounts in `within`, as the
+        statements weigh it: at cost, money at itself and a holding at what its units cost, a
+        lot at its own and one with no lot at the average its account gave up; at market value,
+        a holding at its day's price, and at cost where nothing prices it. So a security moved
+        in kind across a statement's edge is a row of what moved, never an opening."""
+        found = Decimal(0)
+        for account, at_cost, at_market in self._moved.get(place, ()):
+            value = at_market if market else at_cost
+            if account in within and value is not None:
+                found += value
+        return found
+
+    def _book(
+        self,
+        entry: Transaction,
+        postings: list[Posting],
+        day: date,
+        first: bool,
+        place: int = -1,
+    ) -> None:
         ordinal = day.toordinal()
         legs_in = [p for p in postings if is_balance_sheet(p.account)]
         converted = {id(p): self._weighs(p, entry, day) for p in postings}
@@ -905,6 +928,14 @@ class Ledger:
         )
         if legs:
             self._file(event)
+        self._moved.setdefault(place, []).extend(
+            (
+                leg.account,
+                leg.cost if leg.cost is not None else leg.weight,
+                leg.mark if leg.mark is not None else leg.weight,
+            )
+            for leg in legs
+        )
 
     def _weighs(
         self, posting: Posting, entry: Transaction, day: date

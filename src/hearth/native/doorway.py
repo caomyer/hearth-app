@@ -610,6 +610,7 @@ _TRANSACTIONS = frozenset(
         "within",
         "security",
         "cost",
+        "valuation",
         "offset",
         "limit",
         "merchant_of",
@@ -661,6 +662,13 @@ def window(given: Given) -> Window:
         raise Malformed
     if (security is not None or cost) and ("account" not in given or within is not None):
         raise Malformed
+    # How the moves across a statement's edge are valued, as the statement asked: at market
+    # value unless told, as a statement is, and of no other journal.
+    valuation = text_in(given, "valuation", 16)
+    if valuation is not None and (
+        valuation not in statements.VALUATIONS or within != Within.ACROSS.value
+    ):
+        raise Malformed
     return Window(
         Filter(
             start=start,
@@ -673,6 +681,7 @@ def window(given: Given) -> Window:
             within=Within(within) if within is not None else None,
             security=security,
             cost=cost,
+            market=valuation != "cost",
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),

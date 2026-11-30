@@ -366,6 +366,8 @@ class _Bridge:
     rows_of: Mapping[Other, Decimal]
     """Of the openings and of the moves across the edge, what the journal's rows of each moved
     over the period, exactly as it adds them up (`Summary.adjusted`, `Summary.crossed`)."""
+    market: bool = True
+    """Whether the statement values at market, as the moves across its edge are then valued."""
 
     def rows(self, **narrowed: object) -> Answer:
         return self.asks.rows({"within": leads.STATEMENTS, **narrowed}, days=leads.PERIOD)
@@ -398,7 +400,10 @@ class _Bridge:
         rows = (
             self.rows(show=Show.ADJUSTMENTS.value)
             if key is Other.OPENING
-            else self.asks.rows({"within": Within.ACROSS.value}, days=leads.PERIOD)
+            else self.asks.rows(
+                {"within": Within.ACROSS.value, "valuation": "market" if self.market else "cost"},
+                days=leads.PERIOD,
+            )
         )
         return {
             # Money the journal's rows moved, which is to the cent as every row is.
@@ -548,6 +553,7 @@ def _summary(found: Summary, market: bool) -> Answer:
                 asks,
                 found.lines,
                 {Other.OPENING: found.adjusted, Other.OUTSIDE: found.crossed},
+                market,
             ),
         ),
         "valuing": _valuing(found.valuing),

@@ -527,7 +527,7 @@ class Disclosure:
         )
         adjusted = self.journal(narrowed, offset=0, limit=1).sum
         # And of its moves across the statement's edge, the part that is rows.
-        across = Filter(start=period.start, end=period.end, within=Within.ACROSS)
+        across = Filter(start=period.start, end=period.end, within=Within.ACROSS, market=market)
         crossed = self.journal(across, offset=0, limit=1).sum
         return replace(found, adjusted=adjusted, crossed=crossed)
 
