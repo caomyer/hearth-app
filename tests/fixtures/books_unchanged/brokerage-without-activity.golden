@@ -1,0 +1,109 @@
+; The household's books, as hearth keeps them.
+;
+; HEARTH WRITES THIS FILE. DO NOT EDIT IT: hearth never reads it back, so an edit changes
+; nothing hearth shows, and the next recompute writes the file again without it. Change the
+; books in hearth instead. A copy of this file found edited is kept beside it, renamed
+; books.edited-<when>.beancount, before it is written again.
+
+option "title" "Household books"
+option "operating_currency" "USD"
+option "plugin_processing_mode" "raw"
+plugin "beancount.ops.balance"
+
+; One account for each bank account a member connected, opened on the first day
+; of the history asked for, each account a member named that hearth does not see
+; (seen: "moves-only": what it holds is not known, only what moved in and out),
+; each category the transactions below name, and each security a brokerage holds.
+
+2024-10-16 open Assets:Avery:Fernhill:Brokerage
+  name: "Card 4242"
+  institution: "Fernhill Investments"
+  mask: "4242"
+
+2024-10-16 open Assets:Avery:Fernhill:Checking
+  name: "Card 3131"
+  institution: "Fernhill Investments"
+  mask: "3131"
+
+2024-10-16 open Equity:Opening-Balances
+
+2024-10-16 open Equity:Review:Unresolved
+
+2026-10-15 commodity PLAID.YW4PVSRZVM
+  name: "Fernhill Stable Value Trust"
+
+2026-10-15 commodity ZQBD
+  name: "Fernhill Bond"
+
+2026-10-15 commodity ZQGR
+  name: "Fernhill Growth"
+
+; What each account held before the first transaction below, worked out from the
+; balance its bank reported less every transaction it sent, and that balance, which
+; beancount checks the transactions add up to. A brokerage account holds what its
+; brokerage said it held on the day it said it (balance: "holdings"), and nothing
+; says what it held before: no trades are brought in. An account carried on from
+; the imported ledger has no opening, as the ledger says what it held; its bank's
+; balance is checked against the ledger and the transactions since, and where they
+; disagree, one entry marked ! (balance: "difference") says by how much, on the
+; day carrying it on begins, until a member confirms it in Review.
+
+2026-09-01 * "Opening balance"
+  balance: "current"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+  source: "plaid:<1>:balance"
+  Assets:Avery:Fernhill:Checking   3000.00 USD
+  Equity:Opening-Balances         -3000.00 USD
+
+2026-10-15 * "Holdings as reported"
+  balance: "holdings"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+  source: "plaid:<1>:balance"
+  Assets:Avery:Fernhill:Brokerage      40.0 PLAID.YW4PVSRZVM
+  Assets:Avery:Fernhill:Brokerage    244.46 USD
+  Assets:Avery:Fernhill:Brokerage     150.0 ZQBD
+  Assets:Avery:Fernhill:Brokerage   37.0625 ZQGR
+  Equity:Opening-Balances             -40.0 PLAID.YW4PVSRZVM
+  Equity:Opening-Balances           -244.46 USD
+  Equity:Opening-Balances            -150.0 ZQBD
+  Equity:Opening-Balances          -37.0625 ZQGR
+
+2026-10-16 balance Assets:Avery:Fernhill:Brokerage                 40.0 ~ 0 PLAID.YW4PVSRZVM
+  balance: "holdings"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+
+2026-10-16 balance Assets:Avery:Fernhill:Brokerage                 244.46 ~ 0 USD
+  balance: "holdings"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+
+2026-10-16 balance Assets:Avery:Fernhill:Brokerage                 150.0 ~ 0 ZQBD
+  balance: "holdings"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+
+2026-10-16 balance Assets:Avery:Fernhill:Brokerage                 37.0625 ~ 0 ZQGR
+  balance: "holdings"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+
+2026-10-16 balance Assets:Avery:Fernhill:Checking                  2500.00 ~ 0 USD
+  balance: "current"
+  reported-by: "Fernhill Investments"
+  reported-at: "2026-10-15T12:00:00"
+
+; Every transaction the banks sent. One marked ! is as hearth proposed it, and
+; nobody has reviewed it yet; one marked * a member reviewed, or is a payment
+; from a bank account to a card, which both of them sent.
+
+2026-09-02 ! "Transfer to Fernhill Brokerage" "Transfer to Fernhill Brokerage"
+  review-id: "<1>"
+  review-group: "Transfer out: account transfer"
+  source: "plaid:<1>:<1>"
+  review-bank: "TRANSFER_OUT_ACCOUNT_TRANSFER"
+  review-plain: ""
+  Assets:Avery:Fernhill:Checking  -500.00 USD
+  Equity:Review:Unresolved         500.00 USD

@@ -1080,15 +1080,17 @@ private struct SheetTab: View {
     private func cell(_ row: TreeRow<BalanceSheet.Row>, _ column: SheetColumn) -> some View {
         if let text = BalanceSheet.text(row.node, column) {
             let placeholder = text == BalanceSheet.notKnown || text == BalanceSheet.dash
-            if let (account, day, held) = balance(row, column) {
+            if let (account, day, held, exchanged) = balance(row, column) {
                 // An account's balance opens its page, its rows from its opening to this day.
-                Button(text) { navigator.showBalance(of: account, on: day, figure: held.value) }
+                Button(text) {
+                    navigator.showBalance(of: account, on: day, figure: held.value, exchanged: exchanged)
+                }
                     .buttonStyle(.plain)
                     .fontWeight(row.total ? .semibold : .regular)
                     .monospacedDigit()
                     .lineLimit(1)
                     .foregroundStyle(Palette.ink)
-                    .help("\(account.name)'s rows to \(Figures.day(day, asOf: sheet.asOf)), from what it opened with")
+                    .help("\(account.name)'s rows to \(Figures.day(day, asOf: sheet.asOf)), from what its money stood at")
                     .accessibilityIdentifier("statements.sheet.balance")
             } else {
                 Text(text)
@@ -1105,7 +1107,7 @@ private struct SheetTab: View {
     /// account, its day and what it held.
     private func balance(
         _ row: TreeRow<BalanceSheet.Row>, _ column: SheetColumn
-    ) -> (AccountRef, Day, BalanceSheet.Held)? {
+    ) -> (AccountRef, Day, BalanceSheet.Held, Money?)? {
         guard let account = row.node.account else { return nil }
         let held: BalanceSheet.Held?
         switch column {
@@ -1113,8 +1115,8 @@ private struct SheetTab: View {
         case .end: held = row.node.end
         default: held = nil
         }
-        guard let held, case .parts(_, let on) = held.leads?["value"] else { return nil }
-        return (account, on, held)
+        guard let held, case .parts(_, let on, let exchanged) = held.leads?["value"] else { return nil }
+        return (account, on, held, exchanged)
     }
 
     private func help(_ row: TreeRow<BalanceSheet.Row>, _ text: String) -> String {

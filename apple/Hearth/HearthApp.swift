@@ -82,8 +82,12 @@ private struct UndoCommands: Commands {
     var body: some Commands {
         if let review, !review.closing {
             CommandGroup(replacing: .undoRedo) {
-                Button(review.undoTitle) { review.run(.undo) }
-                    .keyboardShortcut("z", modifiers: .command)
+                Button(review.undoTitle) {
+                    let responder = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+                    KeyRecord.shared.note("edit menu: Undo to Review (first responder \(responder))")
+                    review.run(.undo)
+                }
+                .keyboardShortcut("z", modifiers: .command)
                 Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .disabled(true)

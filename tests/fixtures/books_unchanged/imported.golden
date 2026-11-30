@@ -1,0 +1,218 @@
+; The household's books, as hearth keeps them.
+;
+; HEARTH WRITES THIS FILE. DO NOT EDIT IT: hearth never reads it back, so an edit changes
+; nothing hearth shows, and the next recompute writes the file again without it. Change the
+; books in hearth instead. A copy of this file found edited is kept beside it, renamed
+; books.edited-<when>.beancount, before it is written again.
+
+option "title" "Household books"
+option "operating_currency" "USD"
+option "plugin_processing_mode" "raw"
+plugin "beancount.ops.balance"
+
+; Imported: the household's ledger as it was imported, frozen in hearth's data
+; directory (digest feecc3f454d5743f64393dcef724dfa369e649f26f460141ee53b5df8cb3bff6), which hearth reads and never writes
+; again, with every review ruling laid over it.
+
+2026-08-01 open Assets:Zq:AverySolo
+
+2026-08-01 open Assets:Zq:AveryInvest
+
+2026-08-01 open Assets:Zq:Joint
+
+2026-08-01 open Assets:Zq:BlakeSolo
+
+2026-08-01 open Assets:Zq:CaseyChecking
+
+2026-08-01 open Liabilities:Zq:CaseyCard
+
+2026-08-01 open Assets:Zq:Orphan
+
+2026-08-01 open Expenses:Avocados
+
+2026-08-01 open Expenses:Bonsai
+
+2026-08-01 open Expenses:Bunting
+
+2026-08-01 open Expenses:Cartography
+
+2026-08-01 open Expenses:Cormorants
+
+2026-08-01 open Expenses:Jointery
+
+2026-08-01 open Expenses:Junipers
+
+2026-08-01 open Expenses:Kites
+
+2026-08-01 open Expenses:Orphanage
+
+2026-08-01 open Expenses:Umbrellas
+
+2026-08-01 open Income:Aardwork
+
+2026-08-01 open Income:Bittern
+
+2026-08-01 open Income:Curlew
+
+2026-08-01 open Equity:Opening
+
+2026-08-01 open Equity:Review:Unresolved
+
+2026-08-01 commodity ZQAA
+
+2026-08-01 commodity ZQBB
+
+2026-08-01 * "Opening"
+  entry-id: "5feb0e151d"
+  Assets:Zq:AverySolo   51423.86 USD
+  Equity:Opening       -51423.86 USD
+
+2026-08-01 * "Opening"
+  entry-id: "1eeafec869"
+  Assets:Zq:Joint   22109.61 USD
+  Equity:Opening   -22109.61 USD
+
+2026-08-01 * "Opening"
+  entry-id: "9ed981a139"
+  Assets:Zq:BlakeSolo   35866.03 USD
+  Equity:Opening       -35866.03 USD
+
+2026-08-01 * "Opening"
+  entry-id: "e35a513fe5"
+  Assets:Zq:CaseyChecking   5211.45 USD
+  Equity:Opening           -5211.45 USD
+
+2026-08-01 * "Opening"
+  entry-id: "d87a0c453b"
+  Liabilities:Zq:CaseyCard  -297.91 USD
+  Equity:Opening             297.91 USD
+
+2026-08-01 * "Opening"
+  entry-id: "2b3265cbec"
+  Assets:Zq:Orphan   9151.94 USD
+  Equity:Opening    -9151.94 USD
+
+2026-08-01 * "Opening position"
+  entry-id: "f4d530ec2d"
+  Assets:Zq:AveryInvest         10 ZQAA {1234.56 USD, 2026-08-01}
+  Equity:Opening         -12345.60 USD
+
+2026-08-01 * "Opening position"
+  entry-id: "69b3735ff3"
+  Assets:Zq:BlakeSolo         50 ZQBB {700.00 USD, 2026-08-01}
+  Equity:Opening       -35000.00 USD
+
+2026-09-21 * "Payee Avocet September" ""
+  entry-id: "1205982b28"
+  Assets:Zq:AverySolo  -88.83 USD
+  Expenses:Avocados     88.83 USD
+
+2026-09-21 * "Payee Umber Stall" ""
+  entry-id: "a1535827c0"
+  Assets:Zq:AverySolo  -19.06 USD
+  Expenses:Umbrellas    19.06 USD
+
+2026-09-21 * "Payee Bunting Barrow" ""
+  entry-id: "02e496ef95"
+  Assets:Zq:BlakeSolo  -246.13 USD
+  Expenses:Bunting      246.13 USD
+
+2026-09-21 * "Payee Bittern September" ""
+  entry-id: "9b70905e04"
+  Assets:Zq:BlakeSolo   2222.71 USD
+  Income:Bittern       -2222.71 USD
+
+2026-09-21 * "Payee Cormorant Coast" ""
+  entry-id: "e22968d837"
+  Assets:Zq:CaseyChecking  -357.24 USD
+  Expenses:Cormorants       357.24 USD
+
+2026-09-21 * "Payee Juniper Joint" ""
+  entry-id: "f40afe5bb3"
+  Assets:Zq:Joint    -468.35 USD
+  Expenses:Junipers   468.35 USD
+
+2026-10-03 ! "Payee Shrike Pending" ""
+  review-id: "casey-row-1"
+  review-group: "Unsure"
+  Assets:Zq:CaseyChecking   -23.45 USD
+  Equity:Review:Unresolved   23.45 USD
+
+2026-10-03 ! "Payee Jerboa Transfer" ""
+  review-id: "casey-where-1"
+  review-group: "Transfer out: account transfer"
+  Assets:Zq:CaseyChecking   -55.55 USD
+  Equity:Review:Unresolved   55.55 USD
+
+2026-10-03 * "Payee Saki Sweep" ""
+  review-id: "avery-moved-1"
+  review-group: "Transfer out: account transfer"
+  Assets:Zq:AverySolo     -777.31 USD
+  Assets:Zq:JointSavings   777.31 USD
+
+2026-10-03 * "Payee Gecko Lender" ""
+  review-id: "casey-moved-1"
+  review-group: "Loan payments: car payment"
+  Assets:Zq:CaseyChecking   -333.17 USD
+  Liabilities:Zq:CaseyLoan   333.17 USD
+
+2026-10-03 * "Payee Avocet Market" "Memo Avocet note"
+  entry-id: "70232d0660"
+  Assets:Zq:AverySolo  -1311.07 USD
+  Expenses:Avocados     1311.07 USD
+
+2026-10-03 * "Payee Aardvark Payroll" ""
+  entry-id: "85a347737b"
+  Assets:Zq:AverySolo   3113.58 USD
+  Income:Aardwork      -3113.58 USD
+
+2026-10-03 * "Payee Jacana Hall" ""
+  entry-id: "f5e88385b4"
+  Assets:Zq:Joint    -1640.84 USD
+  Expenses:Jointery   1640.84 USD
+
+2026-10-03 * "Payee Bittern Nursery" ""
+  entry-id: "018fc7b10f"
+  Assets:Zq:BlakeSolo  -1927.53 USD
+  Expenses:Bonsai       1927.53 USD
+
+2026-10-03 * "Payee Bittern Wages" ""
+  entry-id: "c2019963d1"
+  Assets:Zq:BlakeSolo   2604.19 USD
+  Income:Bittern       -2604.19 USD
+
+2026-10-03 * "Payee Curlew Maps" ""
+  entry-id: "6680bd2461"
+  Assets:Zq:CaseyChecking  -1045.19 USD
+  Expenses:Cartography      1045.19 USD
+
+2026-10-03 * "Payee Curlew Stipend" ""
+  entry-id: "9e204ef1d3"
+  Assets:Zq:CaseyChecking   1418.77 USD
+  Income:Curlew            -1418.77 USD
+
+2026-10-03 * "Payee Kestrel Kites" ""
+  entry-id: "4803c8b14f"
+  Liabilities:Zq:CaseyCard  -12.34 USD
+  Expenses:Kites             12.34 USD
+
+2026-10-03 * "Payee Oriole Unowned" ""
+  entry-id: "5562c3c78f"
+  Assets:Zq:Orphan    -17.36 USD
+  Expenses:Orphanage   17.36 USD
+
+; One account for each bank account a member connected, opened on the first day
+; of the history asked for, each account a member named that hearth does not see
+; (seen: "moves-only": what it holds is not known, only what moved in and out),
+; each category the transactions below name, and each security a brokerage holds.
+
+2026-08-01 open Assets:Zq:JointSavings
+  name: "Tamarin Savings"
+  institution: "Okapi Credit Union"
+  mask: "8136"
+  seen: "moves-only"
+
+2026-08-01 open Liabilities:Zq:CaseyLoan
+  name: "Gharial Loan"
+  institution: "Pangolin Lending"
+  seen: "moves-only"

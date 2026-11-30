@@ -57,6 +57,7 @@ from hearth.disclosure.household import HouseholdView, household
 from hearth.disclosure.journal import (
     ByRows,
     Entry,
+    Exchanged,
     Filter,
     Journal,
     Opening,
@@ -66,6 +67,7 @@ from hearth.disclosure.journal import (
     journal,
     newest,
 )
+from hearth.disclosure.journal import exchanged as journal_exchanged
 from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
@@ -429,6 +431,15 @@ class Disclosure:
             raise Concealed
         return journal_opening(h, account)
 
+    def exchanged(self, account_id: str) -> Exchanged:
+        """What changing other money for its own moved one account the viewer may see by that
+        no row holds (`journal.exchanged`), told with its opening: empty wherever that is."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return journal_exchanged(h, account)
+
     def at_cost(self, account_id: str, day: date) -> ByRows | None:
         """What one account held at cost at the end of `day`, told apart as its journal tells
         it (`journal.held_by_rows`): what it opened with, which no row is, and what its rows
@@ -527,7 +538,7 @@ class Disclosure:
         )
         adjusted = self.journal(narrowed, offset=0, limit=1).sum
         # And of its moves across the statement's edge, the part that is rows.
-        across = Filter(start=period.start, end=period.end, within=Within.ACROSS)
+        across = Filter(start=period.start, end=period.end, within=Within.ACROSS, market=market)
         crossed = self.journal(across, offset=0, limit=1).sum
         return replace(found, adjusted=adjusted, crossed=crossed)
 

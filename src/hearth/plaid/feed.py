@@ -371,6 +371,20 @@ class Feed:
         finally:
             conn.close()
 
+    @classmethod
+    @contextmanager
+    def reading(cls, path: Path) -> Iterator[Feed]:
+        """The feed opened so nothing through it can write: for a look that must change
+        nothing, as ``hearth plaid activity --explain`` is."""
+        conn = sqlite3.connect(
+            f"{path.resolve().as_uri()}?mode=ro", uri=True, autocommit=True, check_same_thread=False
+        )
+        conn.row_factory = sqlite3.Row
+        try:
+            yield cls(conn)
+        finally:
+            conn.close()
+
     def standing(self) -> tuple[object, ...]:
         """Where the feed stands: changes with each sync that ends and each holdings report,
         whichever process made it, and says nothing of what any of them brought."""
@@ -654,8 +668,61 @@ class Feed:
             "SELECT * FROM feed_holdings_report WHERE account_id = ? ORDER BY id DESC LIMIT 1",
             (account_id,),
         ).fetchone()
-        if report is None:
-            return None
+        return None if report is None else self._report(report)
+
+    def reports(self, account_id: str) -> list[Report]:
+        """Every time a brokerage said what the account holds, oldest first."""
+        found = self._db.execute(
+            "SELECT * FROM feed_holdings_report WHERE account_id = ? ORDER BY id", (account_id,)
+        )
+        return [self._report(report) for report in found.fetchall()]
+
+    def invested(self) -> list[str]:
+        """Every account the feed holds a brokerage's report or activity for."""
+        rows = self._db.execute(
+            "SELECT account_id FROM feed_holdings_report UNION SELECT account_id FROM feed_activity"
+            " ORDER BY account_id"
+        )
+        return [row["account_id"] for row in rows]
+
+    def activity_asks(self, item_id: str) -> list[tuple[date, date, str]]:
+        """Every time an Item's activity was asked for: the days asked and how it ended."""
+        rows = self._db.execute(
+            "SELECT start_day, end_day, outcome FROM feed_activity_fetch WHERE item_id = ?"
+            " ORDER BY id",
+            (item_id,),
+        )
+        return [
+            (date.fromisoformat(r["start_day"]), date.fromisoformat(r["end_day"]), r["outcome"])
+            for r in rows
+        ]
+
+    def activity_seen(self, account_id: str) -> dict[str, tuple[datetime, datetime]]:
+        """When each of the account's activities was first and last sent."""
+        rows = self._db.execute(
+            "SELECT activity_id, first_seen_at, last_seen_at FROM feed_activity"
+            " WHERE account_id = ?",
+            (account_id,),
+        )
+        return {
+            r["activity_id"]: (
+                datetime.fromisoformat(r["first_seen_at"]),
+                datetime.fromisoformat(r["last_seen_at"]),
+            )
+            for r in rows
+        }
+
+    def items_of(self, account_id: str) -> set[str]:
+        """Every Item an account's activity or holdings came through."""
+        rows = self._db.execute(
+            "SELECT item_id FROM feed_activity WHERE account_id = ? UNION"
+            " SELECT item_id FROM feed_holdings_report WHERE account_id = ?",
+            (account_id, account_id),
+        )
+        return {str(row["item_id"]) for row in rows}
+
+    def _report(self, report: sqlite3.Row) -> Report:
+        account_id = report["account_id"]
         rows = self._db.execute(
             "SELECT * FROM feed_holding WHERE report = ? ORDER BY security_id", (report["id"],)
         )

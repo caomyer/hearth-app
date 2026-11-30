@@ -451,10 +451,14 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
     assert books is not None  # noqa: S101 - asked only once there are books
     asks = leads.Asks()
     first = min((s.earliest for s in spans), default=books.as_of)
-    figures = _Balance(found.id, books.as_of, history, asks, bool(told["transactions"]), first)
+    figures = _Balance(
+        found.id, books.as_of, history, asks, bool(told["transactions"]), first, books.currency
+    )
     balance = told["balance"]
     if isinstance(balance, dict):
         balance["leads"] = figures.balance(balance["value"] is not None)
+        # Holding a security today, prices make its balance, never its opening and rows.
+        balance["securities"] = history.holds_other
     return {
         # Its own figures are in its own currency (``books.kept_in``), never converted.
         "currency": found.currency or books.currency,
@@ -491,28 +495,54 @@ class _Balance:
     """Whether the viewer may see its transactions (`AccountRow.transactions`)."""
     first: date
     """The first day of its history, from which every row on it is in its journal."""
+    currency: str = CURRENCY
+    """The books' currency, which what changing other money moved it by is in."""
 
-    def on(self, day: date | None, *, ledger: bool = False) -> Answer:
+    def on(
+        self,
+        day: date | None,
+        *,
+        ledger: bool = False,
+        securities: bool = False,
+        held: Decimal | None = None,
+    ) -> Answer:
         opening = self.history.opening
+        if (
+            securities
+            and day is not None
+            and self.rows
+            and not isinstance(self.history.points, Withheld)
+        ):
+            # A day it held a security, or money in another currency: what prices make of what
+            # it held, never its opening and its rows in money.
+            return leads.why(leads.Why.PRICES)
         if opening is not None and day is not None and day >= opening.day:
-            return leads.parts([self.id], day)
+            return leads.balance(
+                self.id, day, self.history.exchanged, lambda n: _row(n, self.currency)
+            )
         if day is None or isinstance(self.history.points, Withheld) or not self.rows:
             return leads.why(leads.Why.SHARED_TOTAL)
-        if self.history.held is not None:
-            return leads.why(leads.Why.PRICES)
         if ledger:
             return leads.why(leads.Why.LEDGER)
         if opening is not None and opening.since is None and day < opening.day:
-            # Before its opening the books hold nothing of it, as a statement's row says.
-            return leads.of()
+            # Before its opening the books hold nothing of it but earlier openings, as no row
+            # comes before them (`journal.opening`): nothing at all, as a statement's row
+            # says, or what they opened it with, which no row is.
+            return leads.of() if held == 0 else leads.why(leads.Why.OPENING)
+        if self.history.held is not None:
+            return leads.why(leads.Why.PRICES)
         return leads.why(leads.Why.NOT_KNOWN)
 
     def balance(self, known: bool) -> Answer:
-        return {"value": self.on(self.as_of)} if known else {}
+        return {"value": self.on(self.as_of, securities=self.history.holds_other)} if known else {}
 
     def point(self, point: BalancePoint) -> Answer:
         day = None if isinstance(point.day, Withheld) else point.day
-        return {"value": self.on(day, ledger=point.ledger)}
+        return {
+            "value": self.on(
+                day, ledger=point.ledger, securities=point.securities, held=point.value
+            )
+        }
 
     def on_review(self) -> Answer:
         opening = self.history.opening
@@ -526,6 +556,9 @@ def _account_history(found: AccountHistory, figures: _Balance, currency: str = C
     """What an account held over time, what it holds, and what of its balance rests on review:
     each null where the viewer may not see it (`Disclosure.history`)."""
     points = None if isinstance(found.points, Withheld) else found.points
+    # What it holds first, so its figures name the journal asks in the order Holdings does, and
+    # the two tell one holding alike, whatever else the page leads to.
+    held = None if found.held is None else _held_account(found.held, figures.asks)
     on_review = _on_review(found.on_review, currency)
     if on_review is not None:
         on_review["leads"] = figures.on_review()
@@ -534,10 +567,15 @@ def _account_history(found: AccountHistory, figures: _Balance, currency: str = C
             None
             if points is None
             else [
-                {**_point(point, currency), **leads.told(figures.point(point))} for point in points
+                {
+                    **_point(point, currency),
+                    "securities": point.securities,
+                    **leads.told(figures.point(point)),
+                }
+                for point in points
             ]
         ),
-        "held": None if found.held is None else _held_account(found.held, figures.asks),
+        "held": held,
         "on_review": on_review,
         "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
         # What it held before the first entry its running balance runs through, so its balance
@@ -610,6 +648,7 @@ _TRANSACTIONS = frozenset(
         "within",
         "security",
         "cost",
+        "valuation",
         "offset",
         "limit",
         "merchant_of",
@@ -661,6 +700,13 @@ def window(given: Given) -> Window:
         raise Malformed
     if (security is not None or cost) and ("account" not in given or within is not None):
         raise Malformed
+    # How the moves across a statement's edge are valued, as the statement asked: at market
+    # value unless told, as a statement is, and of no other journal.
+    valuation = text_in(given, "valuation", 16)
+    if valuation is not None and (
+        valuation not in statements.VALUATIONS or within != Within.ACROSS.value
+    ):
+        raise Malformed
     return Window(
         Filter(
             start=start,
@@ -673,6 +719,7 @@ def window(given: Given) -> Window:
             within=Within(within) if within is not None else None,
             security=security,
             cost=cost,
+            market=valuation != "cost",
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),

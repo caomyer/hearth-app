@@ -14,7 +14,7 @@ from hearth import amounts
 from hearth.books import CURRENCY
 from hearth.categories import Kind
 from hearth.disclosure import Disclosure
-from hearth.disclosure.journal import ByRows, Opening, Show, Since, Within
+from hearth.disclosure.journal import ByRows, Exchanged, Opening, Show, Since, Within
 from hearth.disclosure.statements import (
     LABELS,
     BalanceSheet,
@@ -36,7 +36,7 @@ from hearth.disclosure.statements import (
     share,
 )
 from hearth.native import leads
-from hearth.native.common import DAY, Answer, Around, Given, Malformed, only, text_in
+from hearth.native.common import DAY, Answer, Around, Given, Malformed, only, row_amount, text_in
 from hearth.native.common import day as _day
 from hearth.native.common import quantity as _ratio
 
@@ -130,7 +130,12 @@ def balance_sheet_screen(view: Disclosure, asked: object, _around: Around) -> An
     ids = _accounts(found.assets, found.liabilities)
     period = found.period
     costs = {(a, day): view.at_cost(a, day) for a in ids for day in (period.before, period.end)}
-    return _sheet(found, {a: view.opening(a) for a in ids}, costs)
+    return _sheet(
+        found,
+        {a: view.opening(a) for a in ids},
+        costs,
+        {a: view.exchanged(a) for a in ids},
+    )
 
 
 def _accounts(*rows: SheetRow) -> list[str]:
@@ -366,6 +371,8 @@ class _Bridge:
     rows_of: Mapping[Other, Decimal]
     """Of the openings and of the moves across the edge, what the journal's rows of each moved
     over the period, exactly as it adds them up (`Summary.adjusted`, `Summary.crossed`)."""
+    market: bool = True
+    """Whether the statement values at market, as the moves across its edge are then valued."""
 
     def rows(self, **narrowed: object) -> Answer:
         return self.asks.rows({"within": leads.STATEMENTS, **narrowed}, days=leads.PERIOD)
@@ -398,7 +405,10 @@ class _Bridge:
         rows = (
             self.rows(show=Show.ADJUSTMENTS.value)
             if key is Other.OPENING
-            else self.asks.rows({"within": Within.ACROSS.value}, days=leads.PERIOD)
+            else self.asks.rows(
+                {"within": Within.ACROSS.value, "valuation": "market" if self.market else "cost"},
+                days=leads.PERIOD,
+            )
         )
         return {
             # Money the journal's rows moved, which is to the cent as every row is.
@@ -548,6 +558,7 @@ def _summary(found: Summary, market: bool) -> Answer:
                 asks,
                 found.lines,
                 {Other.OPENING: found.adjusted, Other.OUTSIDE: found.crossed},
+                market,
             ),
         ),
         "valuing": _valuing(found.valuing),
@@ -681,6 +692,10 @@ class _Held:
     cost: ByRows | None = None
     """What an account held at cost that day, told apart as its journal tells it
     (`Disclosure.at_cost`)."""
+    exchanged: Exchanged = ()
+    """What changing other money for its own moved an account by that no row holds
+    (`Disclosure.exchanged`)."""
+    currency: str = CURRENCY
 
     def figures(self, held: Held, paid: Decimal | None, asks: leads.Asks) -> Answer:
         value = self._value(held, paid)
@@ -723,7 +738,9 @@ class _Held:
             return leads.of()
         opening = self.opening
         if opening is not None and self.on >= opening.day:
-            return leads.parts([self.account], self.on)
+            return leads.balance(
+                self.account, self.on, self.exchanged, lambda n: row_amount(n, self.currency)
+            )
         if opening is not None and opening.since is Since.DIFFERENCE:
             # Before a carried account's cut-over: its imported ledger's own figure.
             return leads.why(leads.Why.LEDGER)
@@ -790,6 +807,8 @@ class _Sheet:
     openings: Mapping[str, Opening | None]
     costs: Mapping[tuple[str, date], ByRows | None]
     asks: leads.Asks
+    exchanged: Mapping[str, Exchanged]
+    currency: str
 
 
 def _row(row: SheetRow, sheet: _Sheet, made: tuple[str, ...] = ()) -> Answer:
@@ -814,7 +833,8 @@ def _row(row: SheetRow, sheet: _Sheet, made: tuple[str, ...] = ()) -> Answer:
         )
         opening = openings.get(account) if account is not None else None
         cost = sheet.costs.get((account, on)) if account is not None else None
-        return _Held(on, market, account, beneath, row.since, opening, cost)
+        moved = sheet.exchanged.get(account, ()) if account is not None else ()
+        return _Held(on, market, account, beneath, row.since, opening, cost, moved, sheet.currency)
 
     figures: Answer = {}
     if change is not None:
@@ -838,10 +858,11 @@ def _sheet(
     found: BalanceSheet,
     openings: Mapping[str, Opening | None],
     costs: Mapping[tuple[str, date], ByRows | None],
+    exchanged: Mapping[str, Exchanged],
 ) -> Answer:
     period, market = found.period, found.market
     asks = leads.Asks()
-    sheet = _Sheet(period, market, openings, costs, asks)
+    sheet = _Sheet(period, market, openings, costs, asks, exchanged, CURRENCY)
     return {
         "period": _period(period),
         "valuation": "market" if market else "cost",
