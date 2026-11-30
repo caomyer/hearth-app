@@ -1979,3 +1979,42 @@ def test_a_balance_with_no_currency_then_another_never_un_carries_the_account(
         assert CHECKING in found.carried, currency
         assert found.unknown[CHECKING] is opening.Unknown.CURRENCY, currency
         assert len(_on(found, CHECKING)) == on_it, currency
+
+
+def test_an_account_hearth_kept_is_not_moved_while_a_row_of_it_is_in_another_currency(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The checking account hearth keeps itself holds one row its bank sent in euros, which an
+    account hearth keeps takes; the base keeps its checking in dollars, where that row would be
+    counted and never booked. Moving it would take the row out of the books, so it is refused,
+    saying why, and nothing moves; with the row in dollars again, it moves."""
+    household = _filed(tmp_path, clock)
+    _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'EUR' WHERE transaction_id = ?",
+        household.ids["R6"],
+    )
+    before = household.books()
+    assert household.fresh.bookkeeper.status.failure is None
+    booked = len(_on(before, "Assets:Avery:Zq:Checking"))
+
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+
+    assert refused.value.why is matching.Refusal.CURRENCY
+    assert refused.value.count == 1
+    said = str(refused.value)
+    assert "1 of the transactions hearth has booked on Assets:Avery:Zq:Checking is in EUR" in said
+    assert f"keeps {CHECKING} in USD" in said
+    after = household.books()
+    assert CHECKING not in after.carried
+    assert len(_on(after, "Assets:Avery:Zq:Checking")) == booked
+
+    _feed(
+        household,
+        "UPDATE feed_transaction SET currency = 'USD' WHERE transaction_id = ?",
+        household.ids["R6"],
+    )
+    household.books()
+    matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+    assert CHECKING in household.books().carried

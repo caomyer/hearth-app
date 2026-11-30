@@ -1084,8 +1084,26 @@ def _moving(
         feeds, rows = booking.taken_once(conn, fed, opened=held.opened)
     except booking.Refused as refused:
         raise MatchRefused(str(refused), Refusal.BOOKING) from refused
-    rows = booking.strays(feeds, rows, held)[0]
-    mine = [r for r in rows if feeds[r.account_id][1] == kept.ledger_account]
+    # What hearth booked on its own account: every row of it but one in no currency.
+    mine = [
+        r
+        for r in booking.strays(feeds, rows, held)[0]
+        if feeds[r.account_id][1] == kept.ledger_account
+    ]
+    takes = carrying.kept_in(held, target)
+    other = sorted({r.currency for r in mine if r.currency and takes and r.currency not in takes})
+    if other:
+        # Carried on from the base's account, a row in a currency it is not kept in is counted
+        # and never booked (``booking.strays``), so moving would take it out of the books.
+        count = sum(1 for r in mine if r.currency in other)
+        raise MatchRefused(
+            f"{count} of the transactions hearth has booked on {kept.ledger_account}"
+            f" {'is' if count == 1 else 'are'} in {', '.join(other)}, and the imported ledger"
+            f" keeps {target} in {', '.join(sorted(takes))}, so moving it would take"
+            f" {'it' if count == 1 else 'them'} out of the books. It stays where it is.",
+            Refusal.CURRENCY,
+            count=count,
+        )
     plan = carrying.carry(held, target, mine)
     lost = [r for r in mine if plan.status(r) is Status.BEFORE]
     if lost:
