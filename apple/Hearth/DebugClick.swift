@@ -54,9 +54,9 @@ enum DebugClick {
             guard let sheet = await ready({ navigator.desk.statements.balanceSheet.content }),
                 let row = sheet.everyRow.first(where: { $0.account?.name == parts[1] }),
                 let account = row.account, let end = row.end,
-                case .parts(_, let on) = end.leads?["value"]
+                case .parts(_, let on, let exchanged) = end.leads?["value"]
             else { return }
-            navigator.showBalance(of: account, on: on, figure: end.value)
+            navigator.showBalance(of: account, on: on, figure: end.value, exchanged: exchanged)
         default:
             let said = "-clickThrough \(given) is no figure this build clicks"
             FileHandle.standardError.write(Data((said + "\n").utf8))

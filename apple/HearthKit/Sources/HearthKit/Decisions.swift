@@ -167,6 +167,10 @@ public final class Decisions {
     private let engine: any Acting
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var listeners: [@MainActor () async -> Void] = []
+    /// Asked before every decision Undo may take back, a leave and an entry's change among
+    /// them: whether it may be made, which Review answers by beginning its sitting first, so
+    /// no decision is ever made outside one (`Sitting.begin`).
+    @ObservationIgnored public var beforeDeciding: (@MainActor () async -> Bool)?
 
     public init(engine: any Acting, signedOut: @escaping @MainActor () -> Void = {}) {
         self.engine = engine
@@ -185,7 +189,7 @@ public final class Decisions {
     @discardableResult
     public func make(_ decision: Decision) async -> ActResult? {
         guard !isDeciding else { return nil }
-        return await send(decision.action, decision.given) { ReviewWords.notice(for: decision, $0) }
+        return await send(decision.action, decision.given, decides: true) { ReviewWords.notice(for: decision, $0) }
     }
 
     /// Takes back the last decision; its rows wait for review again.
@@ -215,7 +219,7 @@ public final class Decisions {
         guard !isDeciding else { return nil }
         var given: Given = ["row": .text(row.id), "says": .text(row.says)]
         if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { given["note"] = .text(note) }
-        return await send("leave", given) { ReviewWords.left($0, row: row, for: names) }
+        return await send("leave", given, decides: true) { ReviewWords.left($0, row: row, for: names) }
     }
 
     /// Takes back one of the viewer's own leaves, by the token the engine told of it.
@@ -237,7 +241,7 @@ public final class Decisions {
         _ action: String, _ given: Given, words: (ActResult) -> Notice?
     ) async -> ActResult? {
         guard !isDeciding else { return nil }
-        return await send(action, given, words: words)
+        return await send(action, given, decides: true, words: words)
     }
 
     /// Forgets the last notice, as when the person dismisses it. The Undo goes with it.
@@ -246,10 +250,14 @@ public final class Decisions {
     }
 
     private func send(
-        _ action: String, _ given: Given, words: (ActResult) -> Notice?
+        _ action: String, _ given: Given, decides: Bool = false, words: (ActResult) -> Notice?
     ) async -> ActResult? {
         isDeciding = true
         defer { isDeciding = false }
+        if decides, let beforeDeciding, !(await beforeDeciding()) {
+            notice = Notice(text: ReviewWords.notYet, tone: .problem)
+            return nil
+        }
         let result: ActResult
         do {
             result = try await engine.act(action, with: given)

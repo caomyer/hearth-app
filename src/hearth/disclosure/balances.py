@@ -29,7 +29,15 @@ from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed, Withheld
 from hearth.disclosure.holdings import HeldAccount, HoldingsView
-from hearth.disclosure.journal import Opening, opening, runs, runs_from
+from hearth.disclosure.journal import (
+    Exchanged,
+    Opening,
+    exchanged,
+    opening,
+    running,
+    runs,
+    runs_from,
+)
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.names import household_name
 from hearth.plaid.opening import anchors, held, reconciling
@@ -478,6 +486,9 @@ class BalancePoint:
     """A carried account's point from its cut-over on, while its difference with its bank waits
     in Review: it folds in that difference, which nobody has confirmed (``books.reconciling``),
     as the account's page says of its balance."""
+    securities: bool = False
+    """Whether it held anything but its own currency that day, a security or money in another:
+    then it is what prices make of what it held, never its opening and rows."""
 
 
 def balance_history(h: Household, account: Account) -> Disclosed[tuple[BalancePoint, ...]]:
@@ -538,7 +549,8 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     def point(valuation: NetWorth, day: date) -> BalancePoint:
         held = [p for p in valuation.positions if p.holding.account == ledger]
         before = cut_over is not None and day < cut_over
-        if kept != books.currency:
+        others = any(p.holding.commodity != kept for p in held)
+        if kept != books.currency and not others:
             # In its own currency, as its page's balance is: its units, never converted.
             return BalancePoint(day=day, value=held_in(valuation, ledger, kept), is_floor=False)
         return BalancePoint(
@@ -548,6 +560,7 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
             priced=max((p.quote.as_of for p in held if p.quote), default=None),
             ledger=before,
             reconciling=cut_over is not None and not before and unconfirmed,
+            securities=others,
         )
 
     points = []
@@ -582,7 +595,9 @@ class OnReview:
 def on_review(h: Household, account: Account) -> OnReview | None:
     """`OnReview` for whoever may see both the account's balance and its transactions, as it
     counts rows and says how much they moved; None for anyone else, and for an account whose
-    balance is not a sum of its rows (`journal.runs`)."""
+    balance is not a sum of its rows at all (`journal.runs`). One that holds or held a security
+    is told it all the same: how many of its rows wait, and what they moved, is no less true
+    for its balance being what prices make of it."""
     if not runs(h, account):
         return None
     ledger, books = account.ledger_account, h.books
@@ -632,6 +647,13 @@ class AccountHistory:
     """What it held before the first entry its running balance runs through (`journal.opening`),
     so its balance on any day is that and its entries since; None wherever the running balance
     is not told."""
+    holds_other: bool = False
+    """Whether it holds anything but its own currency today, a security or money in another,
+    for whoever may see its balance: what prices make of it, never its opening and rows."""
+    exchanged: Exchanged = ()
+    """What changing other money for its own moved it by that no row holds, from each day on
+    (`journal.exchanged`): on a day it holds its own money alone, its balance is its `opening`,
+    its rows and this. Told with its `opening`, to whoever may see how its balance came to be."""
 
 
 def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
@@ -641,6 +663,14 @@ def history(h: Household, account: Account, listed: HoldingsView) -> AccountHist
         points=balance_history(h, account),
         held=next((a for a in listed.accounts if a.id == account.id), None),
         on_review=on_review(h, account),
-        runs_from=runs_from(h, account) if runs(h, account) else None,
+        # With the running balance it starts, and only where one is told (`journal.running`).
+        runs_from=runs_from(h, account) if running(h, account) is not None else None,
         opening=opening(h, account),
+        exchanged=exchanged(h, account),
+        holds_other=h.gate.may(Facet.ACCOUNT_BALANCES, account.owners)
+        and any(
+            p.holding.commodity != kept_in(h.books, account.ledger_account)
+            for p in h.books.today.positions
+            if p.holding.account == account.ledger_account
+        ),
     )

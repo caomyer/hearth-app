@@ -191,6 +191,7 @@ struct ReviewActions {
         case .merchant:
             Task { await review.scopeToMerchant() }
         case .undo:
+            KeyRecord.shared.note("review keys: Undo, \(ui.open.map { "\($0)" } ?? "nothing") open")
             ui.close()
             Task { await review.undo() }
         case .next:

@@ -285,3 +285,354 @@ def test_with_no_feed_it_says_so_and_makes_none(
     assert code == 0
     assert "nothing to explain" in capsys.readouterr().out
     assert not settings.feed_database.exists()
+
+
+ODD = FakeInstitution(
+    "ins_tamarack",
+    "Tamarack Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "5150",
+            "investment",
+            "brokerage",
+            Decimal("2000.00"),
+            holdings=(
+                FakeHolding("ZQOD", "Zq Odd Fund", Decimal(10), Decimal("100.00"), "etf"),
+                FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(500), Decimal("1.00"), "cash"),
+            ),
+        ),
+    ),
+)
+"""A brokerage that sends what booking cannot read at sight: a withdrawal paid from its sweep
+fund as the fund's units with no amount, a dividend with units below zero, and a sell at no
+price."""
+
+
+def test_odd_shapes_are_told_by_what_sits_around_them(world: World) -> None:
+    """The withdrawal names the sweep fund; cash agrees with the step only once the fund's units
+    are taken as money leaving; the dividend and the sell at no price are each explained by the
+    step their security makes, as sent."""
+    world.plaid.institutions[ODD.id] = ODD
+    item_id = link(world, "avery", ODD.id)
+    fund = FakeHolding("ZQOD", "Zq Odd Fund", Decimal(10), Decimal("100.00"), "etf")
+    sweep = FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(500), Decimal("1.00"), "cash")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "paid", day + timedelta(days=1), "cash", "withdrawal", sweep, Decimal(100)
+                ),
+                FakeActivity(
+                    "back", day + timedelta(days=2), "cash", "dividend", fund, Decimal("-0.5")
+                ),
+                FakeActivity("gone", day + timedelta(days=3), "sell", "sell", fund, Decimal(-1)),
+            ),
+        )
+        world.clock.advance(timedelta(days=7))
+        world.plaid.report(item_id, "ind", Decimal("1750.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (
+                FakeHolding("ZQOD", "Zq Odd Fund", Decimal("8.5"), Decimal("100.00"), "etf"),
+                FakeHolding("ZQSV", "Zq Saver Sweep", Decimal(400), Decimal("1.00"), "cash"),
+            ),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    text = "\n".join(lines)
+    (withdrawal,) = [
+        line for line in lines if line.startswith("  cash/withdrawal naming a security with no")
+    ]
+    assert "a cash security 1" in withdrawal, text
+    (dividend,) = [line for line in lines if line.startswith("  a dividend with units below zero")]
+    assert "its step agrees with it as sent 1" in dividend, text
+    assert "same day, another row: " not in dividend, text
+    (sell,) = [line for line in lines if line.startswith("  a sell at no price")]
+    assert "its step agrees with it as sent 1" in sell, text
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: disagree 1", text
+    assert lines[span + 3].startswith("    where cash disagrees, steps with rows of: "), text
+    assert "cash/withdrawal on cash 1" in lines[span + 3], text
+    assert lines[span + 4] == (
+        "    where cash disagrees, steps it agrees in:"
+        " with cash securities' units counted as money, sign turned 1"
+    ), text
+
+
+MISSING = FakeInstitution(
+    "ins_aspen",
+    "Aspen Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "7071",
+            "investment",
+            "brokerage",
+            Decimal("1000.00"),
+            holdings=(FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(10), Decimal("100.00"), "etf"),),
+        ),
+    ),
+)
+"""A brokerage whose cash, after a sale, grows by twice what the sale says it brought."""
+
+
+def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World) -> None:
+    world.plaid.institutions[MISSING.id] = MISSING
+    item_id = link(world, "avery", MISSING.id)
+    fund = FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(10), Decimal("100.00"), "etf")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "sold",
+                    day + timedelta(days=1),
+                    "sell",
+                    "sell",
+                    fund,
+                    Decimal(-4),
+                    Decimal("100.00"),
+                    Decimal("-400.00"),
+                ),
+            ),
+        )
+        world.clock.advance(timedelta(days=7))
+        world.plaid.report(item_id, "ind", Decimal("1400.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(6), Decimal("100.00"), "etf"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: disagree 1", lines
+    assert lines[span + 4] == "    where cash disagrees, steps it agrees in: none of these 1", lines
+    # All the sale brought, as the fund's worth fell by it, while its units left as sold.
+    told = lines[span + 5]
+    assert told.startswith("    where no reading agrees, what cash misses: "), lines
+    for said in (
+        "its sells' units left as the reports say 1",
+        "missing by 100 to 1000 in money 1",
+        "missing one row's amount: sell/sell on a security 1",
+        "missing the change in one position's worth: a security 1",
+        "missing the step's sells together 1",
+        "missing with the sign of its sells 1",
+        "missing, against the step's sells, all 1",
+        "the number of cash positions changed across it 1",
+        # The sale's amount once more, the one row that alone makes the miss up.
+        "a subset of the step's rows, 1 in it, without rows on cash securities,"
+        " the only one of its size: sell/sell on a security as sent 1",
+        "in the only subset, rows dated the step's first day: 1 1",
+        "in the only subset, rows dated its last day: 0 1",
+        "in the only subset, days its rows fall on: 1 1",
+    ):
+        assert said in told, (said, told)
+
+
+LATE = FakeInstitution(
+    "ins_hazel",
+    "Hazel Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "8181",
+            "investment",
+            "brokerage",
+            Decimal("1500.00"),
+            holdings=(
+                FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(10), Decimal("100.00"), "etf"),
+                FakeHolding("ZQTW", "Zq Twice Fund", Decimal(2), Decimal("50.00"), "etf"),
+            ),
+        ),
+    ),
+)
+"""A brokerage whose sale's money reaches cash a report late, and which sends one buy under two
+ids."""
+
+
+def test_a_late_sale_and_a_buy_sent_twice_are_told_by_the_readings_that_explain_them(
+    world: World,
+) -> None:
+    world.plaid.institutions[LATE.id] = LATE
+    item_id = link(world, "avery", LATE.id)
+    hazel = FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(10), Decimal("100.00"), "etf")
+    twice = FakeHolding("ZQTW", "Zq Twice Fund", Decimal(2), Decimal("50.00"), "etf")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "sold",
+                    day + timedelta(days=1),
+                    "sell",
+                    "sell",
+                    hazel,
+                    Decimal(-4),
+                    Decimal("100.00"),
+                    Decimal("-400.00"),
+                ),
+                FakeActivity(
+                    "once",
+                    day + timedelta(days=1),
+                    "buy",
+                    "buy",
+                    twice,
+                    Decimal(1),
+                    Decimal("50.00"),
+                    Decimal("50.00"),
+                ),
+                FakeActivity(
+                    "once-again",
+                    day + timedelta(days=1),
+                    "buy",
+                    "buy",
+                    twice,
+                    Decimal(1),
+                    Decimal("50.00"),
+                    Decimal("50.00"),
+                ),
+            ),
+        )
+        moved = (
+            FakeHolding("ZQHZ", "Zq Hazel Fund", Decimal(6), Decimal("100.00"), "etf"),
+            FakeHolding("ZQTW", "Zq Twice Fund", Decimal(3), Decimal("50.00"), "etf"),
+        )
+        # The next morning: shares gone, the bought one in, the sale's money not in cash yet.
+        world.clock.advance(timedelta(days=2))
+        world.plaid.report(item_id, "ind", Decimal("1050.00"))
+        world.plaid.hold(item_id, "ind", moved)
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        # Two days on: the sale's money is in.
+        world.clock.advance(timedelta(days=2))
+        world.plaid.report(item_id, "ind", Decimal("1450.00"))
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    text = "\n".join(lines)
+    each = lines.index("  each step: compared 2")
+    assert "agree with rows alike but for their id counted once 1" in lines[each + 1], text
+    # The step the sale is in, and the one its money lands in, each disagree; joined, they
+    # agree, and so does the whole span.
+    assert lines[each + 2] == "    cash: disagree 2", text
+    assert "joined with the next step 1" in lines[each + 4], text
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: agree 1", text
+
+
+TWO_CASH = FakeInstitution(
+    "ins_rowan",
+    "Rowan Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "9191",
+            "investment",
+            "brokerage",
+            Decimal("1000.00"),
+            holdings=(FakeHolding("ZQMM", "Zq Money Fund", Decimal(400), Decimal("1.00"), "cash"),),
+        ),
+    ),
+)
+"""A brokerage holding two cash positions, its money fund and its cash, whose money fund grows
+by what no row says."""
+
+
+def test_a_miss_in_one_of_two_cash_positions_is_told_by_which(world: World) -> None:
+    world.plaid.institutions[TWO_CASH.id] = TWO_CASH
+    item_id = link(world, "avery", TWO_CASH.id)
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id, "ind", (FakeActivity("dep", day + timedelta(days=1), "cash", "deposit"),)
+        )
+        world.clock.advance(timedelta(days=3))
+        world.plaid.report(item_id, "ind", Decimal("1050.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQMM", "Zq Money Fund", Decimal(450), Decimal("1.00"), "cash"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    told = next(line for line in lines[span:] if "what cash misses" in line)
+    assert "a report holds more than one cash position 1" in told, lines
+    assert "left out 1" in told, told
+    assert "alone as the cash 1" in told, told
+
+
+def test_a_miss_no_few_rows_make_up_says_so(world: World) -> None:
+    """A money fund grows by what no row of the step is near: no subset of its rows explains
+    the miss, and it says so."""
+    world.plaid.institutions[TWO_CASH.id] = TWO_CASH
+    item_id = link(world, "avery", TWO_CASH.id)
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        fund = FakeHolding("ZQMM", "Zq Money Fund", Decimal(400), Decimal("1.00"), "cash")
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "fee", day + timedelta(days=1), "fee", "account fee", amount=Decimal("7.00")
+                ),
+                FakeActivity(
+                    "paid",
+                    day + timedelta(days=1),
+                    "cash",
+                    "dividend",
+                    fund,
+                    amount=Decimal("-3.00"),
+                ),
+            ),
+        )
+        world.clock.advance(timedelta(days=3))
+        world.plaid.report(item_id, "ind", Decimal("1046.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQMM", "Zq Money Fund", Decimal(450), Decimal("1.00"), "cash"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    told = next(line for line in lines[span:] if "what cash misses" in line)
+    assert "no subset of the step's rows explains it 1" in told, told
