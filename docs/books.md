@@ -299,4 +299,10 @@ The anchor claims nothing about any earlier day.
 Plaid gives holdings and prices for today only and no trades, so the books hold nothing in the account before the day it was reported, and no month that ended earlier is whole for its value (`books.positioned`, `figures.covers`).
 Net worth is therefore a total from that day, and no history is drawn through a part that holds a brokerage: an earlier month end would value it as empty, or as its cash alone, which nobody said.
 That is a question of value alone: what its rows say was spent or earned is judged by its history, as any account's is (`figures.flows_cover`).
+
+Reading a brokerage's activity into entries is being built, and nothing lays them into the books yet (`hearth.plaid.trades`).
+It starts from what the account held on one day, the base's positions at its cut-over or the first report hearth kept, and reads what came after: a report is the morning's, so it holds what activity moved through the day before, and activity from its own day on is read after it.
+A buy is a lot costing all the money that left for it, fees among them; a sell gives up lots oldest first, each reduction naming its lot so beancount never meets one it could book two ways, and books a gain only on lots whose cost is known.
+A dividend and a buy of its security on its day for the same money are one reinvestment; a sweep's fund is money, so trading it moves nothing; one row is read per Plaid id, however often it was sent.
+Whatever it cannot read exactly, a derivative, shares in or out in kind, a split by a ratio no decimal holds, a row in no currency, is left out and said, never guessed, so the difference a later report finds stays its own.
 A member whose accounts are all brokerages, or brokerages and accounts hearth does not see, has no spending or income anyone established, so those read as not known on their page and add nothing to the household's for anyone who may see that member's balances; to anyone else they read as not known, since what kind an account is goes with its balance (`docs/privacy-boundary.md`).
