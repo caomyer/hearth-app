@@ -991,8 +991,12 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             text(of: standing).hasPrefix("As you counted it on"), "\(text(of: standing)) is not as counted")
 
-        // File › New Transaction, on the account the window is on.
-        app.typeKey("n", modifierFlags: .command)
+        // File › New Transaction (Command-N), on the account the window is on.
+        app.menuBarItems["File"].click()
+        let menuItem = app.menuItems["New Transaction…"]
+        XCTAssertTrue(menuItem.waitForExistence(timeout: 10), "File has no New Transaction")
+        XCTAssertTrue(menuItem.isEnabled, "New Transaction is not offered on an account kept by hand")
+        menuItem.click()
         let save = app.buttons["editor.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 30), "New Transaction did not open")
         XCTAssertEqual(save.label, "Add Transaction")
