@@ -442,6 +442,9 @@ def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World)
         # The sale's amount once more, the one row that alone makes the miss up.
         "a subset of the step's rows, 1 in it, without rows on cash securities,"
         " the only one of its size: sell/sell on a security as sent 1",
+        "in the only subset, rows dated the step's first day: 1 1",
+        "in the only subset, rows dated its last day: 0 1",
+        "in the only subset, days its rows fall on: 1 1",
     ):
         assert said in told, (said, told)
 

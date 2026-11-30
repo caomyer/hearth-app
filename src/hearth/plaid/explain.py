@@ -356,7 +356,7 @@ def _steps(
                         _beside(account.activity, within, cash_like, lo, hi, before, after)
                     )
                     misses.update(_by_position(within, cash_like, before, after, ordinals))
-                    misses.update(_subsets(within, cash_like, before, after))
+                    misses.update(_subsets(within, cash_like, before, after, lo, hi, ordinals))
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -719,7 +719,13 @@ the wrong way moves a total by twice its amount."""
 
 
 def _subsets(
-    within: Sequence[Activity], cash_like: frozenset[str], before: Report, after: Report
+    within: Sequence[Activity],
+    cash_like: frozenset[str],
+    before: Report,
+    after: Report,
+    lo: date,
+    hi: date,
+    ordinals: Mapping[str, int],
 ) -> set[str]:
     """Whether a miss is the sum of a few of the step's rows' amounts, each taken once either
     way or twice, as a row with its sign read wrongly would be: the smallest such subset's kinds
@@ -756,9 +762,11 @@ def _subsets(
             fit = _fit(rows, target, cash_like)
             if fit is None:
                 continue
-            size, kinds, alone = fit
+            size, kinds, alone, members = fit
             said = "; ".join(sorted(kinds))
             only = "the only one of its size" if alone else "one of several of its size"
+            if alone:
+                found |= _where(members, before, after, cash_like, lo, hi, ordinals)
             found.add(
                 f"a subset of the step's rows, {_count(size)} in it, {cash}{aside}, {only}: {said}"
             )
@@ -767,9 +775,48 @@ def _subsets(
     return found
 
 
+def _where(
+    members: Sequence[Activity],
+    before: Report,
+    after: Report,
+    cash_like: frozenset[str],
+    lo: date,
+    hi: date,
+    ordinals: Mapping[str, int],
+) -> set[str]:
+    """Of the rows the only subset that fits holds: how many are dated the step's first day
+    or its last, where the morning rule may place them on the other side; over how many days
+    they fall; and, for each that names a security, whether it is one of the reports' cash
+    positions, a cash security, or held as a security, by its ordinal."""
+    first = lo + timedelta(days=1)
+    on_first = sum(1 for a in members if a.day == first)
+    on_last = sum(1 for a in members if a.day == hi)
+    days = len({a.day for a in members})
+    found = {
+        f"in the only subset, rows dated the step's first day: {_count(on_first)}",
+        f"in the only subset, rows dated its last day: {_count(on_last)}",
+        f"in the only subset, days its rows fall on: {_count(days)}",
+    }
+    positions = {p.security_id for r in (before, after) for p in r.positions if p.cash}
+    for a in members:
+        if a.security_id is None:
+            continue
+        where = (
+            "a cash position"
+            if a.security_id in positions
+            else "a cash security"
+            if a.security_id in cash_like
+            else "held as a security"
+        )
+        number = _count(ordinals.get(a.security_id, 0))
+        kind = f"{_word(a.type)}/{_word(a.subtype)}"
+        found.add(f"in the only subset, {kind} names security {number}, {where}")
+    return found
+
+
 def _fit(
     rows: Sequence[Activity], target: Decimal, cash_like: frozenset[str]
-) -> tuple[int, list[str], bool] | None:
+) -> tuple[int, list[str], bool, list[Activity]] | None:
     """The smallest subset of `rows` whose amounts, each taken as `TAKEN` says, make `target`
     to the cent: its size, its rows' kinds and how each was taken, and whether no other of its
     size fits too."""
@@ -792,7 +839,7 @@ def _fit(
                 break
         if fits:
             kinds = [f"{_kind(rows[i], cash_like)} {TAKEN[w]}" for i, w in fits[0]]
-            return size, kinds, len(fits) == 1
+            return size, kinds, len(fits) == 1, [rows[i] for i, _ in fits[0]]
     return None
 
 
