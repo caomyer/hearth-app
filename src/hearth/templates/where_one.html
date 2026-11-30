@@ -46,7 +46,7 @@
         <tr id="r-{{ rid }}">
           <td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td>
           <td><span class="primary">{{ what }}</span>{% if row.account %}<span class="second">{{ row.account.name }}</span>{% endif %}</td>
-          <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
+          <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td>
           <td>
             <form method="post" action="/review/where/row" id="f-{{ rid }}">
               <input type="hidden" name="csrf" value="{{ session.csrf }}">

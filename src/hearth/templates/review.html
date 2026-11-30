@@ -17,7 +17,7 @@
 <tr id="r-{{ rid }}" data-row{% if landing == rid %} data-focus{% endif %}>
   <td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td>
   <td><span class="primary">{{ what }}</span>{{ reason(row) }}</td>
-  <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
+  <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td>
   <td>
     <form method="post" action="/review/rows/book" id="f-{{ rid }}" data-decide>
       {{ back_fields(next_id) }}
@@ -213,7 +213,7 @@
         <thead><tr><th scope="col" class="col-hide-sm">Date</th><th scope="col">Merchant</th><th scope="col" class="num">Amount</th></tr></thead>
         <tbody>
           {% for row in group.rows %}
-          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span>{{ reason(row) }}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td></tr>
+          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span>{{ reason(row) }}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -294,7 +294,7 @@
           <tr>
             <td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span><span class="second">{% if row.decision.account %}{{ "Saved under" if row.decision.account.split(":")[0] in free else "Moved to" }} {{ category_label(row.decision.account) }}{% elif row.decision.parts %}Split across {{ row.decision.parts | length }} parts{% else %}Excluded: not a transaction{% endif %}</span></td>
             <td class="col-hide-sm muted">{{ when(row.decision.ruling.at, today) }}</td>
-            <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
+            <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

@@ -162,7 +162,7 @@
         <thead><tr><th scope="col" class="col-hide-sm">Date</th><th scope="col">Description</th><th scope="col" class="num">Amount</th></tr></thead>
         <tbody>
           {% for row in g.rows %}
-          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.narration or row.item.payee or "No description" }}</span>{% if g.accounts | length > 1 and row.account %}<span class="second">{{ row.account.name }}</span>{% endif %}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td></tr>
+          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.narration or row.item.payee or "No description" }}</span>{% if g.accounts | length > 1 and row.account %}<span class="second">{{ row.account.name }}</span>{% endif %}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>

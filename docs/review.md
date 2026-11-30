@@ -377,6 +377,8 @@ Every sum of a member's rows, what the queue and each of its groups move, a grou
 A row in another currency is in it at that currency's rate on the row's day, the one rate the journal and every statement convert by (`reports.statements.converted`), exactly, as a sum of rows the member sees listed is (`docs/amounts.md`).
 A row nothing ever priced is in no sum, never added in as if it were the books' money: it is counted apart by its currency (`left_out`), and the sum says so beside it, "not counting 2 in EUR".
 What a sum leaves out is counted only of rows on the member's own desk, so it tells nobody of a row they are not told.
+"Largest first" orders by the same figures: a row by what it is worth in the books' currency, a group by what its rows move, so the order never contradicts the sums beside it.
+A row nothing converts comes after every row something does in its group, and a group none of whose rows anything converts after every other group, each newest first among themselves.
 
 ## Where did it go?
 

@@ -211,12 +211,19 @@ class ItemView:
     rate: Decimal | None = Decimal(1)
     """The rate its currency converts into the books' at on its day, as the journal converts
     it (`Rates`): 1 for a row in the books' currency, None where nothing ever priced it."""
+    in_books: bool = True
+    """Whether its amount is in the books' currency, so a page names its currency where not."""
 
     @property
     def worth(self) -> Decimal | None:
         """Its amount in the books' currency, exactly, or None where nothing converts it: what
-        every sum of rows on the desk adds (`summed`)."""
-        return None if self.rate is None else self.item.amount * self.rate
+        every sum of rows on the desk adds (`summed`). Converted, it is written as the journal
+        writes the same row (``disclosure.journal``), without the places a rate brings."""
+        if self.rate is None:
+            return None
+        if self.in_books:
+            return self.item.amount
+        return (self.item.amount * self.rate).normalize()
 
     @property
     def unreviewed(self) -> bool:
@@ -1745,6 +1752,7 @@ class ReviewDesk:
                 bank_counts=item.account in self._banks,
                 moved=Moved.CARD if item.transfer else self._moves(item.group),
                 rate=self._rate(item),
+                in_books=self._currency is None or item.currency == self._currency,
             )
             for item in rows
         ]

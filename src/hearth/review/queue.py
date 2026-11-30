@@ -477,6 +477,13 @@ def _label(entry: tuple[tuple[str, str], int]) -> tuple[str, str]:
     return (label.casefold(), value)
 
 
+def _by_worth(group: QueueGroup) -> tuple[bool, Decimal, int, str]:
+    found = summed(group.rows)
+    unpriced = all(v.worth is None for v in group.rows)
+    newest = max(v.item.date for v in group.rows).toordinal()
+    return (unpriced, -found.moved, -newest if unpriced else 0, group.name.casefold())
+
+
 def _row_key(order: Order) -> Callable[[ItemView], Any]:
     """Ties always fall back to newest first, then the row's id, so the order is stable."""
 
@@ -487,7 +494,13 @@ def _row_key(order: Order) -> Callable[[ItemView], Any]:
         case Order.CONFIDENCE:
             return lambda v: (_rank(v), _score(v), *newest(v))
         case Order.AMOUNT:
-            return lambda v: (-abs(v.item.amount), *newest(v))
+            # By what it is worth in the books' currency, as the sums beside it count it; one
+            # nothing converts after every one something does, newest first among themselves.
+            return lambda v: (
+                v.worth is None,
+                -abs(v.worth) if v.worth is not None else Decimal(0),
+                *newest(v),
+            )
         case Order.ACCOUNT:
             return lambda v: (v.account.name.casefold() if v.account else "", *newest(v))
         case Order.CATEGORY:
@@ -514,7 +527,9 @@ def _group_key(order: Order) -> Callable[[QueueGroup], Any]:
         case Order.SIZE:
             return lambda g: (-g.size, g.name.casefold())
         case Order.AMOUNT:
-            return lambda g: (-sum(abs(v.item.amount) for v in g.rows), g.name.casefold())
+            # By what its rows move in the books' currency, the figure beside it; a group none
+            # of whose rows anything converts after every other, newest first among themselves.
+            return lambda g: _by_worth(g)
         case _:
             row_key = _row_key(order)
             return lambda g: (row_key(g.rows[0]), g.name.casefold())
