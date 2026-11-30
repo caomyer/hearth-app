@@ -640,3 +640,10 @@ Decided on 2026-11-28: all seven, as recommended.
 7. **The account page's running balance.**
    A window from an offset needs the balance before it, so the engine works it out from the account's opening over every entry before the window.
    Recommendation: do it in the same pass that finds the window, and crawl that the last entry's balance is the account's balance on its last day.
+
+## Known risks
+
+- **A SwiftUI Table logs a reentrancy warning when rows are added to it.**
+  On macOS 27.2.1 (26B131) with Xcode 27.2 (27B52), opening a row of Accounts' outline, or of a statement's tree, makes AppKit log once: "Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future."
+  It is SwiftUI's own Table: rows added once it is drawn are measured from within its own update (`AppKitOutlineTableCoordinator.update`, then `NSTableRowHeightData _cacheRowSpansInRange:heightProvider:`), flat or nested alike, and a ten-line app shows it (the comment at `AccountList.isOpen` in `apple/Hearth/Views/AccountsView.swift`).
+  Check it again on each macOS and Xcode update: if it becomes an assert, every tree that opens a row will stop the app, and the trees need another way to add rows.

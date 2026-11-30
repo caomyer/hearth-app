@@ -63,8 +63,11 @@ private struct AccountList: View {
     @FocusState private var filtering: Bool
     /// Asks the outline to bring the chosen row into view, as Back returns to it.
     @State private var reveal = 0
-    /// How many levels of the outline it has opened as asked (`openLevels`).
-    @State private var levels = 0
+    /// Whether the outline has been drawn once, closed, and so may be opened as asked
+    /// (`openOnceDrawn`).
+    @State private var drawn = false
+    /// Whether its scroll bar takes room of its own (`ScrollerShown`).
+    @State private var scrolls = false
 
     private var tree: AccountTree {
         AccountTree(accounts: accounts, closed: closedPlaces, filter: filter, showsQuiet: showsQuiet)
@@ -110,17 +113,13 @@ private struct AccountList: View {
             if AccountsLaunch.showsQuiet { showsQuiet = true }
             // Back on Accounts, on the row it left from, brought into view once it is drawn.
             chosen = navigator.desk.accountsChosen
-            openLevels(of: tree)
+            openOnceDrawn()
         }
         .onChange(of: chosen) { _, chosen in navigator.desk.accountsChosen = chosen }
-        // Narrowed or widened, or with closed and empty accounts shown or not, it opens anew,
-        // a level at a time, as at first.
-        .onChange(of: filter) { openLevels(of: self.tree) }
-        .onChange(of: showsQuiet) { openLevels(of: self.tree) }
     }
 
     private func table(_ tree: AccountTree, _ outline: [AccountTree.Line]) -> some View {
-        let open = Opening(tree: tree, levels: levels)
+        let open = Opening(tree: tree, drawn: drawn)
         let shown = open.shown(outline)
         let first = (shown.first { $0.row?.account != nil } ?? shown.first)?.id
         return Table(of: AccountTree.Line.self, selection: $chosen) {
@@ -159,43 +158,36 @@ private struct AccountList: View {
             if let line = shown.first(where: { $0.id == chosen }) { self.open(line) }
         })
         .background(Reveal(token: reveal))
+        .background(ScrollerShown(shown: $scrolls))
         .contextMenu(forSelectionType: String.self) { _ in
         } primaryAction: { keys in
             // A double click opens it, as Return does.
             if let key = keys.first, let line = shown.first(where: { $0.id == key }) { self.open(line) }
         }
+        // Drawn only once it is open as asked, so no one sees it open.
+        .opacity(drawn ? 1 : 0)
+        // Its columns end on one margin whether or not a scroll bar takes room beside them,
+        // as the journals' do: the table is wider by the bar's room only while it shows.
         .padding(.leading, 8)
+        .padding(.trailing, Self.scrollerRoom - (scrolls ? Self.scrollerRoom : 0))
         .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .accessibilityIdentifier("accounts.tree")
     }
 
-    /// Which lines the outline shows open: those the tree has open, but only as deep as it
-    /// has opened them yet (`openLevels`).
+    /// The room a scroll bar takes beside the rows, where scroll bars always show; none where
+    /// they float over the rows.
+    private static var scrollerRoom: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+
+    /// Which lines the outline shows open: those the tree has open, once it is drawn
+    /// (`openOnceDrawn`).
     private struct Opening {
         let tree: AccountTree
-        let levels: Int
-        let depths: [String: Int]
+        let drawn: Bool
 
-        init(tree: AccountTree, levels: Int) {
-            self.tree = tree
-            self.levels = levels
-            self.depths = Self.depths(tree.outline)
-        }
-
-        /// How deep each line is: a group 0, a place at the top of one 1.
-        static func depths(_ lines: [AccountTree.Line]) -> [String: Int] {
-            var found: [String: Int] = [:]
-            func walk(_ lines: [AccountTree.Line], _ depth: Int) {
-                for line in lines {
-                    found[line.id] = depth
-                    walk(line.children, depth + 1)
-                }
-            }
-            walk(lines, 0)
-            return found
-        }
-
-        func isOpen(_ key: String) -> Bool { (depths[key] ?? 0) < levels && tree.isOpen(key) }
+        func isOpen(_ key: String) -> Bool { drawn && tree.isOpen(key) }
 
         /// Every line it shows, top to bottom: beneath an open one, what it holds.
         func shown(_ lines: [AccountTree.Line]) -> [AccountTree.Line] {
@@ -203,25 +195,41 @@ private struct AccountList: View {
         }
     }
 
-    /// Opens the outline from closed, one level at a time, each once the last is drawn: an
-    /// outline opens a row within the opening of another only at its top, so a tree given
-    /// open all at once would draw some of it closed. Then brings the chosen row into view.
-    private func openLevels(of tree: AccountTree) {
-        let deepest = (Opening.depths(tree.outline).values.max() ?? 0) + 1
-        levels = 0
-        func next() {
-            guard levels < deepest else {
-                reveal += 1
-                return
-            }
-            levels += 1
-            DispatchQueue.main.async { next() }
+    /// Draws the outline closed, then, in the next pass, open as asked, and brings the chosen
+    /// row into view in the pass after: an outline given rows already open as it first draws
+    /// them opens some and leaves others closed (Cash and Credit's Avery in the large sample),
+    /// where one told to open them once it is drawn opens every one.
+    private func openOnceDrawn() {
+        drawn = false
+        DispatchQueue.main.async {
+            drawn = true
+            DispatchQueue.main.async { reveal += 1 }
         }
-        DispatchQueue.main.async { next() }
     }
 
     /// Whether a line is open, as the outline asks and tells: remembered for the household,
     /// and every one open while the tree is narrowed, which opening or closing does not change.
+    ///
+    /// Opening rows makes AppKit log, once: "Application performed a reentrant operation in its
+    /// NSTableView delegate. This warning will become an assert in the future." It is SwiftUI's
+    /// Table, not this code: rows added to a Table once it is drawn are measured from within its
+    /// own update (`AppKitOutlineTableCoordinator.update` > `NSTableView endUpdates` >
+    /// `NSTableRowHeightData _cacheRowSpansInRange:heightProvider:` > `NSLog`), a disclosure
+    /// row's children or a flat table's new rows alike, so a statement's tree logs it too once
+    /// a row of it is opened. Seen on macOS 27.2.1 (26B131) with Xcode 27.2 (27B52). To check it
+    /// again on each update, run this alone as an app and watch what it prints:
+    ///
+    ///     struct Item: Identifiable { let id: Int }
+    ///     struct Repro: View {
+    ///         @State private var open = false
+    ///         var items: [Item] {
+    ///             (0..<8).flatMap { n in [Item(id: n * 10)] + (open ? (1..<5).map { Item(id: n * 10 + $0) } : []) }
+    ///         }
+    ///         var body: some View {
+    ///             Table(items) { TableColumn("Item") { Text("\($0.id)") } }
+    ///                 .onAppear { DispatchQueue.main.async { open = true } }
+    ///         }
+    ///     }
     private func isOpen(_ key: String, _ open: Opening) -> Binding<Bool> {
         Binding(
             get: { open.isOpen(key) },
@@ -249,7 +257,7 @@ private struct AccountList: View {
                     // Down, from the filter, into the outline, on its first account, which
                     // narrowed is open to it.
                     let lines = tree.outline
-                    let all = Opening(tree: tree, levels: Int.max).shown(lines)
+                    let all = Opening(tree: tree, drawn: true).shown(lines)
                     chosen = (all.first { $0.row?.account != nil } ?? all.first)?.id
                     navigator.list?.enter()
                 } leave: {
