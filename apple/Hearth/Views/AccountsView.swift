@@ -68,6 +68,8 @@ private struct AccountList: View {
     @State private var drawn = false
     /// Whether its scroll bar takes room of its own (`ScrollerShown`).
     @State private var scrolls = false
+    /// The rows the outline is saying it closed, in one pass (`close`).
+    @State private var closing = Closing()
 
     private var tree: AccountTree {
         AccountTree(accounts: accounts, closed: closedPlaces, filter: filter, showsQuiet: showsQuiet)
@@ -186,8 +188,35 @@ private struct AccountList: View {
     private struct Opening {
         let tree: AccountTree
         let drawn: Bool
+        /// The line each line is beneath, by key; none for a kind.
+        let parents: [String: String]
+
+        init(tree: AccountTree, drawn: Bool) {
+            self.tree = tree
+            self.drawn = drawn
+            var parents: [String: String] = [:]
+            func walk(_ lines: [AccountTree.Line], under parent: String?) {
+                for line in lines {
+                    parents[line.id] = parent
+                    walk(line.children, under: line.id)
+                }
+            }
+            walk(tree.outline, under: nil)
+            self.parents = parents
+        }
 
         func isOpen(_ key: String) -> Bool { drawn && tree.isOpen(key) }
+
+        /// Every line `key` is beneath, nearest first.
+        func above(_ key: String) -> [String] {
+            var found: [String] = []
+            var at = parents[key]
+            while let parent = at {
+                found.append(parent)
+                at = parents[parent]
+            }
+            return found
+        }
 
         /// Every line it shows, top to bottom: beneath an open one, what it holds.
         func shown(_ lines: [AccountTree.Line]) -> [AccountTree.Line] {
@@ -238,9 +267,26 @@ private struct AccountList: View {
                 if opened {
                     navigator.desk.closedPlaces.remove(key)
                 } else {
-                    navigator.desk.closedPlaces.insert(key)
+                    close(key, open)
                 }
             })
+    }
+
+    /// Closes `key`, as the outline says, once the outline is done saying what it closed: closing
+    /// a row, the outline says first that everything open beneath it closed too, which would
+    /// forget what was open there. Only the rows closed that no row closed with them is beneath
+    /// are remembered closed, so a row opened again shows what was open beneath it, as Finder's.
+    private func close(_ key: String, _ open: Opening) {
+        let first = closing.keys.isEmpty
+        closing.keys.insert(key)
+        guard first else { return }
+        DispatchQueue.main.async {
+            let closed = closing.keys
+            closing.keys = []
+            for each in closed where !open.above(each).contains(where: closed.contains) {
+                navigator.desk.closedPlaces.insert(each)
+            }
+        }
     }
 
     private func head(_ tree: AccountTree) -> some View {
@@ -298,6 +344,12 @@ private struct AccountList: View {
             navigator.desk.closedPlaces.insert(line.id)
         }
     }
+}
+
+/// The rows an outline is saying it closed, held across its calls in one pass and never
+/// drawn from.
+private final class Closing {
+    var keys: Set<String> = []
 }
 
 /// A line of the outline, and, beneath it, what it holds: one the outline opens and closes,
