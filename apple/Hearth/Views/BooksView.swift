@@ -133,11 +133,14 @@ final class Navigator {
         let valuation = given["valuation"].flatMap(Valuation.init(rawValue:)) ?? desk.statements.valuation
         // A net worth on one day is the sheet's end on that day, whatever day it starts: the
         // year so far to it, as Statements opens on, rather than a day against itself.
+        // And the year so far by its own name, as the Summary it may come from says it, rather
+        // than as the days it happens to be.
         let period: JournalFilter.Period
-        if from == to, to == desk.statements.asOf ?? desk.overview.content?.asOf {
+        let yearStart = Day(year: to.year, month: 1, day: 1)
+        if from == to || from == yearStart, to == desk.statements.asOf ?? desk.overview.content?.asOf {
             period = .yearToDate
         } else if from == to {
-            period = .range(from: Day(year: to.year, month: 1, day: 1), to: to)
+            period = .range(from: yearStart, to: to)
         } else {
             period = .range(from: from, to: to)
         }
@@ -387,6 +390,8 @@ struct BooksView: View {
 /// balance in whole units and a mark when it needs its owner.
 private struct Sidebar: View {
     @Bindable var navigator: Navigator
+    /// Whether the list has been drawn once (`chosen`).
+    @State private var up = false
 
     /// Everything waiting on the viewer, those waiting to be told where their money went
     /// among them, as the pages' own count is.
@@ -430,15 +435,24 @@ private struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .onAppear {
+            // After the pass that first draws the list's rows.
+            DispatchQueue.main.async { up = true }
+        }
         // Right or Tab moves the keyboard into the screen's list, Left or Shift-Tab back.
         .background(SidebarKeys(navigator: navigator))
     }
 
     /// The place chosen here, told how: the event choosing it is the one being handled.
+    ///
+    /// Nothing is chosen until the list is up. A row SwiftUI draws as chosen while it first
+    /// draws the list never hears that it is no longer chosen: moved from it any way but a
+    /// click, as a figure clicked through moves it, its words stayed bold beside the row chosen
+    /// in a window behind another. Chosen once the list is up, it is chosen as any place is.
     private var chosen: Binding<Place?> {
         Binding(
-            get: { navigator.place },
-            set: { navigator.choose(fromSidebar: $0, by: NSApp.currentEvent) })
+            get: { up ? navigator.place : nil },
+            set: { if up { navigator.choose(fromSidebar: $0, by: NSApp.currentEvent) } })
     }
 }
 

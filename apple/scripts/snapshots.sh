@@ -53,7 +53,7 @@ states=(
     years               "-startScreen statements:years"
     lead-cell           "-startScreen statements:income -clickThrough cell:Groceries:0"
     lead-balance        "-startScreen statements:balance -clickThrough balance:Everyday_checking"
-    lead-net-worth      "-startScreen overview -clickThrough netWorth"
+    lead-net-worth      "-startScreen statements:summary -clickThrough summaryNetWorth"
     lead-holding        "-startScreen holding:INTX"
     accounts            "-startScreen accounts"
     account             "-startScreen account:Everyday_checking"

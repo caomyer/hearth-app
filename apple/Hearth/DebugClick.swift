@@ -4,7 +4,9 @@ import HearthKit
 /// A figure a debug build clicks once its screen is in, from `-clickThrough`, through the very
 /// call its click makes, so a snapshot can be taken of where a figure leads:
 ///
-/// - `netWorth`, Overview's net worth, which opens the balance sheet of its day;
+/// - `netWorth`, Overview's net worth, which opens the balance sheet of its day when it is the
+///   viewer's own (the sample's, with others' shared totals in it, leads nowhere);
+/// - `summaryNetWorth`, the Summary's net worth, which opens the balance sheet of its period;
 /// - `cell:<row>:<column>`, the income statement's cell of the row of that label in the column
 ///   of that place, from 0, which opens its rows;
 /// - `balance:<account>`, the balance sheet's end figure of the account of that name, which
@@ -27,6 +29,12 @@ enum DebugClick {
         case "netWorth":
             guard let worth = await ready({ navigator.desk.overview.content?.netWorth }),
                 case .sheet(let sheet, _) = worth.leads?["value"]
+            else { return }
+            navigator.showSheet(sheet)
+        case "summaryNetWorth":
+            navigator.show(.summary)
+            guard let summary = await ready({ navigator.desk.statements.summary.content }),
+                case .sheet(let sheet, _) = summary.netWorth.leads?["now"]
             else { return }
             navigator.showSheet(sheet)
         case "cell" where parts.count == 3:
