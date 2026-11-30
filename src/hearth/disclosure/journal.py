@@ -288,6 +288,10 @@ class Filter:
     within: Within | None = None
     """Only the rows of those accounts (`Within`): entries every account of which is among
     them, so a figure opens onto exactly the rows it adds up."""
+    market: bool = True
+    """Of the moves across a statement's edge (`Within.ACROSS`), whether each row's part is
+    what it moved at market value, as the statement asked so says, or at cost: a security
+    moved in kind is valued as the statement's own ledger values it (``Ledger.moved``)."""
     merchant: str | None = None
     """Only the entries of one merchant, as ``hearth.merchants`` names it from the bank's own
     words, or the ledger's."""
@@ -370,7 +374,8 @@ def journal(
         ):
             if within is not None and narrowed.within is Within.ACROSS:
                 if _crosses(entry, within):
-                    found.extend(((entry.date, 0, index), e) for e in reader.across(entry, within))
+                    across = reader.across(entry, within, index, market=narrowed.market)
+                    found.extend(((entry.date, 0, index), e) for e in across)
                 continue
             if within is not None and not _read_by(entry, within):
                 continue
@@ -819,6 +824,7 @@ class _Reader:
         """For one account's own journal kept in another currency than the books', that
         currency (``books.kept_in``): every amount is in it, never converted."""
         self._prices = h.books.prices
+        self._statements = h.books.ledger
         self._unseen = h.books.unseen
         self._reconciling = h.books.reconciling
         self._by_ledger: Mapping[str, Account] = {a.ledger_account: a for a in accounts}
@@ -923,18 +929,34 @@ class _Reader:
         moved = [replace(self._moved(entry, p, money[id(p)]), currency=currency) for p in apart]
         return found + moved
 
-    def across(self, entry: Transaction, within: frozenset[str]) -> list[Entry]:
-        """The entry, as the journal shows it, by what it moved the accounts in `within`, in
-        money (`Entry.part`): one entry, its first, however many the viewer is shown of it."""
+    def across(
+        self, entry: Transaction, within: frozenset[str], place: int, *, market: bool
+    ) -> list[Entry]:
+        """The entry, as the journal shows it, by what it moved the accounts in `within`, as
+        the statement over them weighs it, at market value or at cost (`Entry.part`,
+        ``Ledger.moved``): one entry, its first, however many the viewer is shown of it. One
+        that moved only a security in kind has no side in money, so it is the first of the
+        viewer's accounts in `within` it moved, alone, its own words its only ones: nothing of
+        the other side's, its holding, its cost or its name, rides along."""
         read = self.entries(entry)
         if not read:
+            ledger = self._by_ledger
+            mine = [
+                ledger[p.account]
+                for p in entry.postings
+                if p.account in within and p.account in ledger
+            ]
+            alone = next(
+                (found for a in mine if (found := self._security_alone(entry, a)) is not None),
+                None,
+            )
+            if alone is None:
+                return []
+            read = [alone]
+        statements = self._statements
+        if statements is None:
             return []
-        money = self._money(entry)
-        moved = sum(
-            (money[id(p)] for p in entry.postings if p.account in within and id(p) in money),
-            Decimal(0),
-        )
-        return [replace(read[0], part=moved)]
+        return [replace(read[0], part=statements.moved(place, within, market=market))]
 
     def moved_on(
         self, entry: Transaction, account: Account, commodity: str | None, *, cost: bool

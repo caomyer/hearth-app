@@ -14,7 +14,7 @@ viewer, at the same moment:
 - `why`: a reason, and `shared_total` only where the figure holds a part of the household the
   viewer may see no transactions of; what why net worth changed says openings brought in,
   `opened`, is what crossed the statement's edges as no row, worked out from the books'
-  entries alone (`crossed_unseen`), but where `UNMET` excuses it.
+  entries alone (`crossed_unseen`).
 
 A figure with no lead fails.
 """
@@ -262,13 +262,10 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
 
 
 class Crawl:
-    """One viewer's doorway, following leads. A figure `unmet` names is excused where it is not
-    what it says, and `excused` keeps each one that was, so a test can say it still is."""
+    """One viewer's doorway, following leads."""
 
-    def __init__(self, door: Doorway, unmet: frozenset[tuple[str, str]] = frozenset()) -> None:
+    def __init__(self, door: Doorway) -> None:
         self.door = door
-        self.unmet = unmet
-        self.excused: set[tuple[str, str]] = set()
         self._crossed: dict[tuple[str, str, str], dict[str, Decimal]] = {}
         accounts = ask(door, "accounts")
         self.ids = {a["id"] for g in accounts["groups"] for a in g["accounts"]}
@@ -504,8 +501,7 @@ class Crawl:
     def _opened_across(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
         """What the openings' line, or the moves across the statement's edge, brought in that no
         row is (`opened`) is judged against what crossed the statement's edges as no row of its
-        journal, worked out on its own (`crossed_unseen`). A figure `unmet` names may differ,
-        and is then kept in `excused`."""
+        journal, worked out on its own (`crossed_unseen`)."""
         line = figure.above[0]["key"]
         period, valuation = answer["period"], answer["valuation"]
         key = (period["from"], period["to"], valuation)
@@ -516,13 +512,7 @@ class Crawl:
                 date.fromisoformat(period["to"]),
                 market=valuation == "market",
             )
-        named = (screen, f"/why/others/{line}/opened")
-        try:
-            judged(screen, figure, self._crossed[key][line], line, period, valuation)
-        except AssertionError:
-            if named not in self.unmet:
-                raise
-            self.excused.add(named)
+        judged(screen, figure, self._crossed[key][line], line, period, valuation)
 
     def _why(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -2188,8 +2178,11 @@ def test_why_net_worth_changed_tells_openings_from_rows(
     def no_adjustments(entry: Entry, show: Show) -> bool:
         return show is not Show.ADJUSTMENTS and bool(shows(entry, show))
 
-    def both_sides(self: Any, entry: Any, within: frozenset[str]) -> list[Entry]:
-        found: list[Entry] = across(self, entry, frozenset(p.account for p in entry.postings))
+    def both_sides(
+        self: Any, entry: Any, within: frozenset[str], place: int, *, market: bool
+    ) -> list[Entry]:
+        every = frozenset(p.account for p in entry.postings)
+        found: list[Entry] = across(self, entry, every, place, market=market)
         return found
 
     with monkeypatch.context() as patched:
@@ -2296,20 +2289,17 @@ def test_no_lead_ask_or_answer_a_crawl_follows_tells_a_number_of_a_sequence(
     assert told_bare(world, recording.answers) == []
 
 
-UNMET = frozenset({("statement_summary", "/why/others/outside/opened")})
-"""Figures that lead, but not yet to what they are, each excused by the one test that pins it
-and nowhere else: why net worth changed tells what moved across the statement's edge as its
-rows (`moved`) and what crossed it as no row (`opened`), and a security moved in kind across
-the edge, which no row in money is, is in `opened` today. Telling it apart needs the moves
-across valued by security, as the statement's own ledger values them (docs/experience.md,
-plan item 3)."""
-
-
-IN_KIND = """\
+IN_KIND_HEAD = """\
 option "operating_currency" "USD"
 2026-01-01 open Assets:Avery:Zq:Shares
 2026-01-01 open Assets:Blake:Zq:Shares
 2026-01-01 open Equity:Zq:Opening
+2026-01-01 open Income:Zq:Gifts
+"""
+
+IN_KIND = {
+    "a security given in kind": IN_KIND_HEAD
+    + """\
 2026-01-02 * "Zq Bought" "Ten shares"
   Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
   Equity:Zq:Opening
@@ -2318,21 +2308,46 @@ option "operating_currency" "USD"
   Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
   Assets:Blake:Zq:Shares   4 ZQKD {100.00 USD}
 2026-10-02 price ZQKD 120.00 USD
-"""
+""",
+    "part of a holding of several lots given in kind": IN_KIND_HEAD
+    + """\
+2026-01-02 * "Zq Bought" "Ten shares"
+  Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+2026-03-02 * "Zq Bought" "Five more, dearer"
+  Assets:Avery:Zq:Shares  5 ZQKD {130.00 USD}
+  Equity:Zq:Opening
+2026-09-01 price ZQKD 110.00 USD
+2026-10-01 * "Zq Gift" "Two of each lot to Blake"
+  Assets:Avery:Zq:Shares  -2 ZQKD {100.00 USD}
+  Assets:Avery:Zq:Shares  -2 ZQKD {130.00 USD}
+  Assets:Blake:Zq:Shares   2 ZQKD {100.00 USD}
+  Assets:Blake:Zq:Shares   2 ZQKD {130.00 USD}
+2026-10-02 price ZQKD 120.00 USD
+""",
+    "a security given in kind and booked at another cost": IN_KIND_HEAD
+    + """\
+2026-01-02 * "Zq Bought" "Ten shares"
+  Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+2026-09-01 price ZQKD 110.00 USD
+2026-10-01 * "Zq Gift" "Four shares to Blake, at what they were worth"
+  Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
+  Assets:Blake:Zq:Shares   4 ZQKD {110.00 USD}
+  Income:Zq:Gifts  -40.00 USD
+2026-10-02 price ZQKD 120.00 USD
+""",
+}
+"""Shares Avery gives Blake in kind, each account its own member's: all of one lot; two of
+each of two lots; and four booked on arrival at what they were worth that day, the gain over
+what they cost booked as a gift."""
 
 
-def test_a_security_moved_in_kind_across_the_edge_is_told_as_an_opening_today(
-    tmp_path: Path, clock: FakeClock
-) -> None:
-    """Pins today's behaviour of `UNMET`: four shares Avery gives Blake, whose account is
-    outside Avery's statement, move nothing in money, so why net worth changed tells all of
-    what crossed its edge as `opened`, and nothing as `moved`, though nothing opened. The crawl
-    holds every other figure of the statement, at cost and at market value; without `UNMET`
-    it stops at this one, and with it, it must still need every figure `UNMET` names, so the
-    day the moves across are told by security, `UNMET` has to shrink."""
+def in_kind(tmp_path: Path, clock: FakeClock, text: str) -> FirstDay:
+    """`text` as the household's ledger, each member claiming their own shares."""
     ledger = tmp_path / "ledger" / "main.beancount"
     ledger.parent.mkdir(parents=True)
-    ledger.write_text(IN_KIND)
+    ledger.write_text(text)
     fresh = first_day(tmp_path, clock, inherits=ledger)
     conn = fresh.connect()
     try:
@@ -2350,19 +2365,102 @@ def test_a_security_moved_in_kind_across_the_edge_is_told_as_an_opening_today(
     finally:
         conn.close()
     fresh.bookkeeper.recompute(wait=True)
-    assert fresh.bookkeeper.status.failure is None
-    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
-    why = ask(door, "statement_summary", {"from": "2026-09-01", "to": "2026-10-15"})["why"]
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return fresh
+
+
+def _in_kind(text: str) -> Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]:
+    def build_it(
+        tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+    ) -> list[Doorway]:
+        fresh = in_kind(tmp_path, clock, text)
+        return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+    return build_it
+
+
+HOUSEHOLDS.update({name: _in_kind(text) for name, text in IN_KIND.items()})
+
+
+@pytest.mark.parametrize(
+    ("name", "viewer", "valuation", "moved"),
+    [
+        ("a security given in kind", "avery", "cost", "-400.00"),
+        ("a security given in kind", "avery", "market", "-440.00"),
+        ("a security given in kind", "blake", "cost", "400.00"),
+        ("a security given in kind", "blake", "market", "440.00"),
+        ("part of a holding of several lots given in kind", "avery", "cost", "-460.00"),
+        ("part of a holding of several lots given in kind", "avery", "market", "-440.00"),
+        ("part of a holding of several lots given in kind", "blake", "cost", "460.00"),
+        ("a security given in kind and booked at another cost", "avery", "cost", "-400.00"),
+        ("a security given in kind and booked at another cost", "avery", "market", "-440.00"),
+        ("a security given in kind and booked at another cost", "blake", "cost", "440.00"),
+        ("a security given in kind and booked at another cost", "blake", "market", "440.00"),
+    ],
+)
+def test_a_security_moved_in_kind_across_the_edge_is_a_row_of_what_moved(
+    tmp_path: Path, clock: FakeClock, name: str, viewer: str, valuation: str, moved: str
+) -> None:
+    """Shares moved in kind across a statement's edge move what the statement's own ledger
+    values them at: at cost what they cost, the lots given up for the giver and as they are
+    booked on arrival for the receiver; at market value what they were worth that day. So why
+    net worth changed tells it all as moved across the edge, leading to the row, and nothing
+    as opened; and the row says only what moved on the viewer's own account."""
+    fresh = in_kind(tmp_path, clock, IN_KIND[name])
+    door = Doorway(fresh.settings, fresh.bookkeeper, viewer)
+    given = {"from": "2026-09-01", "to": "2026-10-15", "valuation": valuation}
+    why = ask(door, "statement_summary", given)["why"]
     (outside,) = [o for o in why["others"] if o["key"] == "outside"]
-    assert Decimal(outside["moved"]) == 0
-    assert Decimal(outside["opened"]) == Decimal(outside["amount"]) != 0
-    for valuation in ("cost", "market"):
-        given = {"from": "2026-09-01", "to": "2026-10-15", "valuation": valuation}
-        excusing = Crawl(door, UNMET)
-        excusing.crawl("statement_summary", given)
-        assert excusing.excused == UNMET, valuation
-        with pytest.raises(AssertionError, match="outside"):
-            Crawl(door).crawl("statement_summary", given)
+    assert (outside["amount"], outside["moved"], outside["opened"]) == (moved, moved, "0.00")
+    days = {"from": given["from"], "to": given["to"]}
+    rows = ask(door, "transactions", {**days, "within": "across", "valuation": valuation})
+    (row,) = rows["entries"]
+    assert Decimal(row["part"]) == Decimal(moved), row
+    (shares,) = row["accounts"]
+    assert shares["name"] == f"{viewer.title()} shares", row
+    assert row["sides"] == [], row
+    Crawl(door).crawl("statement_summary", given)
+
+
+def test_the_moves_across_are_valued_as_the_statement_asks(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A journal of the moves across valued at cost under a statement valued at market would
+    not add up to its line: the crawl catches it."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["a security given in kind"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    given = {"from": "2026-09-01", "to": "2026-10-15", "valuation": "market"}
+    Crawl(door).crawl("statement_summary", given)
+    across = journal._Reader.across
+
+    def at_cost(self: Any, entry: Any, within: Any, place: int, *, market: bool) -> Any:
+        found: Any = across(self, entry, within, place, market=False)
+        return found
+
+    monkeypatch.setattr(journal._Reader, "across", at_cost)
+    with pytest.raises(AssertionError):
+        Crawl(door).crawl("statement_summary", given)
+
+
+def test_the_moves_across_without_a_valuation_are_at_market_value_and_none_else_is_taken(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """An ask of the moves across that names no valuation, as an app told an older lead would
+    send, is at market value, as a statement is unless told; a valuation of any other journal,
+    or any other word, is no ask at all."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["a security given in kind"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    days = {"from": "2026-09-01", "to": "2026-10-15"}
+    plain = ask(door, "transactions", {**days, "within": "across"})
+    market = ask(door, "transactions", {**days, "within": "across", "valuation": "market"})
+    assert plain == market
+    assert plain["sum"] == "-440.00"
+    for wrong in (
+        {**days, "within": "statements", "valuation": "cost"},
+        {**days, "valuation": "cost"},
+        {**days, "within": "across", "valuation": "worth"},
+    ):
+        assert ask(door, "transactions", wrong) == {"state": "missing"}, wrong
 
 
 HALF_CENTS = """\
@@ -2434,3 +2532,74 @@ def test_what_a_holding_opened_with_and_its_rows_add_up_to_its_cost_as_written(
 
     monkeypatch.setattr(journal, "_moved_of", in_units)
     assert holdings_caught([door])
+
+
+@pytest.mark.parametrize("way", ["defaults", "balances only"])
+def test_what_a_receiver_is_told_of_a_gift_in_kind_says_nothing_else_of_the_givers(
+    tmp_path: Path, clock: FakeClock, way: str
+) -> None:
+    """Two households alike but for what else Avery holds, another lot of the shares and a
+    second security, before giving Blake the same four shares: Blake, who does not own Avery's
+    account, is told the gift as it sits in Blake's own account, and nothing of Avery's other
+    lots, what is left or what else is held rides along; shown Avery's balances alone, only
+    those balances and holdings differ."""
+    from datetime import UTC, datetime
+
+    from hearth import sharing as hs
+    from tests.native.test_balance_disagreements import WAYS, answers, differences, shares_it
+
+    plain = IN_KIND["a security given in kind"]
+    more = plain.replace(
+        "2026-09-01 price ZQKD 110.00 USD\n",
+        "2026-01-01 commodity ZQOT\n"
+        '2026-03-02 * "Zq Bought" "Seven more, cheaper"\n'
+        "  Assets:Avery:Zq:Shares  7 ZQKD {90.00 USD}\n"
+        "  Equity:Zq:Opening\n"
+        '2026-03-03 * "Zq Bought" "Another security"\n'
+        "  Assets:Avery:Zq:Shares  3 ZQOT {50.00 USD}\n"
+        "  Equity:Zq:Opening\n"
+        "2026-09-01 price ZQKD 110.00 USD\n",
+    )
+    assert more != plain
+    doors = []
+    for name, text in (("plain", plain), ("more", more)):
+        fresh = in_kind(tmp_path / name, clock, text)
+        conn = fresh.connect()
+        try:
+            for facet in Facet:
+                hs.choose(
+                    conn,
+                    fresh.member_ids["avery"],
+                    facet,
+                    shared=facet in WAYS[way],
+                    now=datetime(2026, 10, 15, tzinfo=UTC),
+                )
+        finally:
+            conn.close()
+        fresh.bookkeeper.recompute(wait=True)
+        doors.append(Doorway(fresh.settings, fresh.bookkeeper, "blake"))
+    # Shown Avery's balances, Blake is asked of each security Avery holds as well: only the
+    # asks both households are asked are compared, and those of Avery's balances may differ.
+    plain_asks = {(screen, repr(given)): told for screen, given, told in answers(doors[0])}
+    more_asks = {(screen, repr(given)): told for screen, given, told in answers(doors[1])}
+    if Facet.ACCOUNT_BALANCES not in WAYS[way]:
+        assert plain_asks.keys() == more_asks.keys()
+    told = [
+        f"{screen} {given} {path}"
+        for (screen, given) in sorted(plain_asks.keys() & more_asks.keys())
+        for path in differences(plain_asks[screen, given], more_asks[screen, given])
+        if not shares_it(WAYS[way], screen, path)
+        # What an account holds goes with its balance, on Holdings and on its own page.
+        and not (
+            Facet.ACCOUNT_BALANCES in WAYS[way]
+            and (screen == "holdings" or path.startswith("/held/"))
+        )
+    ]
+    assert not told, told
+    days = {"from": "2026-09-01", "to": "2026-10-15"}
+    for valuation, gift in (("cost", "400.00"), ("market", "440.00")):
+        for door in doors:
+            rows = ask(door, "transactions", {**days, "within": "across", "valuation": valuation})
+            (row,) = rows["entries"]
+            assert row["part"] == gift, (way, valuation, row)
+            assert [a["name"] for a in row["accounts"]] == ["Blake shares"], row

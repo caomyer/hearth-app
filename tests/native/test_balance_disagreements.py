@@ -252,6 +252,7 @@ def narrowings(door: Doorway, listed: list[dict[str, Any]]) -> list[dict[str, An
         "within": [{"within": w} for w in sorted(WITHIN)],
         "security": [{"account": i, "security": s} for i in ids for s in symbols],
         "cost": [{"account": i, "cost": True} for i in ids],
+        "valuation": [{"within": "across", "valuation": v} for v in ("cost", "market")],
         "merchant_of": [{"merchant_of": r} for r in reviews[:3]],
     }
     untaught = set(_TRANSACTIONS) - set(per_key)

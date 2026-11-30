@@ -521,7 +521,10 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 `categories` keeps the entries booked to any of the categories it names, each exactly, as a statement's line adds up the rows of every category in it.
 `within: "statements"` keeps only the rows the viewer's statements read: entries every account of which is in them, so no move to an account outside them, and no balance check.
 `within: "yours"` keeps only the rows of the accounts the viewer is the one owner of, on the same terms: the rows their own month counts, by who paid (`figures.month_flows`).
-`within: "across"` keeps instead the entries that move an account the viewer's statements read and one they do not, each with its `part`, what it moved the accounts the statements read.
+`within: "across"` keeps instead the entries that move an account the viewer's statements read and one they do not, each with its `part`, what it moved the accounts the statements read, as the statements' own ledger weighs it (`Ledger.moved`): at market value unless `valuation` is `cost`, as the statement it leads from asks.
+At cost a holding is what its units cost, a lot at its own and one with no lot at the average its account gave up; at market value, its units at the day's price, and at cost where nothing prices it.
+So a security moved in kind across the edge is a row of what moved, never an opening: one with no side in money is told as the viewer's own account alone, its own words its only ones, and nothing of the other side's, its other holdings, its cost or its name, rides along.
+`valuation` is of `within: "across"` alone; any other journal asked with it, or any other word, is missing.
 A statement's figure opens onto exactly its rows by asking for both, with its period.
 Narrowed to `categories`, each entry also says its `part`: the part of its `amount` that is booked to them, in its sign, so the entries of a split row add up to the line that opened them; it is null on any other journal.
 
