@@ -869,25 +869,43 @@ class _Reader:
         # as a purchase paid from another account.
         shown = [e for e in read if account.id in {a.id for a in e.accounts}] or read[:1]
         if not shown:
-            ref = AccountRef(account.id, account.name)
-            shown = [
-                Entry(
-                    kind=Kind.TRANSFER,
-                    date=entry.date,
-                    payee=entry.payee or entry.narration or "",
-                    narration=(
-                        (entry.narration or "")
-                        if entry.payee and entry.narration != entry.payee
-                        else ""
-                    ),
-                    accounts=(ref,),
-                    category=None,
-                    unreviewed=entry.flag == "!",
-                    amount=Decimal(0),
-                    sides=(),
-                )
-            ]
+            alone = self._security_alone(entry, account)
+            if alone is None:
+                return []
+            shown = [alone]
         return [replace(shown[0], part=units)]
+
+    def _security_alone(self, entry: Transaction, account: Account) -> Entry | None:
+        """The entry as the account's journal tells it when it moved only a security on the
+        account, which `entries` reads no side of: told by the same rules `entries` keeps,
+        never more. Nothing when it moved money on the account too, which `entries` alone
+        decides; when the viewer may not see the account's rows or it is one hearth does not
+        see; or when it says what a balance and the books disagree by and they may not see how
+        the balance came to be."""
+        ledger = account.ledger_account
+        if ledger not in self._sees or ledger in self._unseen:
+            return None
+        if states_a_balance(entry) and ledger not in self._history:
+            return None
+        if any(
+            p.account == ledger and units(p, entry).currency == self._currency
+            for p in entry.postings
+        ):
+            return None
+        ref = AccountRef(account.id, account.name)
+        return Entry(
+            kind=Kind.TRANSFER,
+            date=entry.date,
+            payee=entry.payee or entry.narration or "",
+            narration=(
+                (entry.narration or "") if entry.payee and entry.narration != entry.payee else ""
+            ),
+            accounts=(ref,),
+            category=None,
+            unreviewed=entry.flag == "!",
+            amount=Decimal(0),
+            sides=(),
+        )
 
     def _entry(self, entry: Transaction, legs: list[Posting], named: list[Posting]) -> Entry:
         rest = [p for p in entry.postings if not is_balance_sheet(p.account)]
