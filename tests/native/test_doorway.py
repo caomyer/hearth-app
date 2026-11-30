@@ -7,6 +7,7 @@ signed in to the bridge.
 """
 
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -1105,8 +1106,10 @@ def test_a_price_the_ledger_states_is_told_only_to_whoever_may_see_a_holding_of_
 
     visible = household.shared(Facet.ACCOUNT_BALANCES, frozenset({"blake"}))
     for text in ("41.4141", "688.8888", "ZQLP"):
+        # Told as a word of its own: an account's random id may hold the same letters.
+        told = re.search(rf"(?<![\w-]){re.escape(text)}(?![\w-])", seen) is not None
         if visible(viewer, choices):
             # The crawl reaches it: told where the holding is.
-            assert text in seen, f"{viewer} was not told {text!r}"
+            assert told, f"{viewer} was not told {text!r}"
         else:
-            assert text not in seen, f"{viewer} could see the ledger's price: {text!r}"
+            assert not told, f"{viewer} could see the ledger's price: {text!r}"

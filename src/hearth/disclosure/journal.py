@@ -187,6 +187,8 @@ class Checked(StrEnum):
     """What its brokerage reported the account holds."""
     BOOKS = "books"
     """A check the books hold, such as a statement's closing balance."""
+    COUNT = "count"
+    """What a member counted the account kept by hand held: their word, never a bank's."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1196,8 +1198,8 @@ class _Reader:
             return None
         if entry.amount.currency != (self._own or self._currency) or entry.amount.number is None:
             return None
-        # A count's check is a member's word of what it held, never a bank's: the books' own.
-        checked = Checked.BOOKS
+        # A count's check is a member's word of what it held, never a bank's.
+        checked = Checked.COUNT if hand.is_count(entry) else Checked.BOOKS
         if held(entry):
             checked = Checked.BROKERAGE
         elif anchors(entry) and not hand.is_count(entry) and account not in self._reconciling:

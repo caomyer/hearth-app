@@ -105,6 +105,10 @@ public struct AccountPage: Screen {
         }
     }
 
+    /// Whether the viewer keeps it by hand, so may add transactions to it and count it: in
+    /// which currency, when they last counted it, and what a count and the books disagree by.
+    public var kept: Kept? = nil
+
     /// What the account held at the end of one day, at market value.
     public struct Point: Decodable, Sendable, Equatable {
         /// Nil to a viewer who may not see when the account last moved: the lone point they
@@ -182,8 +186,8 @@ public struct Account: Decodable, Sendable, Equatable, Identifiable {
     /// Whether its bank's balance meets the books only by a difference between the imported
     /// ledger and the bank that nobody has confirmed in Review yet.
     public let reconciling: Bool
-    /// Whether what its latest count and the books disagree by waits in Review, so its balance
-    /// is not checked by that count yet.
+    /// Whether a difference between one of its counts and the books waits in Review, so its
+    /// balance is not checked by that count yet.
     public let counting: Bool
     /// Where the ledger keeps it, in full: `Assets:Avery:Checking`; told to its owners alone.
     public let ledger: String?

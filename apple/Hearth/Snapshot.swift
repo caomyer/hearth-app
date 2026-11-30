@@ -57,7 +57,16 @@ enum Snapshot {
                     guard quiet || now.timeIntervalSince(started) >= longest else { return }
                     ticker?.invalidate()
                     write(to: URL(fileURLWithPath: path))
+                    // AppKit does not quit while a window has a sheet up, and a sheet with a
+                    // text field the keyboard is in leaves the text input system's own windows
+                    // behind, which hold the quit back too. Drawn, every sheet is ended and the
+                    // app asked to quit; if it has not within a second, it exits, as nothing of
+                    // a snapshot's is left to save.
+                    for window in NSApplication.shared.windows {
+                        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+                    }
                     NSApplication.shared.terminate(nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) }
                 }
             }
         #endif

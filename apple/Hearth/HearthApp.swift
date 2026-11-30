@@ -23,6 +23,8 @@ struct HearthApp: App {
             // One window on one set of books: there is no second document to open, only other
             // books to open in it.
             CommandGroup(replacing: .newItem) {
+                NewTransactionCommand()
+                Divider()
                 Button("Open Your Books") { Task { await session.choose(.own) } }
                     .disabled(!session.setup.isPresent || session.books == .own)
                 Button("Open the Sample") { Task { await session.choose(.sample) } }
@@ -209,6 +211,17 @@ private struct GoMenu: Commands {
                     .disabled(navigator == nil)
             }
         }
+    }
+}
+
+/// File › New Transaction…: one by hand, on an account kept by hand (Command-N).
+private struct NewTransactionCommand: View {
+    @FocusedValue(\.navigator) private var navigator
+
+    var body: some View {
+        Button("New Transaction…") { navigator?.addTransaction() }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(navigator == nil || navigator?.byHand != nil)
     }
 }
 
