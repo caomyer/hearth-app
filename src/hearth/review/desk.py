@@ -75,7 +75,7 @@ from hearth.review.decision import (
     written,
 )
 from hearth.review.hand import DIFFERENCE
-from hearth.review.history import Change
+from hearth.review.history import BROUGHT_BACK, Change
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
@@ -937,13 +937,15 @@ class ReviewDesk:
 
     def history(self, review_id: str) -> list[Change]:
         """Every change that counted on the row, oldest first: by whom, by name, as the owners
-        of a joint account own its rows together, and what it set. A change is told only if
-        the member owned every account the row was on when it was made, as the rulings before
-        it decided the row by the very rule the books decide it by (`applies`, `decide`, and
-        a carried account's guard), never by replaying what each ruling did: a move onto
-        another member's own account is told, and nothing done there, nor the move back. A
-        ruling that decided nothing, its author not entitled to make it, is told to nobody.
-        What stands is what the books hold: a ruling they set aside does not stand."""
+        of a joint account own its rows together, and what it set. A change is told if the
+        member owned every account the row was on just before it or just after it, as the
+        rulings up to it decide the row by the very rule the books decide it by (`applies`,
+        `decide`, and a carried account's guard), never by replaying what each ruling did: a
+        move onto another member's own account is told, and the move back, as that alone
+        (`BROUGHT_BACK`), never what else it set; nothing made while the row was wholly out of
+        their accounts is. A ruling that decided nothing, its author not entitled to make it,
+        is told to nobody. What stands is what the books hold: a ruling they set aside does
+        not stand."""
         item = self._row(review_id)
         undecided = _told_apart_by_nothing([item], self._rulings)
         trusted = {k: v for k, v in lineage([item]).items() if k not in undecided}
@@ -952,9 +954,9 @@ class ReviewDesk:
         )
         formerly = self._rulings.formerly().get(item.account, ())
         applied: list[Covered] = []
-        told: list[Covered] = []
+        told: list[tuple[Covered, bool]] = []
         for covered in covering:
-            owned = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
+            before = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
             counts = applies(
                 item,
                 covered,
@@ -968,8 +970,11 @@ class ReviewDesk:
             if not counts:
                 continue
             applied.append(covered)
-            if owned:
-                told.append(covered)
+            if before:
+                told.append((covered, True))
+            elif self._owns(item, self._other_side(item, decide(item, applied, formerly))):
+                # It brought the row back into the member's accounts: told as that alone.
+                told.append((covered, False))
         kept, _ = standing(applied)
         stands = {c.ruling.id for c in kept}
         # What the books set aside of what the rulings decide (a carried account it would
@@ -991,10 +996,10 @@ class ReviewDesk:
                 self._names.get(c.ruling.member_id, ""),
                 c.ruling.member_id == self._member,
                 c.ruling.at,
-                _sets(c),
+                _sets(c) if whole else (BROUGHT_BACK,),
                 c.ruling.id in stands,
             )
-            for c in told
+            for c, whole in told
         ]
 
     def _other_side(self, item: PileItem, decision: Decision) -> list[str]:

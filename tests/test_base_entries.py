@@ -1919,9 +1919,8 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
 ) -> None:
     """Avery moves the joint lunch onto her loan, changes it there and gives it a note, a week
     later, and moves it back: Blake owns it again and sees it whole as it stands, note
-    included, but its history tells Blake only the move away, by whom and when, made while it
-    was theirs together, never what Avery did to it while it was hers alone, the move back
-    among it."""
+    included, but its history tells Blake only the move away and the move back, by whom and
+    when, the move back as that alone, never what Avery did to it while it was hers alone."""
     entry_id = id_of(based, "Joint lunch Zq")
     with Desk(based, "blake") as desk:
         before = desk.version(entry_id)
@@ -1949,7 +1948,10 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
     assert before == 0
     assert view.entry is not None
     assert view.entry.meta["note"] == "Note Private While Away Zq"
-    assert [(c.by, c.sets) for c in told] == [("Avery", ("account",))]
+    assert [(c.by, c.sets) for c in told] == [
+        ("Avery", ("account",)),
+        ("Avery", ("brought back",)),
+    ]
     assert told[0].at == away.at
 
 
@@ -1985,6 +1987,7 @@ def test_taking_back_an_earlier_change_leaves_an_entry_moved_away_private(
         assert [c.sets for c in desk.history(entry_id)] == [
             ("category",),
             ("account",),
+            ("brought back",),
             ("note",),
         ]
 

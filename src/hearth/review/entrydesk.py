@@ -70,7 +70,7 @@ from hearth.review.hand import (
     counted,
     made_entry,
 )
-from hearth.review.history import Change
+from hearth.review.history import BROUGHT_BACK, Change
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -333,11 +333,12 @@ class EntryDesk:
     def history(self, entry_id: str) -> list[Change]:
         """Every change that counted on the entry, oldest first: by whom, by name, which the
         other owners of its accounts may be told, as they own it together. A change is told
-        only if the member owned the entry when it was made, as the rulings before it decided
-        its layers by the very rule the books decide them by (`timeline`, `layers`): a move
-        onto another member's own account is told, and nothing done there, nor the move back.
-        A ruling that decided nothing, its author not entitled to make it, is told to nobody.
-        What stands is what the books hold: a layer they set aside does not stand."""
+        if the member owned the entry just before it or just after it, as the rulings up to
+        it decide its layers by the very rule the books decide them by (`timeline`, `layers`):
+        a move onto another member's own account is told, and the move back, as that alone
+        (`BROUGHT_BACK`); nothing made while it was wholly out of their accounts is. A ruling
+        that decided nothing, its author not entitled to make it, is told to nobody. What
+        stands is what the books hold: a layer they set aside does not stand."""
         found = self._found(entry_id)
         steps = [
             step
@@ -364,11 +365,12 @@ class EntryDesk:
                 self._names.get(step.covered.ruling.member_id, ""),
                 step.covered.ruling.member_id == self._member,
                 step.covered.ruling.at,
-                _sets(step.covered),
+                # A change that brought it back is told as that alone.
+                _sets(step.covered) if self._owned(found, step.before) else (BROUGHT_BACK,),
                 step.covered.ruling.id in stands,
             )
             for step in steps
-            if self._owned(found, step.before)
+            if self._owned(found, step.before) or self._owned(found, step.after)
         ]
 
     def _owned(self, found: Editable, layered: Amended) -> bool:

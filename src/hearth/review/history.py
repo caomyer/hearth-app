@@ -15,6 +15,13 @@ class Change:
     at: datetime
     sets: tuple[str, ...]
     """What it set, as "accepted", "category", "split", "payee", "description", "note",
-    "date", "amount", "account", "left out", "excluded", "put back" or "taken back"."""
+    "date", "amount", "account", "left out", "excluded", "put back" or "taken back"; or
+    "brought back" alone, for a change that brought it back into the member's accounts."""
     standing: bool
-    """Whether it still stands: not taken back."""
+    """Whether it still stands as the books hold it: not taken back, nor set aside."""
+
+
+BROUGHT_BACK = "brought back"
+"""What a change that brought an entry or a row back into a member's accounts is told to them
+as: that it returned, by whom and when, never what else it set, which was set while it was not
+theirs; what it is now, they see."""
