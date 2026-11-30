@@ -37,7 +37,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from hearth import runlog
-from hearth.db import storable
+from hearth.db import NEWER_SAID, storable
 from hearth.native.bridge import Acted, Bridge
 
 _log = logging.getLogger(__name__)
@@ -85,21 +85,54 @@ def serve(bridge: Bridge, lines: Iterable[str], write: Callable[[str], object]) 
         write(json.dumps(reply(bridge, line), separators=(",", ":")) + "\n")
 
 
-def reply(bridge: Bridge, line: str) -> dict[str, object]:
+NEWER = "newer"
+"""The state and the outcome every request is told while the household is one a newer hearth
+wrote (``db.Newer``)."""
+
+
+def serve_newer(lines: Iterable[str], write: Callable[[str], object]) -> None:
+    """Answer each line as a bridge over a household a newer hearth wrote: every ask with the
+    state `NEWER` and what to do, in the app's words, and every act, sign-in and sign-out with
+    the outcome `NEWER`; nothing is opened, read beyond its version, or written."""
+    for line in lines:
+        if not line.strip():
+            continue
+        found = _request(line)
+        if found is None:
+            told: dict[str, object] = dict(BAD_REQUEST)
+        elif found[1] == "ask":
+            told = {"id": found[0], "answer": {"state": NEWER, "summary": NEWER_SAID}}
+        else:
+            told = {"id": found[0], "outcome": NEWER, "summary": NEWER_SAID}
+        write(json.dumps(told, separators=(",", ":")) + "\n")
+
+
+def _request(line: str) -> tuple[int, str, dict[str, object]] | None:
+    """The line's number, its one kind and the request, or None for a line that is no
+    request."""
     try:
         request = json.loads(line, object_pairs_hook=_unique)
     except ValueError:
         # Not JSON (`JSONDecodeError` is a `ValueError`), or a key named twice.
-        return dict(BAD_REQUEST)
+        return None
     if not isinstance(request, dict) or not _storable(request):
-        return dict(BAD_REQUEST)
+        return None
     identity = request.get("id")
     # bool is an int in Python, and no request is numbered true.
     if not isinstance(identity, int) or isinstance(identity, bool):
-        return dict(BAD_REQUEST)
+        return None
     kinds = [kind for kind in _KINDS if kind in request]
     if len(kinds) != 1 or ("with" in request and kinds[0] not in {"ask", "act"}):
+        return None
+    return identity, kinds[0], request
+
+
+def reply(bridge: Bridge, line: str) -> dict[str, object]:
+    found = _request(line)
+    if found is None:
         return dict(BAD_REQUEST)
+    identity, kind, request = found
+    kinds = [kind]
     try:
         return _answered(bridge, identity, kinds[0], request)
     except Exception as error:

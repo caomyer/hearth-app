@@ -294,6 +294,23 @@ def main(argv: list[str] | None = None) -> None:
     _add_asking(bridge, "approve one kind of live Plaid call the app's syncs may make: ")
 
     arguments = parser.parse_args(argv)
+    try:
+        if arguments.command != "demo":
+            # A household a newer hearth wrote is refused whole, in words, before anything is
+            # written beside it; the Mac app's bridge tells the app so instead.
+            try:
+                db.refuse_newer(data_dir_from_environment() / DATABASE_FILE)
+            except db.Newer:
+                if arguments.command != "bridge":
+                    raise
+                stdio.serve_newer(sys.stdin, _write_reply)
+                return
+        _command(parser, arguments)
+    except db.Newer as newer:
+        sys.exit(str(newer))
+
+
+def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> None:
     match arguments.command:
         case "serve":
             if (arguments.tls_cert is None) != (arguments.tls_key is None):

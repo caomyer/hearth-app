@@ -140,6 +140,11 @@ class Acted(StrEnum):
     """The count is saved; where it and the books disagree waits in Review."""
     NAMED = "named"
     """The account is named; `account` is its id."""
+    LEFT = "left"
+    """The row is left for its other owners, waiting for them all; `leave` is the leave, which
+    an Undo takes back. It decided nothing."""
+    NOT_SHARED = "not_shared"
+    """Nobody else reviews the row, so there is nobody to leave it for (``desk.NotShared``)."""
     FAILED = "failed"
     """It stopped on an error hearth did not expect; nothing of the error is said
     (``hearth.native.stdio``)."""
@@ -160,6 +165,8 @@ class Decided:
     """The account an act named, by its id."""
     refused: tuple[str, str] | None = None
     """Why it was not saved: the engine's word, and a sentence in the app's words."""
+    leave: int | None = None
+    """The leave an act made, by its id, which `undo_leave` takes back."""
 
     def wire(self) -> Answer:
         told: Answer = {
@@ -172,6 +179,8 @@ class Decided:
             told["entry"] = self.entry
         if self.account is not None:
             told["account"] = self.account
+        if self.leave is not None:
+            told["leave"] = self.leave
         if self.refused is not None:
             told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
         return told

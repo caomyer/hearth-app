@@ -531,7 +531,48 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE UNIQUE INDEX review_rulings_withdrawn ON review_rulings (withdraws)
         WHERE withdraws IS NOT NULL;
     """,
+    """
+    -- A reviewer of a joint row may leave it for its other owners, with a note of its own
+    -- (docs/review.md, "Leaving a row for the other owner"). A leave decides nothing, so it is
+    -- kept apart from the rulings, which every recompute reads, in a table of its own, as is
+    -- its note, which is never a row's note: a hearth from before this one reads the rulings
+    -- exactly as it did, and never sees a leave. Append-only, as the rulings are: an undo is a
+    -- leave of its own that withdraws exactly one, once.
+    CREATE TABLE review_leaves (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members (id),
+        review_id TEXT NOT NULL,
+        says TEXT,
+        after INTEGER NOT NULL,
+        at TEXT NOT NULL,
+        withdraws INTEGER REFERENCES review_leaves (id),
+        CHECK ((withdraws IS NULL) = (says IS NOT NULL))
+    ) STRICT;
+    CREATE INDEX review_leaves_by_row ON review_leaves (review_id);
+    CREATE UNIQUE INDEX review_leaves_withdrawn ON review_leaves (withdraws)
+        WHERE withdraws IS NOT NULL;
+    CREATE TABLE review_leave_notes (
+        leave_id INTEGER PRIMARY KEY REFERENCES review_leaves (id),
+        text TEXT NOT NULL CHECK (length(text) > 0)
+    ) STRICT;
+    """,
 )
+
+
+class Newer(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """The database was written by a hearth newer than this one, which knows migrations this
+    one does not: it is refused whole, never read as if it were this one's."""
+
+    def __init__(self, version: int) -> None:
+        super().__init__(
+            f"hearth: this household was last opened by a newer hearth (schema {version}, this"
+            f" one knows {len(MIGRATIONS)}). Update this copy to open it; nothing was changed."
+        )
+        self.version = version
+
+
+NEWER_SAID = "This household was last opened by a newer Hearth. Update this copy to open it."
+"""What the Mac app is told, in its own words, of a household a newer hearth wrote."""
 
 
 BUSY_FOR = 5.0
@@ -586,12 +627,32 @@ def use_wal(conn: sqlite3.Connection) -> None:
             return
 
 
+def refuse_newer(path: Path) -> None:
+    """Refuse the database at `path` if a newer hearth wrote it (`Newer`), read only, so the
+    refusal itself writes nothing; a database not there yet, or of this hearth's, passes."""
+    if not path.is_file():
+        return
+    # The version as SQLite's file header holds it (bytes 60 to 63, big-endian), read without
+    # opening the database, which in write-ahead logging would make its shared-memory file.
+    # One a newer hearth is writing this moment, still in its log, `migrate` refuses too.
+    with path.open("rb") as file:
+        header = file.read(64)
+    if len(header) < 64:
+        return
+    found = int.from_bytes(header[60:64], "big")
+    if found > len(MIGRATIONS):
+        raise Newer(found)
+
+
 def migrate(conn: sqlite3.Connection, migrations: Sequence[str] = MIGRATIONS) -> None:
     """Apply each migration the database has not had, one transaction apiece.
 
     The version is read inside each migration's transaction, so a process starting up beside
     another, the server and a command run at the same moment, never applies one twice.
     """
+    (found,) = conn.execute("PRAGMA user_version").fetchone()
+    if found > len(MIGRATIONS):
+        raise Newer(found)
     for number, script in enumerate(migrations, start=1):
         with transaction(conn):
             (version,) = conn.execute("PRAGMA user_version").fetchone()

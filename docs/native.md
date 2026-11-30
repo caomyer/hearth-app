@@ -115,6 +115,8 @@ A decision that recorded or took back a ruling starts a recompute in the backgro
 | `move_group` | `title`, `rows`, and `category` or `account` | Answers one group of "Where did it go?": every row shown onto one of the viewer's own accounts hearth does not see, or a category (`ReviewDesk.move_group`). |
 | `move_row` | `row`, `says`, and `category` or `account` | Answers one such row on its own (`ReviewDesk.answer_shown`). |
 | `undo` | `ruling` | Takes back one of the viewer's own decisions, withdrawing exactly it (`ReviewDesk.undo`). |
+| `leave` | `row`, `says`, and optionally `note` | Leaves one joint row for its other owners, with a note of the leave's own, deciding nothing (`ReviewDesk.leave`, `docs/review.md`, "Leaving a row for the other owner"); nothing is recomputed. |
+| `undo_leave` | `leave` | Takes back one of the viewer's own leaves (`ReviewDesk.undo_leave`). |
 
 `rows` is an object of review ids to what each showed, `ruling` a whole number, and everything else text.
 What a decision says:
@@ -133,6 +135,8 @@ What a decision says:
 | `banks_account` | That account's balance is its bank's, so only the bank's rows go in it. |
 | `banks_row` | Its bank counts the row in the balance it reports, so it cannot be excluded. |
 | `not_open` | The books hold that category, but close it before a row's day or keep it for another currency, so no row may be booked there (`desk.NotOpen`); told for `book`, `move_row` and `move_group`. |
+| `left` | The row is left for its other owners, waiting for them all; `leave` is the leave, which `undo_leave` takes back. |
+| `not_shared` | Nobody else reviews the row, so there is nobody to leave it for (`desk.NotShared`). |
 
 The app reads an outcome it does not know as `unknown`, says it cannot tell what became of the decision, and asks for Review afresh.
 
@@ -214,6 +218,9 @@ Every answer has a `state` (`hearth.native.doorway`):
 | `failed` | The last recompute failed and there are no earlier books; `summary` is the one sentence anyone may read. |
 | `missing` | There is no such screen, or none this viewer may see. The two are one answer. |
 | `signed_out` | Nobody is signed in to the bridge (`hearth.native.bridge`). |
+| `newer` | A newer hearth last opened this household, so this one opens nothing of it; `summary` says what to do, "This household was last opened by a newer Hearth. Update this copy to open it." Every act, sign-in and sign-out is told the outcome `newer` with the same `summary` (`stdio.serve_newer`, `db.Newer`). |
+
+A household whose database a newer hearth wrote is refused whole by this one, every command in words before it writes anything (`db.refuse_newer`), and the bridge tells the app so on every request rather than stop.
 
 Money is a decimal string, never a JSON number, so nothing passes through a binary float on its way to the screen.
 Days are ISO dates; moments are UTC to the second, always in the shape `2026-10-15T12:00:00Z`.
@@ -226,10 +233,11 @@ Every ready answer says what its books are: `computed_at`, `as_of`, `currency` a
 | `overview` | nothing | The household's net worth and its history (`Disclosure.household`), with whose parts it adds up (`parts`: each `name`, `yours` and `joint`), so it says when it holds another member's shared total. |
 | `accounts` | nothing | Every account the viewer may see, in groups: theirs by kind (Cash, Credit, Investments), then those hearth does not see, then others' they may see into, by whose (`Disclosure.accounts`). |
 | `account` | `id` | One of those accounts, and the days its history covers (`Disclosure.standing`). |
-| `transactions` | `from`, `to`, `account`, `category`, `categories`, `text`, `show`, `within`, `offset`, `limit` | A window onto the journal (`Disclosure.journal`). |
+| `transactions` | `from`, `to`, `account`, `category`, `categories`, `text`, `show`, `within`, `offset`, `limit`, `merchant_of` | A window onto the journal (`Disclosure.journal`); `merchant_of`, a row on the viewer's review desk, narrows it to that row's merchant on the accounts its suggestions learn from, as its merchant's history counts them. |
 | `banks` | nothing | How fresh the viewer's own connections are, and where the bridge's syncs stand (`Disclosure.banks`). |
-| `review` | `order`, `account`, `category`, `group`, `text` | The viewer's own review queue, counted as the desk counts it, in the order asked (`hearth.review.queue`). |
-| `review_row` | `id` | One row on the viewer's desk: where it stands, what it may be booked against, and the rows from the same merchant before it, by `hearth.merchants`: those on the desk and those the books already hold on its account, from the viewer's own journal of it. |
+| `review` | `order`, `account`, `category`, `group`, `text`, `elsewhere`, `merchant_of` | The viewer's own review queue, counted as the desk counts it, in the order asked (`hearth.review.queue`); with `elsewhere`, the rows "Where did it go?" asks are in it, each group of them with what may answer it, and its `progress` counts them; `merchant_of` scopes it to one row's merchant. Each row says the leave it stands under, told to its reviewers alone, and what the desk would do with it (`may.leave`, `may.scope`); a row left for the viewer comes first, one they left last, and `left` counts both in words. |
+| `review_row` | `id` | One row on the viewer's desk: where it stands, what it may be booked against (each category with how often the viewer booked it and whether it is open on the row's day), the rows from the same merchant before it, by `hearth.merchants`, its merchant's history from the books (`before`, with `all`, the `transactions` ask that lists every row it counts), the entry in the very text of the books file (`entry`, null where it touches an account not the viewer's), its history and the leave it stands under. |
+| `review_sitting` | `since` and `since_leave`, or neither | What the viewer decided in Review since a sitting began, newest first, in words, with whether Undo still takes each back (`ReviewDesk.sitting`), and where a sitting beginning now begins (`starts`). A sitting ends when the app quits. |
 | `where` | nothing | The viewer's rows whose other side hearth does not see, grouped so that one answer settles each (`hearth.review.where`). |
 | `statement_summary` | `from`, `to`, `valuation` | This period against the same days a year before: headline figures, the compact income statement and why net worth changed (`Disclosure.statement_summary`). |
 | `income_statement` | `from`, `to`, `columns` | The income and expense account tree, a cell per month, quarter or year (`Disclosure.income_statement`). |
@@ -508,7 +516,7 @@ It is not an HTTP endpoint and must not become one: a bridge that listened on a 
 
 ## One shape, checked from both sides
 
-`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `ledger.json`, `ledger_check.json`, `matching.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, and `acted.json` every outcome of an action.
+`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `ledger.json`, `ledger_check.json`, `matching.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, and `acted.json` every outcome of an action.
 The Python tests check that the bridge still answers in their shape; the Swift tests (`apple/HearthKit`) decode the same files.
 A change of shape that only one side has been taught fails that side's tests.
 
