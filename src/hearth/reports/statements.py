@@ -189,6 +189,25 @@ class Prices(Protocol):
     def first(self, symbol: str, currency: str) -> date | None: ...
 
 
+def converted(
+    prices: Prices, commodity: str, day: date, currency: str
+) -> tuple[Decimal | None, bool]:
+    """The rate an amount in `commodity` is converted into `currency` at on `day`: its latest
+    price on or before it, or, for an amount booked before anything priced it, its first
+    price, on its own day, and whether it is that later day's (`Flows.later`). None where
+    nothing ever priced it. The one rate every statement, and every row a statement's figure
+    leads to, converts by."""
+    if commodity == currency:
+        return Decimal(1), False
+    rate = prices.price(commodity, day, currency)
+    if rate is not None:
+        return rate, False
+    first = prices.first(commodity, currency)
+    if first is None:
+        return None, False
+    return prices.price(commodity, first, currency), True
+
+
 # -- what each account held -----------------------------------------------------------------
 
 
@@ -749,7 +768,7 @@ class Ledger:
                 continue
             groups: defaultdict[str, list[Posting]] = defaultdict(list)
             for posting in entry.postings:
-                groups[_weight(posting, entry).currency].append(posting)
+                groups[weight(posting, entry).currency].append(posting)
             first = True
             for postings in groups.values():
                 order += 1
@@ -766,13 +785,7 @@ class Ledger:
         """The rate an amount in `commodity` is converted at on `day`, and whether it is a
         later day's: an amount booked before anything priced it is converted at its first
         price, on its own day, and the figure says so (`Flows.later`)."""
-        rate = self._rate(commodity, day)
-        if rate is not None:
-            return rate, False
-        first = self.prices.first(commodity, self.currency)
-        if first is None:
-            return None, False
-        return self.prices.price(commodity, first, self.currency), True
+        return converted(self.prices, commodity, day, self.currency)
 
     def _book(self, entry: Transaction, postings: list[Posting], day: date, first: bool) -> None:
         ordinal = day.toordinal()
@@ -870,7 +883,7 @@ class Ledger:
     def _weighs(
         self, posting: Posting, entry: Transaction, day: date
     ) -> tuple[Decimal | None, bool]:
-        weighs = _weight(posting, entry)
+        weighs = weight(posting, entry)
         rate, late = self._converted(weighs.currency, day)
         if rate is None or weighs.number is None:
             return None, False
@@ -1159,7 +1172,7 @@ _KINDS = ("open", "earn", "beside")
 _COUNTED = ("rows", "unreviewed-in", "unreviewed-out", "prow", "unplaced-out", "unplaced-in")
 
 
-def _weight(posting: Posting, entry: Transaction) -> Amount:
+def weight(posting: Posting, entry: Transaction) -> Amount:
     """What a posting weighs: its cost, its price, or its units, as beancount balances it."""
     amount = units(posting, entry)
     cost, price = posting.cost, posting.price

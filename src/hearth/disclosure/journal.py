@@ -37,6 +37,7 @@ from hearth.merchants import merchant
 from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.common import is_balance_sheet, root, units
 from hearth.reports.entries import opens
+from hearth.reports.statements import converted, weight
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
 from hearth.review.overlay import WAS_NARRATION, WAS_PAYEE
@@ -585,6 +586,7 @@ class _Reader:
         gate = h.gate
         self._changes = frozenset(changes)
         self._currency = h.books.currency
+        self._prices = h.books.prices
         self._unseen = h.books.unseen
         self._reconciling = h.books.reconciling
         self._by_ledger: Mapping[str, Account] = {a.ledger_account: a for a in accounts}
@@ -602,12 +604,32 @@ class _Reader:
         account = self._by_ledger[ledger_account]
         return AccountRef(account.id, account.name)
 
+    def _money(self, entry: Transaction) -> dict[int, Decimal]:
+        """What each posting of `entry` that is money moved, in the books' currency: one in it
+        at its units; one in another currency, held at no cost and booked at no price, converted
+        at that currency's rate on the entry's day as a statement converts it
+        (`statements.converted`), and kept exact, as a row finer than the cent is. Keyed by
+        the posting's identity; a security, or money with no rate at all, is in no figure in
+        money and not in it."""
+        found: dict[int, Decimal] = {}
+        for p in entry.postings:
+            held = units(p, entry)
+            if held.number is None:
+                continue
+            if held.currency == self._currency:
+                found[id(p)] = held.number
+                continue
+            if weight(p, entry).currency != held.currency:
+                continue
+            rate, _ = converted(self._prices, held.currency, entry.date, self._currency)
+            if rate is not None:
+                # The same number, without the places the rate's own digits add on.
+                found[id(p)] = (held.number * rate).normalize()
+        return found
+
     def entries(self, entry: Transaction) -> list[Entry]:
-        legs = [
-            p
-            for p in entry.postings
-            if is_balance_sheet(p.account) and units(p, entry).currency == self._currency
-        ]
+        money = self._money(entry)
+        legs = [p for p in entry.postings if is_balance_sheet(p.account) and id(p) in money]
         mine = [p for p in legs if p.account in self._sees]
         if states_a_balance(entry):
             # What a balance and the books disagree by is a statement about the balance: told
@@ -623,38 +645,44 @@ class _Reader:
             and not (seen and all(o.account in self._owns for o in legs if o is not p))
         ]
         named = [p for p in mine if not any(p is q for q in apart)]
-        found = [self._entry(entry, legs, named)] if named else []
+        found = [self._entry(entry, legs, named, money)] if named else []
         if entry.flag == PADDED:
             found = [replace(e, payee=ADJUSTED, narration="", entry=None) for e in found]
         if reconciling(entry):
             # Its words name the bank, which is never said; it is confirmed in Review alone.
             found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
-        return found + [self._moved(entry, p) for p in apart]
+        return found + [self._moved(entry, p, money[id(p)]) for p in apart]
 
-    def _entry(self, entry: Transaction, legs: list[Posting], named: list[Posting]) -> Entry:
+    def _entry(
+        self,
+        entry: Transaction,
+        legs: list[Posting],
+        named: list[Posting],
+        money: Mapping[int, Decimal],
+    ) -> Entry:
         rest = [p for p in entry.postings if not is_balance_sheet(p.account)]
-        sides = [Side(units(p, entry).number, account=self._ref(p.account)) for p in named]
+        sides = [Side(money[id(p)], account=self._ref(p.account)) for p in named]
         for p in rest:
-            value = units(p, entry)
-            if value.currency != self._currency:
+            if id(p) not in money:
                 continue
+            value = money[id(p)]
             if root(p.account) in CATEGORY_ROOTS:
-                sides.append(Side(value.number, category=p.account))
+                sides.append(Side(value, category=p.account))
             elif p.account.startswith(REVIEW_EQUITY) or p.account in CONFIRMED:
-                sides.append(Side(value.number, waiting=True))
+                sides.append(Side(value, waiting=True))
             else:
                 # Equity outside review, as a pad's or an adjustment's: no row waits on it.
-                sides.append(Side(value.number, elsewhere=True))
+                sides.append(Side(value, elsewhere=True))
         others = [p for p in legs if not any(p is q for q in named)]
         if others:
-            moved = sum((units(p, entry).number for p in others), Decimal(0))
+            moved = sum((money[id(p)] for p in others), Decimal(0))
             sides.append(Side(moved, elsewhere=True))
         categories = [p.account for p in rest if root(p.account) in CATEGORY_ROOTS]
-        mine = sorted(named, key=lambda p: units(p, entry).number)
+        mine = sorted(named, key=lambda p: money[id(p)])
         transfer = not rest
-        amount = sum((units(p, entry).number for p in named), Decimal(0))
+        amount = sum((money[id(p)] for p in named), Decimal(0))
         if transfer and len(named) > 1:
-            amount = sum((n for p in named if (n := units(p, entry).number) > 0), Decimal(0))
+            amount = sum((n for p in named if (n := money[id(p)]) > 0), Decimal(0))
         waiting = None
         if any(p.account in CONFIRMED for p in rest):
             # What a balance and the books disagree by, which its member confirms in Review.
@@ -702,9 +730,8 @@ class _Reader:
             return None
         return review_id if entry.postings[0].account in self._reviews else None
 
-    def _moved(self, entry: Transaction, posting: Posting) -> Entry:
+    def _moved(self, entry: Transaction, posting: Posting, amount: Decimal) -> Entry:
         """A side on an account hearth does not see, on its own: which way money moved."""
-        amount = units(posting, entry).number
         return Entry(
             kind=Kind.TRANSFER,
             date=entry.date,
