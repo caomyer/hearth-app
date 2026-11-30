@@ -990,6 +990,14 @@ class Year:
     spending_with_tax: Decimal = Decimal(0)
     savings_rate_with_tax: Decimal | None = None
     """Saved from work over pay, tax counted as spending."""
+    period: Period | None = None
+    """Its days: the whole year, or so far."""
+    kinds: Mapping[Kind, tuple[str, ...]] = field(default_factory=dict)
+    """The categories of each kind its rows book to, for the journal, as a line says its
+    own: so each of its figures opens onto exactly the rows it adds up."""
+
+    def of_kind(self, *kinds: Kind) -> tuple[str, ...]:
+        return tuple(sorted({c for kind in kinds for c in self.kinds.get(kind, ())}))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1045,9 +1053,19 @@ def years(h: Household, *, market: bool) -> Years:
                 tax=moved.tax,
                 spending_with_tax=moved.spending_with_tax,
                 savings_rate_with_tax=moved.savings_rate_with_tax,
+                period=span,
+                kinds=_kinds(moved),
             )
         )
     return Years(s, market, tuple(found), taxed=taxed(h, s), pay_label=pay_label(h, s))
+
+
+def _kinds(moved: Flows) -> dict[Kind, tuple[str, ...]]:
+    """The categories of each kind `moved` books to."""
+    found: defaultdict[Kind, list[str]] = defaultdict(list)
+    for account in sorted(moved.by_account):
+        found[moved.kinds[account]].append(account)
+    return {kind: tuple(accounts) for kind, accounts in found.items()}
 
 
 def within(h: Household) -> frozenset[str]:

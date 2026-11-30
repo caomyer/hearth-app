@@ -524,6 +524,7 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
   `totals` are figures by kind rather than by the tree, each with `key`, `label`, a cell per column, `total` and the `categories` whose rows it adds up: `spending` (without tax), `tax`, and `spending_with_tax`, each column worked out by the engine.
 - The balance sheet's `assets`, `liabilities` and `net_worth` are rows of `label`, `account` (its id and name, which opens its page, for an account), `since` (the day an account's history begins, when that is inside the period), `start` and `end` (each `value`, `cost` and `gain` as Holdings gives them, null where nothing says what it cost, whether it holds `securities`, and whether `value` `is_floor`; null while not known), `change`, and `children`.
 - `year_by_year` has a row a year: `year`, whether it is in progress (`partial`) or `sparse`, `net_worth`, `pay`, `spending` (without tax), `tax`, `spending_with_tax`, `saved`, `savings_rate` (over pay after tax) and `savings_rate_with_tax` (over pay, tax counted as spending).
+  Its pay, spending, tax and saved from work each lead to the year's rows within the statement of the categories of their kinds that year books to, as a summary's lines do, saved from work to those of all three.
 
 Every figure with tax counted in it is sent beside the one without, never worked out by the app.
 That costs a few more figures on the wire and leaves no arithmetic to the app: no sum to round or to get wrong, no rate to divide, and nothing to keep in step when what spending means changes.

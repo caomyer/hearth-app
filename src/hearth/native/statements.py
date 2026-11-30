@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 
+from hearth.categories import Kind
 from hearth.disclosure import Disclosure
 from hearth.disclosure.journal import Opening, Show, Since
 from hearth.disclosure.statements import (
@@ -715,6 +716,7 @@ def _sheet(found: BalanceSheet, openings: Mapping[str, Opening | None]) -> Answe
 
 
 def _years(found: Years) -> Answer:
+    asks = leads.Asks()
     return {
         "valuation": "market" if found.market else "cost",
         "scope": _scope(found.scope, found.taxed),
@@ -722,7 +724,7 @@ def _years(found: Years) -> Answer:
         "pay_label": found.pay_label,
         "years": [
             {
-                **leads.told(_year(found, i)),
+                **leads.told(_year(found, i, asks)),
                 "year": year.year,
                 "partial": year.partial,
                 "sparse": year.sparse,
@@ -737,14 +739,41 @@ def _years(found: Years) -> Answer:
             }
             for i, year in enumerate(found.years)
         ],
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
-def _year(found: Years, index: int) -> Answer:
-    """What a year's figures lead to: its net worth, the balance sheet at its end; its rates,
-    the figures they divide."""
+YEAR_KINDS = {
+    "pay": ((Kind.PAY,), False),
+    "spending": ((Kind.SPENDING,), True),
+    "tax": ((Kind.TAX,), True),
+    "saved": ((Kind.PAY, Kind.TAX, Kind.SPENDING), False),
+}
+"""What each of a year's sums of rows adds up: the categories of these kinds, and whether it is
+money spent, which the journal says as money out. Saved from work is pay less tax and
+spending, so it is the rows of all three."""
+
+
+def _year(found: Years, index: int, asks: leads.Asks) -> Answer:
+    """What a year's figures lead to: its sums, the rows of the categories of their kinds over
+    its days; its net worth, the balance sheet at its end; its rates, the figures they
+    divide."""
     year = found.years[index]
     figures: Answer = {}
+    if year.period is not None:
+        days = leads.days(year.period.start, year.period.end)
+        for key, (kinds, spent) in YEAR_KINDS.items():
+            categories = year.of_kind(*kinds)
+            figures[key] = (
+                asks.rows(
+                    {"within": leads.STATEMENTS, "categories": list(categories)},
+                    days=days,
+                    negated=spent,
+                )
+                if categories
+                else leads.of()
+            )
     if year.net_worth is not None:
         figures["net_worth"] = leads.sheet(
             date(year.year, 1, 1), date(year.year, 12, 31), market=found.market, at="end"

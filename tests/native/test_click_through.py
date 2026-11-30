@@ -62,10 +62,6 @@ BRIDGE = (
     "rows: the journal of exactly the entries in that line of why net worth changed, each by the "
     "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
 )
-BY_KIND = (
-    "rows: the year's rows of the categories of that kind (3b: each year says its categories "
-    "of each kind, as a summary's lines do)"
-)
 LOTS = "rows: the lots that make up its cost, from the entries that bought them (3b)"
 UNITS = (
     "rows: the journal of the account narrowed to the security, whose units add up to it "
@@ -80,7 +76,6 @@ NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/difference"): (
         "of: the end, less the start and every line above it, once each leads (3b)"
     ),
-    **{("year_by_year", f"/years/*/{key}"): BY_KIND for key in ("pay", "spending", "tax", "saved")},
     **{
         ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
         for top in ("assets",)
@@ -1137,3 +1132,21 @@ def test_a_statements_rows_not_placed_are_every_row_that_waits(
 
     monkeypatch.setattr(journal, "_shows", categories_alone)
     assert caught(world, "casey", STATEMENTS_OF_OCTOBER)
+
+
+YEARS: list[tuple[str, dict[str, Any]]] = [("year_by_year", {})]
+
+
+def test_a_years_saved_from_work_leads_to_its_pay_tax_and_spending(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saved from work is pay less tax and spending: a year whose saved led to its pay and
+    spending alone would not add up where Avery paid tax that year."""
+    from hearth.categories import Kind
+    from hearth.native import statements
+
+    own_month(world)
+    assert not caught(world, "avery", YEARS)
+    kinds = {**statements.YEAR_KINDS, "saved": ((Kind.PAY, Kind.SPENDING), False)}
+    monkeypatch.setattr(statements, "YEAR_KINDS", kinds)
+    assert caught(world, "avery", YEARS)
