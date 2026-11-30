@@ -147,7 +147,7 @@ struct ReviewShapeTests {
     @Test("a decision's reply says what it decided")
     func decidedShape() throws {
         let found = try replyDecoder().decode(ActResult.self, from: fixture("decided"))
-        #expect(found == ActResult(outcome: .changed, ruling: 41, rows: 2, changed: 1))
+        #expect(found == ActResult(outcome: .changed, ruling: "K4WZQ7HD2MXVNA3B", rows: 2, changed: 1))
         // A sync's reply has nothing but its outcome.
         let sync = try replyDecoder().decode(ActResult.self, from: Data(#"{"id":2,"outcome":"started"}"#.utf8))
         #expect(sync == ActResult(outcome: .started))
@@ -264,7 +264,7 @@ struct ReviewModelTests {
         let after = queue([("Unsure", ["u1"], false)], rows: [unsure])
         let engine = ScriptedReview(
             ["review": [full, after], "overview": [], "where": []],
-            results: [ActResult(outcome: .accepted, ruling: 7, rows: 3)])
+            results: [ActResult(outcome: .accepted, ruling: "R7", rows: 3)])
         let (review, desk) = model(engine)
         await review.reload()
 
@@ -287,7 +287,7 @@ struct ReviewModelTests {
         let after = queue([], rows: [])
         let engine = ScriptedReview(
             ["review": [before, after], "overview": [], "where": []],
-            results: [ActResult(outcome: .accepted, ruling: 9, rows: 1)])
+            results: [ActResult(outcome: .accepted, ruling: "R9", rows: 1)])
         let (review, desk) = model(engine)
         await review.reload()
         review.selection = .row("d1")
@@ -341,7 +341,7 @@ struct ReviewModelTests {
     func keepsPlace() async throws {
         let rest = queue([("Kites", ["k2", "k3"], true), ("Unsure", ["u1"], false)], rows: Array(kites[1...]) + [unsure])
         let engine = ScriptedReview(
-            ["review": [full, rest], "overview": []], results: [ActResult(outcome: .accepted, ruling: 8, rows: 1)])
+            ["review": [full, rest], "overview": []], results: [ActResult(outcome: .accepted, ruling: "R8", rows: 1)])
         let (review, _) = model(engine)
         await review.reload()
         review.toggle(review.queue!.group("Kites")!)
@@ -383,8 +383,8 @@ struct ReviewModelTests {
         let engine = ScriptedReview(
             ["review": [full], "overview": []],
             results: [
-                ActResult(outcome: .accepted, ruling: 11, rows: 1),
-                ActResult(outcome: .excluded, ruling: 12, rows: 1),
+                ActResult(outcome: .accepted, ruling: "R11", rows: 1),
+                ActResult(outcome: .excluded, ruling: "R12", rows: 1),
                 ActResult(outcome: .undone, rows: 1),
             ])
         let (review, desk) = model(engine)
@@ -398,7 +398,7 @@ struct ReviewModelTests {
 
         let acted = await engine.acted
         #expect(acted.map(\.0) == ["accept", "exclude", "undo"])
-        #expect(acted.last?.1 == ["ruling": .number(12)])
+        #expect(acted.last?.1 == ["ruling": .text("R12")])
         #expect(desk.decisions.notice?.text == "Taken back. That transaction is waiting for review again.")
         #expect(!desk.decisions.canUndo, "an undo is not taken back")
         await review.undo()
@@ -408,7 +408,7 @@ struct ReviewModelTests {
     @Test("choosing the suggestion is accepting it")
     func choosingTheSuggestion() async {
         let engine = ScriptedReview(
-            ["review": [full], "overview": []], results: [ActResult(outcome: .accepted, ruling: 3, rows: 1)])
+            ["review": [full], "overview": []], results: [ActResult(outcome: .accepted, ruling: "R3", rows: 1)])
         let (review, _) = model(engine)
         await review.reload()
         let k1 = review.queue!.row("k1")!
@@ -421,7 +421,7 @@ struct ReviewModelTests {
     @Test("Return settles a row as chosen, and a choice lasts only while the person stays on it")
     func returnTakesTheChoice() async {
         let engine = ScriptedReview(
-            ["review": [full], "overview": []], results: [ActResult(outcome: .booked, ruling: 4, rows: 1)])
+            ["review": [full], "overview": []], results: [ActResult(outcome: .booked, ruling: "R4", rows: 1)])
         let (review, desk) = model(engine)
         await review.reload()
         review.toggle(review.queue!.group("Kites")!)
@@ -474,7 +474,7 @@ struct ReviewModelTests {
     @Test("an outcome this app does not know says so, and offers no Undo")
     func unknownOutcome() async throws {
         let engine = ScriptedReview(
-            ["review": [full], "overview": []], results: [ActResult(outcome: .unknown, ruling: 7, rows: 1)])
+            ["review": [full], "overview": []], results: [ActResult(outcome: .unknown, ruling: "R7", rows: 1)])
         let (review, desk) = model(engine)
         await review.reload()
 

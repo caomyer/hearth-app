@@ -132,6 +132,8 @@ public enum ActOutcome: String, Sendable, CaseIterable {
     case newer
     /// The data folder's database is no hearth household at all (`hearth.db.NotHousehold`).
     case notHousehold = "not_household"
+    /// The household's key is missing, so the engine opens nothing (`hearth.db.KeyMissing`).
+    case noKey = "no_key"
     /// It stopped on an error the engine did not expect, which it does not say.
     case failed
     /// An outcome this app does not know yet, from a newer engine: nothing is assumed of it.

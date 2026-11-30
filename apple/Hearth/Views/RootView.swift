@@ -35,6 +35,8 @@ struct RootView: View {
                 Unavailable(title: "A newer Hearth opened this household", detail: ReviewWords.newer)
             case .unavailable(.notHousehold):
                 Unavailable(title: "This is not a household", detail: ReviewWords.notHousehold)
+            case .unavailable(.noKey):
+                Unavailable(title: "This household's key is missing", detail: ReviewWords.noKey)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

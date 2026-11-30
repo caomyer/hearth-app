@@ -10,7 +10,9 @@ import pytest
 from beancount.core.data import Transaction
 from fastapi.testclient import TestClient
 
+from hearth.review.rulings import RulingStore
 from hearth.sharing import DEFAULT_SHARED, Facet
+from hearth.told import Numbered
 from tests import household
 from tests.conftest import World
 
@@ -198,7 +200,7 @@ def test_after_a_decision_the_queue_resumes_at_the_next_row(world: World) -> Non
     )
 
     # The household's own rulings come first (tests.household.MOVED).
-    undo = len(household.MOVED) + 1
+    undo = world.told("casey", Numbered.RULING, len(household.MOVED) + 1)
     assert (
         location == f"/review?view=rows&order=amount&outcome=accepted&undo={undo}"
         "&focus=casey-row-1#r-casey-row-1"
@@ -331,7 +333,7 @@ def test_undo_takes_back_exactly_the_last_decision_and_says_what_it_covers(world
     assert "Undo takes back exactly this decision: 2 transactions in Kites" in page
     # Pinned in view, as the page lands on the next item, often far below where it is written.
     assert '<div class="alert alert-info rnotice" role="status">' in page
-    ruling = re.search(r'name="ruling" value="(\d+)"', page)
+    ruling = re.search(r'name="ruling" value="([A-Z2-7]{16})"', page)
     assert ruling is not None
 
     post(world, casey, "/review/undo", ruling=ruling[1])
@@ -355,7 +357,7 @@ def test_undoing_a_second_booking_puts_the_row_back_where_the_first_booked_it(
     location = post(
         world, casey, "/review/rows/book", review_id="casey-row-9", account="Expenses:Gifts"
     )
-    ruling = re.search(r"undo=(\d+)", location)
+    ruling = re.search(r"undo=([A-Z2-7]{16})", location)
     assert ruling is not None
     world.recompute()
     (row,) = shrikes(world, "Payee Shrike casey-row-9")
@@ -376,13 +378,21 @@ def test_undoing_a_second_booking_puts_the_row_back_where_the_first_booked_it(
 def test_nobody_can_undo_or_be_offered_to_undo_someone_elses_decision(world: World) -> None:
     casey = world.signed_in("casey")
     location = post(world, casey, "/review/rows/reject", review_id="casey-row-1")
-    ruling = re.search(r"undo=(\d+)", location)
+    ruling = re.search(r"undo=([A-Z2-7]{16})", location)
     assert ruling is not None
 
     avery = world.signed_in("avery")
     form = {"csrf": world.csrf(avery), "ruling": ruling[1]}
     assert avery.post("/review/undo", data=form).status_code == 404
     form["ruling"] = "999999"
+    assert avery.post("/review/undo", data=form).status_code == 404
+    # Nor by what avery would be told of it: a token names only its own member's rulings.
+    conn = world.connect()
+    try:
+        newest = RulingStore(conn).newest()
+    finally:
+        conn.close()
+    form["ruling"] = world.told("avery", Numbered.RULING, newest)
     assert avery.post("/review/undo", data=form).status_code == 404
     assert 'name="ruling"' not in avery.get(f"/review?outcome=accepted&undo={ruling[1]}").text
     assert "Excluded: not a transaction" in casey.get("/review").text

@@ -22,7 +22,7 @@
       <form class="alert-actions" method="post" action="/review/where/undo">
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <input type="hidden" name="group" value="{{ g.key }}">
-        <input type="hidden" name="ruling" value="{{ undo[0].id }}">
+        <input type="hidden" name="ruling" value="{{ ruling_token(undo[0]) }}">
         <button class="btn btn-sm" type="submit">Undo</button>
       </form>
       {% endif %}

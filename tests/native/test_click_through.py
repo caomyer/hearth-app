@@ -18,6 +18,7 @@ A figure with no lead fails, unless `NOT_YET` names it with what will lead it.
 """
 
 import importlib
+import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
@@ -1104,3 +1105,49 @@ def test_the_rows_of_a_first_counts_day_run_from_what_it_found(
     rows = ask(door, "transactions", {"account": identity, "from": "2026-09-01"})["entries"]
     (spent,) = [e for e in rows if e["kind"] == "transaction"]
     assert (spent["amount"], spent["balance"]) == ("-6.50", "100.00")
+
+
+class Recording:
+    """A doorway that keeps every answer it gives, as the crawl asks for them."""
+
+    def __init__(self, door: Doorway) -> None:
+        self.door = door
+        self.answers: list[dict[str, Any]] = []
+
+    def answer(self, ask: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
+        found = self.door.answer(ask, given)
+        self.answers.append(found)
+        return found
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_no_lead_ask_or_answer_a_crawl_follows_tells_a_number_of_a_sequence(
+    world: World, viewer: str
+) -> None:
+    """Every figure followed to what makes it up, after members decided, changed and left rows
+    with every ruling and leave numbered far beyond any count: no answer the crawl met, no
+    lead, no `asks` it followed, holds one of their numbers (``hearth.told``)."""
+    from tests.native.leaving import add_joint_row, leave_it
+    from tests.sequences import FIRST_RULING, number_from, told_bare
+
+    number_from(world)
+    add_joint_row(world)
+    leave_it(world)
+    casey = Doorway(world.settings, world.bookkeeper, "casey")
+    rows: list[dict[str, Any]] = ask(casey, "review", {"elsewhere": True})["rows"]
+    for row in rows:
+        casey.act("book", {"row": row["id"], "says": row["says"], "category": "Expenses:Gifts"})
+    conn = world.connect()
+    try:
+        assert RulingStore(conn).newest() > FIRST_RULING, "nothing was decided to tell"
+    finally:
+        conn.close()
+    world.recompute()
+    recording = Recording(doorway(world, viewer))
+
+    walk(recording)  # type: ignore[arg-type]
+
+    met = json.dumps(recording.answers)
+    assert '"leads"' in met, "the crawl met no lead"
+    assert '"asks"' in met, "the crawl followed no ask"
+    assert told_bare(world, recording.answers) == []

@@ -74,7 +74,7 @@
       <form class="alert-actions" method="post" action="/review/undo" data-undo>
         <input type="hidden" name="csrf" value="{{ session.csrf }}">
         <input type="hidden" name="back" value="{{ where.query() }}">
-        <input type="hidden" name="ruling" value="{{ undo.ruling.id }}">
+        <input type="hidden" name="ruling" value="{{ undo.token }}">
         <button class="btn btn-sm" type="submit">Undo</button>
       </form>
       {% endif %}

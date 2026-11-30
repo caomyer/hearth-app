@@ -294,6 +294,23 @@ class RulingStore:
         recompute (``hearth.review.leaves``)."""
         return LeaveStore(self._db)
 
+    def ids_of(self, member_id: MemberId) -> list[tuple[int, datetime]]:
+        """The id of every ruling `member_id` recorded, newest first, with the moment each was
+        recorded: all an act of theirs may name (``hearth.told``)."""
+        return [
+            (int(row[0]), datetime.fromisoformat(row[1]))
+            for row in self._db.execute(
+                "SELECT id, at FROM review_rulings WHERE member_id = ? ORDER BY id DESC",
+                (member_id,),
+            )
+        ]
+
+    def at(self, found: int) -> datetime | None:
+        """When the ruling `found` was recorded, or None for none: what its token
+        binds beside its number (``hearth.told``)."""
+        row = self._db.execute("SELECT at FROM review_rulings WHERE id = ?", (found,)).fetchone()
+        return None if row is None else datetime.fromisoformat(row[0])
+
     def newest_of(self, member_id: MemberId) -> int:
         """The id of the newest ruling `member_id` made, or 0 for none."""
         (found,) = self._db.execute(

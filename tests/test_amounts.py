@@ -260,7 +260,9 @@ def test_every_figure_of_money_on_every_screen_follows_the_one_rule(
     ids = [row for group in review["groups"] for row in group["rows"]]
     rows: list[Any] = [door.answer("review_row", {"id": row}) for row in ids]
     entries = [door.answer("entry", {"id": row}) for row in ids]
-    sitting = door.answer("review_sitting", {"since": 0, "since_leave": 0})
+    # Where a sitting begins, as the app is told it, then the sitting from there.
+    begun: Any = door.answer("review_sitting", {})
+    sitting = door.answer("review_sitting", begun["starts"])
     found += [review, *rows, *entries, sitting]
     listed: Any = door.answer("accounts", {})
     account = next(a["id"] for g in listed["groups"] for a in g["accounts"])
