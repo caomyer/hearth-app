@@ -206,6 +206,7 @@ def first_day(
         books.from_household(settings, rulings=rulings_in, learns=may_learn),
         clock,
         standing=lambda: books.standing(settings),
+        syncing=lambda now: books.syncing(settings, now),
     )
     fake = FakePlaid(institutions, today=lambda: clock().astimezone().date())
     keys = MemoryKeyStore()

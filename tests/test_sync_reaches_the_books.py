@@ -7,20 +7,25 @@ for the morning. A recompute that fails is said to have failed, by the command a
 pages, and the previous books stay, labelled with their time. Everything here is invented.
 """
 
+import sqlite3
 import time
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from hearth import books
+from hearth import books, cli, db
 from hearth.books import Books
 from hearth.disclosure import may_learn, rulings_in
+from hearth.native.doorway import Doorway
+from hearth.native.worker import Worker
 from hearth.plaid import cli as plaid_cli
+from hearth.plaid import feed
 from hearth.plaid.fake import FakeTransaction
 from hearth.plaid.feed import Feed
+from hearth.plaid.holdings import price_holdings
 from hearth.plaid.registry import Registry
 from hearth.review.ids import plaid_review_id
 from hearth.review.rulings import Action, RulingStore, Scope
@@ -179,37 +184,285 @@ def test_the_serving_hearth_shows_what_a_sync_by_hand_fetched(watching: FirstDay
     assert PAYEE in shown(watching.signed_in("avery").get("/you").text)
 
 
-def test_a_change_the_serving_hearth_made_and_recomputed_is_not_recomputed_again(
-    watching: FirstDay,
-) -> None:
+def counting(fresh: FirstDay) -> tuple[books.Bookkeeper, list[datetime]]:
+    """A serving hearth's bookkeeper over `fresh`, with every recompute it makes, once it has
+    made its first."""
     established: list[datetime] = []
-    establish = books.from_household(watching.settings, rulings=rulings_in, learns=may_learn)
+    establish = books.from_household(fresh.settings, rulings=rulings_in, learns=may_learn)
 
     def counted(now: datetime) -> Books:
         established.append(now)
         return establish(now)
 
-    counting = books.Bookkeeper(
-        counted, watching.clock, standing=lambda: books.standing(watching.settings)
+    keeper = books.Bookkeeper(
+        counted,
+        fresh.clock,
+        standing=lambda: books.standing(fresh.settings),
+        syncing=lambda now: books.syncing(fresh.settings, now),
     )
-    counting.recompute(wait=True)
-    # Looks far enough apart that the stand-in's sync, which writes in steps a few
-    # milliseconds apart, is never seen settled half-written.
-    every = 0.25
-    stop = counting.recompute_on_change(every=every)
+    keeper.recompute(wait=True)
+    return keeper, established
+
+
+def looks(keeper: books.Bookkeeper, times: int = 3) -> None:
+    """The serving hearth's watcher looking `times` times in a row, as it does every few
+    seconds (``Bookkeeper.recompute_on_change``), each recompute it starts in place before the
+    next look: as many looks as it takes to see anything settled twice, and one more."""
+    seen = keeper.look(wait=True)
+    for _ in range(times - 1):
+        seen = keeper.look(seen, wait=True)
+
+
+def test_a_change_the_serving_hearth_made_and_recomputed_is_not_recomputed_again(
+    mapped: FirstDay,
+) -> None:
+    keeper, established = counting(mapped)
+    looks(keeper)
+    assert len(established) == 1
+
+    post(mapped)
+    sync_by_hand(mapped)
+    looks(keeper)
+
+    assert holding(keeper.status.books)
+    assert len(established) == 2
+    looks(keeper)
+    assert len(established) == 2
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["record_accounts", "record_balances", "finish", "synced"],
+)
+def test_a_sync_looked_at_halfway_is_never_taken_up_half_written(
+    mapped: FirstDay, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """However far apart a sync's steps are, as a real bank's pages are over the network, the
+    watcher looking twice and more between two of them sees nothing settled, so the books are
+    recomputed once, when the sync has ended, never on half of it."""
+    keeper, established = counting(mapped)
+    halfway: list[int] = []
+    owner = Registry if step in ("record_accounts", "synced") else Feed
+    original = getattr(owner, step)
+
+    def looked_at_first(self: object, *given: object, **named: object) -> object:
+        looks(keeper)
+        halfway.append(len(established))
+        return original(self, *given, **named)
+
+    monkeypatch.setattr(owner, step, looked_at_first)
+    post(mapped)
+    sync_by_hand(mapped)
+    looks(keeper)
+
+    assert halfway
+    assert set(halfway) == {1}
+    assert holding(keeper.status.books)
+    assert len(established) == 2
+
+
+def test_a_sync_whose_process_has_gone_holds_nothing_back(mapped: FirstDay) -> None:
+    """A run left running by a process that died is under way no more: nothing will finish
+    it, so what changes beside it is taken up as ever."""
+    keeper, established = counting(mapped)
+    # A run only a crash leaves, which nothing in hearth writes, of an Item no sync of this
+    # test touches, so nothing closes it as interrupted.
+    conn = feed.connect(mapped.settings.feed_database)
     try:
-        time.sleep(3 * every)
-        assert len(established) == 1
-        post(watching)
-        sync_by_hand(watching)
-        deadline = time.monotonic() + 10
-        while not holding(counting.status.books) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert holding(counting.status.books)
-        time.sleep(3 * every)
-        assert len(established) == 2
+        conn.execute(
+            "INSERT INTO feed_run (item_id, started_at, outcome, from_start, heartbeat_at, owner)"
+            " VALUES ('item-zq-gone', ?, 'running', 0, ?, '999999999@gone')",
+            (mapped.clock().isoformat(), mapped.clock().isoformat()),
+        )
     finally:
-        stop.set()
+        conn.close()
+    post(mapped)
+    sync_by_hand(mapped)
+    looks(keeper)
+
+    assert holding(keeper.status.books)
+    assert len(established) == 2
+
+
+def test_a_run_whose_lease_has_lapsed_holds_nothing_back(mapped: FirstDay) -> None:
+    """A run this live process started two days ago and never finished, its thread hung: the
+    feed reads it as interrupted and lets the next sync take its Item (`Feed.start_run`), and
+    nothing else waits on it either."""
+    keeper, established = counting(mapped)
+    with Feed.open(mapped.settings.feed_database) as found:
+        # Of an Item no sync of this test touches, so nothing closes it as interrupted.
+        hung = found.start_run("item-zq-hung", now=mapped.clock() - timedelta(days=2))
+    assert hung is not None
+    assert not books.syncing(mapped.settings, mapped.clock())
+
+    post(mapped)
+    sync_by_hand(mapped)
+    looks(keeper)
+
+    assert holding(keeper.status.books)
+    assert len(established) == 2
+
+
+def test_a_sync_that_could_not_record_its_end_holds_nothing_back(
+    mapped: FirstDay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sync whose Item's last sync could not be written, the database busy say, is stopped
+    and its run closed as interrupted, so nothing waits on it; what it wrote before is taken up
+    as any change is."""
+    keeper, established = counting(mapped)
+
+    def busy(self: Registry, item_id: str, *, at: datetime, history: str | None) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Registry, "synced", busy)
+    post(mapped)
+    assert sync_by_hand(mapped) != 0
+    monkeypatch.undo()
+
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        newest = found.runs(item_id, now=mapped.clock())[0]
+    assert newest.outcome is feed.Outcome.INTERRUPTED
+
+    assert not books.syncing(mapped.settings, mapped.clock())
+    assert books.standing(mapped.settings) == books.standing(mapped.settings)
+    looks(keeper)
+    assert len(established) == 2
+
+
+def test_a_removed_connections_run_holds_nothing_back(mapped: FirstDay) -> None:
+    """A run of a connection that has been removed, still holding its Item, says nothing of
+    the household's books."""
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        assert found.start_run(item_id, now=mapped.clock()) is not None
+    assert books.syncing(mapped.settings, mapped.clock())
+    conn = mapped.connect()
+    try:
+        conn.execute("UPDATE plaid_items SET state = 'removed' WHERE item_id = ?", (item_id,))
+    finally:
+        conn.close()
+
+    assert not books.syncing(mapped.settings, mapped.clock())
+
+
+def test_where_things_stand_is_the_same_while_a_sync_writes(mapped: FirstDay) -> None:
+    """While a sync holds its Item, where things stand is still a plain value, the same each
+    time it is asked while nothing is written, as the doorway's slow screens and matching key
+    their work on it; only the watcher asks whether a sync is writing."""
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        assert found.start_run(item_id, now=mapped.clock()) is not None
+
+    assert books.syncing(mapped.settings, mapped.clock())
+    assert books.standing(mapped.settings) == books.standing(mapped.settings)
+
+
+@pytest.fixture
+def demo_household() -> Iterator[cli._DemoHousehold]:
+    with cli._demo_household(first_review=False, as_of=date(2026, 10, 15)) as found:
+        yield found
+
+
+def test_the_demo_settles(demo_household: cli._DemoHousehold) -> None:
+    """`hearth demo` keeps its ledger in its data folder, beside its databases, whose
+    connections come and go each moment: where things stand is the same while nothing that
+    a recompute reads changes, and no sync is writing."""
+    settings = demo_household.settings
+    books.from_household(settings, rulings=rulings_in, learns=may_learn)(demo_household.clock())
+    first = books.standing(settings)
+    # A connection as hearth opens one, in write-ahead logging, held open: SQLite keeps its log
+    # and shared memory beside the database, in the ledger's folder, until it closes.
+    conn = db.connect(settings.database)
+    try:
+        conn.execute("SELECT count(*) FROM members").fetchone()
+        beside = {found.name for found in settings.data_dir.iterdir()}
+        assert f"{settings.database.name}-wal" in beside
+        during = books.standing(settings)
+    finally:
+        conn.close()
+
+    assert during == first
+    assert books.standing(settings) == first
+    assert not books.syncing(settings, demo_household.clock())
+
+
+def test_a_ledgers_own_file_named_as_a_databases_companion_is_watched(
+    demo_household: cli._DemoHousehold,
+) -> None:
+    """Only what SQLite keeps beside a database there is passed over: a file of the ledger's
+    folder named so, with no database of its name beside it, is one an include may find."""
+    settings = demo_household.settings
+    first = books.standing(settings)
+    (settings.data_dir / "notes-journal").write_text('2026-10-01 note Assets:Zq "Zq"\n')
+
+    assert books.standing(settings) != first
+
+
+def answered(door: Doorway, screen: str) -> dict[str, object]:
+    """A slow screen's answer once its worker has it, asked again as the app asks."""
+    for _ in range(3000):
+        answer = door.answer(screen, {})
+        if answer.get("state") != "loading":
+            return answer
+        time.sleep(0.01)
+    raise AssertionError(f"{screen} was never worked out")
+
+
+def test_the_matching_screen_answers_while_a_sync_writes_and_after(
+    demo_household: cli._DemoHousehold,
+) -> None:
+    """The matching screen is worked out off the wire and keyed on where things stand: it
+    answers while a sync holds an Item, and again once the sync has ended."""
+    settings = demo_household.settings
+    clock = FakeClock(demo_household.clock())
+    keeper = books.Bookkeeper(demo_household.establish, clock)
+    keeper.recompute(wait=True)
+    door = Doorway(settings, keeper, "avery", worker=Worker(), clock=clock)
+    conn = db.connect(settings.database)
+    try:
+        (item_id, *_) = [item.item_id for item in Registry(conn).all_items()]
+    finally:
+        conn.close()
+    with Feed.open(settings.feed_database) as found:
+        run = found.start_run(item_id, now=clock())
+        assert run is not None
+
+        during = answered(door, "matching")
+        found.finish(run, feed.Outcome.COMPLETE, now=clock())
+    after = answered(door, "matching")
+
+    assert during.get("state") == "ready"
+    assert after.get("state") == "ready"
+
+
+def test_holdings_looked_at_halfway_are_never_taken_up_half_written(
+    brokerage: FirstDay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asking for holdings writes each brokerage's report, then their prices, outside any
+    sync's run: the watcher looking between them sees a write under way and takes up nothing,
+    until all of it is written."""
+    keeper, established = counting(brokerage)
+    halfway: list[tuple[int, bool]] = []
+    original = Feed.record_holdings
+
+    def looked_at_after(self: Feed, *given: object, **named: object) -> None:
+        original(self, *given, **named)  # type: ignore[arg-type]
+        looks(keeper)
+        halfway.append((len(established), books.syncing(brokerage.settings, brokerage.clock())))
+
+    monkeypatch.setattr(Feed, "record_holdings", looked_at_after)
+    conn = brokerage.connect()
+    try:
+        price_holdings(conn, brokerage.settings.feed_database, brokerage.setup, brokerage.clock)
+    finally:
+        conn.close()
+
+    assert halfway
+    assert set(halfway) == {(1, True)}
+    assert not books.syncing(brokerage.settings, brokerage.clock())
+    looks(keeper)
+    assert len(established) == 2
 
 
 @pytest.fixture
@@ -288,16 +541,11 @@ def test_the_serving_hearth_labels_its_previous_books_when_a_sync_by_hand_cannot
 ) -> None:
     fresh = brokerage
     computed_at = fresh.books().computed_at
-    stop = fresh.bookkeeper.recompute_on_change(every=0.01)
-    try:
-        move_the_transfer_onto_the_brokerage(fresh)
-        post_to_fernhill(fresh)
-        sync_by_hand(fresh)
-        deadline = time.monotonic() + 10
-        while fresh.bookkeeper.status.failure is None and time.monotonic() < deadline:
-            time.sleep(0.01)
-    finally:
-        stop.set()
+    move_the_transfer_onto_the_brokerage(fresh)
+    post_to_fernhill(fresh)
+    sync_by_hand(fresh)
+
+    looks(fresh.bookkeeper)
 
     status = fresh.bookkeeper.status
     assert status.failure is not None
