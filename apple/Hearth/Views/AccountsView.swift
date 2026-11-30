@@ -240,9 +240,16 @@ struct StandingLine: View {
 /// One account's own page: its balance, what that rests on, and its transactions.
 struct AccountView: View {
     let screen: AccountScreen
+    /// How tall the page is given: where its line over time would have to go under its head
+    /// and leave its journal no room, it is left out, so the page never asks the window for
+    /// more height than it has.
+    @State private var height: CGFloat = .infinity
 
     var body: some View {
-        content.task { await screen.account.watch() }
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .task { await screen.account.watch() }
     }
 
     @ViewBuilder
@@ -260,7 +267,7 @@ struct AccountView: View {
             Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
         case .ready(let page):
             VStack(alignment: .leading, spacing: 0) {
-                AccountTop(page: page)
+                AccountTop(page: page, short: height < AccountTop.roomForAChartUnder)
                     .padding(.horizontal, 28)
                     .padding(.top, 24)
                     .padding(.bottom, 6)
@@ -286,6 +293,11 @@ struct AccountView: View {
 /// over time: beside the head where the page is wide enough for both, under it where not.
 private struct AccountTop: View {
     let page: AccountPage
+    /// Whether the page is too short for the line to go under the head.
+    var short = false
+
+    /// The least height a page needs for its head, its line under it and some of its journal.
+    static let roomForAChartUnder: CGFloat = 620
     /// Nothing until the page says: a head first drawn narrow never asks for more.
     @State private var width: CGFloat = 0
 
@@ -304,6 +316,8 @@ private struct AccountTop: View {
                         chart(points, height: 140)
                             .frame(minWidth: Self.chart, maxWidth: 480)
                     }
+                } else if short {
+                    AccountHead(page: page)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
                         AccountHead(page: page)
