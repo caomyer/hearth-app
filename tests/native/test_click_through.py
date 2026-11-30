@@ -731,14 +731,37 @@ option "operating_currency" "USD"
 """
 """Avery's dollars and euros: a hotel paid in euros, and euros bought with dollars."""
 
+UNPRICED_EUROS = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Assets:Avery:Zq:Euros EUR
+2026-01-01 open Expenses:Zq:Travel
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-09-12 ! "Zq Hotel" "Two nights"
+  Assets:Avery:Zq:Euros  -180.00 EUR
+  Expenses:Zq:Travel
+2026-09-14 ! "Zq Cafe" "Coffee"
+  Assets:Avery:Zq:Checking  -5.00 USD
+  Expenses:Zq:Travel
+"""
+"""Avery's dollars and euros, which nothing prices: a hotel paid in euros and a coffee in
+dollars, neither reviewed. The hotel is in no figure in dollars, so in no row one leads to,
+and no count of unreviewed rows counts it."""
 
-def two_currencies(tmp_path: Path, clock: FakeClock) -> FirstDay:
-    """`TWO_CURRENCIES` as Avery's books."""
+
+def two_currencies(tmp_path: Path, clock: FakeClock, text: str = TWO_CURRENCIES) -> FirstDay:
+    """`text`, `TWO_CURRENCIES` unless told, as Avery's books."""
     from hearth.accounts import claim
 
     ledger = tmp_path / "ledger" / "main.beancount"
     ledger.parent.mkdir(parents=True)
-    ledger.write_text(TWO_CURRENCIES)
+    ledger.write_text(text)
     fresh = first_day(tmp_path, clock, inherits=ledger)
     conn = fresh.connect()
     try:
@@ -765,6 +788,17 @@ def _two_currencies(
 ) -> list[Doorway]:
     fresh = two_currencies(tmp_path, clock)
     return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def _unpriced_euros(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    fresh = two_currencies(tmp_path, clock, UNPRICED_EUROS)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    september = {"from": "2026-09-01", "to": "2026-09-30"}
+    unreviewed = ask(door, "statement_summary", september)["unreviewed"]
+    assert unreviewed["rows"] == 1, unreviewed
+    return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
 
 
 def test_spending_in_another_currency_leads_to_its_row_at_the_statements_rate(
@@ -797,6 +831,7 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "the sample": _sample,
     "a bank writing finer than the cent": _finer,
     "money in two currencies": _two_currencies,
+    "money in a currency nothing prices": _unpriced_euros,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 

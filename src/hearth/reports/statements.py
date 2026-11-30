@@ -657,7 +657,8 @@ class _Event:
     others: tuple[tuple[str, Decimal | None], ...]
     flag: str
     first: bool
-    """Whether it is the entry's first part, which counts the entry once."""
+    """Whether it is the entry's first part a figure holds, which counts the entry once: one
+    with money in it something converts (`Ledger._book`)."""
     later: int = 0
     """How many of its postings were converted at a later day's first price."""
 
@@ -748,6 +749,7 @@ class Ledger:
         self._signatures: dict[frozenset[str], _Signature] = {}
         self._positions: dict[tuple[str, str], _Position] = {}
         self._first: dict[str, date] = {}
+        self._counted: set[int] = set()
 
     @classmethod
     def read(cls, entries: Iterable[Directive], prices: Prices, currency: str) -> Ledger:
@@ -761,7 +763,7 @@ class Ledger:
 
     def _parts(
         self, entries: Iterable[Directive]
-    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date, bool]]]:
+    ) -> Iterator[tuple[tuple[date, int], tuple[Transaction, list[Posting], date]]]:
         order = 0
         for entry in entries:
             if not isinstance(entry, Transaction):
@@ -769,11 +771,9 @@ class Ledger:
             groups: defaultdict[str, list[Posting]] = defaultdict(list)
             for posting in entry.postings:
                 groups[weight(posting, entry).currency].append(posting)
-            first = True
             for postings in groups.values():
                 order += 1
-                yield (entry.date, order), (entry, postings, entry.date, first)
-                first = False
+                yield (entry.date, order), (entry, postings, entry.date)
 
     def _rate(self, commodity: str, day: date) -> Decimal | None:
         """What one of `commodity` was worth on `day`: its latest price on or before it."""
@@ -787,11 +787,20 @@ class Ledger:
         price, on its own day, and the figure says so (`Flows.later`)."""
         return converted(self.prices, commodity, day, self.currency)
 
-    def _book(self, entry: Transaction, postings: list[Posting], day: date, first: bool) -> None:
+    def _book(self, entry: Transaction, postings: list[Posting], day: date) -> None:
         ordinal = day.toordinal()
         legs_in = [p for p in postings if is_balance_sheet(p.account)]
         converted = {id(p): self._weighs(p, entry, day) for p in postings}
         weights: dict[int, Decimal | None] = {key: w for key, (w, _) in converted.items()}
+        # The entry is counted once, by its first part in money a figure holds: a part nothing
+        # ever converts is in no figure, and in no journal row a figure leads to.
+        first = (
+            legs_in != []
+            and id(entry) not in self._counted
+            and any(w is not None for w in weights.values())
+        )
+        if first:
+            self._counted.add(id(entry))
         later = sum(1 for _, late in converted.values() if late)
         splits = self._splits(entry, postings, legs_in)
         if splits:
