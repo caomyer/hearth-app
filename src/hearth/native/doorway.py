@@ -981,7 +981,7 @@ def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Held | T
     """Totals that add up each of `made` that has the figure, by where it is beside them: an
     account's holdings, or every account's totals."""
     figures: Answer = {}
-    for key in ("value", "gain"):
+    for key in ("value", "cost", "gain"):
         if getattr(totals, key) is not None:
             told = (at for at, each in made if getattr(each, key) is not None)
             figures[key] = leads.of(*(leads.relative(1, *at, key) for at in told))

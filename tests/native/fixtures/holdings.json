@@ -395,6 +395,14 @@
                 "1/held/1/gain",
                 "1/held/3/gain"
               ]
+            },
+            "cost": {
+              "of": [
+                "1/held/0/cost",
+                "1/held/1/cost",
+                "1/held/2/cost",
+                "1/held/4/cost"
+              ]
             }
           }
         }
@@ -430,6 +438,9 @@
                 "1/held/1/gain",
                 "1/held/3/gain"
               ]
+            },
+            "cost": {
+              "of": []
             }
           }
         }
@@ -452,6 +463,12 @@
         "gain": {
           "of": [
             "1/accounts/0/totals/gain"
+          ]
+        },
+        "cost": {
+          "of": [
+            "1/accounts/0/totals/cost",
+            "1/accounts/1/totals/cost"
           ]
         }
       }

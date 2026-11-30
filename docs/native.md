@@ -366,6 +366,7 @@ Every absence is its own, and none is ever written as zero:
 - `known` is false for an account whose holdings the books do not know yet, which shows no holdings and is in no total (`waiting`); `why` says why to its owners alone (`investment`: its brokerage has not said what it holds, which a bridge not approved for `holdings` never asks).
 
 `totals`, for each account and for all of them, are `value` and `cost` with how many holdings each leaves out (`unpriced`, `uncosted`), `gain` with how many holdings that are not cash it leaves out (`ungained`), and how many accounts are not known yet (`waiting`).
+Each of `value`, `cost` and `gain` leads to the figures it adds up (`of`): an account's holdings', or every account's totals.
 
 `price_history` answers a security the viewer may see a holding of, and nothing else: one held only in an account whose balances they may not see is `missing`, exactly like one nobody holds, as is cash.
 It says where today's price came from (`price`), and `closes`, oldest first, one a day up to the books' own: the price a valuation of that day takes from the prices the books were valued at (`books.prices`, the household's ledger's among them), with its source.

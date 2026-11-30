@@ -62,7 +62,6 @@ BRIDGE = (
     "rows: the journal of exactly the entries in that line of why net worth changed, each by the "
     "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
 )
-LOTS = "rows: the lots that make up its cost, from the entries that bought them (3b)"
 
 NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/saved"): BRIDGE,
@@ -72,9 +71,6 @@ NOT_YET: dict[tuple[str, str], str] = {
     ("statement_summary", "/why/difference"): (
         "of: the end, less the start and every line above it, once each leads (3b)"
     ),
-    ("holdings", "/accounts/*/totals/cost"): "of: the holdings' costs, once each leads (3b)",
-    ("account", "/held/totals/cost"): "of: the holdings' costs, once each leads (3b)",
-    ("holdings", "/totals/cost"): "of: the accounts' costs, once each leads (3b)",
 }
 """Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
 second engine PR of click-through empties this, and anything else without a lead fails."""
@@ -149,14 +145,8 @@ def resolve(answer: Any, pointer: str, above: tuple[Any, ...] = ()) -> Any:
     return found
 
 
-HELD_ONLY = frozenset(k for k, reason in NOT_YET.items() if reason == LOTS)
-"""Entries of `NOT_YET` only for what holds a security: money costs what it is, and leads."""
-
-
 def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, str] | None:
-    """The entry of `NOT_YET` a figure is on, if any: of `HELD_ONLY`, only what holds a
-    security, and of its values only at cost, which its lots make, as prices make it at
-    market value."""
+    """The entry of `NOT_YET` a figure is on, if any."""
     for asked, pattern in NOT_YET:
         shape = re.escape(pattern).replace(r"\*", r"[^/]+")
         if asked != screen or not re.fullmatch(shape, figure.at):
@@ -164,11 +154,6 @@ def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, s
         if figure.above[0].get("key") == "before_valued":
             # Of why's other parts, the one that leads already.
             continue
-        if (asked, pattern) in HELD_ONLY:
-            if figure.above[0].get("securities") is False:
-                continue
-            if pattern.endswith("/value") and answer.get("valuation") != "cost":
-                continue
         return asked, pattern
     return None
 
