@@ -253,6 +253,29 @@ struct SessionTests {
         #expect(await harness.credentials.kept[harness.setup.key] == avery)
     }
 
+    @Test("a household this hearth refuses to open is said, and a saved sign-in is kept")
+    func refusedHousehold() async throws {
+        for (refusal, trouble) in [(SignInOutcome.newer, Session.Trouble.newer), (.notHousehold, .notHousehold)] {
+            let typed = try Harness()
+            typed.next[.own] = ScriptedBridge(.own, outcomes: [refusal])
+            let asked = typed.session()
+            await asked.start()
+            await asked.choose(.own)
+            await asked.signIn(username: "avery", password: "right")
+            #expect(asked.screen == .unavailable(trouble))
+            #expect(asked.overview == nil)
+            #expect(await typed.credentials.kept.isEmpty)
+
+            let saved = try Harness(saved: avery)
+            saved.defaults.set("own", forKey: "books \(saved.setup.key)")
+            saved.next[.own] = ScriptedBridge(.own, outcomes: [refusal])
+            let session = saved.session()
+            await session.start()
+            #expect(session.screen == .unavailable(trouble))
+            #expect(await saved.credentials.kept[saved.setup.key] == avery)
+        }
+    }
+
     @Test("signing out forgets the saved sign-in and tells the engine")
     func signsOut() async throws {
         let harness = try Harness(saved: avery)

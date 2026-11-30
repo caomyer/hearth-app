@@ -1,0 +1,32 @@
+{
+  "id": 9,
+  "answer": {
+    "state": "ready",
+    "computed_at": "2026-10-15T12:00:00Z",
+    "as_of": "2026-10-15",
+    "currency": "USD",
+    "recomputing": false,
+    "starts": {
+      "since": 41,
+      "since_leave": 3
+    },
+    "steps": [
+      {
+        "ruling": 41,
+        "leave": null,
+        "said": "Booked Linen Loft as Gifts",
+        "rows": 1,
+        "at": "2026-10-15T11:58:00Z",
+        "undoable": true
+      },
+      {
+        "ruling": null,
+        "leave": 3,
+        "said": "Left Greenleaf Market for Blake",
+        "rows": 1,
+        "at": "2026-10-15T11:55:00Z",
+        "undoable": true
+      }
+    ]
+  }
+}

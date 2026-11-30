@@ -177,6 +177,8 @@ def test_a_change_that_would_break_a_check_is_refused_in_the_apps_words(
 def test_put_back_returns_an_entry_as_the_ledger_had_it(based: FirstDay) -> None:  # noqa: F811
     entry_id = id_of(based, SHOP)
     shown = entry(based, "avery", entry_id)
+    # Nothing to put back until it is changed.
+    assert shown["may"]["put_back"] is False
     acted(
         based,
         "avery",
@@ -188,6 +190,7 @@ def test_put_back_returns_an_entry_as_the_ledger_had_it(based: FirstDay) -> None
     )
     recompute(based)
     now = entry(based, "avery", entry_id)
+    assert now["may"]["put_back"] is True
     done = acted(
         based, "avery", "put_back", entry=entry_id, version=now["version"], says=now["says"]
     )
@@ -197,6 +200,7 @@ def test_put_back_returns_an_entry_as_the_ledger_had_it(based: FirstDay) -> None
         p["category"]["name"] for p in entry(based, "avery", entry_id)["postings"] if p["category"]
     ]
     assert categories == ["Expenses:Zq:Groceries"]
+    assert entry(based, "avery", entry_id)["may"]["put_back"] is False
 
 
 def test_an_entry_made_by_hand_has_an_id_its_owners_alone_are_told(wallet: FirstDay) -> None:  # noqa: F811
@@ -377,6 +381,8 @@ def test_a_banks_row_opens_in_the_same_editor_with_its_facts_fixed(world: Any) -
     assert (found["from"], found["fixed"], found["reviewed"]) == ("bank", "bank", False)
     assert found["may"]["date"] is False
     assert found["may"]["booking"] is True
+    # As it came, it has nothing to put back.
+    assert found["may"]["put_back"] is False
     assert found["postings"][0]["amount"] == "-23.45"
     for other in ("avery", "blake"):
         door_of = Doorway(world.settings, world.bookkeeper, other)
@@ -400,6 +406,7 @@ def test_a_banks_row_opens_in_the_same_editor_with_its_facts_fixed(world: Any) -
     world.bookkeeper.recompute(wait=True)
     now: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
     assert now["note"] == "Zq a note of Casey's"
+    assert now["may"]["put_back"] is True
     (change,) = now["history"]
     assert (change["by"], change["set"], change["undoable"]) == ("you", ["note"], True)
     back = caseys.act(

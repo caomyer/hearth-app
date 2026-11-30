@@ -26,6 +26,14 @@ public enum Asked: Sendable, Hashable {
     case list([String])
     /// Names, each with several pieces of text: the ledger's accounts, each with its owners.
     case lists([String: [String]])
+    /// Yes or no: the one part of a split that takes the rest.
+    case flag(Bool)
+    /// Nothing: a word set back to the row's own.
+    case nothing
+    /// Several things, each by its name: what a change to an entry sets.
+    case object([String: Asked])
+    /// Several of those: the parts of a split.
+    case objects([[String: Asked]])
 
     var json: Any {
         switch self {
@@ -34,6 +42,10 @@ public enum Asked: Sendable, Hashable {
         case .table(let table): table
         case .list(let list): list
         case .lists(let lists): lists
+        case .flag(let flag): flag
+        case .nothing: NSNull()
+        case .object(let object): object.mapValues(\.json)
+        case .objects(let objects): objects.map { $0.mapValues(\.json) }
         }
     }
 }
@@ -83,6 +95,10 @@ public enum SignInOutcome: String, Decodable, Sendable, CaseIterable {
     /// use it. The engine stays signed out.
     case mustChangePassword = "must_change_password"
     case signedOut = "signed_out"
+    /// The household was last opened by a newer hearth, which this one refuses to open.
+    case newer
+    /// The data folder's database is no hearth household at all.
+    case notHousehold = "not_household"
 }
 
 /// A running engine the app can sign in to, ask, and stop: the engine, or a stand-in for it.

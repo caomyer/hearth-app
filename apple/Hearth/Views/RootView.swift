@@ -31,6 +31,10 @@ struct RootView: View {
                     detail: "Its engine is missing from the app. Install Hearth again.")
             case .unavailable(.engineStopped):
                 Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            case .unavailable(.newer):
+                Unavailable(title: "A newer Hearth opened this household", detail: ReviewWords.newer)
+            case .unavailable(.notHousehold):
+                Unavailable(title: "This is not a household", detail: ReviewWords.notHousehold)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

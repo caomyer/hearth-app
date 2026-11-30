@@ -191,6 +191,37 @@ A member can only take back their own decisions.
 
 There is deliberately no auto-accept, after a delay or otherwise: it would mark as checked transactions nobody looked at, which is exactly what the flag exists to prevent.
 
+### Leaving a row for the other owner
+
+A reviewer of a joint account's row may leave it for its other owners, with an optional note of its own (`ReviewDesk.leave`, the app's F).
+A leave decides nothing: the row stays `!`, waiting for every owner, and any of them may still decide it.
+It is kept apart from the rulings, in `review_leaves`, its note in `review_leave_notes`, and no recompute, proposal, export or books file reads either (`hearth.review.leaves`).
+So a leave never changes a figure, never moves when its author last reviewed, never makes another owner's open edit refuse as changed since (`ReviewDesk.version` reads only rulings), and nothing it records can fail a recompute.
+Its note is the leave's, never the row's note, which is a word of the entry the books hold (`docs/editing.md`).
+
+A member may leave a row only while it waits and still says what it said when it was shown (`ids.says`), and only when someone else reviews it: another owner of its account who, like the member, owns every account the row is on as the books hold it now (`ReviewDesk.may_leave`, which the app is told on every row, and `NotShared` otherwise).
+So a row of an account one member owns alone is never left, and neither is a joint row the household's ledger set aside onto one owner's own account.
+
+A row stands under a leave while all of these hold (`ReviewDesk.left`):
+
+- the leave is the newest on the row that nobody took back;
+- the row still waits, and still says what it said when it was left;
+- no ruling that says how the row is booked, and counts by the rule the books decide it by (`desk.applies`), was made after it: each leave records the newest ruling on record when it was made, so this is known exactly, never by comparing two moments;
+- its author and the member told it both still review the row and own every account it is on as the books hold it now.
+
+So a decision by any owner ends it, and taking that decision back brings it back, as an undo brings back whatever stood before; a later leave by either owner replaces it, so the other owner may leave it back.
+A row moved onto one owner's own account takes the leave, note and all, from the other owner, and it comes back only if the row does.
+
+Who is told: only its author and those it was left for, on their own desks: who left it, by name, when, for whom, and its note.
+In every order of the queue, a row left for the member comes first and a row the member left comes last, and the queue says how many of each in words ("Blake left 2 transactions for you", "You left one transaction for Blake").
+Nobody else is told anything of it, not that it exists: not a member the account's transactions are shared with, not an admin, not a third member, on no page and through no answer of the doorway; every figure and every page is the same, byte for byte, with leaves on record or without.
+Only its author takes it back (`ReviewDesk.undo_leave`), once, and the step is in the sitting's list (below).
+
+### A sitting
+
+What a member decided in Review since a moment, the newest ruling and the newest leave on record when the app began the sitting, is listed newest first, each decision in words and whether Undo still takes it back (`ReviewDesk.sitting`): Command-Z steps back through them, each taking back exactly one decision.
+A sitting ends when the app quits; earlier decisions are changed from a row's history or from Transactions.
+
 ### Changing an entry of the household's own ledger, or a card payment
 
 An entry of the imported base, and a card payment hearth booked once from a bank's row and a card's (`hearth.plaid.pairing`), is changed at its own desk, `EntryDesk`, which `Disclosure.entry_desk` builds from the latest books (`hearth.review.entries`, `hearth.review.entrydesk`, `docs/editing.md`).
@@ -320,11 +351,14 @@ A first import can be over a thousand rows in thirty-odd groups, most of them a 
   A row with nothing suggested is grouped by Plaid's category, said to be suggesting nothing ("Food and drink: fast food, nothing suggested"), so no group's name names a category some of its rows do not suggest; a transfer or a loan payment keeps Plaid's words alone, which "Where did it go?" reads.
   A group with one clear suggestion is one button, binding every row it shows; a group without one opens its first rows for a look and links to the rest.
 - **One by one**, in pages of fifty, for working through rows individually.
-- **Ordered by any dimension**: group size, lowest confidence, largest amount, newest, account or suggested category.
+- **Ordered by any dimension**: group size, lowest confidence, most sure, largest amount, newest, oldest, account or suggested category.
   Lowest confidence and largest amount find real errors fastest.
   Each row says why it is suggested as it is ("Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant"); a row an importer scored says its band in words ("Low confidence", "Nothing suggested"), as the design asks, never as a percentage.
   Least sure first puts first what was reviewed once and has changed since, then what nothing suggests, then the lowest scores, then the bank's category, then the ledger's and a member's own decisions.
-- **Filtered** by account, suggested category or group, and **searched** by merchant or description, in any case, to find one particular row.
+- **Filtered** by account, suggested category or group, and **searched** by merchant or description, in any case, to find one particular row; or **scoped** to one row's merchant, as `hearth.merchants` names it.
+- **One queue** for the Mac app, asked with `elsewhere`: the rows "Where did it go?" asks are in it, each group of them answered as one, ordered with the rest and counted in what is left, so its progress ("499 of 508") is the whole of what waits.
+- **A merchant's history**: how the books hold every row of a row's merchant on the accounts its suggestions learn from, those with exactly its owners (`access.may_learn`), read through the member's own journal, so it holds nothing their Transactions do not: the newest five, each with who decided it ("you", a joint owner by name, "your ledger"), how the decided ones were booked, counted over all of them ("Household 3 times, Gifts twice"), the categories they were booked to most that the desk would book the row to, and the journal ask that lists every one of them (`native.review.merchant_history`).
+- **The entry as the books hold it**, as a person reads it in a ledger, each line exactly as the books file writes it, with only its note and its reason of the metadata, for reading only, and only where every account it touches is the member's own (`ReviewDesk.booked_text`, `TOLD_META`).
 - **Honest progress**: how many rows remain and how much money they move, how many are reviewed of the total, and what the current filter leaves, all of it only what the member can act on.
 
 The keyboard drives all of it (`static/review.js`), pressing the page's own controls so nothing depends on the script:
