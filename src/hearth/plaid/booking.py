@@ -366,6 +366,9 @@ class Carried:
     fed: tuple[LinkedAccount, ...]
     carry: Carry
     taken: tuple[Transaction, ...]
+    kept_in: frozenset[str] = frozenset()
+    """The currencies the base keeps it in (``carrying.kept_in``), which never move: a balance
+    its bank reports in another leaves its balance not known (``opening.Unknown.CURRENCY``)."""
 
 
 def book(
@@ -467,14 +470,15 @@ def book(
         ledger_account = feeds[row.account_id][1]
         taken[ledger_account] = (*taken[ledger_account], row)
     kept = {
-        account: Carried(fed.pop(account), plan, taken.pop(account))
+        account: Carried(
+            fed.pop(account),
+            plan,
+            taken.pop(account),
+            carrying.kept_in(base, account) if base is not None else frozenset(),
+        )
         for account, plan in plans.items()
     }
-    later = (
-        carrying.postponed(base, feeding(conn, opened), today, banked(conn, feed, opened))
-        if base is not None
-        else {}
-    )
+    later = carrying.postponed(base, feeding(conn, opened), today) if base is not None else {}
     stray: dict[str, tuple[Transaction, ...]] = {feeds[r.account_id][1]: () for r in unbooked}
     for row in unbooked:
         ledger_account = feeds[row.account_id][1]
@@ -651,26 +655,7 @@ def _carried(
     still be growing, so hearth leaves its accounts to it wholly."""
     if base is None:
         return set()
-    return set(carrying.carried(base, feeding(conn, opened), today, banked(conn, feed, opened)))
-
-
-def banked(
-    conn: sqlite3.Connection, feed: Feed, opened: Collection[str]
-) -> dict[str, frozenset[str]]:
-    """Each account of `opened` a confirmed connected account feeds, with the currency its
-    bank's balance is in: the account's currency, whatever any one row is in, so one row in
-    another currency never changes whether an account is carried (`strays`)."""
-    named = {account.id: account.ledger_account for account in all_accounts(conn)}
-    found: dict[str, set[str]] = {}
-    for linked in Registry(conn).confirmed():
-        ledger_account = named.get(linked.hearth_account or "")
-        if ledger_account is None or ledger_account not in opened:
-            continue
-        currencies = found.setdefault(ledger_account, set())
-        balance = feed.balance(linked.account_id)
-        if balance is not None and balance.currency:
-            currencies.add(balance.currency)
-    return {account: frozenset(currencies) for account, currencies in found.items()}
+    return set(carrying.carried(base, feeding(conn, opened), today))
 
 
 def strays(
@@ -679,14 +664,19 @@ def strays(
     base: Held | None,
 ) -> tuple[list[Transaction], list[Transaction]]:
     """`rows` the books can book on their accounts, and those they cannot: a row in no
-    currency, or, on an account of the base whose `open` names the currencies it takes, in
-    another (``carrying.Held.currencies``). No row the books cannot hold is booked, so nothing a
-    bank sends ever fails a recompute; any other row is booked whatever its currency, and one
-    in another than its bank's balance leaves that balance not known (``opening.Unknown``)."""
+    currency, or, on an account of the base, in another than the base keeps it in, the ones its
+    `open` names or else every one it holds (``carrying.kept_in``), which never moves. No row
+    the books cannot hold is booked, so nothing a bank sends ever fails a recompute; any other
+    row is booked whatever its currency, and one in another than its bank's balance leaves that
+    balance not known (``opening.Unknown``)."""
     kept, strays = [], []
     for row in rows:
         ledger_account = feeds[row.account_id][1]
-        allowed = base.currencies.get(ledger_account) if base is not None else None
+        allowed = (
+            carrying.kept_in(base, ledger_account)
+            if base is not None and ledger_account in base.opened
+            else frozenset()
+        )
         if not row.currency or (allowed and row.currency not in allowed):
             strays.append(row)
         else:

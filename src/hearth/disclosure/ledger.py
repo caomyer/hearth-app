@@ -152,7 +152,7 @@ class Facing:
     last_balance: date | None
     last_pad: date | None
     other_currency: bool = False
-    """Not carried as the ledger keeps the account in another currency than its bank."""
+    """The ledger keeps the account in another currency than its bank: none of it is added."""
 
 
 @dataclass(frozen=True, slots=True)

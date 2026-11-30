@@ -378,9 +378,10 @@ class Facing:
     """Whether the cut-over is after today, so the account is not carried on yet
     (``carrying.postponed``)."""
     other_currency: bool = False
-    """Whether the base keeps the account in another currency than its bank reports it in, so
-    it is not carried (``carrying.other_currency``): matching refuses such a match, and one
-    confirmed before it did is set aside, its history ending where the base's does."""
+    """Whether the base keeps the account in another currency than its bank reports it in
+    (``carrying.other_currency``): matching refuses such a match, and one confirmed before it
+    did is still carried, booking none of its bank's rows in that currency, and its balance not
+    known (``booking.strays``, ``opening.Unknown.CURRENCY``)."""
 
 
 def facing(
@@ -409,7 +410,7 @@ def facing(
         held.last_balance.get(account),
         held.last_pad.get(account),
         plan.cut_over,
-        (kind is None or carrying.carries(kind)) and not other,
+        kind is None or carrying.carries(kind),
         plan.cut_over > today,
         other,
     )
@@ -1083,8 +1084,26 @@ def _moving(
         feeds, rows = booking.taken_once(conn, fed, opened=held.opened)
     except booking.Refused as refused:
         raise MatchRefused(str(refused), Refusal.BOOKING) from refused
-    rows = booking.strays(feeds, rows, held)[0]
-    mine = [r for r in rows if feeds[r.account_id][1] == kept.ledger_account]
+    # What hearth booked on its own account: every row of it but one in no currency.
+    mine = [
+        r
+        for r in booking.strays(feeds, rows, held)[0]
+        if feeds[r.account_id][1] == kept.ledger_account
+    ]
+    takes = carrying.kept_in(held, target)
+    other = sorted({r.currency for r in mine if r.currency and takes and r.currency not in takes})
+    if other:
+        # Carried on from the base's account, a row in a currency it is not kept in is counted
+        # and never booked (``booking.strays``), so moving would take it out of the books.
+        count = sum(1 for r in mine if r.currency in other)
+        raise MatchRefused(
+            f"{count} of the transactions hearth has booked on {kept.ledger_account}"
+            f" {'is' if count == 1 else 'are'} in {', '.join(other)}, and the imported ledger"
+            f" keeps {target} in {', '.join(sorted(takes))}, so moving it would take"
+            f" {'it' if count == 1 else 'them'} out of the books. It stays where it is.",
+            Refusal.CURRENCY,
+            count=count,
+        )
     plan = carrying.carry(held, target, mine)
     lost = [r for r in mine if plan.status(r) is Status.BEFORE]
     if lost:
@@ -1301,11 +1320,11 @@ def _facing(found: Facing) -> list[str]:
             " history ends where the base's does",
         ]
     if found.other_currency:
-        last = found.cut_over - timedelta(days=1)
         return [
             *lines,
-            "Not carried on: the base keeps it in another currency than its bank reports it in,"
-            f" so its history ends where the base's does, on {_day(last)}",
+            f"Carried on from {_day(found.cut_over)}, but the base keeps it in another currency"
+            " than its bank reports it in, so none of the bank's transactions in that currency"
+            " are booked, and its balance is not known: match it to the account that is it",
         ]
     if not found.carried:
         last = found.cut_over - timedelta(days=1)

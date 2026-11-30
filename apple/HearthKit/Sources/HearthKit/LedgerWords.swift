@@ -142,7 +142,7 @@ public enum LedgerWords {
         guard let cutOver = facing.cutOver else { return nil }
         let day = Figures.day(cutOver, asOf: asOf, locale: locale)
         if facing.otherCurrency == true {
-            return "history ends where your ledger's does, as your ledger keeps it in another currency than its bank"
+            return "from \(day), though none of its bank's transactions are added, as your ledger keeps it in another currency"
         }
         if !facing.carried {
             return "history ends where your ledger's does"

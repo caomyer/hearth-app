@@ -546,59 +546,35 @@ def carry(held: Held, account: str, rows: Sequence[Row], asked: date | None = No
     )
 
 
-def carried(
-    held: Held,
-    feeding: Mapping[str, Collection[str]],
-    today: date,
-    banked: Mapping[str, Collection[str]] | None = None,
-) -> frozenset[str]:
+def carried(held: Held, feeding: Mapping[str, Collection[str]], today: date) -> frozenset[str]:
     """The base's accounts hearth carries on: each in `feeding`, a ledger account with the
     Plaid types of every connected account confirmed to feed it, that the base opens and does
     not close, that every one of those connected accounts is of a kind carried (`carries`),
-    that the base keeps in the currency its bank reports it in, by `banked` (`other_currency`),
-    and whose cut-over has come by `today`, the household's own day (`postponed`). A match onto
-    an account kept in another currency, which matching refuses, but which a household may
-    have confirmed before it did, is set aside: its history ends where the base's does."""
+    and whose cut-over has come by `today`, the household's own day (`postponed`). Never
+    judged by currency: the one currency that never moves is the one the base keeps the
+    account in (`kept_in`), so a bank's row in another is set aside on its own and a balance
+    in another is not known (``booking.strays``, ``opening.Unknown.CURRENCY``), and a match
+    onto an account kept in another currency than its bank's, which matching refuses
+    (`other_currency`), books nothing of its bank's and says why."""
     return frozenset(
         account
-        for account in _matched(held, feeding, banked)
+        for account in _matched(held, feeding)
         if (cut_over(held, account) or date.max) <= today
     )
 
 
-def set_aside(
-    held: Held, feeding: Mapping[str, Collection[str]], banked: Mapping[str, Collection[str]]
-) -> frozenset[str]:
-    """The accounts a connected account is matched to that are not carried on because the
-    base keeps them in another currency than their bank reports (`other_currency`)."""
-    return frozenset(
-        account
-        for account in _matched(held, feeding)
-        if other_currency(held, account, banked.get(account, ()))
-    )
-
-
-def postponed(
-    held: Held,
-    feeding: Mapping[str, Collection[str]],
-    today: date,
-    banked: Mapping[str, Collection[str]] | None = None,
-) -> dict[str, date]:
+def postponed(held: Held, feeding: Mapping[str, Collection[str]], today: date) -> dict[str, date]:
     """Each account `carried` would carry on but for a cut-over after `today`, with it.
 
     A base with an entry dated in the future, a balance it forecast say, puts the cut-over
     there: carried on, every row before it would wait unbooked, and the account's difference
     with its bank would be dated where nothing shows it. Such an account is not carried until
     its cut-over comes; its history ends where the base's does, and every figure says so."""
-    found = {account: cut_over(held, account) for account in _matched(held, feeding, banked)}
+    found = {account: cut_over(held, account) for account in _matched(held, feeding)}
     return {account: day for account, day in found.items() if day is not None and day > today}
 
 
-def _matched(
-    held: Held,
-    feeding: Mapping[str, Collection[str]],
-    banked: Mapping[str, Collection[str]] | None = None,
-) -> list[str]:
+def _matched(held: Held, feeding: Mapping[str, Collection[str]]) -> list[str]:
     return sorted(
         account
         for account, kinds in feeding.items()
@@ -606,5 +582,4 @@ def _matched(
         and account not in held.closed_on
         and kinds
         and all(carries(kind) for kind in kinds)
-        and not other_currency(held, account, (banked or {}).get(account, ()))
     )
