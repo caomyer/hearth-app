@@ -69,6 +69,25 @@ class FakeHolding:
 
 
 @dataclass(frozen=True, slots=True)
+class FakeActivity:
+    """One investment transaction an invented brokerage reports, exactly as given: Plaid's
+    type and subtype, its sign conventions (a positive amount is cash leaving the account) and
+    any activity it cancels, named by its `key`."""
+
+    key: str
+    day: date
+    type: str
+    subtype: str
+    security: FakeHolding | None = None
+    """What it trades or pays on; None for cash alone, as a contribution is."""
+    quantity: Decimal = Decimal(0)
+    price: Decimal = Decimal(0)
+    amount: Decimal = Decimal(0)
+    fees: Decimal = Decimal(0)
+    cancels: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FakeAccount:
     key: str
     name: str
@@ -83,6 +102,9 @@ class FakeAccount:
     holdings: tuple[FakeHolding, ...] = ()
     """What an investment account holds, besides its cash, which is what `current` leaves and
     the stand-in lists as a cash holding, as Plaid does."""
+    activity: tuple[FakeActivity, ...] | None = None
+    """Exactly this investment activity, or, when None, an invented routine over what it
+    holds."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +262,18 @@ class FakePlaid:
             item.institution,
             accounts=tuple(
                 replace(a, holdings=holdings) if a.key == account else a
+                for a in item.institution.accounts
+            ),
+        )
+
+    def trade(self, item_id: str, account: str, activity: tuple[FakeActivity, ...]) -> None:
+        """Have the brokerage report exactly `activity` for one of an Item's investment
+        accounts from now on, whatever it holds."""
+        item = self._items[item_id]
+        item.institution = replace(
+            item.institution,
+            accounts=tuple(
+                replace(a, activity=activity) if a.key == account else a
                 for a in item.institution.accounts
             ),
         )
@@ -531,6 +565,35 @@ class FakePlaid:
         rows, securities = [], {}
         for account in accounts:
             account_id = f"{item.item_id}-{account.key}"
+            if account.activity is not None:
+                for given in account.activity:
+                    security_id = None
+                    if given.security is not None:
+                        held = given.security
+                        security_id = f"sec-{item.institution.id}-{held.ticker or held.name}"
+                        securities[security_id] = {
+                            "security_id": security_id,
+                            "name": held.name,
+                            "ticker_symbol": held.ticker,
+                            "type": held.type,
+                        }
+                    row = _activity_row(
+                        account_id,
+                        security_id,
+                        given.day,
+                        given.type.upper(),
+                        given.type,
+                        given.subtype,
+                        given.quantity,
+                        given.price,
+                        given.amount,
+                    )
+                    row["investment_transaction_id"] = f"inv-{account_id}-{given.key}"
+                    row["fees"] = given.fees
+                    if given.cancels is not None:
+                        row["cancel_transaction_id"] = f"inv-{account_id}-{given.cancels}"
+                    rows.append(row)
+                continue
             bought = self._today() - timedelta(days=400)
             for held in account.holdings:
                 security_id = f"sec-{item.institution.id}-{held.ticker or held.name}"

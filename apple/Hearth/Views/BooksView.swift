@@ -159,7 +159,7 @@ final class Navigator {
     /// A balance an account held at the end of `day` (`Lead.parts`): the account's own page,
     /// its journal from its opening through that day, which with its opening make the balance
     /// up, said first in words.
-    func showBalance(of account: AccountRef, on day: Day, figure: Money) {
+    func showBalance(of account: AccountRef, on day: Day, figure: Money, exchanged: Money? = nil) {
         place = .account(account.id)
         let page = page(for: account.id, named: account.name)
         Task {
@@ -168,7 +168,8 @@ final class Navigator {
             var filter = page.journal.filter
             filter.period = .range(from: content.opening?.day ?? day, to: day)
             filter.balance = JournalFilter.BalanceOn(
-                account: account.name, day: day, figure: figure, opening: content.opening)
+                account: account.name, day: day, figure: figure, opening: content.opening,
+                exchanged: exchanged)
             await page.journal.apply(filter)
         }
     }
