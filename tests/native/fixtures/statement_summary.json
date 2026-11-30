@@ -40,7 +40,17 @@
       "tone": "favourable",
       "categories": [],
       "total": false,
-      "depth": 0
+      "depth": 0,
+      "leads": {
+        "now": {
+          "sheet": {
+            "from": "2026-01-01",
+            "to": "2026-10-15",
+            "valuation": "market"
+          },
+          "at": "end"
+        }
+      }
     },
     "savings_rate": {
       "key": "savings_rate",
@@ -52,7 +62,14 @@
       "tone": "quiet",
       "categories": [],
       "total": false,
-      "depth": 0
+      "depth": 0,
+      "leads": {
+        "now": {
+          "of": [
+            "/lines/4/now"
+          ]
+        }
+      }
     },
     "spending": {
       "key": "spending",
@@ -71,7 +88,14 @@
         "Expenses:Umbrellas"
       ],
       "total": false,
-      "depth": 0
+      "depth": 0,
+      "leads": {
+        "now": {
+          "of": [
+            "/lines/1/now"
+          ]
+        }
+      }
     },
     "market": "0.00",
     "lines": [
@@ -87,7 +111,12 @@
           "Income:Salary"
         ],
         "total": false,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 0
+          }
+        }
       },
       {
         "key": "tax",
@@ -101,7 +130,13 @@
           "Expenses:Taxes"
         ],
         "total": false,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 1,
+            "negated": true
+          }
+        }
       },
       {
         "key": "spending",
@@ -120,7 +155,13 @@
           "Expenses:Umbrellas"
         ],
         "total": true,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 1,
+            "negated": true
+          }
+        }
       },
       {
         "key": "spending:Expenses:Bonsai",
@@ -134,7 +175,12 @@
           "Expenses:Bonsai"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "rows": 2
+          }
+        }
       },
       {
         "key": "spending:Expenses:Jointery",
@@ -148,7 +194,16 @@
           "Expenses:Jointery"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "of": [
+              "/lines/3/now",
+              "/lines/0/now"
+            ],
+            "by": "ratio"
+          }
+        }
       },
       {
         "key": "spending:Expenses:Avocados",
@@ -162,7 +217,12 @@
           "Expenses:Avocados"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "spending:Expenses:Junipers",
@@ -176,7 +236,12 @@
           "Expenses:Junipers"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "spending:Expenses:Bunting",
@@ -190,7 +255,12 @@
           "Expenses:Bunting"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "spending:Expenses:Umbrellas",
@@ -204,7 +274,12 @@
           "Expenses:Umbrellas"
         ],
         "total": false,
-        "depth": 1
+        "depth": 1,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "saved",
@@ -216,7 +291,12 @@
         "tone": "quiet",
         "categories": [],
         "total": true,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "savings_rate",
@@ -228,7 +308,12 @@
         "tone": "quiet",
         "categories": [],
         "total": false,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "investment_income",
@@ -240,7 +325,12 @@
         "tone": "quiet",
         "categories": [],
         "total": false,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       },
       {
         "key": "other_income",
@@ -255,7 +345,12 @@
           "Income:Bittern"
         ],
         "total": false,
-        "depth": 0
+        "depth": 0,
+        "leads": {
+          "now": {
+            "rows": 3
+          }
+        }
       }
     ],
     "with_tax": {
@@ -532,7 +627,31 @@
         }
       ],
       "end": "158906.46",
-      "difference": "0.00"
+      "difference": "0.00",
+      "leads": {
+        "start": {
+          "sheet": {
+            "from": "2026-01-01",
+            "to": "2026-10-15",
+            "valuation": "market"
+          },
+          "at": "start"
+        },
+        "end": {
+          "sheet": {
+            "from": "2026-01-01",
+            "to": "2026-10-15",
+            "valuation": "market"
+          },
+          "at": "end"
+        },
+        "first_valued": {
+          "of": []
+        },
+        "market": {
+          "why": "prices"
+        }
+      }
     },
     "valuing": {
       "priced_on": "2026-10-14",
@@ -551,10 +670,89 @@
       "not_spending": "0",
       "unplaced": 0,
       "unplaced_out": "0",
-      "unplaced_in": "0"
+      "unplaced_in": "0",
+      "leads": {
+        "rows": {
+          "rows": 4
+        },
+        "income": {
+          "rows": 5
+        },
+        "expenses": {
+          "rows": 6,
+          "negated": true
+        },
+        "spending": {
+          "rows": 7,
+          "negated": true
+        },
+        "tax": {
+          "of": []
+        },
+        "spending_with_tax": {
+          "rows": 7,
+          "negated": true
+        },
+        "not_spending": {
+          "of": []
+        }
+      }
     },
     "is_floor": false,
     "late": [],
-    "valued_from": []
+    "valued_from": [],
+    "leads": {
+      "market": {
+        "why": "prices"
+      }
+    },
+    "asks": [
+      {
+        "within": "statements",
+        "categories": [
+          "Income:Wages"
+        ]
+      },
+      {
+        "within": "statements",
+        "categories": [
+          "Expenses:FoodAndDrink:Groceries"
+        ]
+      },
+      {
+        "within": "statements",
+        "categories": [
+          "Expenses:FoodAndDrink:Groceries",
+          "Income:Wages"
+        ]
+      },
+      {
+        "within": "statements",
+        "categories": [
+          "Income:InterestEarned"
+        ]
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "category": "Income"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "category": "Expenses"
+      },
+      {
+        "within": "statements",
+        "show": "unreviewed",
+        "categories": [
+          "Expenses:FoodAndDrink:Groceries"
+        ]
+      }
+    ]
   }
 }

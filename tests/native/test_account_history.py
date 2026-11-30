@@ -24,6 +24,7 @@ from hearth.native.doorway import MOST, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import household
 from tests.conftest import FakeClock, World, password_of
+from tests.native.test_click_through import bare
 from tests.native.test_review import CHECKING, KITE_ROWS, bridge
 from tests.test_positions import BROKERAGE, REPORTED, connected
 from tests.test_review_web import KITES, add_rows
@@ -180,7 +181,7 @@ def test_what_rests_on_review_is_told_and_shrinks_as_rows_are_reviewed(world: Wo
     world.recompute()
 
     after = ask(world, "casey", "account", id=checking)["on_review"]
-    assert after == {
+    assert bare(after) == {
         "rows": before["rows"] - 1,
         "moved": str(money(before["moved"]) - Decimal("-10.00")),
     }
@@ -227,7 +228,9 @@ def test_how_a_balance_came_to_be_goes_only_with_its_transactions(
         case "today":
             # The balance its page shows, and only that: not even the day it last moved.
             (point,) = page["balances"]
-            assert point == {**owner["balances"][-1], "day": None}
+            assert bare(point) == bare({**owner["balances"][-1], "day": None})
+            # Its owner's leads to its rows; theirs, to a total shared without them.
+            assert point["leads"] == {"value": {"why": "shared_total"}}
             assert page["on_review"] is None
         case "history":
             assert page["balances"] == owner["balances"]

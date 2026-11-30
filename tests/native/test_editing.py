@@ -623,6 +623,7 @@ def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
         assert Decimal(row["balance"]) == held, row
     assert Decimal(journal["sum"]) == sum(Decimal(e["amount"]) for e in rows)
     page = ask(wallet, "blake", "account", {"id": cash})
-    assert page["on_review"] == {"rows": 1, "moved": "-3.50"}
+    on_review = page["on_review"]
+    assert (on_review["rows"], on_review["moved"]) == (1, "-3.50")
     checks = [e for e in journal["entries"] if e["kind"] == "balance"]
     assert {e["checked"] for e in checks} == {"books"}
