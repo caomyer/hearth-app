@@ -18,6 +18,34 @@ public struct Journal: Screen {
     public let offset: Int
     public let counts: Counts
     public let entries: [Entry]
+    /// How many of the entries `sum` leaves out, by the currency each is in: money nothing
+    /// converts into the journal's `currency`. Absent from an engine older than it.
+    public var leftOut: [LeftOut]? = nil
+
+    /// Entries in one currency that the sum leaves out.
+    public struct LeftOut: Decodable, Sendable, Equatable {
+        public let currency: String
+        public let rows: Int
+
+        public init(currency: String, rows: Int) {
+            self.currency = currency
+            self.rows = rows
+        }
+
+        /// What the sum leaves out, in words beside it: "not counting 1 entry in EUR", "not
+        /// counting 2 entries in EUR and 1 in GBP"; nil when it leaves out nothing.
+        public static func words(_ found: [LeftOut]?, locale: Locale = .current) -> String? {
+            guard let found, !found.isEmpty else { return nil }
+            let each = found.enumerated().map { index, one in
+                let count = one.rows.formatted(.number.locale(locale))
+                let noun = index > 0 ? "" : (one.rows == 1 ? " entry" : " entries")
+                return "\(count)\(noun) in \(one.currency)"
+            }
+            let joined = each.count == 1
+                ? each[0] : each.dropLast().joined(separator: ", ") + " and " + each.last!
+            return "not counting \(joined)"
+        }
+    }
 
     /// How many entries each chip would leave, under the other filters.
     public struct Counts: Decodable, Sendable, Equatable {
@@ -117,6 +145,9 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
     /// Narrowed to one account whose running balance the viewer may be told, what it held
     /// after this entry; a balance check's is the balance it checks.
     public var balance: Money? = nil
+    /// What its amounts are in, where that is not the journal's: money in a currency nothing
+    /// converts into it, which no sum of the journal holds. Absent from an older engine.
+    public var currency: String? = nil
 
     public var id: Int { position }
 

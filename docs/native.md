@@ -367,6 +367,11 @@ An `account` also says what it held over time, what it holds, and what of its ba
   A carried account's points before its cut-over are the imported ledger's own (`ledger`), and those from it on are `reconciling` while its difference with its bank waits in Review, as its standing says.
   It is empty for an account hearth does not see, holds no balance for yet (`books.unseen`, `books.unanchored`, `books.awaiting`), and it never has a point before the account opened or its brokerage first said what it held (`books.positioned`), inside the days nobody holds (`books.unseen_between`), or after the day its data is known through (`figures.last_day`) or its ledger holds it back to (`books.held_back`).
 - `held`, with its balance, is a brokerage's or any account's holdings exactly as `holdings` lists it, so its `totals` add up to its balance; null for an account `holdings` does not list.
+
+An account kept in another currency than the books' tells its own figures in that currency (`books.kept_in`): the one it is kept in (`review.hand.Keeping`: its open's one currency, else the one money it holds), never for a security held at cost, a brokerage, an account a bank reports, or one kept in more than one currency, which stay in the books' currency.
+Its page's `currency` says which: its `balance`, `balances`, `opening` and `on_review` are in it, exact and never converted, so a wallet kept in euros reads in euros whether or not anything prices euros, and its own journal is in it too.
+It is cash, never an investment: its `kind` is `Cash`, `held` is null, and `holdings` does not list it.
+Every household figure, the accounts list, Overview and the statements among them, still converts it into the books' currency as a statement converts money (`reports.statements.converted`), or leaves it out and says so where nothing prices it.
 - `on_review`, to whoever may see how its balance came to be, says how many of the rows its running balance runs through nobody has reviewed yet (`rows`) and what they moved it by (`moved`, to the cent); null wherever the running balance is, as where its balance is not known. A difference with its bank waiting in Review is said by `reconciling`, never here.
 - `runs_from`, with the running balance, is the day of a carried account's last difference with its bank, which its running balance starts after, from the imported ledger's balance then, so its first balance is never a number from nowhere; null when it runs from the account's first entry.
 
@@ -496,10 +501,13 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 - It is in the viewer's journal when it moves money in an account whose transactions they may see.
   Its `sides` are its postings: the viewer's accounts by name, its categories, money still waiting to be told where it went, and one `elsewhere` side for every other account, whose amount the named sides already add up to.
   Each side's `amount` is in the ledger's signs; `way`, `from` or `to`, and `moved`, how much, say it as a person reads it ("From Salary 7,200.00"), so the app never works a sign out itself (`docs/experience.md`, "Decisions").
-- Every amount is in the books' `currency`.
-  Money in another currency, a posting held at no cost, is converted exactly as a statement converts it (`reports.statements.converted`): by what it weighs, its units or the price it was booked at (`@` or `@@`), at that currency's latest rate on or before the entry's own day, or at its first rate where it was booked before anything priced it, and written exactly, never rounded (`amounts.written`).
+- Every amount is in the answer's `currency`: the books', or, for one account's own journal, the currency the account is kept in (`books.kept_in`), its rows, running balance and `sum` exact in it and never converted.
+  In the books' currency, money in another currency, a posting held at no cost, is converted exactly as a statement converts it (`reports.statements.converted`): by what it weighs, its units or the price it was booked at (`@` or `@@`), at that currency's latest rate on or before the entry's own day, or at its first rate where it was booked before anything priced it, and written exactly, never rounded (`amounts.written`).
   So a statement's line of spending in euros leads to rows that add up to it in dollars: a meal booked at the price the card charged at that price, one booked at none at its own day's rate, never today's.
-  A lot held at its cost, or a currency nothing ever priced, moves no money a row can say, and is in no side.
+  An entry whose money is all in one other currency that nothing converts is told as it is, its own `currency` beside it (null on every other entry), and is in no `sum`: `left_out` says how many entries the sum leaves out in each currency (`currency`, `rows`), so the app says so beside the sum rather than leave them out silently.
+  Both are told only of entries the viewer is told anyway.
+  A lot held at its cost moves no money a row can say, and is in no side.
+  In an account's own journal in its own currency, what balances an entry in other currencies is one `elsewhere` side, worth what the account's side moved, so no rate is made up.
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).

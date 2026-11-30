@@ -158,7 +158,65 @@ def padded(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
     return Built(fresh.settings, fresh.bookkeeper, sharing(fresh))
 
 
-HOUSEHOLDS = {"carried": carried, "counted": counted, "padded": padded}
+WALLET = "Assets:Avery:Zq:Euros"
+
+
+def abroad(tmp_path: Path, clock: FakeClock, differs: bool, *, priced: bool = True) -> Built:
+    """Avery's wallet kept in euros, which a price converts into the household's dollars, or,
+    not `priced`, nothing does, so the household's journal tells its rows in euros and leaves
+    them out of its sums, saying how many: opened at 100.00 euros, 6.50 spent on Oct 1, and
+    counted on Oct 3 at what is left, or at 3.50 less. Its own page and journal tell euros;
+    every household figure converts them, so a difference that appeared or vanished in a
+    total, or in what a sum leaves out, would tell its balance."""
+    from tests.test_by_hand import count
+
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        f"2026-01-01 open {WALLET} EUR\n"
+        "2026-01-01 open Expenses:Zq:Snacks\n"
+        "2026-01-01 open Equity:Zq:Opening\n"
+        + ("2026-03-01 price EUR 1.0850 USD\n" if priced else "")
+        + '2026-08-30 * "Zq Opening" "Euros"\n'
+        f"  {WALLET}  100.00 EUR\n"
+        "  Equity:Zq:Opening\n"
+        '2026-10-01 * "Zq Corner Kiosk" "Snacks"\n'
+        f"  {WALLET}  -6.50 EUR\n"
+        "  Expenses:Zq:Snacks\n"
+    )
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        accounts.claim(
+            conn,
+            ledger_account=WALLET,
+            name="Euros",
+            owners=[fresh.member_ids["avery"]],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    count(fresh, "avery", date(2026, 10, 3), "90.00" if differs else "93.50", account=WALLET)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    assert fresh.bookkeeper.status.books is not None
+    assert fresh.bookkeeper.status.books.keeping.currencies[WALLET] == "EUR"
+    return Built(fresh.settings, fresh.bookkeeper, sharing(fresh))
+
+
+def abroad_unpriced(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
+    return abroad(tmp_path, clock, differs, priced=False)
+
+
+HOUSEHOLDS = {
+    "carried": carried,
+    "counted": counted,
+    "padded": padded,
+    "abroad": abroad,
+    "abroad, nothing pricing it": abroad_unpriced,
+}
 
 
 def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> Any:

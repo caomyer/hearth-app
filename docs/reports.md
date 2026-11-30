@@ -116,7 +116,7 @@ A transaction that also moves an account outside them, in any currency it moves,
 What it did to the accounts inside is one amount, and none of its categories is counted, as nothing says whose they were.
 The journal of a statement's rows (`within: "statements"`) reads every entry by the same rule, so each line's figure is what the rows it opens onto add up to, each by its part (tested over the household and the sample).
 A posting of money in another currency is in a line, and in its row, at the same rate: its weight converted at its own day's rate, or at its first rate when it came before any (`converted`, the one function both read through), so a hotel paid in euros is the same dollars on the summary and on its row (tested over money in two currencies).
-An entry no part of which anything converts is in no figure, so in no row of the journal, and no count of rows nobody has reviewed counts it (`Ledger._book`).
+An entry no part of which anything converts is in no figure, and the journal tells it in its own currency, out of every sum, which says how many it leaves out (`docs/native.md`, "The journal"); a count of rows nobody has reviewed counts it, as that row is listed.
 
 ### The summary's figures
 

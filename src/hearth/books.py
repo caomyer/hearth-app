@@ -277,7 +277,17 @@ class Books:
 
 def indexed(books: Books) -> EntryIndex:
     """The books' entries by day and by account, as the recompute built them once."""
-    return books.index if books.index is not None else EntryIndex.of(books.entries, books.currency)
+    if books.index is not None:
+        return books.index
+    return EntryIndex.of(books.entries, books.currency, books.keeping.currencies)
+
+
+def kept_in(books: Books, account: str) -> str:
+    """The currency `account`'s own figures are in: the one it is kept in, for an account kept
+    by hand (``review.hand.Keeping``: its open's one currency, else the one money it holds),
+    else the books' own. Its page and its own journal say it in this currency; every figure of
+    the household converts it (``docs/native.md``, "An account in another currency")."""
+    return books.keeping.currencies.get(account, books.currency)
 
 
 @dataclass(frozen=True, slots=True)
@@ -671,7 +681,7 @@ def compute(
         prices=lookup,
         price_sources=tuple(price_sources),
         ledger=statements.read(entries, lookup, CURRENCY),
-        index=EntryIndex.of(entries, CURRENCY),
+        index=EntryIndex.of(entries, CURRENCY, keeping.currencies),
         editable=found,
         amended=laid.amended,
         resolved=resolved,

@@ -730,6 +730,10 @@ class _Held:
         if opening is not None and opening.since is None:
             # Before its opening the books hold nothing of it.
             return leads.of()
+        if held == Held():
+            # The books hold nothing of it that day, as an account holding securities bought
+            # only later, whose page tells no opening: the sum of nothing.
+            return leads.of()
         return leads.why(leads.Why.NOT_KNOWN)
 
 

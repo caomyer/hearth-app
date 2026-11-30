@@ -37,6 +37,8 @@ public final class JournalModel {
     /// What every entry the filter leaves moved in and out of the viewer's accounts, net, as the
     /// engine adds it up; nil until the first answer.
     public private(set) var sum: Money?
+    /// How many entries `sum` leaves out, by currency (`Journal.leftOut`).
+    public private(set) var leftOut: [Journal.LeftOut]?
     public private(set) var counts = Journal.Counts.none
     /// The latest answer's own words on what it covers, and when its books were computed.
     public private(set) var header: Header?
@@ -240,6 +242,7 @@ public final class JournalModel {
     private func settle(_ journal: Journal) {
         total = journal.total
         sum = journal.sum
+        leftOut = journal.leftOut
         counts = journal.counts
         header = Header(
             from: journal.from, to: journal.to, asOf: journal.asOf, currency: journal.currency,
