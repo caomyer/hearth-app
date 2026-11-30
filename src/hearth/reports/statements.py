@@ -50,6 +50,7 @@ from array import array
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -60,6 +61,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
 from beancount.core.position import Cost
 
+from hearth.amounts import leaf
 from hearth.categories import Kind
 from hearth.categories import words as category_words
 from hearth.reports.common import is_balance_sheet, root, units
@@ -439,6 +441,10 @@ class Bridge:
     first_valued: Decimal = ZERO
     """What the accounts first valued inside the period held at the end of the day each was
     (`Over.first_valued`): in `end`, and in no `start`, as nothing says what they held before."""
+    exact: Decimal | None = None
+    """For a bridge of written leaves, what the same bridge of the exact books leaves over: the
+    only `difference`, so writing each leaf to the cent never makes one; what writing them
+    leaves over is `rounded`."""
 
     @property
     def other(self) -> Decimal:
@@ -457,7 +463,14 @@ class Bridge:
 
     @property
     def difference(self) -> Decimal:
-        return self.end - self.explained
+        """What nothing explains, of the books themselves: never what writing leaves left."""
+        return self.end - self.explained if self.exact is None else self.exact
+
+    @property
+    def rounded(self) -> Decimal:
+        """What writing each leaf to its currency's places left over the lines: nothing where
+        no leaf is finer than that, and never more than half a unit for each leaf."""
+        return self.end - self.explained - self.difference
 
 
 def movement(
@@ -750,6 +763,19 @@ class Ledger:
         self._positions: dict[tuple[str, str], _Position] = {}
         self._first: dict[str, date] = {}
         self._counted: set[int] = set()
+        self._leaves = False
+
+    def written(self) -> Ledger:
+        """The same books, read as a statement writes them: every leaf, one account's holding
+        of one commodity on a day or one account's money under one line over a period, written
+        once to the currency's places (``amounts.leaf``), so every sum of leaves is as written.
+        The books themselves stay exact, which is what says whether a change adds up."""
+        found = copy(self)
+        found._leaves = True
+        return found
+
+    def _leaf(self, amount: Decimal) -> Decimal:
+        return leaf(amount, self.currency) if self._leaves else amount
 
     @classmethod
     def read(cls, entries: Iterable[Directive], prices: Prices, currency: str) -> Ledger:
@@ -1041,19 +1067,31 @@ class Ledger:
         return found
 
     def _value(self, commodity: str, quantity: Decimal, cost: Decimal | None, day: date) -> Held:
+        """One account's holding of one commodity on `day`: a leaf, each figure of it written
+        once to the currency's places where the books are read as written (`written`), so
+        whatever an account, a group or net worth sums of leaves is what is written beside it."""
+        written = self._leaf
+
         if commodity == self.currency:
-            return Held(quantity, quantity)
+            return Held(written(quantity), written(quantity))
         price = self.prices.price(commodity, day, self.currency)
         if cost is None:
             if price is None:
                 return Held(unvalued=frozenset({commodity}), securities=True)
             # Nothing said what it cost; it costs what it is worth, as Holdings has no cost.
-            return Held(quantity * price, quantity * price, securities=True)
+            worth = written(quantity * price)
+            return Held(worth, worth, securities=True)
         if price is None:
-            return Held(cost, ZERO, unpriced=frozenset({commodity}), securities=True)
+            return Held(written(cost), ZERO, unpriced=frozenset({commodity}), securities=True)
         priced = self.prices.day(commodity, day, self.currency)
         stale = priced is not None and missed_sessions(priced, day) > STALE_AFTER_MISSED_SESSIONS
-        return Held(cost, quantity * price, priced=priced, stale=int(stale), securities=True)
+        return Held(
+            written(cost),
+            written(quantity * price),
+            priced=priced,
+            stale=int(stale),
+            securities=True,
+        )
 
     def flows(self, period: Period, scope: Collection[str], kind: Callable[[str], Kind]) -> Flows:
         """Every income and expense account's money over `period`, and what else moved what
@@ -1121,25 +1159,30 @@ class Ledger:
                     counts["unreviewed-tax"] += waits
         priced = self._priced(period, inside_scope)
         market[Other.UNPRICED] += priced
-        kept = {a: n for a, n in sorted(by_account.items()) if n != 0}
+
+        # Each account's money over the period, and each other line, is a leaf: written once
+        # to the currency's places where the books are read as written (`written`).
+        written = self._leaf
+
+        kept = {a: written(n) for a, n in sorted(by_account.items()) if written(n) != 0}
         return Flows(
             period=period,
             by_account=kept,
             kinds={account: kind(account) for account in kept},
-            at_cost=dict(cost),
-            at_market=dict(market),
-            marks=marks,
+            at_cost={line: written(n) for line, n in cost.items()},
+            at_market={line: written(n) for line, n in market.items()},
+            marks=written(marks),
             priced=priced,
-            beside=beside,
+            beside=written(beside),
             unreviewed=Unreviewed(
                 int(counts["rows"]),
-                counts["unreviewed-in"],
-                counts["unreviewed-out"],
+                written(counts["unreviewed-in"]),
+                written(counts["unreviewed-out"]),
                 int(counts["prow"]),
-                counts["unplaced-out"],
-                counts["unplaced-in"],
-                counts["unreviewed-spending"],
-                counts["unreviewed-tax"],
+                written(counts["unplaced-out"]),
+                written(counts["unplaced-in"]),
+                written(counts["unreviewed-spending"]),
+                written(counts["unreviewed-tax"]),
             ),
             unconverted=int(counts["unconverted"]),
             later=int(counts["later"]),
@@ -1156,7 +1199,8 @@ class Ledger:
             quantity, _ = position.at(first.toordinal() - 1)
             price = self.prices.price(commodity, first, self.currency)
             if quantity and price is not None:
-                found += quantity * price
+                # What one holding was first valued at: a leaf, as any value of it is.
+                found += self._leaf(quantity * price)
         return found
 
 

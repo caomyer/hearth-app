@@ -23,7 +23,8 @@ from beancount.core.data import Balance, Transaction
 
 from hearth import amounts, figures
 from hearth.accounts import Account
-from hearth.books import indexed
+from hearth.amounts import written_sum
+from hearth.books import CURRENCY, indexed
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed, Withheld
@@ -35,7 +36,7 @@ from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.coverage import Span
 from hearth.review.hand import is_count
 from hearth.sharing import Facet
-from hearth.valuation.networth import NetWorth
+from hearth.valuation.networth import NetWorth, account_value
 
 
 class Standing(StrEnum):
@@ -236,8 +237,10 @@ def _total(place: _Place) -> Worth | None:
         ):
             return None
         balances.append(balance)
+    # Each account's balance is a leaf of the total, written to the cent once, and the total
+    # what they add up to as written (``amounts.written_sum``), so the tree foots.
     return Worth(
-        value=sum((b.value for b in balances), Decimal(0)),
+        value=written_sum((b.value for b in balances), CURRENCY),
         unpriced=tuple(sorted({u for b in balances for u in b.unpriced})),
     )
 
@@ -511,7 +514,7 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
         before = cut_over is not None and day < cut_over
         return BalancePoint(
             day=day,
-            value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+            value=account_value(held, valuation.currency),
             is_floor=any(p.value is None for p in held),
             priced=max((p.quote.as_of for p in held if p.quote), default=None),
             ledger=before,
