@@ -32,6 +32,7 @@ struct HearthApp: App {
                     .disabled(!session.isSignedIn)
             }
             GoMenu()
+            UndoCommands()
             ReviewMenu()
             CommandGroup(after: .help) {
                 KeysCommand()
@@ -65,6 +66,30 @@ struct HearthApp: App {
                 sampleMany: DebugLaunch.sampleMany,
                 in: resources, home: home, temporary: NSTemporaryDirectory())
             return try Engine.launch(command)
+        }
+    }
+}
+
+/// Edit > Undo and Redo. While Review's keys are live, Undo is Review's own, a step back through
+/// this sitting's decisions, asked of Review directly, never of whatever the window's undo stack
+/// last took in; anywhere else, and in a field being typed in, they are the ordinary `undo:` and
+/// `redo:` along the responder chain, so a field undoes its typing and a decision elsewhere is
+/// taken back as the Undo beside it offers (`BooksView.offerUndo`).
+private struct UndoCommands: Commands {
+    @FocusedValue(\.reviewCommands) private var review
+
+    var body: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") {
+                if let review, !review.closing {
+                    review.run(.undo)
+                } else {
+                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                }
+            }
+            .keyboardShortcut("z", modifiers: .command)
+            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
         }
     }
 }
