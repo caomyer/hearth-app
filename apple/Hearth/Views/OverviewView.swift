@@ -104,6 +104,10 @@ private struct Figures: View {
                 // Drawn anew when it changes: selectable text keeps what accessibility first read
                 // of it, so a figure that changed under it was still read out as the old one.
                 .id(worth.value)
+                // And said from the moment it is drawn: selectable text tells accessibility its
+                // words only once it has laid them out, so the figure read the instant it
+                // appeared was read as nothing.
+                .accessibilityValue(HearthKit.Figures.total(worth.value, currency: overview.currency))
                 .accessibilityIdentifier("overview.netWorth")
         } else {
             Text("Not known yet")
