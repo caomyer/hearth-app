@@ -209,6 +209,8 @@ private struct EntryList: View {
     @State private var width: CGFloat = 0
     /// The chosen entry, closed again with Space or Return: chosen, an entry opens.
     @State private var closed: Int?
+    /// Whether the list shows a scroll bar that takes room (`ScrollerShown`).
+    @State private var scrolls = false
 
     /// Whether the journal tells a running balance: an account's own, to whoever may see it.
     private var runs: Bool { model.entries.contains { $0.balance != nil } }
@@ -254,6 +256,7 @@ private struct EntryList: View {
             ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { _, _ in
                 toggle()
             })
+        .background(ScrollerShown(shown: $scrolls))
         .onChange(of: selected) { _, _ in closed = nil }
         .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
         .environment(\.journalRuns, runs)
@@ -284,7 +287,7 @@ private struct EntryList: View {
         .tag(entry.id)
         // Its words on the page's own margins, as the head above them is; the chosen ground
         // reaches past them.
-        .listRowInsets(JournalFit.rowInsets)
+        .listRowInsets(JournalFit.rowInsets(scrolls: scrolls))
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
@@ -325,10 +328,10 @@ enum JournalFit {
 
     /// A row's insets that put its words on the page's margins: less what the list keeps on
     /// each side, and on the trailing side less a scroller that takes its own room, as one
-    /// does where scroll bars always show.
-    @MainActor static var rowInsets: EdgeInsets {
-        let scroller = NSScroller.preferredScrollerStyle == .legacy
-            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    /// does where scroll bars always show and the list is longer than the window
+    /// (`ScrollerShown`); a short list's words end on the margin all the same.
+    @MainActor static func rowInsets(scrolls: Bool) -> EdgeInsets {
+        let scroller = scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
         return EdgeInsets(
             top: 4, leading: margin - listMargin, bottom: 4,
             trailing: max(0, margin - listMargin - scroller))

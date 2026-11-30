@@ -77,7 +77,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # Launched as a new instance, in the background, so it never takes the front from
             # whoever is at the Mac; a state that fails to draw within its time is said and
             # skipped, never waited on.
-            open -n -g $app --args -openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20 \
+            open -n -g $app --args -ApplePersistenceIgnoreState YES -openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20 \
                 -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 "${args[@]}"
             for _ in {1..60}; do
                 sleep 0.5

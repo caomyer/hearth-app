@@ -274,7 +274,8 @@ private struct SummaryTab: View {
         // What rows before a first valuation moved in the lines, which why it changed takes back
         // out: said with the account it comes in with, so the two lines read as one.
         let before = summary.why?.others.first { $0.key == "before_valued" }?.amount
-        let earlier = before.map { abs($0.amount) >= Decimal(string: "0.005")! } ?? false
+        // Said only where its line is shown: in whole units, more than nothing.
+        let earlier = before.map { abs($0.amount) >= Decimal(string: "0.5")! } ?? false
         for valued in summary.valuedFrom {
             let day = Figures.day(valued.day, asOf: summary.asOf)
             if valued.day > summary.period.to {
@@ -518,7 +519,7 @@ private struct WhyPanel: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
                     step("Start, \(Figures.day(summary.period.from, asOf: summary.asOf))", why.start, base: true)
                     Divider().gridCellUnsizedAxes(.horizontal)
-                    if worthALine(why.firstValued) {
+                    if shownAsMoreThanNothing(why.firstValued) {
                         step("First valued in this period", why.firstValued)
                     }
                     step("Saved from work", why.saved)
@@ -527,7 +528,7 @@ private struct WhyPanel: View {
                         step("Market movement", market)
                     }
                     step("Other", why.other)
-                    ForEach(why.others.filter { worthALine($0.amount) }) { part in
+                    ForEach(why.others.filter { shownAsMoreThanNothing($0.amount) }) { part in
                         GridRow {
                             Text(part.label).foregroundStyle(Palette.ink2).padding(.leading, 14)
                             Text(signed(part.amount)).foregroundStyle(Palette.ink2)
@@ -582,6 +583,12 @@ private struct WhyPanel: View {
     /// Whether an amount is worth a line: a cent or more either way.
     private func worthALine(_ amount: Money) -> Bool {
         abs(amount.amount) >= Decimal(string: "0.005")!
+    }
+
+    /// Whether an amount written in whole units, as these lines are, reads as more than
+    /// nothing: never a line that says "$0".
+    private func shownAsMoreThanNothing(_ amount: Money) -> Bool {
+        signed(amount) != Figures.total(Money(0), currency: summary.currency)
     }
 }
 
@@ -908,7 +915,8 @@ private struct SheetTab: View {
                 TableColumn("Change") { row in cell(row, .change) }
                     .width(width(.change, "Change"))
                     .alignment(.trailing)
-                if sheet.valuation != "cost" {
+                // What holdings cost and gained, only where an account here holds any.
+                if sheet.valuation != "cost", sheet.everyRow.contains(where: \.invested) {
                     TableColumn("Cost") { row in cell(row, .cost) }
                         .width(width(.cost, "Cost"))
                         .alignment(.trailing)
@@ -978,7 +986,8 @@ private struct SheetTab: View {
         return true
     }
 
-    private static let gainTitle = "Gain not yet realised"
+    /// As short as says it, so the column is never cut at the smallest window.
+    private static let gainTitle = "Unrealised gain"
     private var startTitle: String { Figures.day(sheet.period.from, asOf: sheet.asOf) }
     private var endTitle: String { Figures.day(sheet.period.to, asOf: sheet.asOf) }
 
