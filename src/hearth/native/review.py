@@ -39,6 +39,7 @@ from hearth.native.common import (
     table_in,
     text_in,
 )
+from hearth.native.editing import history
 from hearth.review.desk import (
     FREE,
     UNCERTAIN_GROUPS,
@@ -230,6 +231,8 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
             if a.ledger_account != found.item.account
         ],
         "earlier": _before(view, found, [_earlier(other) for other in earlier]),
+        # Who changed it, by name, as a joint account's owners own its rows together.
+        "history": history(desk.history(asked)),
     }
 
 

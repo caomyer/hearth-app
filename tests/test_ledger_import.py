@@ -43,9 +43,10 @@ def _said(day: date) -> str:
 
 
 def test_the_ledgers_prices_are_a_price_table_as_the_books_own_are() -> None:
-    """The import values a ledger at its own prices exactly as the books value theirs: the
-    newest on or before a day, each commodity's first in a currency, and a price too small to
-    pack kept wide, never refused."""
+    """The import values a ledger at its own prices exactly as the books value theirs
+    (``valuation.ledgerprices``): the newest on or before a day in the ledger's currency, a
+    price in another currency set aside for a commodity priced in its own, and a price too
+    small to pack kept wide, never refused."""
     entries, errors, _ = loader.load_string(
         """
 2026-01-01 commodity ZQAA
@@ -57,10 +58,10 @@ def test_the_ledgers_prices_are_a_price_table_as_the_books_own_are() -> None:
 """
     )
     assert not errors
-    table = _priced(tuple(entries), NOW)
+    table = _priced(tuple(entries), "USD", NOW)
 
     assert table.first("ZQAA", "USD") == date(2026, 3, 5)
-    assert table.first("ZQAA", "EUR") == date(2026, 3, 2)
+    assert table.first("ZQAA", "EUR") is None
     assert table.first("ZQAA", "GBP") is None
     assert table.price("ZQAA", date(2026, 3, 31), "USD") == Decimal("10.25")
     assert table.price("ZQTK", date(2026, 4, 2), "USD") == Decimal("0.00000002")
@@ -76,7 +77,7 @@ def test_of_two_prices_a_ledger_gives_on_one_day_the_last_is_the_price() -> None
 """
     )
     assert not errors
-    table = _priced(tuple(entries), NOW)
+    table = _priced(tuple(entries), "USD", NOW)
 
     assert table.price("ZQAA", date(2026, 3, 5), "USD") == Decimal("10.75")
     assert table("ZQAA", date(2026, 3, 9)).price == Decimal("10.75")  # type: ignore[union-attr]
@@ -334,7 +335,9 @@ def test_a_ledger_of_every_shape_computes_the_same_books_imported_or_inherited(
         theirs.entries, source.parent
     )
     assert replace(ours, entries=()) == replace(theirs, entries=())
-    assert ours.today.known_total == ledgers.NET_WORTH - 10 * 110  # no stored price for ZQX
+    # Ten ZQX at the price the ledger states, as the import's own check values them.
+    assert ours.today.complete
+    assert ours.today.total == ledgers.NET_WORTH
 
 
 def test_the_books_file_holds_the_bases_entries_as_the_books_do_and_says_which_base(

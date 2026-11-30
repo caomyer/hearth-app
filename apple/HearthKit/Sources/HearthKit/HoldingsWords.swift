@@ -43,13 +43,18 @@ extension Figures {
 
 extension Holdings.Price {
     /// Which close it is: "Wed close" within the last week, "Oct 5 close" before, as the
-    /// pages say it.
+    /// pages say it; a price the household's own ledger states is no close, so "Oct 5 price".
     public func close(locale: Locale = .current) -> String {
+        let word = isLedgers ? " price" : " close"
         if age < 7 {
-            return day.date(in: Day.calendar).formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated).utc) + " close"
+            return day.date(in: Day.calendar).formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated).utc) + word
         }
-        return "\(Figures.day(day, locale: locale)) close"
+        return Figures.day(day, locale: locale) + word
     }
+
+    /// Whether the household's own ledger states it, rather than a source Hearth fetched it
+    /// from or a member typing it in.
+    public var isLedgers: Bool { source == "ledger" }
 
     /// How old it is, in days: "10 days old", held together on one line.
     public var ageText: String {
@@ -67,6 +72,7 @@ extension Holdings {
         case "eodhd": "EODHD"
         case "plaid": "Its brokerage's own price, through Plaid"
         case "hand": "Entered by hand"
+        case "ledger": "Your own ledger"
         case "demo": "Invented for the sample"
         default: source
         }
@@ -165,6 +171,23 @@ public enum HoldingsText {
 
     public static func noNewerClose(age: String) -> String {
         "Its source has sent no newer close: it is \(age), so its value may be off.".unorphaned
+    }
+
+    /// A holding valued at an old price the household's own ledger states.
+    public static func staleLedger(price: String, age: String) -> String {
+        "Its value uses the price your ledger states for that day, \(price), \(age), so it may be off. Hearth never passes an old price as current."
+            .unorphaned
+    }
+
+    /// A holding valued at the newest price the household's own ledger states, which is old.
+    public static func noNewerLedgerPrice(age: String) -> String {
+        "Your ledger states no newer price: it is \(age), so its value may be off.".unorphaned
+    }
+
+    /// A holding whose only price is in a currency Hearth does not convert.
+    public static func pricedIn(_ currency: String, units: String, account: String) -> String {
+        "Its only price is in \(currency), which Hearth does not convert, so its \(units) units are left out, and every total that includes \(account) is a floor, labelled \u{201C}at least\u{201D}."
+            .unorphaned
     }
 
     public static func chartTitle(_ name: String) -> String {

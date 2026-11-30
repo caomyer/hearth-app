@@ -43,7 +43,7 @@ Hearth reads the base from now on, never the original, which it did not change.
 
 Entries are counted as hearth uses them: after beancount's own plugins run, `custom` directives left out.
 Net worth is every Assets and Liabilities account today, valued in the ledger's first operating currency at the newest `price` the ledger holds for each commodity; a holding it has no price for is named, and the total is then only a floor.
-Hearth's own pages value holdings at the prices it stores (`docs/valuation.md`), so they may differ from this figure by exactly the prices.
+Hearth's own pages value holdings at the same prices, read the same way (`valuation.ledgerprices`), beside the prices it stores, the newer of the two winning (`docs/valuation.md`, "The ledger's own prices"), so they differ from this figure only where hearth holds a newer price than the ledger does.
 
 ### What hearth runs, and what it keeps but does not use
 

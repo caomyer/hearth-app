@@ -400,6 +400,8 @@ def test_a_banks_row_opens_in_the_same_editor_with_its_facts_fixed(world: Any) -
     world.bookkeeper.recompute(wait=True)
     now: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
     assert now["note"] == "Zq a note of Casey's"
+    (change,) = now["history"]
+    assert (change["by"], change["set"], change["undoable"]) == ("you", ["note"], True)
     back = caseys.act(
         "put_back", {"entry": "casey-row-1", "version": now["version"], "says": now["says"]}
     )

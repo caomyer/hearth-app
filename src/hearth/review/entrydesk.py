@@ -70,6 +70,7 @@ from hearth.review.hand import (
     counted,
     made_entry,
 )
+from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -85,6 +86,7 @@ from hearth.review.rulings import (
     TakenBack,
     Words,
     check_account,
+    standing,
 )
 
 
@@ -163,22 +165,6 @@ class EntryView:
     @property
     def entry_id(self) -> str:
         return self.editable.entry_id
-
-
-@dataclass(frozen=True, slots=True)
-class Change:
-    """One change recorded on an entry, for its history: who made it, by name, and when, and
-    which of its layers it set; told only to whoever may change the entry."""
-
-    ruling_id: int
-    by: str
-    mine: bool
-    at: datetime
-    sets: tuple[str, ...]
-    """What it set, as "category", "split", "payee", "description", "note", "date",
-    "amount", "account", "left out", "put back" or "taken back"."""
-    standing: bool
-    """Whether it still stands: not taken back."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,24 +331,47 @@ class EntryDesk:
         return max((c.ruling.id for c in self._covering(found)), default=0)
 
     def history(self, entry_id: str) -> list[Change]:
-        """Every change recorded on the entry, oldest first: by whom, by name, which the other
-        owners of its accounts may be told, as they own it together."""
+        """Every change that counted on the entry, oldest first: by whom, by name, which the
+        other owners of its accounts may be told, as they own it together. A change is told
+        if the member owned the entry just before it or just after it, as the rulings up to
+        it decide its layers by the very rule the books decide them by (`timeline`, `layers`):
+        a move onto another member's own account is told, and the move back, each as that
+        alone (`MOVED_AWAY`, `BROUGHT_BACK`); nothing made while it was wholly out of their
+        accounts is. A ruling
+        that decided nothing, its author not entitled to make it, is told to nobody. What
+        stands is what the books hold: a layer they set aside does not stand."""
         found = self._found(entry_id)
-        covering = list(self._covering(found))
-        withdrawn = {c.ruling.withdraws for c in covering if c.ruling.withdraws is not None}
-        # Only what was done while the member owned the entry is theirs to be told, and the
-        # moves that took it off their accounts and back: never what was changed while it was
-        # on another member's own account.
+        steps = [
+            step
+            for step in timeline(found, self._covering(found), self._owners, self._may_amend)
+            if step.counts
+        ]
+        kept, _ = standing([step.covered for step in steps])
+        stands = {c.ruling.id for c in kept}
+        # What the books set aside of the layers the rulings decide (a check one would break)
+        # stands no more: the entry as the desk shows it, the books' own layers while they
+        # laid these very rulings (`_amended`).
+        ours = steps[-1].after if steps else Amended()
+        laid = self._amended(found)
+        for mine, theirs in (
+            (ours.booking, laid.booking),
+            (ours.words, laid.words),
+            (ours.facts, laid.facts),
+        ):
+            if mine is not None and (theirs is None or theirs.ruling.id != mine.ruling.id):
+                stands.discard(mine.ruling.id)
         return [
             Change(
                 step.covered.ruling.id,
                 self._names.get(step.covered.ruling.member_id, ""),
                 step.covered.ruling.member_id == self._member,
                 step.covered.ruling.at,
-                _sets(step.covered),
-                step.covered.ruling.withdraws is None and step.covered.ruling.id not in withdrawn,
+                _told(
+                    step.covered, self._owned(found, step.before), self._owned(found, step.after)
+                ),
+                step.covered.ruling.id in stands,
             )
-            for step in timeline(found, covering, self._owners, self._may_amend)
+            for step in steps
             if self._owned(found, step.before) or self._owned(found, step.after)
         ]
 
@@ -1090,3 +1099,12 @@ def _sets(covered: Covered) -> tuple[str, ...]:
             if value is not None
         ]
     return tuple(found)
+
+
+def _told(covered: Covered, before: bool, after: bool) -> tuple[str, ...]:
+    """What a change is told as to a member who owned the entry before it, after it, or both:
+    whole while it was theirs throughout; else only that it took the entry out of their
+    accounts, or brought it back into them, never what else it set."""
+    if before and after:
+        return _sets(covered)
+    return (MOVED_AWAY,) if before else (BROUGHT_BACK,)

@@ -74,6 +74,7 @@ from hearth.review.entrydesk import (
     OtherCurrency,
     Unbookable,
 )
+from hearth.review.history import Change
 from hearth.review.rulings import Facts, Part, Ruling
 
 type Owned = Any
@@ -211,7 +212,7 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
         },
         "fixed": "count" if counted else "bank",
         "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
-        "history": [],
+        "history": history(reviewing.history(item.review_id)),
     }
 
 
@@ -312,18 +313,24 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
         },
         "fixed": None if found.facts else _fixed(editable.entry),
         "set_aside": list(found.amended.reasons),
-        "history": [
-            {
-                "ruling": change.ruling_id,
-                "by": "you" if change.mine else change.by,
-                "at": moment(change.at),
-                "set": list(change.sets),
-                "standing": change.standing,
-                "undoable": change.mine and change.standing,
-            }
-            for change in desk.history(entry_id)
-        ],
+        "history": history(desk.history(entry_id)),
     }
+
+
+def history(changes: Sequence[Change]) -> list[Answer]:
+    """A row's or an entry's history, as both desks tell it: who made each change, "you" for
+    the viewer, and what it set."""
+    return [
+        {
+            "ruling": change.ruling_id,
+            "by": "you" if change.mine else change.by,
+            "at": moment(change.at),
+            "set": list(change.sets),
+            "standing": change.standing,
+            "undoable": change.mine and change.standing,
+        }
+        for change in changes
+    ]
 
 
 def _fixed(entry: Transaction) -> str:

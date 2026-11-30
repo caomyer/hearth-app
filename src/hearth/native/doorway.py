@@ -73,7 +73,6 @@ from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.refresh import NOT_SYNCING, Syncing
 from hearth.review.rulings import RulingStore
-from hearth.valuation.pricestore import PriceStore
 
 __all__ = ["SCREENS", "Acted", "Answer", "Decided", "Done", "Doorway", "Given"]
 
@@ -185,7 +184,6 @@ class Doorway:
             self.syncing(),
             RulingStore(conn),
             self.clock,
-            PriceStore(conn),
             self.settings,
             self.importer,
             self.viewer,
@@ -739,7 +737,7 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
     """Where a security's price comes from and every price hearth holds of it, for a security
     the viewer may see a holding of."""
     assert isinstance(asked, str)  # noqa: S101 - read by `_symbol`
-    found = view.price_history(asked, around.prices)
+    found = view.price_history(asked)
     return {
         "symbol": found.commodity,
         "ticker": found.ticker,
@@ -880,6 +878,7 @@ def _held(held: Held) -> Answer:
         "units": _money(held.units),
         "freshness": held.freshness.value,
         "price": _price(held.price),
+        "priced_in": held.priced_in,
         # Not known is never zero: a value, a cost or a gain the books do not hold is null.
         "value": _money(held.value),
         "cost": _money(held.cost),

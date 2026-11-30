@@ -30,6 +30,10 @@ def as_entered(price: Decimal) -> Decimal:
     return found.quantize(Decimal(1)) if isinstance(exponent, int) and exponent > 0 else found
 
 
+STATED = "ledger"
+"""The source of a price the household's own ledger states (``valuation.ledgerprices``)."""
+
+
 @dataclass(frozen=True, slots=True)
 class Quote:
     """The raw closing price, or NAV, of one security on one trading day, and where it came from.
@@ -49,7 +53,10 @@ class Quote:
     def __post_init__(self) -> None:
         if not isinstance(self.price, Decimal):
             raise TypeError(f"price must be a Decimal, not {type(self.price).__name__}")
-        if not self.price.is_finite() or self.price <= 0:
+        # No source quotes a price of nothing, but a household's ledger may say a holding is
+        # worth nothing, as a worthless option is (``valuation.ledgerprices``).
+        worthless = self.price == 0 and self.source == STATED
+        if not self.price.is_finite() or (self.price <= 0 and not worthless):
             raise ValueError(f"price must be positive and finite, got {self.price}")
         if self.fetched_at.utcoffset() is None:
             raise ValueError("fetched_at must be timezone-aware")
