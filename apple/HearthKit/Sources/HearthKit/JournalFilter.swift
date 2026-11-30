@@ -21,6 +21,9 @@ public struct JournalFilter: Sendable, Hashable {
     public var show: Show
     /// The rows a statement's figure adds up, which it opens onto.
     public var statement: StatementRows?
+    /// A balance an account's journal was opened from: its rows from its opening through the
+    /// balance's day, which with the opening make the balance up.
+    public var balance: BalanceOn?
 
     public init(
         period: Period = .yearToDate, account: AccountRef? = nil, category: CategoryRef? = nil,
@@ -50,6 +53,22 @@ public struct JournalFilter: Sendable, Hashable {
             self.label = label
             self.categories = categories
             self.ask = ask
+        }
+    }
+
+    /// A balance, on its account's own journal: what it held at the end of `day`, from what it
+    /// opened with and its rows since.
+    public struct BalanceOn: Sendable, Hashable {
+        public let account: String
+        public let day: Day
+        public let figure: Money
+        public let opening: AccountPage.Opening?
+
+        public init(account: String, day: Day, figure: Money, opening: AccountPage.Opening?) {
+            self.account = account
+            self.day = day
+            self.figure = figure
+            self.opening = opening
         }
     }
 
@@ -115,7 +134,10 @@ public struct JournalFilter: Sendable, Hashable {
     public func removing(_ token: Token) -> JournalFilter {
         var filter = self
         switch token {
-        case .period: filter.period = .yearToDate
+        case .period:
+            filter.period = .yearToDate
+            // A balance is its days: without them, the journal is no longer of it.
+            filter.balance = nil
         case .account: filter.account = nil
         case .category: filter.category = nil
         case .text: filter.text = ""

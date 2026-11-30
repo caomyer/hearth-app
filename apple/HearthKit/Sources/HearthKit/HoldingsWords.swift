@@ -163,6 +163,17 @@ public enum HoldingsText {
             .unorphaned
     }
 
+    /// What a holding's value is made of, which prices make, not transactions: "Worth
+    /// $41,445.76: 640 units at $64.76, the Fri, Nov 13 close." Nil for cash, and for a holding
+    /// with no price, which is worth nothing that can be said.
+    public static func madeOf(_ held: Holdings.Held, currency: String, locale: Locale = .current) -> String? {
+        guard !held.isCash, let price = held.price, let value = held.value else { return nil }
+        let units = Figures.units(held.units, locale: locale)
+        let close = Figures.weekday(price.day, asOf: price.day, locale: locale)
+        return "Worth \(Figures.cents(value, currency: currency, locale: locale)): \(units) units at \(Figures.cents(price.value, currency: currency, locale: locale)), the \(close) close."
+            .unorphaned
+    }
+
     public static func noNewerClose(age: String) -> String {
         "Its source has sent no newer close: it is \(age), so its value may be off.".unorphaned
     }

@@ -62,6 +62,32 @@ struct LeadTests {
         #expect(one.hasSuffix(": 1 transaction"))
     }
 
+    @Test("a balance says first what it is, from what its account opened with")
+    func balanceSaysWhatItIs() {
+        let locale = Locale(identifier: "en_US")
+        let opened = AccountPage.Opening(day: Day(year: 2026, month: 9, day: 24), value: money("1215.58"))
+        let on = JournalFilter.BalanceOn(
+            account: "Everyday checking", day: Day(year: 2026, month: 9, day: 30), figure: money("2835.00"),
+            opening: opened)
+        let said = LeadWords.balance(on, total: 14, currency: "USD", locale: locale)
+        #expect(said == "Everyday checking on Sep 30, 2026: $2,835.00, from 14 transactions since it opened at $1,215.58 on Sep 24, 2026")
+        let counted = JournalFilter.BalanceOn(
+            account: "Cash", day: Day(year: 2026, month: 10, day: 3), figure: money("90.00"),
+            opening: AccountPage.Opening(day: Day(year: 2026, month: 9, day: 30), value: money("100.00"), since: "count"))
+        #expect(LeadWords.balance(counted, total: 1, currency: "USD", locale: locale).hasSuffix(
+            "from 1 transaction since it was first counted at $100.00 on Sep 30, 2026"))
+    }
+
+    @Test("a balance's days removed, its journal is no longer of the balance")
+    func balanceGoesWithItsDays() {
+        var filter = JournalFilter(period: .range(from: Day(year: 2026, month: 9, day: 24), to: Day(year: 2026, month: 9, day: 30)))
+        filter.balance = JournalFilter.BalanceOn(
+            account: "Everyday checking", day: Day(year: 2026, month: 9, day: 30), figure: money("2835.00"), opening: nil)
+        let removed = filter.removing(.period(filter.period))
+        #expect(removed.balance == nil)
+        #expect(removed.period == .yearToDate)
+    }
+
     @Test("every line of the summary the engine's fixture holds leads somewhere")
     func everyLineLeads() throws {
         let summary = try ready("statement_summary", as: StatementSummary.self)

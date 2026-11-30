@@ -215,6 +215,8 @@ private struct SummaryTab: View {
     let summary: StatementSummary
     let withTax: Bool
     @Environment(Navigator.self) private var navigator
+    /// The tallest headline tile's own height, which every tile takes.
+    @State private var tallest: CGFloat = 0
 
     private var currency: String { summary.currency }
     /// Spending, the savings rate and the lines, as the person counts tax: the engine's own.
@@ -296,30 +298,46 @@ private struct SummaryTab: View {
                 figure: StatementWords.figure(summary.netWorth.now, rate: false, currency: currency),
                 detail: StatementWords.change(summary.netWorth, currency: currency),
                 tone: summary.netWorth.tone, identifier: "statements.netWorth",
-                note: summary.netWorth.change == nil ? nil : "since \(Figures.day(summary.period.from))")
+                note: summary.netWorth.change == nil ? nil : "since \(Figures.day(summary.period.from))",
+                open: sheet, opens: "The balance sheet it is", height: tallest, measured: measured)
             Tile(
                 label: shown.savingsRate.label,
                 figure: StatementWords.figure(shown.savingsRate.now, rate: true, currency: currency),
                 detail: shown.savingsRate.before.map { "\(StatementWords.rate($0)) a year before" },
-                tone: .quiet, identifier: "statements.savingsRate")
+                tone: .quiet, identifier: "statements.savingsRate", height: tallest, measured: measured)
             Tile(
                 label: shown.spending.label,
                 figure: StatementWords.figure(shown.spending.now, rate: false, currency: currency),
                 detail: StatementWords.change(shown.spending, currency: currency),
                 tone: shown.spending.tone, identifier: "statements.spending",
                 note: shown.spending.change == nil ? nil : "against the same days a year before",
-                open: rows(shown.spending))
+                open: rows(shown.spending), height: tallest, measured: measured)
             Tile(
                 label: (summary.market?.amount ?? 0) < 0 ? "Market took away" : "Market added",
                 figure: summary.market.map { Figures.total(Money(abs($0.amount)), currency: currency) } ?? "\u{2013}",
                 detail: (summary.market?.amount ?? 0) < 0 ? "Loss not yet realised" : "Gain not yet realised",
-                tone: .quiet, identifier: "statements.market")
+                tone: .quiet, identifier: "statements.market", height: tallest, measured: measured)
         }
+        // One height for every tile, the tallest's own, measured afresh for each summary.
+        .onChange(of: summary) { tallest = 0 }
     }
 
+    private func measured(_ height: CGFloat) {
+        if height > tallest { tallest = height }
+    }
+
+    /// A headline figure's rows: those of the line below it of the same key, which its lead
+    /// names (`Lead.of`), over this period.
     private func rows(_ line: StatementLine) -> (() -> Void)? {
-        guard !line.categories.isEmpty else { return nil }
-        return { navigator.showRows(of: line, in: summary) }
+        let named = shown.lines.first { $0.key == line.key } ?? line
+        guard !named.categories.isEmpty else { return nil }
+        return { navigator.showRows(of: named, in: summary) }
+    }
+
+    /// Net worth's balance sheet, which its lead names.
+    private var sheet: (() -> Void)? {
+        guard case .sheet(let given, _) = summary.netWorth.leads?["now"] else { return nil }
+        return { navigator.showSheet(given) }
     }
 }
 
@@ -344,9 +362,27 @@ private struct Tile: View {
     /// What the change is over, under it: "since Jan 1".
     var note: String? = nil
     var open: (() -> Void)? = nil
+    /// What opening it shows, as its help.
+    var opens: String = "Show these transactions"
+    /// The height every tile of the row takes, the tallest's.
+    var height: CGFloat = 0
+    /// Told this tile's own height, so the row can take the tallest.
+    var measured: (CGFloat) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            content
+        }
+        .padding(14)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        Group {
             Text(label)
                 .font(.callout)
                 .foregroundStyle(Palette.ink3)
@@ -356,7 +392,7 @@ private struct Tile: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Palette.ink)
-                .help("Show these transactions")
+                .help(opens)
                 .accessibilityIdentifier(identifier)
             } else {
                 Text(figure)
@@ -379,10 +415,6 @@ private struct Tile: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
 
@@ -785,6 +817,7 @@ private struct IncomeTab: View {
             .fontWeight(row.total ? .semibold : .regular)
             .monospacedDigit()
             .help("Show these transactions")
+            .accessibilityIdentifier("statements.cell.\(row.node.label).\(index.map(String.init) ?? "total")")
         }
     }
 
@@ -960,13 +993,41 @@ private struct SheetTab: View {
     private func cell(_ row: TreeRow<BalanceSheet.Row>, _ column: SheetColumn) -> some View {
         if let text = BalanceSheet.text(row.node, column) {
             let placeholder = text == BalanceSheet.notKnown || text == BalanceSheet.dash
-            Text(text)
-                .fontWeight(row.total && !placeholder ? .semibold : .regular)
-                .monospacedDigit()
-                .lineLimit(1)
-                .foregroundStyle(placeholder || column == .change ? Palette.ink3 : Palette.ink)
-                .help(help(row, text))
+            if let (account, day, held) = balance(row, column) {
+                // An account's balance opens its page, its rows from its opening to this day.
+                Button(text) { navigator.showBalance(of: account, on: day, figure: held.value) }
+                    .buttonStyle(.plain)
+                    .fontWeight(row.total ? .semibold : .regular)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(Palette.ink)
+                    .help("\(account.name)'s rows to \(Figures.day(day, asOf: sheet.asOf)), from what it opened with")
+                    .accessibilityIdentifier("statements.sheet.balance")
+            } else {
+                Text(text)
+                    .fontWeight(row.total && !placeholder ? .semibold : .regular)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .foregroundStyle(placeholder || column == .change ? Palette.ink3 : Palette.ink)
+                    .help(help(row, text))
+            }
         }
+    }
+
+    /// An account's balance at the start or the end, where its lead names its parts: the
+    /// account, its day and what it held.
+    private func balance(
+        _ row: TreeRow<BalanceSheet.Row>, _ column: SheetColumn
+    ) -> (AccountRef, Day, BalanceSheet.Held)? {
+        guard let account = row.node.account else { return nil }
+        let held: BalanceSheet.Held?
+        switch column {
+        case .start: held = row.node.start
+        case .end: held = row.node.end
+        default: held = nil
+        }
+        guard let held, case .parts(_, let on) = held.leads?["value"] else { return nil }
+        return (account, on, held)
     }
 
     private func help(_ row: TreeRow<BalanceSheet.Row>, _ text: String) -> String {

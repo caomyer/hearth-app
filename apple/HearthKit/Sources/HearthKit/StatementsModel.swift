@@ -59,6 +59,14 @@ public final class StatementsModel {
         await narrow()
     }
 
+    /// Days and a valuation at once, as a net worth opening its balance sheet asks: one ask
+    /// of each tab, never one for each.
+    public func choose(_ period: JournalFilter.Period, valuation: Valuation) async {
+        self.period = period
+        self.valuation = valuation
+        await narrow()
+    }
+
     public func choose(_ columns: Columns) async {
         self.columns = columns
         await narrow()
@@ -82,7 +90,10 @@ public final class StatementsModel {
     /// books hold, newest first.
     public var periods: [JournalFilter.Period] {
         let whole = (years.content?.years ?? []).filter { !$0.partial }.map(\.year).sorted(by: >)
-        return [.yearToDate] + whole.map { .year($0) }
+        let offered: [JournalFilter.Period] = [.yearToDate] + whole.map { .year($0) }
+        // Days a figure opened, as a net worth opens the balance sheet of its day, are offered
+        // too, so the menu says what is shown.
+        return offered.contains(period) ? offered : offered + [period]
     }
 
     private func narrow() async {

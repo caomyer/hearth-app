@@ -482,6 +482,10 @@ private struct JournalHead: View {
 
     private var summary: String? {
         guard let header = model.header, model.state == .ready else { return nil }
+        if let balance = model.filter.balance {
+            // Opened from a balance: the balance made up again, from its opening and its rows.
+            return LeadWords.balance(balance, total: model.total, currency: header.currency)
+        }
         if let rows = model.filter.statement {
             // Opened from a figure: the figure made up again, its rows' count and their sum.
             return LeadWords.rows(
@@ -491,7 +495,9 @@ private struct JournalHead: View {
         let span = Figures.span(from: header.from, to: header.to)
         let whose = model.filter.account?.name ?? "all accounts"
         guard let sum = model.sum else { return "\(count) · \(span) · \(whose)" }
-        return "\(count) · \(Figures.amount(sum)) net · \(span) · \(whose)"
+        // Narrowed to a category, the sum is of what was booked to it, never the accounts' net.
+        let what = model.filter.category.map { "in \($0.label)" } ?? "net"
+        return "\(count) · \(Figures.amount(sum)) \(what) · \(span) · \(whose)"
     }
 
     private func label(_ token: JournalFilter.Token) -> String {

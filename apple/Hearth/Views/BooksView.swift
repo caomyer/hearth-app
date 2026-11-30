@@ -19,6 +19,10 @@ struct Location: Equatable, Sendable {
     var place: Place
     var journal: JournalFilter
     var tab: StatementsModel.Tab
+    /// The days Statements covers and how it values holdings, which a net worth opening its
+    /// balance sheet changes, so Back returns to the period and valuation it was on.
+    var period: JournalFilter.Period = .yearToDate
+    var valuation: Valuation = .market
 }
 
 /// Where the window is in the books, where it has been, and the way anything on screen takes it
@@ -62,7 +66,9 @@ final class Navigator {
     var location: Location { location(at: place ?? .overview) }
 
     private func location(at place: Place) -> Location {
-        Location(place: place, journal: desk.transactions.filter, tab: desk.statements.tab)
+        Location(
+            place: place, journal: desk.transactions.filter, tab: desk.statements.tab,
+            period: desk.statements.period, valuation: desk.statements.valuation)
     }
 
     func go(to place: Place) {
@@ -124,8 +130,44 @@ final class Navigator {
     func showSheet(_ given: [String: String]) {
         guard let from = given["from"].flatMap({ Day($0) }), let to = given["to"].flatMap({ Day($0) })
         else { return }
-        show(.balanceSheet)
-        Task { await desk.statements.choose(.range(from: from, to: to)) }
+        let valuation = given["valuation"].flatMap(Valuation.init(rawValue:)) ?? desk.statements.valuation
+        // A net worth on one day is the sheet's end on that day, whatever day it starts: the
+        // year so far to it, as Statements opens on, rather than a day against itself.
+        let period: JournalFilter.Period
+        if from == to, to == desk.statements.asOf ?? desk.overview.content?.asOf {
+            period = .yearToDate
+        } else if from == to {
+            period = .range(from: Day(year: to.year, month: 1, day: 1), to: to)
+        } else {
+            period = .range(from: from, to: to)
+        }
+        let before = location
+        retracing = true
+        place = .statements
+        desk.statements.tab = .balanceSheet
+        retracing = false
+        var after = location
+        after.period = period
+        after.valuation = valuation
+        history.visit(from: before, to: after)
+        Task { await desk.statements.choose(period, valuation: valuation) }
+    }
+
+    /// A balance an account held at the end of `day` (`Lead.parts`): the account's own page,
+    /// its journal from its opening through that day, which with its opening make the balance
+    /// up, said first in words.
+    func showBalance(of account: AccountRef, on day: Day, figure: Money) {
+        place = .account(account.id)
+        let page = page(for: account.id, named: account.name)
+        Task {
+            if case .ready = page.account.state {} else { _ = await page.account.refresh() }
+            guard case .ready(let content) = page.account.state else { return }
+            var filter = page.journal.filter
+            filter.period = .range(from: content.opening?.day ?? day, to: day)
+            filter.balance = JournalFilter.BalanceOn(
+                account: account.name, day: day, figure: figure, opening: content.opening)
+            await page.journal.apply(filter)
+        }
     }
 
     /// The journal under `filter`, as one step Back undoes whole.
@@ -156,6 +198,9 @@ final class Navigator {
         retracing = false
         if to.journal != desk.transactions.filter {
             Task { await desk.transactions.apply(to.journal) }
+        }
+        if to.period != desk.statements.period || to.valuation != desk.statements.valuation {
+            Task { await desk.statements.choose(to.period, valuation: to.valuation) }
         }
     }
 
@@ -264,6 +309,10 @@ struct BooksView: View {
         .task {
             // A debug build asked to open on Settings opens it over the books.
             if StartScreen.settings { openSettings() }
+        }
+        .task {
+            // A debug build asked to click a figure clicks it once its screen is in.
+            if let click = DebugClick.requested { await DebugClick.perform(click, navigator: navigator) }
         }
         .onChange(of: navigator.desk.decisions.notice) { _, notice in
             offerUndo(notice, decisions: navigator.desk.decisions)

@@ -58,9 +58,22 @@ public struct AccountPage: Screen {
     /// wherever the running balance is not told.
     public var opening: Opening? = nil
 
-    public struct Opening: Decodable, Sendable, Equatable {
+    public struct Opening: Decodable, Sendable, Hashable {
         public let day: Day
         public let value: Money
+        /// What its running balance starts again from, where it does not run from the
+        /// account's first entry: `difference`, a carried account's imported ledger with its
+        /// difference with its bank in it, or `count`, its first count.
+        public var since: String? = nil
+        /// For `difference`, what the imported ledger and the bank disagree by.
+        public var difference: Money? = nil
+
+        public init(day: Day, value: Money, since: String? = nil, difference: Money? = nil) {
+            self.day = day
+            self.value = value
+            self.since = since
+            self.difference = difference
+        }
     }
 
     /// What the account held at the end of one day, at market value.

@@ -180,6 +180,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-signInAs <username>` hands the engine that member with the password in `HEARTH_SIGN_IN_PASSWORD`, in place of the Keychain, which it leaves alone.
 - `-appearance light|dark` draws the app that way whatever the Mac is set to, to look at each screen both ways.
 - `-reviewView oneByOne` opens Review one by one; `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Statements so chosen.
+- `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Overview's net worth, where it opens a balance sheet), `cell:<row>:<column>` (an income statement cell, its column counted from 0) or `balance:<account>` (an account's end figure on the balance sheet).
 - `-snapshot <path>` draws the window to a PNG at `path` once nothing on it is still working out the books, and quits (`Snapshot`): a list's chosen row as the front window draws it, the sidebar, and a popover over the window where it stands; another window, such as Settings, is written beside it as `<path>-settings.png`.
   `-snapshotAfter <seconds>` is the longest it waits, 60 unless said.
   `apple/scripts/snapshots.sh <out-dir> <Hearth.app>` draws every state `docs/experience.md` audits, at 1200x760 and 1000x640, light and dark, each a launch of its own in the background, so a copy of the app someone is using is never touched; it refuses to write into the repository.

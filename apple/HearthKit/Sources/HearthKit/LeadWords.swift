@@ -12,4 +12,25 @@ public enum LeadWords {
         guard let sum else { return "\(label), \(span): \(count)" }
         return "\(label), \(span): \(count), \(Figures.amount(sum, locale: locale))"
     }
+
+    /// A balance made up again, from its account's opening and its rows through its day:
+    /// "Everyday checking on Sep 30, 2026: $2,835.00, from 14 transactions since it opened at
+    /// $1,215.58 on Sep 24, 2026".
+    public static func balance(
+        _ on: JournalFilter.BalanceOn, total: Int, currency: String, locale: Locale = .current
+    ) -> String {
+        func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1), locale: locale) }
+        let head = "\(on.account) on \(day(on.day)): \(Figures.cents(on.figure, currency: currency, locale: locale))"
+        let count = total == 1 ? "1 transaction" : "\(total.formatted(.number.locale(locale))) transactions"
+        guard let opening = on.opening else { return "\(head), from \(count)" }
+        let value = Figures.cents(opening.value, currency: currency, locale: locale)
+        let since: String
+        switch opening.since {
+        case "count": since = "since it was first counted at \(value) on \(day(opening.day))"
+        case "difference":
+            since = "since its imported ledger's \(value) on \(day(opening.day)), its difference with its bank in it"
+        default: since = "since it opened at \(value) on \(day(opening.day))"
+        }
+        return "\(head), from \(count) \(since)"
+    }
 }

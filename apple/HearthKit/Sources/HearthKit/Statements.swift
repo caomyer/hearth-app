@@ -333,6 +333,9 @@ public struct BalanceSheet: Screen {
         public let securities: Bool
         /// Whether `value` leaves out holdings with no price.
         public let isFloor: Bool
+        /// What its value, cost and gain are made of (`Lead`); nil from an engine that does
+        /// not say.
+        public var leads: [String: Lead]? = nil
     }
 
     /// An account, or a group of them.
