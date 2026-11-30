@@ -29,7 +29,7 @@ from typing import Any
 
 import pytest
 
-from hearth import amounts
+from hearth import amounts, db, members
 from hearth.accounts import claim
 from hearth.disclosure import Disclosure, Filter
 from hearth.disclosure.journal import Entry, Opening, Show, Within
@@ -328,6 +328,44 @@ class Crawl:
             near = Decimal("0.0001") * max(Decimal(1), abs(found))
             assert abs(found - figure.value) <= near, (screen, figure.at, made, figure.value)
 
+    def _opened_cost(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
+        """What a holding opened with at cost is written as its cost less what its rows moved,
+        both as written, so the two always add up to the cost beside them (``amounts``). It is
+        judged, not by that subtraction, but against what it opened with worked out on its own
+        from the books (`journal.held_by_rows`), within one unit of the currency's last place:
+        a journal that took a row's units for what its lots cost moves the rows, not the cost,
+        and leaves the opening written further from that than a cent."""
+        held = figure.above[1]
+        account = next(a["id"] for a in figure.above[2:] if "id" in a)
+        exact = self._openings()[account, held["symbol"]]
+        unit = Decimal(1).scaleb(-amounts.places("USD"))
+        assert abs(Decimal(str(figure.value)) - exact) <= unit, (
+            screen,
+            figure.at,
+            figure.value,
+            exact,
+        )
+
+    def _openings(self) -> dict[tuple[str, str], Decimal]:
+        """What each holding the viewer is told of opened with at cost, exactly."""
+        if not hasattr(self, "_opened"):
+            # The doorway itself, under a `Recording` that keeps what it answers.
+            door: Doorway = getattr(self.door, "door", self.door)
+            conn = db.connect(door.settings.database)
+            try:
+                member = members.find(conn, door.viewer)
+                assert member is not None
+                found = Disclosure.load(conn, member, door.bookkeeper.status).holdings()
+            finally:
+                conn.close()
+            self._opened = {
+                (account.id, held.commodity): held.rows.opened_cost
+                for account in found.accounts
+                for held in account.held
+                if held.rows is not None
+            }
+        return self._opened
+
     def _why(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
     ) -> None:
@@ -364,6 +402,8 @@ class Crawl:
                     or (screen in {"account", "holdings"} and "/opened/" in at)
                     or (screen == "balance_sheet" and at.endswith("/opened"))
                 )
+                if screen in {"account", "holdings"} and at.endswith("/opened/cost"):
+                    self._opened_cost(screen, answer, figure)
             case "difference":
                 true = (
                     screen == "account"
@@ -1437,3 +1477,74 @@ def test_a_security_moved_in_kind_across_the_edge_is_told_as_an_opening_today(
     (outside,) = [o for o in why["others"] if o["key"] == "outside"]
     assert Decimal(outside["moved"]) == 0
     assert Decimal(outside["opened"]) == Decimal(outside["amount"]) != 0
+
+
+HALF_CENTS = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Broker
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "One share it held"
+  Assets:Avery:Zq:Broker  1 ZQCT {10.005 USD}
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Checking  100.00 USD
+  Equity:Zq:Opening
+2026-09-10 * "Zq Broker" "One more share"
+  Assets:Avery:Zq:Broker  1 ZQCT {20.005 USD}
+  Assets:Avery:Zq:Checking  -20.005 USD
+2026-10-01 price ZQCT 25.00 USD
+"""
+
+
+def half_cents(tmp_path: Path, clock: FakeClock) -> Doorway:
+    """Avery's brokerage, which opened with a share that cost 10.005 and bought another for
+    20.005: each part rounds down to the even cent, their whole up, so the parts as each is
+    rounded add to a cent less than the cost as written."""
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(HALF_CENTS)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name, called in (
+            ("Assets:Avery:Zq:Broker", "Broker"),
+            ("Assets:Avery:Zq:Checking", "Checking"),
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=called,
+                owners=[fresh.member_ids["avery"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    return Doorway(fresh.settings, fresh.bookkeeper, "avery")
+
+
+def test_what_a_holding_opened_with_and_its_rows_add_up_to_its_cost_as_written(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its cost is 30.01, what its rows moved 20.00 (20.005 to the even cent), so what it opened
+    with is written 10.01: the two add up to the cost beside them, and the opening is within a
+    cent of the 10.005 it was. A journal that took a row's units for its lots' cost is caught."""
+    door = half_cents(tmp_path, clock)
+    (account,) = ask(door, "holdings")["accounts"]
+    (share,) = [h for h in account["held"] if h["symbol"] == "ZQCT"]
+    assert (share["cost"], share["opened"]["cost"], share["moved"]["cost"]) == (
+        "30.01",
+        "10.01",
+        "20.00",
+    )
+    assert not holdings_caught([door])
+    moved_of = journal._moved_of
+
+    def in_units(entry: Any, ledger_account: str, commodity: Any, at_cost: Any) -> Decimal:
+        found: Decimal = moved_of(entry, ledger_account, commodity, None)
+        return found
+
+    monkeypatch.setattr(journal, "_moved_of", in_units)
+    assert holdings_caught([door])

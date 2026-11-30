@@ -987,16 +987,25 @@ def _ways(held: Held, account: str, asks: leads.Asks) -> Answer:
     opened = {"units": leads.why(leads.Why.OPENING)}
     if costed:
         opened["cost"] = leads.why(leads.Why.OPENING)
+    # What its rows moved at cost to the cent from its own figure, and what it opened with the
+    # cost as written less that, so the two always add up to the cost beside them as written
+    # (``amounts``); the crawl judges the opening against its own exact figure.
+    moved_cost = amounts.money(rows.moved_cost, CURRENCY) if costed else None
+    opened_cost = (
+        amounts.money(held.cost, CURRENCY) - moved_cost
+        if held.cost is not None and moved_cost is not None
+        else None
+    )
     return {
         "opened": {
             "leads": opened,
             "units": _quantity(rows.opened),
-            "cost": _money(rows.opened_cost) if costed else None,
+            "cost": _money(opened_cost),
         },
         "moved": {
             "leads": moved,
             "units": _quantity(rows.moved),
-            "cost": _money(rows.moved_cost) if costed else None,
+            "cost": _money(moved_cost),
         },
     }
 
