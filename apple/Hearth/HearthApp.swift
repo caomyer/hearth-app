@@ -83,9 +83,13 @@ private struct UndoCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") {
+                let responder = NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
                 if let review, !review.closing {
+                    KeyRecord.shared.note("edit menu: Undo to Review (first responder \(responder))")
                     review.run(.undo)
                 } else {
+                    KeyRecord.shared.note(
+                        "edit menu: Undo along the responder chain (first responder \(responder), Review's keys \(review == nil ? "not live" : "closing"))")
                     NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
                 }
             }

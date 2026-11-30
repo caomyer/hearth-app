@@ -31,6 +31,8 @@ public final class Sitting {
     /// What this sitting decided, newest first, as the engine said last.
     public private(set) var steps: [ReviewSitting.Step] = []
     private var marks: [Mark] = []
+    /// The ask of where the sitting begins, while it is with the engine.
+    private var beginning: Task<Bool, Never>?
 
     private let engine: any Acting
     private let decisions: Decisions
@@ -50,17 +52,39 @@ public final class Sitting {
     /// Whether Undo has anything of this sitting's to take back.
     public var canUndo: Bool { !marks.isEmpty || steps.contains(where: \.undoable) }
 
-    /// Asks where a sitting beginning now begins, once: the first time Review is open.
-    func begin() async {
-        guard starts == nil else { return }
-        guard let found = await ask(nil) else { return }
-        starts = found.starts
+    /// Asks where a sitting beginning now begins, once it is answered: the first time Review
+    /// is open, and again before a decision for as long as the engine has not answered, as it
+    /// does not while it works out the books. A sitting begun after a decision would leave that
+    /// decision out, and Undo with nothing to take back.
+    ///
+    /// One ask at a time: a caller while one is with the engine waits for its answer, so a
+    /// decision made as the sitting begins waits for it. Whether the sitting has begun.
+    @discardableResult
+    func begin() async -> Bool {
+        if starts != nil { return true }
+        if let beginning { return await beginning.value }
+        let asking = Task { @MainActor () -> Bool in
+            guard let found = await self.ask(nil) else {
+                KeyRecord.shared.note("sitting: not begun, the engine had no answer yet")
+                return false
+            }
+            self.starts = found.starts
+            KeyRecord.shared.note("sitting: begun")
+            return true
+        }
+        beginning = asking
+        let begun = await asking.value
+        beginning = nil
+        return begun
     }
 
     /// Asks again what this sitting decided.
     public func refresh() async {
         if starts == nil { await begin() }
-        guard let starts, let found = await ask(starts) else { return }
+        guard let starts, let found = await ask(starts) else {
+            KeyRecord.shared.note("sitting: refresh had no answer (begun: \(starts != nil))")
+            return
+        }
         steps = found.steps
     }
 
@@ -72,12 +96,15 @@ public final class Sitting {
     /// newer than any decision this app made, else the engine's newest undoable decision or
     /// leave. Says so when there is none.
     func undo() async -> Taken? {
+        KeyRecord.shared.note("sitting: undo, \(marks.count) marks, last \(marks.last.map { "\($0)" } ?? "none")")
         if case .skipped(let id, let title) = marks.last {
             marks.removeLast()
             decisions.say(Notice(text: ReviewWords.unskipped(title), tone: .done))
             return .skipped(id, title: title)
         }
         await refresh()
+        KeyRecord.shared.note(
+            "sitting: \(steps.count) steps, \(steps.filter(\.undoable).count) undoable, newest \(steps.first.map { "\($0.said), undoable \($0.undoable)" } ?? "none")")
         guard let step = steps.first(where: \.undoable) else {
             decisions.say(Notice(text: ReviewWords.nothingToTakeBack, tone: .problem))
             return nil
@@ -92,6 +119,7 @@ public final class Sitting {
             return nil
         }
         await refresh()
+        KeyRecord.shared.note("sitting: the engine answered \(result.map { "\($0.outcome)" } ?? "nothing")")
         guard result?.outcome == .undone else { return nil }
         return .row(row)
     }

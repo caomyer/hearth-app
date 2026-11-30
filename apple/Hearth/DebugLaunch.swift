@@ -397,6 +397,16 @@ enum StartScreen {
         #endif
     }
 
+    /// `-recordKeys YES`: what Review's keys and its Undo did is recorded (`KeyRecord`), and
+    /// told to accessibility as `debug.keys`, for a UI test that waited in vain to say why.
+    static var recordsKeys: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "recordKeys")
+        #else
+            false
+        #endif
+    }
+
     static var reviewNotice: String? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "reviewNotice")

@@ -485,16 +485,14 @@ def runs(h: Household, account: Account) -> bool:
     came to be (`access.may_see_balance_history`), of an account whose balance is money the
     books hold whole. Never of one hearth does not see or whose balance is not known
     (`books.unseen`, `Household.balance_unknown`), nor of a brokerage, whose balance is what it
-    holds, not a sum of rows. Its balance is in its own currency (``books.kept_in``)."""
+    holds, not a sum of rows. Its balance is in its own currency (``books.kept_in``). One that
+    holds anything else today runs all the same: its running balance itself is never told
+    (`running`), but its opening and its rows make up each day it held its own money alone,
+    whatever it holds now."""
     books, ledger = h.books, account.ledger_account
     if not h.gate.may_see_balance_history(account.owners):
         return False
-    if ledger in books.unseen | h.balance_unknown | books.invested:
-        return False
-    own = kept_in(books, ledger)
-    return all(
-        p.holding.commodity == own for p in books.today.positions if p.holding.account == ledger
-    )
+    return ledger not in books.unseen | h.balance_unknown | books.invested
 
 
 def runs_from(h: Household, account: Account) -> date | None:
@@ -575,6 +573,53 @@ def opening(h: Household, account: Account) -> Opening | None:
     return Opening(since or books.as_of, held, after, difference)
 
 
+Exchanged = tuple[tuple[date, Decimal | None], ...]
+"""What changing other money for the account's own moved it by that no row holds, from each
+day on: None from the first day its rows hold money the journal cannot weigh."""
+
+
+def exchanged(h: Household, account: Account) -> Exchanged:
+    """What holding anything but its own currency at no cost, money in another currency or a
+    holding with no lot, gained or lost the account that none of its rows holds, from its
+    `opening` on, as it changed hands.
+
+    Its journal tells each such posting by what it weighs, the price it was booked in or out
+    at, converted at its day's rate (`_Reader._money`), while its balance is its own money
+    alone: twenty euros in at 1.10 and out at 1.20 are rows of 22.00 and 0.00, while its money
+    grew by 2.00. So on a day it holds nothing but its own money its balance is its `opening`,
+    its rows and this, the sum of those postings' weights with the sign turned. A lot held at
+    its cost is in neither, as its cost comes in and goes out alike. Empty for an account kept
+    in another currency than the books', whose journal tells its own money alone, and where
+    nothing is exchanged; each day this changes on, what it is from then, or None from a
+    posting the journal cannot weigh, which no figure then makes up exactly."""
+    books, ledger = h.books, account.ledger_account
+    found = opening(h, account)
+    if found is None or kept_in(books, ledger) != books.currency:
+        return ()
+    reader = _Reader(h, [account])
+    total: Decimal | None = Decimal(0)
+    steps: list[tuple[date, Decimal | None]] = []
+    for place in indexed(books).on(ledger, found.day, books.as_of):
+        entry = books.entries[place]
+        if total is None or not isinstance(entry, Transaction) or not _told(books, place, True):
+            continue
+        money = reader._money(entry)
+        before = total
+        for p in entry.postings:
+            held = units(p, entry)
+            if p.account != ledger or held.number is None or held.currency == books.currency:
+                continue
+            if isinstance(p.cost, Cost):
+                continue
+            if id(p) not in money:
+                total = None
+                break
+            total -= money[id(p)]
+        if total != before:
+            steps.append((entry.date, total))
+    return tuple(steps)
+
+
 def _moved_on(entry: Transaction, ledger_account: str) -> Decimal:
     """What `entry` moved `ledger_account` by."""
     return sum(
@@ -602,11 +647,17 @@ def running(h: Household, account: Account) -> Running | None:
     on it in the books' currency, its opening among them, added up in the books' order, which
     puts a day's balance check before its transactions, so a check's is the balance it checks
     (`EntryIndex`). Told after `runs_from`, so never on a day neither its imported ledger nor
-    its bank holds (`books.unseen_between`)."""
+    its bank holds (`books.unseen_between`). Never of an account that held anything but its
+    own currency, a security or money in another, on any day it would tell
+    (`EntryIndex.Account.held_other`), however it holds only money now: a balance of its money
+    alone on such a day would be false, so it tells none at all."""
     if not runs(h, account):
         return None
     ledger = account.ledger_account
     index = indexed(h.books)
+    told = index.accounts.get(ledger)
+    if told is not None and told.held_other:
+        return None
     # No entry of the account is dated inside the days nobody holds but its difference with its
     # bank, on the first of them, which the running balance starts after (`runs_from`): those
     # days are the ones neither its imported ledger nor its bank has a row on

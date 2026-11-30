@@ -63,6 +63,15 @@ class Account:
     before: Decimal = Decimal(0)
     """What it held before `places[starts]`, the restart counted in: what its running balance
     starts from."""
+    other: tuple[bool, ...] = ()
+    """After each entry, whether the account held anything but its own currency, a security
+    or money in another: then what it held was no sum of its rows in its currency."""
+
+    @property
+    def held_other(self) -> bool:
+        """Whether it held anything but its own currency on any day its running balance would
+        tell: from what it held as that balance starts, through its newest entry."""
+        return any(self.other[max(self.starts - 1, 0) :])
 
 
 def _same_day(earlier: Directive, entry: Transaction) -> bool:
@@ -98,6 +107,8 @@ class EntryIndex:
         places: dict[str, list[int]] = {}
         held: dict[str, list[Decimal]] = {}
         totals: dict[str, Decimal] = {}
+        others: dict[str, dict[str, Decimal]] = {}
+        other: dict[str, list[bool]] = {}
         restarts: dict[str, tuple[int, int, Decimal]] = {}
         opened: set[str] = set()
         moved: set[str] = set()
@@ -111,7 +122,13 @@ class EntryIndex:
                     named.setdefault(posting.account, Decimal(0))
                     units = posting.units
                     wanted = own_currency.get(posting.account, currency)
-                    if units is None or units.currency != wanted or units.number is None:
+                    if units is None or units.number is None:
+                        continue
+                    if units.currency != wanted:
+                        held_of = others.setdefault(posting.account, {})
+                        held_of[units.currency] = held_of.get(units.currency, Decimal(0)) + (
+                            units.number
+                        )
                         continue
                     named[posting.account] += units.number
                     totals[posting.account] = totals.get(posting.account, Decimal(0)) + units.number
@@ -135,9 +152,15 @@ class EntryIndex:
                         restarts[account] = (first, len(own), start + by)
                     own.append(place)
                     kept.append(totals.get(account, Decimal(0)))
+                    other.setdefault(account, []).append(
+                        any(n != 0 for n in others.get(account, {}).values())
+                    )
             elif isinstance(entry, Balance):
                 places.setdefault(entry.account, []).append(place)
                 held.setdefault(entry.account, []).append(totals.get(entry.account, Decimal(0)))
+                other.setdefault(entry.account, []).append(
+                    any(n != 0 for n in others.get(entry.account, {}).values())
+                )
         days = tuple(entry.date for entry in entries)
         return cls(
             days=days,
@@ -149,6 +172,7 @@ class EntryIndex:
                     starts=restarts[account][0] if account in restarts else 0,
                     restart=restarts[account][1] if account in restarts else None,
                     before=restarts[account][2] if account in restarts else Decimal(0),
+                    other=tuple(other[account]),
                 )
                 for account, found in places.items()
             },

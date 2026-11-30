@@ -29,9 +29,10 @@ not; whether the rows it asks for are theirs to see is for the journal to decide
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 
 from hearth.native.common import Answer
@@ -66,6 +67,10 @@ class Why(StrEnum):
     ROUNDING = "rounding"
     """What entries leave over within the tolerance beancount balances them to, and what
     writing every line of a change to the cent leaves: no row's."""
+    EXCHANGED = "exchanged"
+    """An account's balance, on a day it holds its own money alone, after it held other money
+    the journal could not weigh: its opening and rows, and what that money gained or lost as it
+    changed hands, which no row holds and nothing here can put exactly (`journal.exchanged`)."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""
@@ -112,9 +117,33 @@ def days(start: date, end: date) -> dict[str, str]:
     return {"from": start.isoformat(), "to": end.isoformat()}
 
 
-def parts(accounts: Sequence[str], on: date) -> Answer:
-    """A balance: what each of `accounts` held at the end of `on`, added up."""
-    return {"parts": {"accounts": list(accounts), "on": _day(on)}}
+def parts(accounts: Sequence[str], on: date, *, exchanged: str | None = None) -> Answer:
+    """A balance: what each of `accounts` held at the end of `on`, added up, and `exchanged`,
+    what changing other money for its own moved one account by that no row holds
+    (`journal.exchanged`), written as a row is, where it is anything."""
+    found: dict[str, object] = {"accounts": list(accounts), "on": _day(on)}
+    if exchanged is not None:
+        found["exchanged"] = exchanged
+    return {"parts": found}
+
+
+def balance(
+    account: str,
+    on: date,
+    exchanged: Sequence[tuple[date, Decimal | None]],
+    written: Callable[[Decimal], str | None],
+) -> Answer:
+    """What one account held at the end of `on`, a day it held its own money alone, from its
+    opening on: its opening and rows, and what changing other money for its own moved it by,
+    from `exchanged` (`journal.exchanged`), `written` as a row is, where that is anything;
+    where its rows hold money
+    the journal cannot weigh, nothing adds up to it exactly, and why."""
+    moved = next((e for day, e in reversed(exchanged) if day <= on), Decimal(0))
+    if moved is None:
+        return why(Why.EXCHANGED)
+    if not moved:
+        return parts([account], on)
+    return parts([account], on, exchanged=written(moved))
 
 
 def sheet(start: date, end: date, *, market: bool, at: str, without: Sequence[str] = ()) -> Answer:

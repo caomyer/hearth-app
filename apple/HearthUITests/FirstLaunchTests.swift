@@ -287,22 +287,23 @@ final class FirstLaunchTests: XCTestCase {
     /// Kibble Co, and Greenleaf Market, which the import was unsure of.
     @MainActor
     func testTheQueueIsWorkedFromTheKeyboard() {
-        let app = sample(startingOn: "review")
+        let app = sample(startingOn: "review", extra: ["-recordKeys", "YES"])
+        offered = "nothing sent yet"
 
         let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
-        waitFor(remaining, toBegin: "2 waiting")
+        waitFor(remaining, toBegin: "2 waiting", telling: app)
         let payee = app.staticTexts["review.payee"]
         XCTAssertTrue(payee.waitForExistence(timeout: 20), "no row is in front")
-        waitFor(payee, toSay: "Kibble Co")
+        waitFor(payee, toSay: "Kibble Co", telling: app)
 
         // The row has the keyboard as Review opens.
         app.typeKey(.downArrow, modifierFlags: [])
-        waitFor(payee, toSay: "Greenleaf Market")
+        waitFor(payee, toSay: "Greenleaf Market", telling: app)
         app.typeKey("k", modifierFlags: [])
-        waitFor(payee, toSay: "Kibble Co")
+        waitFor(payee, toSay: "Kibble Co", telling: app)
         app.typeKey("j", modifierFlags: [])
-        waitFor(payee, toSay: "Greenleaf Market")
+        waitFor(payee, toSay: "Greenleaf Market", telling: app)
 
         // C opens the search, typing narrows it, and Return books what is chosen and goes on.
         app.typeKey("c", modifierFlags: [])
@@ -314,35 +315,38 @@ final class FirstLaunchTests: XCTestCase {
             "typing lost the category")
         XCTAssertFalse(app.descendants(matching: .any)["review.option.Groceries"].firstMatch.exists, "typing narrowed nothing")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toBegin: "1 waiting")
+        waitFor(remaining, toBegin: "1 waiting", telling: app)
         let notice = app.staticTexts["review.notice"]
-        waitFor(notice, toSay: "Booked Greenleaf Market as Pets.")
+        waitFor(notice, toSay: "Booked Greenleaf Market as Pets.", telling: app)
+        // What the screen offered as Command-Z was sent, for the record when it has no effect:
+        // the notice's Undo shows only while this sitting has something to take back.
+        offered = "the notice's Undo \(app.buttons["review.undo"].exists ? "shown" : "not shown")"
         app.typeKey("z", modifierFlags: .command)
-        waitFor(remaining, toBegin: "2 waiting")
-        waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
+        waitFor(remaining, toBegin: "2 waiting", telling: app)
+        waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.", telling: app)
         // The row taken back is in front again.
-        waitFor(payee, toSay: "Greenleaf Market")
+        waitFor(payee, toSay: "Greenleaf Market", telling: app)
 
         // Return accepts as suggested.
         app.typeKey("k", modifierFlags: [])
-        waitFor(payee, toSay: "Kibble Co")
+        waitFor(payee, toSay: "Kibble Co", telling: app)
         app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toBegin: "1 waiting")
-        waitFor(notice, toSay: "Accepted Kibble Co as Pets.")
+        waitFor(remaining, toBegin: "1 waiting", telling: app)
+        waitFor(notice, toSay: "Accepted Kibble Co as Pets.", telling: app)
 
         // S leaves the last row for later: the end says what is left, Return brings it back,
         // and X excludes it.
-        waitFor(payee, toSay: "Greenleaf Market")
+        waitFor(payee, toSay: "Greenleaf Market", telling: app)
         app.typeKey("s", modifierFlags: [])
         XCTAssertTrue(app.staticTexts["review.caughtUp"].waitForExistence(timeout: 30), "the end did not come")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(payee, toSay: "Greenleaf Market")
+        waitFor(payee, toSay: "Greenleaf Market", telling: app)
         app.typeKey("x", modifierFlags: [])
-        waitFor(notice, toSay: "Marked as not a transaction. It books nothing.")
+        waitFor(notice, toSay: "Marked as not a transaction. It books nothing.", telling: app)
         XCTAssertTrue(app.staticTexts["review.caughtUp"].waitForExistence(timeout: 30), "nothing said all is done")
         app.typeKey("z", modifierFlags: .command)
-        waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
-        waitFor(remaining, toBegin: "1 waiting")
+        waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.", telling: app)
+        waitFor(remaining, toBegin: "1 waiting", telling: app)
     }
 
     /// Choosing another category with the pointer: the search under the decision lists the
@@ -446,7 +450,7 @@ final class FirstLaunchTests: XCTestCase {
         let summary = app.staticTexts["journal.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 30), "the balance did not open its account")
         let said = expectation(
-            for: NSPredicate(format: "value CONTAINS ' since it opened at ' OR label CONTAINS ' since it opened at '"),
+            for: NSPredicate(format: "value CONTAINS ' since its money stood at ' OR label CONTAINS ' since its money stood at '"),
             evaluatedWith: summary)
         wait(for: [said], timeout: 30)
 
@@ -1174,6 +1178,30 @@ final class FirstLaunchTests: XCTestCase {
     private func waitFor(_ element: XCUIElement, toBegin words: String, timeout: TimeInterval = 30) {
         let said = expectation(for: NSPredicate(format: "label BEGINSWITH %@", words + ","), evaluatedWith: element)
         wait(for: [said], timeout: timeout)
+    }
+
+    /// What the keyboard test's screen offered as it last sent Command-Z (`waitFor(_:toSay:toBegin:telling:)`).
+    private var offered = ""
+
+    /// Waits until `element` says `words`, or begins with them: one that never does fails
+    /// saying what it read instead and what each key did meanwhile, as `app`, launched with
+    /// `-recordKeys YES`, recorded it (`KeyRecord`), so the failure names its cause.
+    @MainActor
+    private func waitFor(
+        _ element: XCUIElement, toSay words: String? = nil, toBegin start: String? = nil, telling app: XCUIApplication,
+        timeout: TimeInterval = 30
+    ) {
+        let predicate =
+            start.map { NSPredicate(format: "label BEGINSWITH %@", $0 + ",") }
+            ?? NSPredicate(format: "value == %@ OR label == %@", words ?? "", words ?? "")
+        let said = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        guard XCTWaiter().wait(for: [said], timeout: timeout) != .completed else { return }
+        let read = element.exists ? text(of: element) : "nothing, being gone"
+        let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+        let keys = record.exists ? record.label : "no record"
+        // 4 is running in the foreground (`XCUIApplication.State`).
+        XCTFail(
+            "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue), and before Command-Z \(offered). What the keys did:\n\(keys)")
     }
 
     /// Waits until `element` says `words`.
