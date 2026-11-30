@@ -4,6 +4,7 @@ entry's is (``ReviewDesk.history``, ``EntryDesk.history``). Every value is inven
 The crawl cannot see this: a history is names, field names and times, none of them a private
 string. So each case is told to both owners here, and a property holds over any sequence."""
 
+import dataclasses
 import sqlite3
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -32,6 +33,7 @@ def desk(
     rulings: RulingStore,
     clock: FakeClock,
     decided: dict | None = None,  # type: ignore[type-arg]
+    carried: frozenset[str] = frozenset(),
 ) -> ReviewDesk:
     return ReviewDesk(
         member,
@@ -45,6 +47,7 @@ def desk(
         may_amend=owners_of_all,
         names={ALEX: "Alex", BLAIR: "Blair"},
         decided=decided,
+        carried=carried,
     )
 
 
@@ -103,7 +106,7 @@ def test_what_was_done_to_a_row_while_it_was_another_members_is_not_told(
         ("category",),
     ]
     assert told(BLAIR, pile, rulings, clock) == [
-        ("Alex", False, ("category",), True),
+        ("Alex", False, ("moved away",), True),
         ("Alex", False, ("brought back",), True),
     ]
 
@@ -136,7 +139,7 @@ def test_taking_back_an_earlier_category_leaves_a_row_moved_away_private(
 
     assert sets_told(BLAIR, pile, rulings, clock) == [
         ("Alex", ("category",)),
-        ("Alex", ("category",)),
+        ("Alex", ("moved away",)),
     ]
     assert sets_told(ALEX, pile, rulings, clock) == [
         ("Alex", ("category",)),
@@ -155,7 +158,7 @@ def test_taking_back_the_move_itself_brings_the_row_back_to_both(
 
     # The undo brought the row back; the note was made once it was theirs again.
     assert sets_told(BLAIR, pile, rulings, clock) == [
-        ("Alex", ("category",)),
+        ("Alex", ("moved away",)),
         ("Alex", ("brought back",)),
         ("Blair", ("accepted", "note")),
     ]
@@ -171,7 +174,7 @@ def test_putting_back_a_row_moved_away_brings_it_back_to_both(
     note(ALEX, pile, rulings, clock)
 
     assert sets_told(BLAIR, pile, rulings, clock) == [
-        ("Alex", ("category",)),
+        ("Alex", ("moved away",)),
         ("Alex", ("brought back",)),
         ("Alex", ("accepted", "note")),
     ]
@@ -196,11 +199,84 @@ def test_a_split_with_a_part_on_ones_own_account_is_followed_and_so_is_its_undo(
 
     # While a part of it was on Alex's own account, it was not Blair's.
     assert sets_told(BLAIR, pile, rulings, clock) == [
-        ("Alex", ("split",)),
+        ("Alex", ("moved away",)),
         ("Alex", ("brought back",)),
         ("Blair", ("accepted", "note")),
     ]
     assert len(told(ALEX, pile, rulings, clock)) == 4
+
+
+def test_a_move_away_that_sets_words_too_is_told_to_the_other_owner_as_that_alone(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    alex = desk(ALEX, pile, rulings, clock)
+    alex.amend(
+        JOINT_ROW,
+        version=alex.version(JOINT_ROW),
+        says=alex.item(JOINT_ROW).item.says,
+        category="Assets:Alex:Checking",
+        words={"note": "Zq set as it left"},
+    )
+
+    assert sets_told(BLAIR, pile, rulings, clock) == [("Alex", ("moved away",))]
+    assert sets_told(ALEX, pile, rulings, clock) == [("Alex", ("category", "note"))]
+
+
+def test_a_ruling_that_would_land_on_a_carried_account_leaves_the_row_where_it_was(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """Alex's own checking is carried on from the household's ledger, so the books never lay
+    a row onto it: a move there, recorded round the desk, leaves the joint row on the joint
+    account, as the books hold it, so the note Alex gives it next is Blair's to be told."""
+    carried = frozenset({"Assets:Alex:Checking"})
+    item = desk(ALEX, pile, rulings, clock).item(JOINT_ROW).item
+    rulings.record(
+        member_id=ALEX,
+        scope=Scope.ROW,
+        group=None,
+        action=Action.ACCOUNT,
+        account="Assets:Alex:Checking",
+        note=None,
+        rows={JOINT_ROW: None},
+        says={JOINT_ROW: item.says},
+        at=clock(),
+    )
+    alex = desk(ALEX, pile, rulings, clock, carried=carried)
+    alex.amend(
+        JOINT_ROW,
+        version=alex.version(JOINT_ROW),
+        says=item.says,
+        words={"note": "Zq Alex's, on the joint account"},
+    )
+
+    told = desk(BLAIR, pile, rulings, clock, carried=carried).history(JOINT_ROW)
+    assert [c.sets[-1] for c in told] == ["category", "note"]
+
+
+def test_a_row_nobody_decided_is_where_its_proposal_is(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """A joint row the import proposed moving onto Alex's own checking is, undecided, where
+    its proposal is, as the books hold it: on Alex's account, so a note Alex gives it there
+    is not Blair's to be told."""
+    proposed = [
+        dataclasses.replace(i, proposed="Assets:Alex:Checking") if i.review_id == JOINT_ROW else i
+        for i in pile
+    ]
+    alex = desk(ALEX, proposed, rulings, clock)
+    alex.amend(
+        JOINT_ROW,
+        version=alex.version(JOINT_ROW),
+        says=alex.item(JOINT_ROW).item.says,
+        words={"note": "Zq Alex's, where it was proposed"},
+    )
+
+    assert sets_told(ALEX, proposed, rulings, clock) != []
+    try:
+        blairs = sets_told(BLAIR, proposed, rulings, clock)
+    except Concealed:
+        blairs = []
+    assert blairs == []
 
 
 def test_a_ruling_the_books_set_aside_does_not_stand(
@@ -264,11 +340,18 @@ def test_a_rows_history_is_its_owners_alone(
         desk(BLAIR, pile, rulings, clock).history("pay0000001")
 
 
+def kind(sets: tuple[str, ...]) -> str:
+    alone: dict[tuple[str, ...], str] = {("moved away",): "away", ("brought back",): "back"}
+    return alone.get(sets, "whole")
+
+
 # Any sequence of rulings two owners may make on their joint row.
 ACTS = st.lists(
     st.tuples(
         st.sampled_from([ALEX, BLAIR]),
-        st.sampled_from(["shopping", "gifts", "own", "note", "undo", "put_back", "split"]),
+        st.sampled_from(
+            ["shopping", "gifts", "own", "own_noted", "note", "undo", "put_back", "split"]
+        ),
     ),
     max_size=8,
 )
@@ -312,6 +395,14 @@ def act(
         shown.set_account(JOINT_ROW, "Expenses:Gifts")
     elif what == "own":
         shown.set_account(JOINT_ROW, OWN[member])
+    elif what == "own_noted":
+        shown.amend(
+            JOINT_ROW,
+            version=version,
+            says=item.says,
+            category=OWN[member],
+            words={"note": "Zq moved with a note"},
+        )
     elif what == "note":
         shown.amend(JOINT_ROW, version=version, says=item.says, words={"note": "Zq a note"})
     elif what == "put_back":
@@ -341,7 +432,7 @@ def test_each_owner_is_told_exactly_what_was_made_while_the_row_was_theirs_befor
 ) -> None:
     conn, rulings = fresh_rulings(tmp_path)
     clock = FakeClock(datetime(2026, 2, 1, 9, 0, tzinfo=UTC))
-    expected: dict[MemberId, list[tuple[int, bool]]] = {ALEX: [], BLAIR: []}
+    expected: dict[MemberId, list[tuple[int, str]]] = {ALEX: [], BLAIR: []}
     try:
         for member, what in acts:
             before, newest = holders(pile, rulings), rulings.newest()
@@ -353,8 +444,16 @@ def test_each_owner_is_told_exactly_what_was_made_while_the_row_was_theirs_befor
             after = holders(pile, rulings)
             for made in range(newest + 1, rulings.newest() + 1):
                 for viewer in before | after:
-                    # Told whole if it was made while the row was theirs; else it brought it back.
-                    expected[viewer].append((made, viewer in before))
+                    # Whole while the row was theirs throughout; else only that it took the row
+                    # out of their accounts, or brought it back into them.
+                    told = (
+                        "whole"
+                        if viewer in before & after
+                        else "away"
+                        if viewer in before
+                        else "back"
+                    )
+                    expected[viewer].append((made, told))
         for viewer in (ALEX, BLAIR):
             if viewer not in holders(pile, rulings) and not expected[viewer]:
                 continue
@@ -362,6 +461,6 @@ def test_each_owner_is_told_exactly_what_was_made_while_the_row_was_theirs_befor
                 shown = desk(viewer, pile, rulings, clock).history(JOINT_ROW)
             except Concealed:
                 shown = []
-            assert [(c.ruling_id, c.sets != ("brought back",)) for c in shown] == expected[viewer]
+            assert [(c.ruling_id, kind(c.sets)) for c in shown] == expected[viewer]
     finally:
         conn.close()

@@ -1949,7 +1949,7 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
     assert view.entry is not None
     assert view.entry.meta["note"] == "Note Private While Away Zq"
     assert [(c.by, c.sets) for c in told] == [
-        ("Avery", ("account",)),
+        ("Avery", ("moved away",)),
         ("Avery", ("brought back",)),
     ]
     assert told[0].at == away.at
@@ -1986,7 +1986,7 @@ def test_taking_back_an_earlier_change_leaves_an_entry_moved_away_private(
     with Desk(based, "blake") as desk:
         assert [c.sets for c in desk.history(entry_id)] == [
             ("category",),
-            ("account",),
+            ("moved away",),
             ("brought back",),
             ("note",),
         ]

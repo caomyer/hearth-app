@@ -16,10 +16,15 @@ class Change:
     sets: tuple[str, ...]
     """What it set, as "accepted", "category", "split", "payee", "description", "note",
     "date", "amount", "account", "left out", "excluded", "put back" or "taken back"; or
-    "brought back" alone, for a change that brought it back into the member's accounts."""
+    "moved away" alone, for a change that took it out of the member's accounts, and "brought
+    back" alone, for one that brought it back into them."""
     standing: bool
     """Whether it still stands as the books hold it: not taken back, nor set aside."""
 
+
+MOVED_AWAY = "moved away"
+"""What a change that took an entry or a row out of a member's accounts is told to them as:
+that it left, by whom and when, never what else it set, which is no longer theirs to see."""
 
 BROUGHT_BACK = "brought back"
 """What a change that brought an entry or a row back into a member's accounts is told to them
