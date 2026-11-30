@@ -1,0 +1,33 @@
+name: Re-run what the runner broke
+
+# When CI's apple job failed because the runner's window server stopped answering, which its
+# UI tests' watcher says by keeping an `apple-environmental` artifact (apple/scripts/ui-tests.sh),
+# that job alone is run once more, on a fresh runner. Never anything else, never a second time,
+# and never an app hang, which keeps no such artifact.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the apple job again when the runner, not the app, stopped answering
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          if ! gh run download "$RUN" -R "$REPO" -n apple-environmental -D "$RUNNER_TEMP/verdict" 2> /dev/null; then
+            echo "The apple job left no word that its runner broke: nothing to run again."
+            exit 0
+          fi
+          cat "$RUNNER_TEMP/verdict/environmental"
+          job=$(gh run view "$RUN" -R "$REPO" --json jobs -q '.jobs[] | select(.name == "apple") | .databaseId')
+          gh run rerun "$RUN" -R "$REPO" --job "$job"
