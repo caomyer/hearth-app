@@ -1509,6 +1509,8 @@ def syncing(settings: Settings, now: datetime) -> bool:
     another (``Feed.syncing``): what the databases hold meanwhile is half of it. A removed
     connection's runs say nothing."""
     with feed.Feed.open(settings.feed_database) as fed:
+        if fed.writing_held(now):
+            return True
         writing = fed.syncing(now)
     if not writing:
         return False
@@ -1539,14 +1541,20 @@ log, shared memory and journal: never a file a ledger reads."""
 def _listing(folder: Path) -> tuple[str, ...] | None:
     """The names in `folder` a ledger could come to include: every one but the hidden files
     an editor or a write in progress keeps for a moment, and what a SQLite database beside it
-    keeps while a connection is open. A folder's own modification time moves with each of
-    those, so it would never settle where a ledger sits beside its databases, as the demo's
-    does."""
+    keeps while a connection is open (`_companion`). A folder's own modification time moves
+    with each of those, so it would never settle where a ledger sits beside its databases, as
+    the demo's does."""
     try:
-        names = [found.name for found in folder.iterdir()]
+        names = {found.name for found in folder.iterdir()}
     except OSError:
         return None
-    return tuple(sorted(n for n in names if not n.startswith(".") and not n.endswith(_INCIDENTAL)))
+    return tuple(sorted(n for n in names if not n.startswith(".") and not _companion(n, names)))
+
+
+def _companion(name: str, names: Collection[str]) -> bool:
+    """Whether `name` is what SQLite keeps beside a database in `names`: a ledger's own file
+    named so, with no database of that name beside it, is a file like any other."""
+    return any(name.endswith(end) and name.removesuffix(end) in names for end in _INCIDENTAL)
 
 
 @dataclass(frozen=True, slots=True)

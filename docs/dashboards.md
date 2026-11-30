@@ -7,7 +7,9 @@ This document records how they get their figures and every decision the design d
 
 `hearth.books` recomputes the household's books, hearth's own over a ledger it inherits if there is one (`docs/books.md`): at start-up, every morning at 6:00, when someone presses "Recompute now", when a member confirms where a connected account goes, and after every sync, the morning's or one run by hand with `hearth plaid sync` (`hearth.refresh`).
 A serving hearth also recomputes within seconds of a change it did not make to what its books are computed from, such as a sync or holdings fetched by `hearth plaid` in another process, which cannot reach the books the pages show, only the two databases both read (`books.standing`, `Bookkeeper.recompute_on_change`).
-It waits for a sync to end before it takes it up, however long its pages take to arrive, so the books never hold half of one (`books.syncing`).
+It waits for a sync to end before it takes it up, however long its pages take to arrive, so the books never hold half of one (`books.syncing`), nor half of the holdings it asks for.
+Known edge: a new file an include's pattern would find, in a folder the ledger reads nothing from yet, is seen only once a file the ledger reads changes.
+Known edge: whether a sync still holds its connection is judged by the serving hearth's own clock against the sync's last heartbeat, so a hearth standing on a fixed day (`hearth demo --as-of`) may read a live sync as lapsed and take up what it has written so far.
 A page never recomputes, so every figure has an as-of time, which every page states.
 
 A recompute that cannot trust the ledger establishes nothing.

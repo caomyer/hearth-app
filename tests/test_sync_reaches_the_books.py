@@ -25,6 +25,7 @@ from hearth.plaid import cli as plaid_cli
 from hearth.plaid import feed
 from hearth.plaid.fake import FakeTransaction
 from hearth.plaid.feed import Feed
+from hearth.plaid.holdings import price_holdings
 from hearth.plaid.registry import Registry
 from hearth.review.ids import plaid_review_id
 from hearth.review.rulings import Action, RulingStore, Scope
@@ -370,12 +371,32 @@ def test_the_demo_settles(demo_household: cli._DemoHousehold) -> None:
     settings = demo_household.settings
     books.from_household(settings, rulings=rulings_in, learns=may_learn)(demo_household.clock())
     first = books.standing(settings)
-    conn = sqlite3.connect(settings.database)
-    conn.execute("SELECT count(*) FROM members").fetchone()
-    conn.close()
+    # A connection as hearth opens one, in write-ahead logging, held open: SQLite keeps its log
+    # and shared memory beside the database, in the ledger's folder, until it closes.
+    conn = db.connect(settings.database)
+    try:
+        conn.execute("SELECT count(*) FROM members").fetchone()
+        beside = {found.name for found in settings.data_dir.iterdir()}
+        assert f"{settings.database.name}-wal" in beside
+        during = books.standing(settings)
+    finally:
+        conn.close()
 
+    assert during == first
     assert books.standing(settings) == first
     assert not books.syncing(settings, demo_household.clock())
+
+
+def test_a_ledgers_own_file_named_as_a_databases_companion_is_watched(
+    demo_household: cli._DemoHousehold,
+) -> None:
+    """Only what SQLite keeps beside a database there is passed over: a file of the ledger's
+    folder named so, with no database of its name beside it, is one an include may find."""
+    settings = demo_household.settings
+    first = books.standing(settings)
+    (settings.data_dir / "notes-journal").write_text('2026-10-01 note Assets:Zq "Zq"\n')
+
+    assert books.standing(settings) != first
 
 
 def answered(door: Doorway, screen: str) -> dict[str, object]:
@@ -413,6 +434,35 @@ def test_the_matching_screen_answers_while_a_sync_writes_and_after(
 
     assert during.get("state") == "ready"
     assert after.get("state") == "ready"
+
+
+def test_holdings_looked_at_halfway_are_never_taken_up_half_written(
+    brokerage: FirstDay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asking for holdings writes each brokerage's report, then their prices, outside any
+    sync's run: the watcher looking between them sees a write under way and takes up nothing,
+    until all of it is written."""
+    keeper, established = counting(brokerage)
+    halfway: list[tuple[int, bool]] = []
+    original = Feed.record_holdings
+
+    def looked_at_after(self: Feed, *given: object, **named: object) -> None:
+        original(self, *given, **named)  # type: ignore[arg-type]
+        looks(keeper)
+        halfway.append((len(established), books.syncing(brokerage.settings, brokerage.clock())))
+
+    monkeypatch.setattr(Feed, "record_holdings", looked_at_after)
+    conn = brokerage.connect()
+    try:
+        price_holdings(conn, brokerage.settings.feed_database, brokerage.setup, brokerage.clock)
+    finally:
+        conn.close()
+
+    assert halfway
+    assert set(halfway) == {(1, True)}
+    assert not books.syncing(brokerage.settings, brokerage.clock())
+    looks(keeper)
+    assert len(established) == 2
 
 
 @pytest.fixture
