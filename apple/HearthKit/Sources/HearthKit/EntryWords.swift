@@ -24,7 +24,9 @@ public enum EntryWords {
         let day = DateComponentsFormatterDay.day(change.at, calendar: calendar)
         let who = change.by == "you" ? "You" : change.by.isEmpty ? "Someone" : change.by
         let said = "\(who) \(did(change.set)) · \(day)"
-        return change.standing ? said : "\(said) · taken back"
+        // An undo is itself never taken back; anything else not standing was, or was set aside.
+        if change.standing || change.set.contains("taken back") { return said }
+        return "\(said) · no longer stands"
     }
 
     /// What a change did, from what the engine says it set: "changed the category and the

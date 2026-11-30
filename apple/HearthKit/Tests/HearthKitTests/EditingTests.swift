@@ -144,6 +144,11 @@ struct EditingTests {
         #expect(EntryWords.did(["category", "note"]) == "changed the category and the note")
         #expect(EntryWords.did(["accepted", "description"]) == "accepted it and changed the description")
         #expect(EntryWords.did(["put back"]) == "put it back")
+        let at = Date(timeIntervalSince1970: 1_795_000_000)
+        let gone = EditableEntry.Change(ruling: 1, by: "you", at: at, set: ["note"], standing: false, undoable: false)
+        let undo = EditableEntry.Change(ruling: 2, by: "you", at: at, set: ["taken back"], standing: false, undoable: false)
+        #expect(EntryWords.change(gone, calendar: calendar).hasSuffix(" · no longer stands"))
+        #expect(!EntryWords.change(undo, calendar: calendar).contains("no longer"))
     }
 
     @Test("an entry of the ledger shows its day and amount as the app writes them, and reads them as typed")
