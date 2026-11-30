@@ -38,12 +38,17 @@ from hearth.native.common import (
     Decided,
     Given,
     Malformed,
-    count_in,
+    Numbered,
+    Viewer,
     day,
+    matches,
     moment,
     money,
     only,
+    resolve,
     text_in,
+    token_in,
+    told,
 )
 from hearth.review import hand
 from hearth.review.desk import (
@@ -137,20 +142,20 @@ def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         reviewing = _reviewing(view, around)
         row = reviewing.item(asked.entry)
         return {
-            "entry": _bank_entry(desk, reviewing, row),
+            "entry": _bank_entry(desk, reviewing, row, around),
             "new": None,
             "choices": _choices(desk, [], reviewing.targets(asked.entry)),
         }
     # A part of an entry of the ledger's, or a card payment, goes to a category alone.
     choices = _choices(desk, desk.moves(asked.entry), [])
-    return {"entry": _entry(desk, found), "new": None, "choices": choices}
+    return {"entry": _entry(desk, found, around), "new": None, "choices": choices}
 
 
 def _reviewing(view: Disclosure, around: Around) -> ReviewDesk:
     return view.review_desk(around.rulings, around.clock)
 
 
-def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer:
+def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: Around) -> Answer:
     """A bank's row on the viewer's review desk, in the shape of every other entry: its day,
     amount and account are the bank's, so only its booking and its words change."""
     item = row.item
@@ -198,7 +203,7 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
             "postings": [side, *proposed],
         },
         "says": item.says,
-        "version": reviewing.version(item.review_id),
+        "version": _told_version(reviewing.version(item.review_id), around),
         "reviewed": not row.unreviewed,
         "may": {
             "booking": not item.reconciling,
@@ -214,7 +219,7 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
         },
         "fixed": "count" if counted else "bank",
         "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
-        "history": history(reviewing.history(item.review_id)),
+        "history": history(reviewing.history(item.review_id), around.teller),
     }
 
 
@@ -284,7 +289,7 @@ def _choices(desk: EntryDesk, accounts: Sequence[Owned], parts: Sequence[Owned])
     }
 
 
-def _entry(desk: EntryDesk, found: EntryView) -> Answer:
+def _entry(desk: EntryDesk, found: EntryView, around: Around) -> Answer:
     editable = found.editable
     now = found.entry
     shown = now if now is not None else editable.entry
@@ -320,7 +325,7 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
         "postings": postings,
         "original": original,
         "says": editable.says,
-        "version": desk.version(entry_id),
+        "version": _told_version(desk.version(entry_id), around),
         "reviewed": True,
         "may": {
             "booking": found.bookable,
@@ -334,16 +339,16 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
         },
         "fixed": None if found.facts else _fixed(editable.entry),
         "set_aside": list(found.amended.reasons),
-        "history": history(desk.history(entry_id)),
+        "history": history(desk.history(entry_id), around.teller),
     }
 
 
-def history(changes: Sequence[Change]) -> list[Answer]:
+def history(changes: Sequence[Change], viewer: Viewer) -> list[Answer]:
     """A row's or an entry's history, as both desks tell it: who made each change, "you" for
     the viewer, and what it set."""
     return [
         {
-            "ruling": change.ruling_id,
+            "ruling": told(Numbered.RULING, change.ruling_id, viewer, change.at),
             "by": "you" if change.mine else change.by,
             "at": moment(change.at),
             "set": list(change.sets),
@@ -511,11 +516,28 @@ def _day(given: Given, key: str) -> date | None:
         raise Malformed from None
 
 
-def _version(given: Given) -> int:
-    """The newest change on an entry as it was shown, which an act is bound to."""
-    if "version" not in given:
-        raise Malformed
-    return count_in(given, "version", 0, 2**63 - 1, default=0)
+def _version(given: Given) -> str:
+    """The newest change on an entry as it was shown, which an act is bound to, as the viewer
+    was told it (``hearth.told``)."""
+    return token_in(given, "version")
+
+
+STALE = -1
+"""The version a save is bound to when the one it was shown with is not the entry's version
+now: none is, so the desk refuses it as changed."""
+
+
+def _told_version(now: int, around: Around) -> str:
+    """The newest change on an entry, as the viewer is told it: its number and moment."""
+    return told(Numbered.VERSION, now, around.teller, around.rulings.at(now))
+
+
+def _shown(token: str, now: int, around: Around) -> int:
+    """The version a save from what was shown is bound to: the entry's own now, if `token` is
+    what the viewer is told of it, compared token to token and never decoded; else `STALE`, so
+    a version from before a change, a database restored from a backup or nowhere is changed."""
+    at = around.rulings.at(now)
+    return now if matches(token, Numbered.VERSION, now, around.teller, at) else STALE
 
 
 def _required(given: Given, key: str, longest: int) -> str:
@@ -597,7 +619,7 @@ def _as_parts(desk: EntryDesk, shared: Sequence[Shared], currency: str) -> list[
 @dataclass(frozen=True, slots=True)
 class Amending:
     entry: str
-    version: int
+    version: str
     says: str
     set: Given
 
@@ -630,7 +652,7 @@ def amend(view: Disclosure, asked: object, around: Around) -> Decided:
     try:
         found = desk.entry(asked.entry)
     except Concealed:
-        return _amend_bank(desk, _reviewing(view, around), asked)
+        return _amend_bank(desk, _reviewing(view, around), asked, around)
     change = asked.set
     currency = _currency(found)
     category = text_in(change, "category", LONGEST_TEXT)
@@ -648,7 +670,7 @@ def amend(view: Disclosure, asked: object, around: Around) -> Decided:
     try:
         ruling = desk.amend(
             asked.entry,
-            version=asked.version,
+            version=_shown(asked.version, desk.version(asked.entry), around),
             says=asked.says,
             category=category,
             parts=parts,
@@ -659,10 +681,10 @@ def amend(view: Disclosure, asked: object, around: Around) -> Decided:
         return _refusal(error)
     except ValueError:
         return refused("not_an_account")
-    return _done(Acted.AMENDED, ruling, asked.entry)
+    return _done(Acted.AMENDED, ruling, asked.entry, around.teller)
 
 
-def _amend_bank(desk: EntryDesk, reviewing: ReviewDesk, asked: Amending) -> Decided:
+def _amend_bank(desk: EntryDesk, reviewing: ReviewDesk, asked: Amending, around: Around) -> Decided:
     """Change a bank's row on the viewer's review desk: its booking and its words. Its day,
     amount and account are its bank's."""
     row = reviewing.item(asked.entry)
@@ -686,7 +708,7 @@ def _amend_bank(desk: EntryDesk, reviewing: ReviewDesk, asked: Amending) -> Deci
     try:
         ruling = reviewing.amend(
             asked.entry,
-            version=asked.version,
+            version=_shown(asked.version, reviewing.version(asked.entry), around),
             says=asked.says,
             category=category,
             parts=parts,
@@ -700,7 +722,7 @@ def _amend_bank(desk: EntryDesk, reviewing: ReviewDesk, asked: Amending) -> Deci
         return _refusal(error)
     except ValueError:
         return refused("not_an_account")
-    return _done(Acted.AMENDED, ruling, asked.entry)
+    return _done(Acted.AMENDED, ruling, asked.entry, around.teller)
 
 
 def _currency(found: EntryView) -> str | None:
@@ -785,13 +807,13 @@ def enter(view: Disclosure, asked: object, around: Around) -> Decided:
         return _refusal(error)
     except ValueError:
         return refused("not_an_account")
-    return _done(Acted.ENTERED, ruling, entry_id)
+    return _done(Acted.ENTERED, ruling, entry_id, around.teller)
 
 
 @dataclass(frozen=True, slots=True)
 class PuttingBack:
     entry: str
-    version: int
+    version: str
     says: str
 
 
@@ -816,17 +838,19 @@ def put_back(view: Disclosure, asked: object, around: Around) -> Decided:
         reviewing = _reviewing(view, around)
         reviewing.item(asked.entry)
         try:
-            ruling = reviewing.put_back(asked.entry, version=asked.version, says=asked.says)
+            shown = _shown(asked.version, reviewing.version(asked.entry), around)
+            ruling = reviewing.put_back(asked.entry, version=shown, says=asked.says)
         except Fixed:
             return refused("bank_fact")
         except REFUSED as error:
             return _refusal(error)
-        return _done(Acted.PUT_BACK, ruling, asked.entry)
+        return _done(Acted.PUT_BACK, ruling, asked.entry, around.teller)
     try:
-        ruling = desk.put_back(asked.entry, version=asked.version, says=asked.says)
+        shown = _shown(asked.version, desk.version(asked.entry), around)
+        ruling = desk.put_back(asked.entry, version=shown, says=asked.says)
     except REFUSED as error:
         return _refusal(error)
-    return _done(Acted.PUT_BACK, ruling, asked.entry)
+    return _done(Acted.PUT_BACK, ruling, asked.entry, around.teller)
 
 
 @dataclass(frozen=True, slots=True)
@@ -858,7 +882,7 @@ def count(view: Disclosure, asked: object, around: Around) -> Decided:
         return refused("banks_account")
     except REFUSED as error:
         return _refusal(error)
-    return _done(Acted.COUNTED, ruling, None)
+    return _done(Acted.COUNTED, ruling, None, around.teller)
 
 
 _NAMING = frozenset({"kind", "name", "where", "mask", "owners", "ledger_account"})
@@ -901,8 +925,8 @@ def name(view: Disclosure, asked: object, around: Around) -> Decided:
     return Decided(Acted.NAMED, account=named.id)
 
 
-def _done(outcome: Acted, ruling: Ruling, entry: str | None) -> Decided:
-    return Decided(outcome, ruling.id, 1, entry=entry)
+def _done(outcome: Acted, ruling: Ruling, entry: str | None, viewer: Viewer) -> Decided:
+    return Decided(outcome, told(Numbered.RULING, ruling.id, viewer, ruling.at), 1, entry=entry)
 
 
 @dataclass(frozen=True, slots=True)
@@ -926,8 +950,12 @@ ACTS: Mapping[str, Act] = {
 with."""
 
 
-def undo(view: Disclosure, ruling_id: int, around: Around) -> Decided:
-    """Take back one of the viewer's own changes to an entry on their desk."""
+def undo(view: Disclosure, token: str, around: Around) -> Decided:
+    """Take back one of the viewer's own changes to an entry on their desk, named by the token
+    they were told of it, resolved against their own rulings alone."""
     desk = _desk(view, around)
-    desk.undo(ruling_id)
+    ruling = resolve(token, Numbered.RULING, desk.own_rulings(), around.teller)
+    if ruling is None:
+        raise Concealed
+    desk.undo(ruling)
     return Decided(Acted.UNDONE, rows=1)

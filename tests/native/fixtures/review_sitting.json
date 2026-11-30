@@ -7,12 +7,12 @@
     "currency": "USD",
     "recomputing": false,
     "starts": {
-      "since": 41,
-      "since_leave": 3
+      "since": "K4WZQ7HD2MXVNA3B",
+      "since_leave": "Q6DJR2WHN5TBXF3Z"
     },
     "steps": [
       {
-        "ruling": 41,
+        "ruling": "K4WZQ7HD2MXVNA3B",
         "leave": null,
         "said": "Booked Linen Loft as Gifts",
         "rows": 1,
@@ -21,7 +21,7 @@
       },
       {
         "ruling": null,
-        "leave": 3,
+        "leave": "H3MGV5ZT2QXCKW7E",
         "said": "Left Greenleaf Market for Blake",
         "rows": 1,
         "at": "2026-10-15T11:55:00Z",

@@ -18,6 +18,7 @@ from hearth.members import Member
 from hearth.months import Month
 from hearth.plaid.connector import Runner
 from hearth.plaid.setup import PlaidSetup
+from hearth.told import Viewer
 from hearth.valuation.quotes import PriceSource
 from hearth.web.errors import FormExpired, PasswordChangeRequired, SignInRequired
 
@@ -133,6 +134,11 @@ def disclosure(app: App, conn: Conn, session: Annotated[Session, Depends(signed_
     return Disclosure.load(conn, session.member, app.bookkeeper.status)
 
 
+def teller(conn: Conn, session: Annotated[Session, Depends(signed_in)]) -> Viewer:
+    """Who every number of a household-wide sequence a page tells is told to (``hearth.told``)."""
+    return Viewer.of(conn, session.member.id)
+
+
 def selected_month(app: App, month: str | None = None) -> Month:
     """The month asked for, or the current one. A malformed month is simply not there."""
     if month is None:
@@ -150,4 +156,5 @@ ActingAnySession = Annotated[Session, Depends(form_token_checked)]
 Admin = Annotated[Session, Depends(administering)]
 AdminActing = Annotated[Session, Depends(administering_change)]
 Viewing = Annotated[Disclosure, Depends(disclosure)]
+Teller = Annotated[Viewer, Depends(teller)]
 SelectedMonth = Annotated[Month, Depends(selected_month)]

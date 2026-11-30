@@ -22,6 +22,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from functools import partial
+from html import unescape
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -891,6 +892,80 @@ def test_the_crawl_reaches_every_route_the_application_serves(world: World) -> N
     assert served <= crawled | STATE_CHANGING_ROUTES, "teach this suite to attack the new route"
     for route in readable_routes():
         assert set(route.param_convertors) <= set(path_values(world)), route.path
+
+
+KITE = "Expenses:Kites"
+
+
+def decide_on_pages(world: World, username: str) -> list[str]:
+    """`username` decides on the review pages as a member does: books a row, accepts a group,
+    excludes a row and answers "Where did it go?", undoing each through the form it was given;
+    the pages it lands on, and every location it was sent to, as text."""
+    client = world.signed_in(username)
+    seen: list[str] = []
+
+    def post(path: str, **form: str | list[str]) -> None:
+        response = client.post(path, data={"csrf": world.csrf(client), **form})
+        assert response.status_code == 303, (path, response.text)
+        location = response.headers["location"]
+        page = client.get(location).text
+        seen.extend([location, page])
+        undo = re.search(
+            r'action="(/review(?:/where)?/undo)".*?name="ruling" value="([^"]+)"', page, re.S
+        )
+        if undo is not None and "outcome=undone" not in location:
+            back = client.post(undo[1], data={"csrf": world.csrf(client), "ruling": undo[2]})
+            assert back.status_code == 303, back.text
+            seen.extend([back.headers["location"], client.get(back.headers["location"]).text])
+
+    for review_id, _, _, _ in [r for r in KITE_ROWS if r[0].startswith(username)]:
+        post("/review/rows/book", review_id=review_id, account=KITE, shown=KITE)
+        post("/review/rows/reject", review_id=review_id)
+    shown = [f"{r[0]} {KITE}" for r in KITE_ROWS if r[0].startswith(username)]
+    if shown:
+        post("/review/groups/accept", group="Kites", rows=shown)
+    where = client.get("/review/where").text
+    seen.append(where)
+    form = re.search(
+        r'<form class="mt-6" method="post" action="/review/where/move">.*?</form>', where, re.S
+    )
+    if form is not None:
+        data: dict[str, list[str]] = {}
+        for name, value in re.findall(
+            r'<input type="hidden" name="([^"]+)" value="([^"]*)">', form[0]
+        ):
+            data.setdefault(unescape(name), []).append(unescape(value))
+        data |= {"answer": ["category"], "category": ["Expenses:Gifts"]}
+        response = client.post("/review/where/move", data=data)
+        assert response.status_code == 303, response.text
+        seen += [response.headers["location"], client.get(response.headers["location"]).text]
+    return seen
+
+
+KITE_ROWS = (
+    ("casey-kite-1", "Kites", "-10.00", KITE),
+    ("casey-kite-2", "Kites", "-11.00", KITE),
+)
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_no_page_tells_a_number_of_a_household_wide_sequence(world: World, viewer: str) -> None:
+    """Every ruling a page names, in a form, a link or a redirect, it names as a token of the
+    viewer's own (``hearth.told``): no number of the household's rulings reaches any page, so
+    nobody can count by them what anyone else decided."""
+    from tests.sequences import bare, number_from
+    from tests.test_review_web import add_rows
+
+    number_from(world)
+    add_rows(world, *KITE_ROWS)
+    seen = []
+    for username in household.USERNAMES:
+        seen += decide_on_pages(world, username)
+    # Decided and taken back, every way the pages offer, so there was something to tell.
+    assert sum("outcome=undone" in text for text in seen) >= 4
+    assert any("outcome=booked" in text for text in seen)
+    seen.append(everything_seen(world, world.signed_in(viewer)).text)
+    assert bare(world, "\n".join(seen)) == []
 
 
 def amounts(page: str) -> set[Decimal]:

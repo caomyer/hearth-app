@@ -53,7 +53,8 @@ struct Signed: Decodable {
 public struct ActResult: Decodable, Sendable, Equatable {
     public let outcome: ActOutcome
     /// The decision an Undo would take back, when one was recorded.
-    public let ruling: Int?
+    /// The decision an Undo would take back, as an opaque token (`hearth.told`).
+    public let ruling: String?
     /// How many rows it decided, or for an Undo, took back.
     public let rows: Int
     /// How many of the rows shown it left waiting, because they changed since.
@@ -76,7 +77,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
     }
 
     public init(
-        outcome: ActOutcome, ruling: Int? = nil, rows: Int = 0, changed: Int = 0,
+        outcome: ActOutcome, ruling: String? = nil, rows: Int = 0, changed: Int = 0,
         entry: String? = nil, account: String? = nil, refused: Refusal? = nil
     ) {
         self.outcome = outcome
@@ -95,7 +96,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         outcome = try container.decode(ActOutcome.self, forKey: .outcome)
-        ruling = try container.decodeIfPresent(Int.self, forKey: .ruling)
+        ruling = try container.decodeIfPresent(String.self, forKey: .ruling)
         rows = try container.decodeIfPresent(Int.self, forKey: .rows) ?? 0
         changed = try container.decodeIfPresent(Int.self, forKey: .changed) ?? 0
         entry = try container.decodeIfPresent(String.self, forKey: .entry)

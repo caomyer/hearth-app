@@ -41,7 +41,8 @@ from hearth.review.queue import (
     queue,
 )
 from hearth.review.rulings import Action, Ruling, RulingStore
-from hearth.web.deps import Acting, App, Conn, SignedIn, Viewing
+from hearth.told import Numbered, Viewer, is_token, resolve, told
+from hearth.web.deps import Acting, App, Conn, SignedIn, Teller, Viewing
 from hearth.web.routes.pages import figures_page
 
 router = APIRouter(prefix="/review")
@@ -156,12 +157,12 @@ def _back(back: str) -> Where:
     return Where.parse(dict(parse_qsl(back[:2000])))
 
 
-def _to(
-    where: Where, outcome: str, focus: str = "", undo: Ruling | None = None
-) -> RedirectResponse:
+def _to(where: Where, outcome: str, focus: str = "", undo: str | None = None) -> RedirectResponse:
+    """Back to the queue saying `outcome`, offering to undo the decision `undo` names, as
+    the viewer is told it (``hearth.told``)."""
     params = where.params() | {"outcome": outcome}
     if undo is not None:
-        params["undo"] = str(undo.id)
+        params["undo"] = undo
     anchor = ""
     if _ROW_ID.fullmatch(focus):
         params["focus"] = focus
@@ -176,6 +177,7 @@ def review(
     conn: Conn,
     session: SignedIn,
     view: Viewing,
+    teller: Teller,
     outcome: str | None = None,
     focus: str | None = None,
     undo: str | None = None,
@@ -188,8 +190,8 @@ def review(
         found = queue(items, where.order, where.filter)
         return {
             "message": OUTCOMES.get(outcome or ""),
-            # Only the id travels in the query; taking back anyone else's ruling is refused.
-            "undo": _undoable(desk, undo) if outcome in UNDOABLE else None,
+            # Only the viewer's token for it travels in the query, which names only their own.
+            "undo": _undoable(desk, undo, teller) if outcome in UNDOABLE else None,
             "where": where,
             "queue": found,
             "page": found.page(where.page) if where.one_by_one else None,
@@ -220,16 +222,30 @@ class Undoable:
 
     ruling: Ruling
     rows: int
+    token: str
+    """The ruling as the viewer is told it, which the Undo form sends back."""
 
 
-def _undoable(desk: ReviewDesk, ruling_id: str | None) -> Undoable | None:
-    """The viewer's own decision named in the query; anyone else's offers nothing."""
-    if not ruling_id or not ruling_id.isdigit() or len(ruling_id) > 18:
-        return None
-    found = desk.ruling(int(ruling_id))
+def _undoable(desk: ReviewDesk, token: str | None, teller: Viewer) -> Undoable | None:
+    """The viewer's own decision named in the query; a token that names none of theirs,
+    stale or anyone else's, offers nothing."""
+    ruling_id = _resolved(desk, token, teller)
+    found = desk.ruling(ruling_id) if ruling_id is not None else None
     if found is None or found[1] == 0 or found[0].action is Action.REOPEN:
         return None
-    return Undoable(*found)
+    assert token is not None  # noqa: S101 - it resolved
+    return Undoable(*found, token)
+
+
+def _resolved(desk: ReviewDesk, token: str | None, teller: Viewer) -> int | None:
+    """The viewer's own ruling `token` names, never decoded: resolved against theirs alone."""
+    if token is None or not is_token(token):
+        return None
+    return resolve(token, Numbered.RULING, desk.own_rulings(), teller)
+
+
+def _told(ruling: Ruling | None, teller: Viewer) -> str | None:
+    return told(Numbered.RULING, ruling.id, teller, ruling.at) if ruling is not None else None
 
 
 def _desk(app: App, conn: Conn, view: Viewing) -> ReviewDesk:
@@ -247,6 +263,7 @@ def accept_group(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     group: Annotated[str, Form()],
     rows: Annotated[list[str], Form()],
     back: Annotated[str, Form()] = "",
@@ -261,7 +278,7 @@ def accept_group(
     if accepted.accepted:
         _ruled(app)
     outcome = "checked-some" if accepted.checked else "changed" if accepted.changed else "accepted"
-    return _to(_back(back), outcome, focus, accepted.ruling)
+    return _to(_back(back), outcome, focus, _told(accepted.ruling, teller))
 
 
 @router.post("/rows/book")
@@ -270,6 +287,7 @@ def book_row(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     review_id: Annotated[str, Form()],
     account: Annotated[str, Form()],
     shown: Annotated[str, Form()] = "",
@@ -285,7 +303,7 @@ def book_row(
         if not accepted.accepted:
             return _to(where, "changed", review_id)
         _ruled(app)
-        return _to(where, "accepted", focus, accepted.ruling)
+        return _to(where, "accepted", focus, _told(accepted.ruling, teller))
     try:
         ruling = desk.set_account(review_id, chosen)
     except NotTheirs:
@@ -299,7 +317,8 @@ def book_row(
     except ValueError:
         return _to(where, "not-an-account", review_id)
     _ruled(app)
-    return _to(where, "booked" if chosen.split(":")[0] in FREE else "moved", focus, ruling)
+    booked = chosen.split(":")[0] in FREE
+    return _to(where, "booked" if booked else "moved", focus, _told(ruling, teller))
 
 
 @router.post("/rows/reject")
@@ -308,6 +327,7 @@ def reject_row(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     review_id: Annotated[str, Form()],
     back: Annotated[str, Form()] = "",
     focus: Annotated[str, Form()] = "",
@@ -319,7 +339,7 @@ def reject_row(
     except Checked:
         return _to(_back(back), "checked", review_id)
     _ruled(app)
-    return _to(_back(back), "rejected", focus, ruling)
+    return _to(_back(back), "rejected", focus, _told(ruling, teller))
 
 
 @router.post("/undo")
@@ -328,11 +348,17 @@ def undo(
     conn: Conn,
     session: Acting,
     view: Viewing,
-    ruling: Annotated[int, Form()],
+    teller: Teller,
+    ruling: Annotated[str, Form()],
     back: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
-    """Take back one of the viewer's own decisions; its rows are as they were before it."""
-    reopened = _desk(app, conn, view).undo(ruling)
+    """Take back one of the viewer's own decisions; its rows are as they were before it. The
+    form sends the token it was told, which names only the viewer's own rulings."""
+    desk = _desk(app, conn, view)
+    found = _resolved(desk, ruling, teller)
+    if found is None:
+        raise Concealed
+    reopened = desk.undo(found)
     _ruled(app)
     rows = RulingStore(conn).get(reopened.id)
     first = rows[1][0] if rows and len(rows[1]) == 1 else ""

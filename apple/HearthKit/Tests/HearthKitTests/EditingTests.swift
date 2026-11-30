@@ -16,11 +16,11 @@ private let bankRow = """
           "amount": "142.10", "currency": "USD"}],
        "original": {"date": "2026-11-18", "payee": "NORTHFIELD", "narration": "NORTHFIELD 0412",
          "postings": []},
-       "says": "9c1e", "version": 41, "reviewed": false,
+       "says": "9c1e", "version": "F7BXN3QK6WDZRMA2", "reviewed": false,
        "may": {"booking": true, "payee": true, "words": true, "date": false, "removed": false,
          "amount": false, "account": false, "put_back": true},
        "fixed": "bank", "set_aside": [],
-       "history": [{"ruling": 40, "by": "Blake", "at": "2026-11-19T09:12:00Z",
+       "history": [{"ruling": "P2T6LCRJ5YEWQ7GN", "by": "Blake", "at": "2026-11-19T09:12:00Z",
          "set": ["note"], "standing": true, "undoable": false}]},
      "choices": {"accounts": [], "parts": [
        {"id": "h2", "name": "Avery's savings", "shared_with": []},
@@ -145,11 +145,11 @@ struct EditingTests {
         #expect(EntryWords.did(["accepted", "description"]) == "accepted it and changed the description")
         #expect(EntryWords.did(["put back"]) == "put it back")
         let at = Date(timeIntervalSince1970: 1_795_000_000)
-        let gone = EditableEntry.Change(ruling: 1, by: "you", at: at, set: ["note"], standing: false, undoable: false)
-        let undo = EditableEntry.Change(ruling: 2, by: "you", at: at, set: ["taken back"], standing: false, undoable: false)
+        let gone = EditableEntry.Change(ruling: "R1", by: "you", at: at, set: ["note"], standing: false, undoable: false)
+        let undo = EditableEntry.Change(ruling: "R2", by: "you", at: at, set: ["taken back"], standing: false, undoable: false)
         #expect(EntryWords.change(gone, calendar: calendar).hasSuffix(" · no longer stands"))
         #expect(!EntryWords.change(undo, calendar: calendar).contains("no longer"))
-        let back = EditableEntry.Change(ruling: 3, by: "Blake", at: at, set: ["brought back"], standing: false, undoable: false)
+        let back = EditableEntry.Change(ruling: "R3", by: "Blake", at: at, set: ["brought back"], standing: false, undoable: false)
         #expect(EntryWords.change(back, calendar: calendar).hasPrefix("Blake brought it back · "))
         #expect(!EntryWords.change(back, calendar: calendar).contains("no longer"))
         #expect(EntryWords.did(["moved away"]) == "moved it away")
@@ -218,7 +218,7 @@ struct EditingTests {
         let line = #"{"id":3,"outcome":"refused","ruling":null,"rows":0,"changed":0,"refused":{"why":"too_much","said":"No."}}"#
         let found = try replyDecoder().decode(ActResult.self, from: Data(line.utf8))
         #expect(found.refused == .init(why: "too_much", said: "No."))
-        let made = try replyDecoder().decode(ActResult.self, from: Data(#"{"id":4,"outcome":"entered","ruling":9,"rows":1,"changed":0,"entry":"b81f"}"#.utf8))
+        let made = try replyDecoder().decode(ActResult.self, from: Data(#"{"id":4,"outcome":"entered","ruling":"K4WZQ7HD2MXVNA3B","rows":1,"changed":0,"entry":"b81f"}"#.utf8))
         #expect(made.entry == "b81f")
     }
 }

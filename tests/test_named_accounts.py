@@ -239,7 +239,9 @@ def test_a_group_is_answered_onto_the_members_own_account_and_undone_whole(
     loan = text(casey.get(f"/accounts/{world.account_ids['casey_named']}?month=2026-10").text)
     assert "2 moves" in loan
 
-    ruling = re.search(r'name="ruling" value="(\d+)"', casey.get(moved.headers["location"]).text)
+    ruling = re.search(
+        r'name="ruling" value="([A-Z2-7]{16})"', casey.get(moved.headers["location"]).text
+    )
     assert ruling is not None
     undone = casey.post("/review/where/undo", data={"csrf": world.csrf(casey), "ruling": ruling[1]})
     assert "outcome=undone" in undone.headers["location"]
@@ -574,7 +576,7 @@ def test_one_by_one_speaks_of_the_one_row_and_undo_returns_to_it(world: World) -
     assert "Saved. It moved between your accounts" in said
     form = row_form(one_by_one(casey))
     moved = casey.post("/review/where/row", data=form | {"to": "category:Expenses:Gifts"})
-    ruling = re.search(r"undo=(\d+)", moved.headers["location"])
+    ruling = re.search(r"undo=([A-Z2-7]{16})", moved.headers["location"])
     assert ruling is not None
 
     undone = casey.post(

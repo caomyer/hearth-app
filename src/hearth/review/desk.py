@@ -911,10 +911,23 @@ class ReviewDesk:
             return None
         return self.reject(review_id)
 
-    def sitting_starts(self) -> tuple[int, int]:
+    def own_rulings(self) -> list[tuple[int, datetime]]:
+        """Every ruling the member recorded, newest first: the only ones a token they send may
+        name (``hearth.told``), whatever else is on record."""
+        return self._rulings.ids_of(self._member)
+
+    def own_leaves(self) -> list[tuple[int, datetime]]:
+        """Every leave the member recorded, newest first, as `own_rulings`."""
+        return self._rulings.leaves().ids_of(self._member)
+
+    def sitting_starts(self) -> tuple[tuple[int, datetime | None], tuple[int, datetime | None]]:
         """Where a sitting beginning now begins: the member's own newest ruling and newest
-        leave, or 0 for none, never anyone else's, so it tells nothing of what others did."""
-        return self._rulings.newest_of(self._member), self._rulings.leaves().newest_of(self._member)
+        leave, or 0 for none, never anyone else's, so it tells nothing of what others did; each
+        with the moment it was recorded, which its token binds (``hearth.told``)."""
+        store = self._rulings.leaves()
+        ruling = self._rulings.newest_of(self._member)
+        leave = store.newest_of(self._member)
+        return (ruling, self._rulings.at(ruling)), (leave, store.at(leave))
 
     def sitting(self, since: int, since_leave: int) -> list[Step]:
         """What the member decided in Review since the ruling `since` and the leave

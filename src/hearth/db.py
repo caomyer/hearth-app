@@ -556,6 +556,17 @@ MIGRATIONS: tuple[str, ...] = (
         text TEXT NOT NULL CHECK (length(text) > 0)
     ) STRICT;
     """,
+    """
+    -- The household's own key, which every number of a household-wide sequence a member is
+    -- told is told through (hearth.told), so none of them reveals how many decisions others
+    -- made. 32 bytes from SQLite's randomness, which it draws from the operating system's, made
+    -- once here; it never leaves the engine.
+    CREATE TABLE household_key (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        key BLOB NOT NULL CHECK (length(key) = 32)
+    ) STRICT;
+    INSERT INTO household_key (one, key) VALUES (1, randomblob(32));
+    """,
 )
 
 
