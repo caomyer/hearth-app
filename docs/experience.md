@@ -249,6 +249,7 @@ Flaws:
 
 Known gap, after the trial:
 
+- An account that held a security tells no running balance, as a running balance of its money alone would be false on the days it held one; the fuller answer is a running balance per commodity, as Fava shows, and it is not built yet.
 - An account kept in another currency reads in that currency on its own page and in its own journal, but its row in Accounts' tree is still converted into the books' currency, or "unpriced" where nothing prices it, as the list carries one `currency` for every row.
   An account's row is its own figure, so it should read in its own currency, with only the tree's totals over it converted and saying what they leave out: that needs a `currency` on each account row of `accounts` (`disclosure.balances.tree`) and the Swift change to format each row by it (`AccountWords`, `AccountsView`).
 

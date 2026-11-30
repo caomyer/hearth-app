@@ -28,7 +28,8 @@
               "on": "2026-10-15"
             }
           }
-        }
+        },
+        "securities": false
       },
       "standing": "matches",
       "why": null,
@@ -67,6 +68,7 @@
         "priced": null,
         "ledger": false,
         "reconciling": false,
+        "securities": false,
         "leads": {
           "value": {
             "of": []
@@ -80,6 +82,7 @@
         "priced": null,
         "ledger": false,
         "reconciling": false,
+        "securities": false,
         "leads": {
           "value": {
             "why": "prices"

@@ -455,6 +455,8 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
     balance = told["balance"]
     if isinstance(balance, dict):
         balance["leads"] = figures.balance(balance["value"] is not None)
+        # Holding a security today, prices make its balance, never its opening and rows.
+        balance["securities"] = history.holds_other
     return {
         # Its own figures are in its own currency (``books.kept_in``), never converted.
         "currency": found.currency or books.currency,
@@ -492,8 +494,24 @@ class _Balance:
     first: date
     """The first day of its history, from which every row on it is in its journal."""
 
-    def on(self, day: date | None, *, ledger: bool = False) -> Answer:
+    def on(
+        self,
+        day: date | None,
+        *,
+        ledger: bool = False,
+        securities: bool = False,
+        held: Decimal | None = None,
+    ) -> Answer:
         opening = self.history.opening
+        if (
+            securities
+            and day is not None
+            and self.rows
+            and not isinstance(self.history.points, Withheld)
+        ):
+            # A day it held a security, or money in another currency: what prices make of what
+            # it held, never its opening and its rows in money.
+            return leads.why(leads.Why.PRICES)
         if opening is not None and day is not None and day >= opening.day:
             return leads.parts([self.id], day)
         if day is None or isinstance(self.history.points, Withheld) or not self.rows:
@@ -503,16 +521,22 @@ class _Balance:
         if ledger:
             return leads.why(leads.Why.LEDGER)
         if opening is not None and opening.since is None and day < opening.day:
-            # Before its opening the books hold nothing of it, as a statement's row says.
-            return leads.of()
+            # Before its opening the books hold nothing of it but earlier openings, as no row
+            # comes before them (`journal.opening`): nothing at all, as a statement's row
+            # says, or what they opened it with, which no row is.
+            return leads.of() if held == 0 else leads.why(leads.Why.OPENING)
         return leads.why(leads.Why.NOT_KNOWN)
 
     def balance(self, known: bool) -> Answer:
-        return {"value": self.on(self.as_of)} if known else {}
+        return {"value": self.on(self.as_of, securities=self.history.holds_other)} if known else {}
 
     def point(self, point: BalancePoint) -> Answer:
         day = None if isinstance(point.day, Withheld) else point.day
-        return {"value": self.on(day, ledger=point.ledger)}
+        return {
+            "value": self.on(
+                day, ledger=point.ledger, securities=point.securities, held=point.value
+            )
+        }
 
     def on_review(self) -> Answer:
         opening = self.history.opening
@@ -534,7 +558,12 @@ def _account_history(found: AccountHistory, figures: _Balance, currency: str = C
             None
             if points is None
             else [
-                {**_point(point, currency), **leads.told(figures.point(point))} for point in points
+                {
+                    **_point(point, currency),
+                    "securities": point.securities,
+                    **leads.told(figures.point(point)),
+                }
+                for point in points
             ]
         ),
         "held": None if found.held is None else _held_account(found.held, figures.asks),

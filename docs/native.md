@@ -544,6 +544,9 @@ Narrowed to one `account`, with no `within`, each entry also says its `balance`:
 Narrowed further, by words, a category or a chip, it is still the account's balance after that entry, never a sum of what the filter leaves.
 It is told only to whoever may see how the account's balance came to be (`access.may_see_balance_history`), only of an account whose balance is money the books hold whole (`journal.runs`), never a brokerage's, whose balance is what it holds and not a sum of rows, and it is null on a day neither the account's imported ledger nor its bank holds (`books.unseen_between`).
 It starts after a carried account's difference with its bank (`journal.runs_from`): that is no entry of the journal, so a running balance across it would step by what no entry shows, and before it the history is the imported ledger's, which its bank does not meet.
+It is never told of an account that held anything but its own currency, a security or money in another, on any day it would cover, however it holds only money now (`EntryIndex.Account.held_other`): a balance of its money alone on such a day would be false.
+So each day's balance of an account is led to by what it held that day: on a day it held a security, or money in another currency, what prices make of it (`why: "prices"`, `securities: true` on the point and on today's `balance`); on a day it held nothing but money, its `opening` and its rows (`parts`), which then make it up.
+A day before its `opening` leads to nothing (`of: []`) where nothing opened it yet, and to `why: "opening"` where only earlier openings did, as no row comes before them.
 
 ### Statements
 

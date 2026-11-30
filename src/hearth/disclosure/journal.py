@@ -600,11 +600,17 @@ def running(h: Household, account: Account) -> Running | None:
     on it in the books' currency, its opening among them, added up in the books' order, which
     puts a day's balance check before its transactions, so a check's is the balance it checks
     (`EntryIndex`). Told after `runs_from`, so never on a day neither its imported ledger nor
-    its bank holds (`books.unseen_between`)."""
+    its bank holds (`books.unseen_between`). Never of an account that held anything but its
+    own currency, a security or money in another, on any day it would tell
+    (`EntryIndex.Account.held_other`), however it holds only money now: a balance of its money
+    alone on such a day would be false, so it tells none at all."""
     if not runs(h, account):
         return None
     ledger = account.ledger_account
     index = indexed(h.books)
+    told = index.accounts.get(ledger)
+    if told is not None and told.held_other:
+        return None
     # No entry of the account is dated inside the days nobody holds but its difference with its
     # bank, on the first of them, which the running balance starts after (`runs_from`): those
     # days are the ones neither its imported ledger nor its bank has a row on
