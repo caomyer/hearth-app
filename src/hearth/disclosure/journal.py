@@ -838,12 +838,12 @@ class _Reader:
 
     def _money(self, entry: Transaction) -> dict[int, Decimal]:
         """What each posting of `entry` that is money moved, in the books' currency: one in it
-        at its units; one in another currency, held at no cost and booked at no price, converted
-        at that currency's rate on the entry's day as a statement converts it
-        (`statements.converted`), and kept exact, as a row finer than the cent is. Keyed by
-        the posting's identity; a security, or money with no rate at all, is in no figure in
-        money and not in it. In one account's own journal kept in another currency (`_own`),
-        what each posting in that currency moved, and nothing else."""
+        at its units; one in another currency, held at no cost, by what it weighs (its units, or
+        the price it was booked at), converted at that currency's rate on the entry's day as a
+        statement converts it (`statements.converted`), and kept exact, as a row finer than the
+        cent is. Keyed by the posting's identity; a lot held at its cost, or money with no rate
+        at all, is in no figure in money and not in it. In one account's own journal kept in
+        another currency (`_own`), what each posting in that currency moved, and nothing else."""
         found: dict[int, Decimal] = {}
         for p in entry.postings:
             held = units(p, entry)
@@ -857,12 +857,16 @@ class _Reader:
             if held.currency == self._currency:
                 found[id(p)] = held.number
                 continue
-            if weight(p, entry).currency != held.currency:
+            if isinstance(p.cost, Cost):
+                # A lot held at its cost is a security, which moves no money a row can say.
                 continue
-            rate, _ = converted(self._prices, held.currency, entry.date, self._currency)
-            if rate is not None:
+            # What it weighs: money at its units, or at the price it was booked at, `@` and
+            # `@@` alike, as a statement weighs it, converted at that currency's rate.
+            weighs = weight(p, entry)
+            rate, _ = converted(self._prices, weighs.currency, entry.date, self._currency)
+            if rate is not None and weighs.number is not None:
                 # The same number, without the places the rate's own digits add on.
-                found[id(p)] = (held.number * rate).normalize()
+                found[id(p)] = (weighs.number * rate).normalize()
         return found
 
     def _unconverted(self, entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
