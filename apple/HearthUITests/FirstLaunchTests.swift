@@ -450,7 +450,7 @@ final class FirstLaunchTests: XCTestCase {
         let summary = app.staticTexts["journal.summary"]
         XCTAssertTrue(summary.waitForExistence(timeout: 30), "the balance did not open its account")
         let said = expectation(
-            for: NSPredicate(format: "value CONTAINS ' since it opened at ' OR label CONTAINS ' since it opened at '"),
+            for: NSPredicate(format: "value CONTAINS ' since its money stood at ' OR label CONTAINS ' since its money stood at '"),
             evaluatedWith: summary)
         wait(for: [said], timeout: 30)
 

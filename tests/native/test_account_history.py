@@ -127,8 +127,16 @@ def adds_up(ask: Asker, account_id: str) -> int:
     entries = entries_of(ask, account_id)
     told = [e for e in entries if e["balance"] is not None]
     if not told:
-        assert page["on_review"] is None
-        return checked
+        # No running balance, as of an account that held a security: what rests on review is
+        # still its unreviewed rows from its opening on, and what they moved, wherever it runs.
+        opening, on_review = page["opening"], page["on_review"]
+        if opening is None:
+            assert on_review is None
+            return checked
+        waiting = [e for e in entries if e["unreviewed"] and e["date"] >= opening["day"]]
+        assert on_review["rows"] == len(waiting)
+        assert money(on_review["moved"]) == sum((moved(e, account_id) for e in waiting), Decimal(0))
+        return checked + 1
     # The running balance runs unbroken from today back to where it starts, but for the days
     # nobody holds, ends on the balance today, meets every balance check, and steps by exactly
     # what each entry moved.
@@ -303,9 +311,10 @@ def test_a_brokerage_shows_what_it_holds_on_its_own_page(world: World) -> None:
     for held in holdings["accounts"]:
         page = ask(world, "avery", "account", id=held["id"])
         assert page["held"] == held
-        # Its balance is what it holds, never a sum of rows, so it has no running balance.
+        # Its balance is what it holds, never a sum of rows, so it has no running balance; what
+        # of its rows waits on review is told only where it has an opening they start from.
         assert all(e["balance"] is None for e in journal(world, "avery", held["id"]))
-        assert page["on_review"] is None
+        assert page["on_review"] is None or page["opening"] is not None
 
 
 def test_a_brokerage_has_no_balance_before_its_brokerage_first_said_what_it_held(

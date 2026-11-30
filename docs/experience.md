@@ -249,6 +249,7 @@ Flaws:
 
 Known gap, after the trial:
 
+- An account that held a security tells no running balance, as a running balance of its money alone would be false on the days it held one; the fuller answer is a running balance per commodity, as Fava shows, and it is not built yet.
 - An account kept in another currency reads in that currency on its own page and in its own journal, but its row in Accounts' tree is still converted into the books' currency, or "unpriced" where nothing prices it, as the list carries one `currency` for every row.
   An account's row is its own figure, so it should read in its own currency, with only the tree's totals over it converted and saying what they leave out: that needs a `currency` on each account row of `accounts` (`disclosure.balances.tree`) and the Swift change to format each row by it (`AccountWords`, `AccountsView`).
 
@@ -338,7 +339,7 @@ There is no figure that is a link on one screen and plain on another.
 | A category total, on Overview, Summary or a statement line | The journal, narrowed to exactly the categories the figure adds up, over its days, within the accounts it reads | "Dining, Nov 1 to Nov 20, 2026: 9 transactions, -$590.00" |
 | An income statement cell | The same, for that row's categories and that column's days | "Groceries, March 2026: 14 transactions, -$557.57" |
 | An income statement row's total, or Net income | The same, over the whole period; Net income opens every income and expense row the statement read | "Net income, 2026 so far: 312 transactions, +$15,474.79" |
-| A balance sheet line, start or end | The account's page, its journal ending on that day, with its running balance | "Everyday checking on Nov 20, 2026: $37,005.12, from 214 transactions since it opened at $1,200.00 on Mar 3, 2025" |
+| A balance sheet line, start or end | The account's page, its journal ending on that day, with its running balance | "Everyday checking on Nov 20, 2026: $37,005.12, from 214 transactions since its money stood at $1,200.00 on Mar 3, 2025" |
 | A balance sheet change | The account's journal over the period | "Everyday checking, Jan 1 to Nov 20, 2026: 180 transactions, +$9,412.30" |
 | A net worth, anywhere | The balance sheet on that day, whose lines lead on as above | "Net worth on Nov 20, 2026, at market value: the accounts below" |
 | A net worth point or a month on a chart | The Summary of that month, whose figures lead on | "November 2026" as the period, with "Why net worth changed" first |
