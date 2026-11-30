@@ -352,6 +352,9 @@ def _steps(
                 readings.update(agrees)
                 if agrees == {"none of these"}:
                     misses.update(_missing(within, cash_like, before, after))
+                    misses.update(
+                        _beside(account.activity, within, cash_like, lo, hi, before, after)
+                    )
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -572,6 +575,93 @@ def _missing(
         Decimal(0),
     )
     return _miss(within, cash_like, now - was - moved)
+
+
+def _beside(
+    activity: Sequence[Activity],
+    within: Sequence[Activity],
+    cash_like: frozenset[str],
+    lo: date,
+    hi: date,
+    before: Report,
+    after: Report,
+) -> set[str]:
+    """What else a step's cash miss is like, where no reading explains it: the step's sells
+    together, with or without their fees; its size against them; one row's amount from up to
+    five days either side of the step; the change in one position's worth across it; whether
+    either report holds more than one cash position; and whether the units its sells gave up
+    left as the reports say."""
+    was, now = _money(before), _money(after)
+    if was is None or now is None:
+        return set()
+    moved = sum(
+        (-a.amount for a in within if a.amount is not None and a.security_id not in cash_like),
+        Decimal(0),
+    )
+    miss = now - was - moved
+    found: set[str] = set()
+    sells = [a for a in within if a.type == "sell" and a.amount is not None]
+    brought = sum((-(a.amount or Decimal(0)) for a in sells), Decimal(0))
+    fees = sum((a.fees or Decimal(0) for a in sells), Decimal(0))
+    if sells and brought:
+        if abs(miss) == abs(brought):
+            found.add("missing the step's sells together")
+        if fees and abs(miss) in {abs(brought - fees), abs(brought + fees)}:
+            found.add("missing the step's sells together, their fees aside")
+        found.add(f"missing, against the step's sells, {_against(abs(miss), abs(brought))}")
+    near = [
+        a
+        for a in activity
+        if a not in within
+        and lo - timedelta(days=5) < a.day <= hi + timedelta(days=5)
+        and a.amount
+        and abs(a.amount) == abs(miss)
+    ]
+    for a in near:
+        found.add(f"missing one row's amount from beside the step: {_kind(a, cash_like)}")
+    then = {p.security_id: p for p in before.positions}
+    for p in after.positions:
+        earlier = then.get(p.security_id)
+        if p.value is None or earlier is None or earlier.value is None:
+            continue
+        if p.value != earlier.value and abs(p.value - earlier.value) == abs(miss):
+            kind = "cash" if p.cash else "a security"
+            found.add(f"missing the change in one position's worth: {kind}")
+    if max(sum(1 for p in r.positions if p.cash) for r in (before, after)) > 1:
+        found.add("a report holds more than one cash position")
+    for a in sells:
+        if a.security_id is None or a.quantity is None:
+            continue
+        left = _units(before).get(a.security_id, Decimal(0)) - _units(after).get(
+            a.security_id, Decimal(0)
+        )
+        given = sum(
+            (abs(o.quantity or Decimal(0)) for o in sells if o.security_id == a.security_id),
+            Decimal(0),
+        )
+        found.add(
+            "its sells' units left as the reports say"
+            if left == given
+            else "its sells' units did not leave as the reports say"
+        )
+    return found
+
+
+QUARTERS = (
+    (Decimal("0.25"), "under a quarter"),
+    (Decimal("0.5"), "a quarter to a half"),
+    (Decimal(1), "a half to all"),
+)
+
+
+def _against(miss: Decimal, sells: Decimal) -> str:
+    """How big a miss is beside what the step's sells brought, in words alone."""
+    if miss == sells:
+        return "all"
+    if miss > sells:
+        return "more than all"
+    share = miss / sells
+    return next(label for cut, label in QUARTERS if share < cut)
 
 
 MONEY = (1, 10, 100, 1000)

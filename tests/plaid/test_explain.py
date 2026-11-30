@@ -427,10 +427,16 @@ def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World)
     span = lines.index("  whole span: compared 1")
     assert lines[span + 2] == "    cash: disagree 1", lines
     assert lines[span + 4] == "    where cash disagrees, steps it agrees in: none of these 1", lines
+    # All the sale brought, as the fund's worth fell by it, while its units left as sold.
     assert lines[span + 5] == (
-        "    where no reading agrees, what cash misses: missing by 100 to 1000 in money 1;"
+        "    where no reading agrees, what cash misses:"
+        " its sells' units left as the reports say 1;"
+        " missing by 100 to 1000 in money 1;"
         " missing one row's amount: sell/sell on a security 1;"
-        " missing with the sign of its sells 1"
+        " missing the change in one position's worth: a security 1;"
+        " missing the step's sells together 1;"
+        " missing with the sign of its sells 1;"
+        " missing, against the step's sells, all 1"
     ), lines
 
 
