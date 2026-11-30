@@ -911,10 +911,23 @@ class ReviewDesk:
             return None
         return self.reject(review_id)
 
-    def sitting_starts(self) -> tuple[int, int]:
+    def own_rulings(self) -> list[tuple[int, datetime]]:
+        """Every ruling the member recorded, newest first: the only ones a token they send may
+        name (``hearth.told``), whatever else is on record."""
+        return self._rulings.ids_of(self._member)
+
+    def own_leaves(self) -> list[tuple[int, datetime]]:
+        """Every leave the member recorded, newest first, as `own_rulings`."""
+        return self._rulings.leaves().ids_of(self._member)
+
+    def sitting_starts(self) -> tuple[tuple[int, datetime | None], tuple[int, datetime | None]]:
         """Where a sitting beginning now begins: the member's own newest ruling and newest
-        leave, or 0 for none, never anyone else's, so it tells nothing of what others did."""
-        return self._rulings.newest_of(self._member), self._rulings.leaves().newest_of(self._member)
+        leave, or 0 for none, never anyone else's, so it tells nothing of what others did; each
+        with the moment it was recorded, which its token binds (``hearth.told``)."""
+        store = self._rulings.leaves()
+        ruling = self._rulings.newest_of(self._member)
+        leave = store.newest_of(self._member)
+        return (ruling, self._rulings.at(ruling)), (leave, store.at(leave))
 
     def sitting(self, since: int, since_leave: int) -> list[Step]:
         """What the member decided in Review since the ruling `since` and the leave
@@ -1083,6 +1096,17 @@ class ReviewDesk:
             account, like = counts.most_common(1)[0]
             found[view.item.review_id] = Learned(targets[account], like)
         return found
+
+    def may_change(self, review_id: str) -> bool:
+        """Whether the member may change the row now, its booking as a split would: not one a
+        joint owner moved wholly onto an account of their own, say. Only to a member who may is its
+        version told (``native.editing``), as what anyone does to it while they may not is
+        nothing their history tells them."""
+        try:
+            self._changeable(self._row(review_id))
+        except NotTheirs:
+            return False
+        return True
 
     def _changeable(
         self, item: PileItem, targets: Iterable[str] = (), *, booking: bool = True
@@ -1344,8 +1368,13 @@ class ReviewDesk:
     def version(self, review_id: str) -> int:
         """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
         none: what an amendment is bound to, so a save made from a row as it was shown never
-        overwrites what anyone recorded on it since."""
+        overwrites what anyone recorded on it since. For a member who may not change the row
+        now (`may_change`), who could save nothing with it, it stays at the newest ruling their
+        history tells them, so it never moves at what a joint owner does to the row while it is
+        wholly theirs."""
         found = self._row(review_id)
+        if not self.may_change(review_id):
+            return max((change.ruling_id for change in self.history(review_id)), default=0)
         covering = self._rulings.covering([found.review_id], lineage([found]))
         return max((c.ruling.id for c in covering), default=0)
 

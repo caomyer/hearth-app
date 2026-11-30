@@ -556,6 +556,17 @@ MIGRATIONS: tuple[str, ...] = (
         text TEXT NOT NULL CHECK (length(text) > 0)
     ) STRICT;
     """,
+    """
+    -- The household's own key, which every number of a household-wide sequence a member is
+    -- told is told through (hearth.told), so none of them reveals how many decisions others
+    -- made. 32 bytes from SQLite's randomness, which it draws from the operating system's, made
+    -- once here; it never leaves the engine.
+    CREATE TABLE household_key (
+        one INTEGER PRIMARY KEY CHECK (one = 1),
+        key BLOB NOT NULL CHECK (length(key) = 32)
+    ) STRICT;
+    INSERT INTO household_key (one, key) VALUES (1, randomblob(32));
+    """,
 )
 
 
@@ -577,6 +588,55 @@ class NotHousehold(Exception):  # noqa: N818 - it names an outcome, as `Conceale
 
     def __init__(self, path: Path) -> None:
         super().__init__(f"hearth: {path} is not a Hearth household; nothing was changed.")
+
+
+class KeyMissing(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """The household's key, which every number a member is told is told through
+    (``hearth.told``), is not there: refused whole, in words, never made again, as a new key
+    would read every token anyone holds as nothing, and say nothing of why."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "hearth: this household's key is missing from its database, so Hearth cannot read"
+            " back anything it told its members. Restore the household from a backup; nothing"
+            " was changed."
+        )
+
+
+NO_KEY_SAID = "This household's key is missing. Restore the household from a backup to open it."
+"""What the Mac app is told, in its own words, of a household whose key is missing."""
+
+KEY_TABLE = "household_key"
+"""Where the household's key is kept (``hearth.told``)."""
+
+
+def require_key(conn: sqlite3.Connection) -> None:
+    """Refuse a household whose key is missing (`KeyMissing`): one whose database has the
+    table the key is kept in, as every one this hearth migrated does, but not exactly one
+    key in it. Never makes one."""
+    (tables,) = conn.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (KEY_TABLE,)
+    ).fetchone()
+    if not tables:
+        return
+    (keys,) = conn.execute(f"SELECT count(*) FROM {KEY_TABLE}").fetchone()  # noqa: S608 - a literal
+    if keys != 1:
+        raise KeyMissing
+
+
+def refuse_keyless(path: Path) -> None:
+    """Refuse the database at `path` if its key is missing (`KeyMissing`), read as the file
+    stands, `immutable`, so the refusal itself writes nothing beside it, not even the
+    shared-memory file a write-ahead log keeps; one not there yet, or empty, passes. A key taken
+    out since the log was last written back is refused when the database is opened
+    (`initialise`)."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return
+    conn = sqlite3.connect(f"{path.as_uri()}?immutable=1", uri=True)
+    try:
+        require_key(conn)
+    finally:
+        conn.close()
 
 
 NEWER_SAID = "This household was last opened by a newer Hearth. Update this copy to open it."
@@ -618,6 +678,7 @@ def initialise(path: Path) -> None:
     try:
         use_wal(conn)
         migrate(conn)
+        require_key(conn)
     finally:
         conn.close()
 

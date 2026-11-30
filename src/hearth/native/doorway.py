@@ -47,6 +47,7 @@ from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, S
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side
+from hearth.members import Member
 from hearth.names import readable
 from hearth.native import editing, leads, ledger, review, statements
 from hearth.native.common import (
@@ -63,6 +64,7 @@ from hearth.native.common import (
     Given,
     Malformed,
     Screen,
+    Viewer,
     count_in,
     text_in,
 )
@@ -130,7 +132,7 @@ class Doorway:
             if member is None:
                 return False
             view = Disclosure.load(conn, member, self.bookkeeper.status)
-            return screen.admits(view, self._around(conn))
+            return screen.admits(view, self._around(conn, member))
         finally:
             conn.close()
 
@@ -162,7 +164,7 @@ class Doorway:
             # A viewer who is no longer a member is told what anyone else would be: nothing.
             return dict(MISSING)
         view = Disclosure.load(conn, member, self.bookkeeper.status)
-        around = self._around(conn)
+        around = self._around(conn, member)
         if not screen.of_books:
             try:
                 return {"state": "ready", **screen.write(view, asked, around)}
@@ -178,7 +180,7 @@ class Doorway:
         except Concealed:
             return dict(MISSING)
 
-    def _around(self, conn: sqlite3.Connection) -> Around:
+    def _around(self, conn: sqlite3.Connection, member: Member) -> Around:
         return Around(
             RegisteredConnections(self.settings.database),
             self.syncing(),
@@ -188,6 +190,7 @@ class Doorway:
             self.importer,
             self.viewer,
             conn,
+            Viewer.of(conn, member.id),
         )
 
     def act(self, action: str, given: Given | None = None) -> Done:
@@ -216,15 +219,17 @@ class Doorway:
                 return Acted.MISSING
             view = Disclosure.load(conn, member, self.bookkeeper.status)
             try:
-                done = decision.make(view.review_desk(RulingStore(conn), self.clock), asked)
+                teller = Viewer.of(conn, member.id)
+                desk = view.review_desk(RulingStore(conn), self.clock)
+                done = decision.make(desk, asked, teller)
             except Concealed:
                 if action != "undo":
                     return Acted.MISSING
                 # Not a review decision of the viewer's: one of their changes to an entry, or
                 # nothing of theirs at all.
                 try:
-                    assert isinstance(asked, int)  # noqa: S101 - read by `review._read_undo`
-                    done = editing.undo(view, asked, self._around(conn))
+                    assert isinstance(asked, str)  # noqa: S101 - read by `review._read_undo`
+                    done = editing.undo(view, asked, self._around(conn, member))
                 except Concealed:
                     return Acted.MISSING
         finally:
@@ -252,7 +257,7 @@ class Doorway:
                 # Proved over the latest books, so none is taken before there are any.
                 return editing.refused("not_ready")
             try:
-                done = act.make(view, asked, self._around(conn))
+                done = act.make(view, asked, self._around(conn, member))
             except Malformed, Concealed:
                 return Acted.MISSING
         finally:
@@ -271,7 +276,7 @@ class Doorway:
                 return Acted.MISSING
             view = Disclosure.load(conn, member, self.bookkeeper.status)
             try:
-                done = LEDGER_ACTIONS[action](view, given, self._around(conn))
+                done = LEDGER_ACTIONS[action](view, given, self._around(conn, member))
             except Malformed, Concealed:
                 return Acted.MISSING
         finally:

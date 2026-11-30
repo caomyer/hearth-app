@@ -115,6 +115,23 @@ class LeaveStore:
         """Every leave and undo `member_id` recorded after the leave `since`, oldest first."""
         return list(self._read("WHERE l.member_id = ? AND l.id > ?", member_id, since))
 
+    def ids_of(self, member_id: MemberId) -> list[tuple[int, datetime]]:
+        """The id of every leave and undo `member_id` recorded, newest first, with the moment
+        each was recorded: all an act of theirs may name (``hearth.told``)."""
+        return [
+            (int(row[0]), datetime.fromisoformat(row[1]))
+            for row in self._db.execute(
+                "SELECT id, at FROM review_leaves WHERE member_id = ? ORDER BY id DESC",
+                (member_id,),
+            )
+        ]
+
+    def at(self, found: int) -> datetime | None:
+        """When the leave `found` was recorded, or None for none: what its token
+        binds beside its number (``hearth.told``)."""
+        row = self._db.execute("SELECT at FROM review_leaves WHERE id = ?", (found,)).fetchone()
+        return None if row is None else datetime.fromisoformat(row[0])
+
     def newest_of(self, member_id: MemberId) -> int:
         """The id of the newest leave or undo `member_id` recorded, or 0 for none."""
         (found,) = self._db.execute(

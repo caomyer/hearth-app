@@ -6,6 +6,8 @@ public enum ReviewWords {
     static let stopped = "Hearth's engine stopped, so that was not saved. Quit Hearth and open it again."
     /// Hearth's own words for a household this copy refuses to open (`hearth.db.NEWER_SAID`).
     public static let newer = "This household was last opened by a newer Hearth. Update this copy to open it."
+    /// Hearth's own words for a household whose key is missing (`hearth.db.NO_KEY_SAID`).
+    public static let noKey = "This household's key is missing. Restore the household from a backup to open it."
     /// Hearth's own words for a folder whose database is no household (`hearth.db.NOT_HOUSEHOLD_SAID`).
     public static let notHousehold = "This is not a Hearth household. Choose the folder a household is kept in."
 
@@ -89,6 +91,8 @@ public enum ReviewWords {
             return Notice(text: newer, tone: .problem)
         case .notHousehold:
             return Notice(text: notHousehold, tone: .problem)
+        case .noKey:
+            return Notice(text: noKey, tone: .problem)
         case .unknown, .failed:
             return Notice(
                 text: "Hearth could not say what became of that. Here is what is waiting now.", tone: .problem)

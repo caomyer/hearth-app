@@ -325,6 +325,11 @@ class EntryDesk:
             amount=free and found.shaped,
         )
 
+    def own_rulings(self) -> list[tuple[int, datetime]]:
+        """Every ruling the member recorded, newest first: the only ones a token they send may
+        name (``hearth.told``)."""
+        return self._rulings.ids_of(self._member)
+
     def version(self, entry_id: str) -> int:
         """The newest ruling recorded on the entry, of any kind, an undo's included, or 0."""
         found = self._found(entry_id)

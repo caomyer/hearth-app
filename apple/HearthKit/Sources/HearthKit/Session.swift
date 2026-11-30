@@ -49,6 +49,8 @@ public final class Session {
         case newer
         /// The folder's database is no hearth household at all.
         case notHousehold
+        /// The household's key is missing.
+        case noKey
     }
 
     /// Starts the engine for the books given, approved for what the consent allows.
@@ -157,6 +159,7 @@ public final class Session {
             case .mustChangePassword: screen = .signIn(.mustChangePassword)
             case .newer: screen = .unavailable(.newer)
             case .notHousehold: screen = .unavailable(.notHousehold)
+            case .noKey: screen = .unavailable(.noKey)
             }
         } catch {
             guard mine == generation else { return }
@@ -236,6 +239,8 @@ public final class Session {
                 screen = .unavailable(.newer)
             case .notHousehold:
                 screen = .unavailable(.notHousehold)
+            case .noKey:
+                screen = .unavailable(.noKey)
             case .rejected, .mustChangePassword, .signedOut:
                 try? await credentials.forget(for: setup.key)
                 guard mine == generation else { return }

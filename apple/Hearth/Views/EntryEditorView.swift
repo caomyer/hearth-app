@@ -357,8 +357,8 @@ struct EntryEditorView: View {
     private func history(_ entry: EditableEntry) -> some View {
         Panel(title: "History") {
             VStack(alignment: .leading, spacing: 6) {
-                // Newest first.
-                ForEach(entry.history.sorted { $0.ruling > $1.ruling }) { change in
+                // Newest first: the engine tells it oldest first, and its tokens have no order.
+                ForEach(entry.history.reversed()) { change in
                     Text(EntryWords.change(change))
                         .font(.system(size: 12))
                         .foregroundStyle(change.standing ? Palette.ink2 : Palette.ink3)

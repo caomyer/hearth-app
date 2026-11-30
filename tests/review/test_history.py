@@ -464,3 +464,69 @@ def test_each_owner_is_told_exactly_what_was_made_while_the_row_was_theirs_befor
             assert [(c.ruling_id, kind(c.sets)) for c in shown] == expected[viewer]
     finally:
         conn.close()
+
+
+def told_version(
+    viewer: MemberId, pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> int | None:
+    """The version the viewer is told of the joint row, as the editor tells it: only to one who
+    may change the row now (``native.editing._bank_entry``)."""
+    try:
+        shown = desk(viewer, pile, rulings, clock)
+        return shown.version(JOINT_ROW) if shown.may_change(JOINT_ROW) else None
+    except Concealed:
+        return None
+
+
+def test_a_change_made_while_the_row_was_anothers_moves_no_version_its_other_owner_is_told(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """Alex moves the joint row wholly onto Alex's own checking, then gives it a note there:
+    Blair's history rightly tells Blair nothing of the note, so nor may the version Blair is
+    told, by which Blair could count each time Alex acts on it."""
+    desk(ALEX, pile, rulings, clock).set_account(JOINT_ROW, "Assets:Alex:Checking")
+    history = told(BLAIR, pile, rulings, clock)
+    version = told_version(BLAIR, pile, rulings, clock)
+    kept = desk(BLAIR, pile, rulings, clock).version(JOINT_ROW)
+    alex = desk(ALEX, pile, rulings, clock)
+    alex.amend(
+        JOINT_ROW,
+        version=alex.version(JOINT_ROW),
+        says=alex.item(JOINT_ROW).item.says,
+        words={"note": "Zq private"},
+    )
+
+    assert told(BLAIR, pile, rulings, clock) == history
+    assert told_version(BLAIR, pile, rulings, clock) == version
+    assert version is None, "a row Blair may not change is told Blair no version"
+    assert desk(BLAIR, pile, rulings, clock).version(JOINT_ROW) == kept, "nor does its own move"
+
+
+@settings(
+    max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(acts=ACTS)
+def test_a_version_an_owner_is_told_moves_only_at_a_ruling_their_history_tells_them(
+    pile: list[PileItem], tmp_path: Path, acts: list[tuple[MemberId, str]]
+) -> None:
+    """For any rulings the two owners make, the version each is told is none, or a ruling
+    their own history tells them: so it never moves at one it does not."""
+    conn, rulings = fresh_rulings(tmp_path)
+    clock = FakeClock(datetime(2026, 2, 1, 9, 0, tzinfo=UTC))
+    try:
+        for member, what in acts:
+            try:
+                act(member, what, pile, rulings, clock)
+            except Exception:  # noqa: S112 - a refusal records nothing, and is no step
+                continue
+            for viewer in (ALEX, BLAIR):
+                try:
+                    seen = desk(viewer, pile, rulings, clock)
+                    shown = {c.ruling_id for c in seen.history(JOINT_ROW)}
+                    versions = [seen.version(JOINT_ROW), told_version(viewer, pile, rulings, clock)]
+                except Concealed:
+                    continue
+                for version in versions:
+                    assert version in shown | {0, None}, (viewer, version, shown)
+    finally:
+        conn.close()

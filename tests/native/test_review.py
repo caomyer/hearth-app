@@ -27,6 +27,7 @@ from hearth.native.common import Decided
 from hearth.review.ids import says
 from hearth.review.rulings import RulingStore
 from hearth.sharing import Facet
+from hearth.told import Numbered
 from tests import household
 from tests.conftest import FakeClock, World, password_of
 from tests.native import on_disk
@@ -407,7 +408,7 @@ def test_accepting_a_row_takes_it_out_of_the_queue_and_recomputes(kites: World) 
     kites.recompute()
 
     assert done.outcome is Acted.ACCEPTED
-    assert done.ruling == newest(kites)
+    assert done.ruling == kites.told("casey", Numbered.RULING, newest(kites))
     assert (done.rows, done.changed) == (1, 0)
     assert "casey-kite-1" not in rows_of(ready(casey.answer("review")))
     assert ready(casey.answer("overview"))["review"]["waiting"] == 4
@@ -446,7 +447,7 @@ def test_a_group_accept_that_names_a_changed_row_decides_the_rest_and_says_so(
     done = decided(casey.act("accept_group", {"group": "Kites", "rows": shown}))
 
     assert (done.outcome, done.rows, done.changed) == (Acted.CHANGED, 1, 2)
-    assert done.ruling == newest(kites)
+    assert done.ruling == kites.told("casey", Numbered.RULING, newest(kites))
 
 
 def test_a_group_that_is_not_one_decision_cannot_be_accepted_at_once(kites: World) -> None:
@@ -566,14 +567,24 @@ def test_undo_takes_back_exactly_the_last_decision_and_only_the_viewers_own(kite
     # Nobody else can take it back, and the answer is the one a ruling that is not there gets.
     for username in ("avery", "blake"):
         assert bridge(kites, username).act("undo", {"ruling": accepted.ruling}) is Acted.MISSING
-    assert casey.act("undo", {"ruling": accepted.ruling + 100}) is Acted.MISSING
+    # Nor by what another member would be told of it, nor by a number: a token is no id.
+    ruled = newest(kites)
+    avery = bridge(kites, "avery")
+    assert avery.act("undo", {"ruling": kites.told("avery", Numbered.RULING, ruled)}) is (
+        Acted.MISSING
+    )
+    assert casey.act("undo", {"ruling": ruled}) is Acted.MISSING
+    assert casey.act("undo", {"ruling": str(ruled)}) is Acted.MISSING
+    stale = kites.told("casey", Numbered.RULING, ruled + 100)
+    assert casey.act("undo", {"ruling": stale}) is Acted.MISSING
 
     done = decided(casey.act("undo", {"ruling": accepted.ruling}))
 
     assert (done.outcome, done.rows) == (Acted.UNDONE, 3)
     assert set(rows_of(ready(casey.answer("review")))) >= {"casey-kite-1", "casey-kite-2"}
     # An undo is not a decision to take back.
-    assert casey.act("undo", {"ruling": newest(kites)}) is Acted.MISSING
+    taken_back = kites.told("casey", Numbered.RULING, newest(kites))
+    assert casey.act("undo", {"ruling": taken_back}) is Acted.MISSING
 
 
 def test_where_it_went_is_answered_a_group_or_a_row_at_a_time(world: World) -> None:
@@ -741,7 +752,7 @@ def test_a_decision_crosses_the_wire_with_what_it_decided(kites: World) -> None:
     assert replies[1] == {
         "id": 2,
         "outcome": "accepted",
-        "ruling": newest(kites),
+        "ruling": kites.told("casey", Numbered.RULING, newest(kites)),
         "rows": 1,
         "changed": 0,
     }
@@ -758,7 +769,7 @@ def test_a_decision_crosses_the_wire_with_what_it_decided(kites: World) -> None:
         ("review", "review", {}),
         ("review_row", "review_row", {"id": "casey-kite-2"}),
         ("where", "where", {}),
-        ("review_sitting", "review_sitting", {"since": 0, "since_leave": 0}),
+        ("review_sitting", "review_sitting", {"since": "none", "since_leave": "none"}),
     ],
 )
 def test_the_review_screens_have_the_shape_the_app_decodes(
@@ -767,6 +778,12 @@ def test_the_review_screens_have_the_shape_the_app_decodes(
     """``review.json``, ``review_row.json`` and ``where.json`` are what the app's own tests
     decode (``apple/HearthKit``)."""
     casey = bridge(kites, "casey")
+    if given.get("since") == "none":
+        # A sitting begun before anything: what `starts` tells casey of none.
+        given = {
+            "since": kites.told("casey", Numbered.RULING, 0),
+            "since_leave": kites.told("casey", Numbered.LEAVE, 0),
+        }
     casey.act("accept", {"row": "casey-kite-1", "shown": KITES})
     example = json.loads((FIXTURES / f"{fixture}.json").read_text())
 

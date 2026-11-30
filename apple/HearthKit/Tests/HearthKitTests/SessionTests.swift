@@ -255,7 +255,9 @@ struct SessionTests {
 
     @Test("a household this hearth refuses to open is said, and a saved sign-in is kept")
     func refusedHousehold() async throws {
-        for (refusal, trouble) in [(SignInOutcome.newer, Session.Trouble.newer), (.notHousehold, .notHousehold)] {
+        for (refusal, trouble) in [
+            (SignInOutcome.newer, Session.Trouble.newer), (.notHousehold, .notHousehold), (.noKey, .noKey),
+        ] {
             let typed = try Harness()
             typed.next[.own] = ScriptedBridge(.own, outcomes: [refusal])
             let asked = typed.session()

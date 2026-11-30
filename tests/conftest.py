@@ -22,6 +22,8 @@ from hearth.plaid.setup import PlaidSetup
 from hearth.review.ids import says
 from hearth.review.rulings import Action, RulingStore, Scope
 from hearth.sharing import Facet
+from hearth.told import Numbered, Viewer
+from hearth.told import told as told_to
 from hearth.valuation.pricestore import PriceStore
 from hearth.valuation.quotes import Quote
 from hearth.vault.secret import Secret
@@ -97,6 +99,17 @@ class World:
         )
         assert response.status_code == 303, response.text
         return client
+
+    def told(self, username: str, kind: Numbered, number: int) -> str:
+        """What `username` is told for `number` of `kind` (``hearth.told``), bound to the moment
+        it was recorded, as the engine binds it: a leave's, or the ruling a ruling or version is."""
+        conn = self.connect()
+        try:
+            store = RulingStore(conn)
+            at = store.leaves().at(number) if kind is Numbered.LEAVE else store.at(number)
+            return told_to(kind, number, Viewer.of(conn, self.member_ids[username]), at)
+        finally:
+            conn.close()
 
     def csrf(self, client: TestClient) -> str:
         signer = sessions.CookieSigner(self.settings.signing_key)

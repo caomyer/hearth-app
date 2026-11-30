@@ -165,9 +165,13 @@ def _add_error_pages(app: FastAPI) -> None:
     async def on_form_expired(request: Request, _: Exception) -> Response:
         return page(request, "form_expired.html", 403)
 
+    async def on_key_missing(request: Request, _: Exception) -> Response:
+        return page(request, "key_missing.html", 503)
+
     app.add_exception_handler(Concealed, on_concealed)
     app.add_exception_handler(HTTPException, on_http_error)
     app.add_exception_handler(RequestValidationError, on_invalid_request)
     app.add_exception_handler(SignInRequired, on_sign_in_required)
     app.add_exception_handler(PasswordChangeRequired, on_password_change_required)
     app.add_exception_handler(FormExpired, on_form_expired)
+    app.add_exception_handler(db.KeyMissing, on_key_missing)
