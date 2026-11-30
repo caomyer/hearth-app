@@ -131,6 +131,7 @@ LABELS: Mapping[Other, str] = {
     Other.UNPRICED: "Holdings with no price, not valued",
     Other.REALISED: "Gains not booked as income",
     Other.ROUNDING: "Rounding the books allow",
+    Other.BEFORE_VALUED: "Before it was first valued",
 }
 
 
@@ -221,6 +222,9 @@ class Reading:
     late: tuple[Account, ...] = ()
     """Accounts of the scope whose holdings the books know only from a day after the period
     began (`books.positioned`): what they held at its start is not known, never nothing."""
+    moved: Flows | None = None
+    """What moved what was held, where it is not `flows`: an account first valued inside the
+    period counted from the next day (`Over.flows`), as `flows` reads all its rows."""
     first_valued: Held = field(default_factory=Held)
     """What the accounts of `late` valued by the period's end held at the end of the day each
     was first valued (`statements.over`)."""
@@ -228,6 +232,10 @@ class Reading:
     @property
     def start(self) -> Held:
         return total(self.opening.values())
+
+    @property
+    def held_moved(self) -> Flows:
+        return self.flows if self.moved is None else self.moved
 
     @property
     def end(self) -> Held:
@@ -269,7 +277,8 @@ def read(h: Household, s: Scope, period: Period) -> Reading:
     found = over(ledger(h), period, s.ledger, h.books.kind, known_from)
     return Reading(
         period=period,
-        flows=found.flows,
+        flows=found.lines,
+        moved=found.flows,
         opening=found.opening,
         closing=found.closing,
         covered=covered(h, s, period),
@@ -459,12 +468,19 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         spending=both.line(
             "spending", SPENDING, n.spending, t.spending, Better.LESS, both.of_kind(Kind.SPENDING)
         ),
-        market=movement(start, end, n, now.first_valued) if s.known else None,
+        market=movement(start, end, now.held_moved, now.first_valued) if s.known else None,
         lines=_lines(both, with_tax=False, rate=rate, pay=pay_label(h, s)),
         # Why net worth changed adds up to its end, which is the balance sheet's: none while an
         # account of the scope is valued only from after the period.
         bridge=(
-            bridge(start, end, n, market=market, first_valued=now.first_valued)
+            bridge(
+                start,
+                end,
+                now.held_moved,
+                market=market,
+                first_valued=now.first_valued,
+                lines=n,
+            )
             if s.known and not _late(h, s, period.end)
             else None
         ),
