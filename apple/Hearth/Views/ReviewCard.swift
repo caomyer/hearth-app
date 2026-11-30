@@ -234,6 +234,7 @@ struct ReviewCard: View {
             .background(RoundedRectangle(cornerRadius: 10).fill(Palette.accentBackground))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.accent.opacity(0.35), lineWidth: 1))
             .padding(.top, 12)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("review.offer")
         } else if ReviewKind.isDifference(row) {
             Text("A difference is decided on its own, never with others.")
@@ -313,6 +314,7 @@ struct ReviewDecisionBox: View {
             if let refusal = review.refusal, review.selectedRow?.id == row.id {
                 InPlaceRefusal(text: refusal, warn: false)
                     .padding(.top, 10)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("review.refusal")
             }
         }
@@ -607,6 +609,7 @@ struct ReviewBefore: View {
             }
         }
         .padding(.top, 16)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.before")
     }
 
@@ -679,6 +682,7 @@ private struct ReviewEntryText: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
         .padding(.top, 12)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.entry")
     }
 }

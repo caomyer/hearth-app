@@ -53,6 +53,7 @@ struct ReviewFocusPane: View {
                     .padding(.trailing, 12)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.focus")
     }
 
@@ -189,6 +190,7 @@ struct ReviewLegend: View {
         .background(Palette.bar)
         .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         .clipped()
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.legend")
     }
 

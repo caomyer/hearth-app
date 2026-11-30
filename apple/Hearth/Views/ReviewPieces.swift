@@ -157,6 +157,7 @@ struct CategorySearch: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.lineStrong, lineWidth: 1))
         .shadow(color: .black.opacity(0.18), radius: 20, y: 12)
         .shadow(color: .black.opacity(0.10), radius: 3, y: 2)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.results")
     }
 
@@ -591,6 +592,7 @@ struct GroupSheet: View {
         }
         .onExitCommand { ui.close() }
         .onAppear { focused = true }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.sheet")
     }
 
@@ -688,6 +690,7 @@ struct ReviewHelp: View {
         }
         .onExitCommand { ui.close() }
         .onAppear { focused = true }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.help")
     }
 }
@@ -816,6 +819,7 @@ struct SittingPopover: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.lineStrong, lineWidth: 1))
         .shadow(color: .black.opacity(0.18), radius: 20, y: 12)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.sitting")
     }
 }
@@ -899,6 +903,7 @@ struct ReviewEnd: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 18)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.end")
     }
 

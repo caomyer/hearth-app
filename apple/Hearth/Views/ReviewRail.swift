@@ -17,6 +17,7 @@ struct ReviewRail: View {
             foot
         }
         .background(Palette.surface)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.rail")
     }
 
@@ -104,6 +105,7 @@ struct ReviewRail: View {
             // The screen's list, as the sidebar's keys reach it (`ListKey`): Review reads its
             // own keys (`ReviewCommands`), so it takes none of them here.
             .background(ListKey(keys: [], active: review.selection != nil, first: chooseFirst) { _, _ in })
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("review.list")
             .task(id: "\(String(describing: review.selection))/\(review.revision)") {
                 // Once the list has taken in what changed, the queue answered again among it, and
@@ -449,6 +451,7 @@ struct ReviewList: View {
                 .frame(height: ReviewLayout.legendHeight)
         }
         .overlay { if ui.open == .sheet, let group = review.offer { sheet(group) } }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.listing")
     }
 
