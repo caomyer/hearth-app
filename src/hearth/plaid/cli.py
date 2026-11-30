@@ -51,7 +51,8 @@ from hearth.plaid.connector import (
     Unadoptable,
 )
 from hearth.plaid.credentials import CredentialStore
-from hearth.plaid.feed import Outcome
+from hearth.plaid.explain import explain
+from hearth.plaid.feed import Feed, Outcome
 from hearth.plaid.holdings import price_holdings
 from hearth.plaid.registry import Registry
 from hearth.plaid.setup import DAYS_REQUESTED, PlaidSetup
@@ -70,6 +71,8 @@ STDIN = "-"
 
 
 def run(arguments: argparse.Namespace, settings: Settings) -> int:
+    if arguments.plaid_command == "activity" and getattr(arguments, "explain", False):
+        return explain_activity(settings)
     db.initialise(settings.database)
     feed.initialise(settings.feed_database)
     match arguments.plaid_command:
@@ -309,6 +312,18 @@ def activity(
     kept = "what they held before, as activity is kept for a ledger outside hearth, not booked,"
     code = _recomputed(bookkeeper.status, settings, kept)
     return code or (FAILED if any(a.problem is not None for a in fetched.asked) else 0)
+
+
+def explain_activity(settings: Settings) -> int:
+    """Say how far the activity kept explains what each brokerage said it holds, in counts
+    alone, reading the feed and writing nothing (``hearth.plaid.explain``)."""
+    if not settings.feed_database.exists():
+        print("No feed is kept yet, so there is nothing to explain.")
+        return 0
+    with Feed.reading(settings.feed_database) as kept:
+        for line in explain(kept):
+            print(line)
+    return 0
 
 
 def remove(settings: Settings, item_id: str, *, approved: bool) -> int:

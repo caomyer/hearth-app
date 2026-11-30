@@ -261,6 +261,13 @@ An ask that fails keeps nothing of itself, and the next one asks again from wher
 Hearth's own books never read it: a brokerage there is anchored at what it last reported holding (`docs/books.md`, "What a brokerage holds").
 It is kept for a ledger outside hearth, which needs each trade and dividend to keep the account row by row.
 
+`hearth plaid activity --explain` asks how far what is kept would explain each brokerage's reports, before anything is booked from it (`hearth.plaid.explain`).
+It reads the feed opened so nothing can be written, needs no approval and calls nobody.
+For each account it takes every step from one report of what it holds to the next, and the whole span from its first to its last, and asks of each security whether the units its activity moved over those days are exactly the step, and of its cash whether the money its activity moved is.
+Where they agree only once activity's days are shifted a day or more, once a sell's quantity is taken as negative, once a cancellation and what it cancels are left out together, or once a trade's fees are added to its amount or taken from it, it says which; where they disagree, it says by how much in buckets, and whether the units changed by a whole multiple with no activity, as a split the brokerage never sent would.
+It also counts the shapes Plaid sent, each type and subtype with how its fields come, reinvestments, a sweep's trades, cancellations, rows sent again, how far back the history reaches, and the positions with a cost basis.
+What it prints is meant to be shown outside the household, so it holds no symbol, name, id, quantity, price, amount or day: accounts and securities are ordinals, and every digit is a count, an ordinal or one of its own bounds (`tests/plaid/test_explain.py`).
+
 ## Handing rows to a ledger kept elsewhere
 
 A household that keeps its own beancount ledger in fava takes the connections and the rows from hearth and nothing else.

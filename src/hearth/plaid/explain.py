@@ -1,0 +1,466 @@
+"""Whether a brokerage's activity explains how what it said it holds changed, told without a
+figure from the feed: ``hearth plaid activity --explain``.
+
+Booking a brokerage's trades rests on one assumption: between two of its reports, what it says
+each account holds of a security moves by exactly the units its activity says moved. Hearth
+never derives what is held from activity (``docs/books.md``, "What a brokerage holds"), so a
+report is always the truth; this asks only how far activity explains the step from one report
+to the next, and in what shapes the brokerage sends it, before anything is booked from it.
+
+It reads the feed and nothing else, opened so nothing can be written, and makes no Plaid call.
+What it prints is meant to leave the machine, so it says nothing of what anyone holds: no
+symbol, name, id, quantity, price, amount or day. Accounts and securities are ordinals, sizes
+are buckets, agreement is counted, and every number printed is a count, an ordinal or one of
+this module's own fixed labels (`_count`). Plaid's types and subtypes are printed only as the
+short lowercase words Plaid's lists use; anything else reads ``other``.
+"""
+
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from itertools import pairwise
+
+from hearth.plaid.client import Activity, Security
+from hearth.plaid.feed import Feed, Report
+
+SHIFTS = (0, 1, -1, 2, -2, 3, -3)
+"""Days an activity's own day may stand from the report it first shows in, tried in this order:
+a trade is dated the day it was made, and a brokerage may report it a day or more either way."""
+
+UNIT = Decimal("0.001")
+"""Within this many units, a step and its activity agree only as rounding would leave them."""
+
+CENT = Decimal("0.01")
+"""Within this much money, a step in cash and its activity agree."""
+
+WORD = re.compile(r"[a-z][a-z ]{0,39}")
+"""What a Plaid type, subtype or security type looks like, so only such words are printed."""
+
+PERCENTS = (1, 10, 50)
+"""Where a disagreement's size, against the larger of what was held either side and what moved,
+is cut into buckets."""
+
+MONTHS = (6, 12, 18, 24)
+"""Where how far back an account's history reaches is cut into buckets."""
+
+
+def _bucket(value: Decimal | int, cuts: Sequence[int], unit: str, scale: int = 1) -> str:
+    """The bucket `value` falls in, its bounds printed as counts."""
+    low = None
+    for cut in cuts:
+        if value * scale < cut:
+            if low is None:
+                return f"under {_count(cut)}{unit}"
+            return f"{_count(low)}{unit} to {_count(cut)}{unit}"
+        low = cut
+    return f"{_count(cuts[-1])}{unit} or more"
+
+
+def _count(n: int) -> str:
+    """Every digit this module prints passes through here: a count, an ordinal or one of its
+    own bounds, never a figure the feed holds, which is always a `Decimal`."""
+    if type(n) is not int:
+        raise TypeError("only a count is ever printed")
+    return str(n)
+
+
+def _word(text: str | None) -> str:
+    if text is None:
+        return "none"
+    return text if WORD.fullmatch(text) else "other"
+
+
+@dataclass(frozen=True, slots=True)
+class _Account:
+    """One investment account's reports and activity, as the feed keeps them."""
+
+    reports: tuple[Report, ...]
+    activity: tuple[Activity, ...]
+    covered: tuple[tuple[date, date], ...]
+    """The days its activity was completely asked for."""
+    bank_rows: int
+
+
+def explain(feed: Feed) -> list[str]:
+    """The lines ``hearth plaid activity --explain`` prints."""
+    accounts = {a: _read(feed, a) for a in feed.invested()}
+    known = feed.securities()
+    cash_like = _cash_like(accounts.values(), known)
+    ordinals = {
+        s: i
+        for i, s in enumerate(
+            sorted(
+                {a.security_id for k in accounts.values() for a in k.activity if a.security_id}
+                | {p.security_id for k in accounts.values() for r in k.reports for p in r.positions}
+            ),
+            start=1,
+        )
+    }
+    lines = [
+        "Investment activity in the feed, against what each brokerage said it holds.",
+        "Nothing here is a figure from the feed: every number is a count, an ordinal or a bound.",
+        "",
+    ]
+    lines += _overview(accounts, known, feed)
+    lines += _shapes([a for k in accounts.values() for a in k.activity], cash_like)
+    lines += _holdings(accounts.values())
+    for ordinal, (_, account) in enumerate(sorted(accounts.items()), start=1):
+        lines += _steps(f"account {_count(ordinal)}", account, cash_like, ordinals)
+    return lines
+
+
+def _read(feed: Feed, account_id: str) -> _Account:
+    asks = [ask for item in sorted(feed.items_of(account_id)) for ask in feed.activity_asks(item)]
+    return _Account(
+        reports=tuple(feed.reports(account_id)),
+        activity=tuple(feed.activity(account_id)),
+        covered=tuple((start, end) for start, end, outcome in asks if outcome == "complete"),
+        bank_rows=feed.held(account_id).transactions,
+    )
+
+
+def _cash_like(accounts: Iterable[_Account], known: dict[str, Security]) -> frozenset[str]:
+    """Securities a report holds as cash, or Plaid calls cash: a sweep's fund among them."""
+    found = {s for s, security in known.items() if security.type == "cash"}
+    for account in accounts:
+        found |= {p.security_id for r in account.reports for p in r.positions if p.cash}
+    return frozenset(found)
+
+
+def _overview(accounts: dict[str, _Account], known: dict[str, Security], feed: Feed) -> list[str]:
+    every = [a for k in accounts.values() for a in k.activity]
+    asks = Counter(
+        outcome
+        for item in sorted({i for a in accounts for i in feed.items_of(a)})
+        for _, _, outcome in feed.activity_asks(item)
+    )
+    types = Counter(_word(s.type) for s in known.values())
+    lines = [
+        f"Investment accounts: {_count(len(accounts))};"
+        f" with activity: {_count(sum(1 for k in accounts.values() if k.activity))};"
+        f" with holdings reports: {_count(sum(1 for k in accounts.values() if k.reports))};"
+        f" with rows from a sync too: {_count(sum(1 for k in accounts.values() if k.bank_rows))}.",
+        f"Activity rows: {_count(len(every))}; asks by outcome: "
+        + ", ".join(f"{_word(o)} {_count(n)}" for o, n in sorted(asks.items())),
+        f"Securities activity names: {_count(len(known))};"
+        f" without a ticker: {_count(sum(1 for s in known.values() if not s.ticker))}; by type: "
+        + ", ".join(f"{t} {_count(n)}" for t, n in sorted(types.items())),
+    ]
+    depth = Counter(_depth(k) for k in accounts.values() if k.activity and k.covered)
+    lines.append(
+        "History asked for reaches back, from the first ask to its earliest row: "
+        + (", ".join(f"{d} {_count(n)}" for d, n in sorted(depth.items())) or "nothing asked")
+    )
+    seen = sum(
+        1 for a in accounts for first, last in feed.activity_seen(a).values() if first != last
+    )
+    cancelling = [a for a in every if a.cancels]
+    ids = {a.activity_id for a in every}
+    lines += [
+        f"Rows sent again on a later ask: {_count(seen)}.",
+        f"Rows naming one they cancel: {_count(len(cancelling))};"
+        f" of them naming one kept here: {_count(sum(1 for a in cancelling if a.cancels in ids))};"
+        f" rows of type cancel: {_count(sum(1 for a in every if a.type == 'cancel'))}.",
+        "",
+    ]
+    return lines
+
+
+def _depth(account: _Account) -> str:
+    first_ask = min(end for _, end in account.covered)
+    earliest = min(a.day for a in account.activity)
+    months = (first_ask - earliest).days // 30
+    return _bucket(months, MONTHS, " months")
+
+
+def _sign(number: Decimal | None) -> str:
+    if number is None:
+        return "none"
+    return "zero" if number == 0 else "positive" if number > 0 else "negative"
+
+
+def _shapes(every: Sequence[Activity], cash_like: frozenset[str]) -> list[str]:
+    """Each type and subtype Plaid sent, with how its fields come: the shapes booking meets."""
+    kinds: dict[str, Counter[str]] = defaultdict(Counter)
+    for a in every:
+        seen = kinds[f"{_word(a.type)}/{_word(a.subtype)}"]
+        seen["rows"] += 1
+        seen[f"quantity {_sign(a.quantity)}"] += 1
+        if a.quantity is not None and a.quantity != a.quantity.to_integral_value():
+            seen["quantity fractional"] += 1
+        seen[f"amount {_sign(a.amount)}"] += 1
+        seen[f"price {_sign(a.price)}"] += 1
+        seen[f"fees {_sign(a.fees)}"] += 1
+        security = (
+            "no security"
+            if a.security_id is None
+            else "a cash security"
+            if a.security_id in cash_like
+            else "a security"
+        )
+        seen[security] += 1
+        if a.currency is None:
+            seen["no currency"] += 1
+    lines = ["Shapes, by Plaid's type/subtype:"]
+    for kind, seen in sorted(kinds.items()):
+        rows = seen.pop("rows")
+        lines.append(
+            f"  {kind}: {_count(rows)} - "
+            + ", ".join(f"{label} {_count(n)}" for label, n in sorted(seen.items()))
+        )
+    by_day: dict[tuple[str, str, date], set[str]] = defaultdict(set)
+    for a in every:
+        if a.security_id is not None:
+            by_day[a.account_id, a.security_id, a.day].add(a.type)
+    paired = sum(
+        1
+        for a in every
+        if a.type == "cash"
+        and a.subtype is not None
+        and "dividend" in a.subtype
+        and a.security_id is not None
+        and "buy" in by_day[a.account_id, a.security_id, a.day]
+    )
+    lines += [
+        "Rows whose subtype says reinvestment:"
+        f" {_count(sum(1 for a in every if 'reinvest' in (a.subtype or '')))};"
+        f" cash dividends sharing their day and security with a buy: {_count(paired)}.",
+        "Rows trading a cash security, a sweep's:"
+        f" {_count(sum(1 for a in every if a.security_id in cash_like))}.",
+        "",
+    ]
+    return lines
+
+
+def _holdings(accounts: Iterable[_Account]) -> list[str]:
+    reports = [r for k in accounts for r in k.reports]
+    positions = [p for r in reports for p in r.positions]
+    held = [p for p in positions if not p.cash]
+    return [
+        f"Holdings reports: {_count(len(reports))};"
+        f" holding nothing: {_count(sum(1 for r in reports if not r.positions))}.",
+        f"Positions in securities: {_count(len(held))};"
+        f" with a cost basis: {_count(sum(1 for p in held if p.cost_basis is not None))};"
+        " with fractional units:"
+        f" {_count(sum(1 for p in held if p.quantity != p.quantity.to_integral_value()))}.",
+        f"Positions in cash: {_count(len(positions) - len(held))};"
+        f" with no value: {_count(sum(1 for p in positions if p.cash and p.value is None))}.",
+        "",
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class _Way:
+    """One reading of what activity moved: by how many days its days stand from the
+    reports', whether a sell's quantity is taken as negative whatever its sign, and whether a
+    cancellation and what it cancels are left out together."""
+
+    shift: int = 0
+    sells_negative: bool = False
+    cancels_dropped: bool = False
+
+    def label(self) -> str:
+        said = []
+        if self.shift:
+            said.append(f"days shifted by {_count(abs(self.shift))}")
+        if self.sells_negative:
+            said.append("sells taken as negative")
+        if self.cancels_dropped:
+            said.append("cancellations dropped")
+        return "agree with " + " and ".join(said) if said else "agree"
+
+
+WAYS = tuple(
+    _Way(shift, negative, dropped)
+    for dropped in (False, True)
+    for negative in (False, True)
+    for shift in SHIFTS
+)
+"""Every reading tried, simplest first: the first that agrees is the one counted."""
+
+
+def _steps(
+    name: str, account: _Account, cash_like: frozenset[str], ordinals: dict[str, int]
+) -> list[str]:
+    """How each step between two of the account's reports, and the whole span from its first
+    to its last, compares with its activity, each security and its cash apart."""
+    reports = sorted(account.reports, key=lambda r: r.reported_at)
+    lines = [
+        f"{name}: reports {_count(len(reports))}; activity rows {_count(len(account.activity))};"
+        f" rows from a sync {_count(account.bank_rows)}."
+    ]
+    if len(reports) < 2:
+        lines += ["  Fewer than two reports, so no step to compare.", ""]
+        return lines
+    cancelled = {a.cancels for a in account.activity if a.cancels} | {
+        a.activity_id for a in account.activity if a.cancels or a.type == "cancel"
+    }
+    steps = list(pairwise(reports))
+    for label, pairs in (("each step", steps), ("whole span", [(reports[0], reports[-1])])):
+        units: Counter[str] = Counter()
+        cash: Counter[str] = Counter()
+        unasked = 0
+        astray: dict[str, Counter[str]] = defaultdict(Counter)
+        for before, after in pairs:
+            lo, hi = _day(before), _day(after)
+            if not _covered(account.covered, lo, hi):
+                unasked += 1
+                continue
+            was, now = _units(before), _units(after)
+            traded = {
+                a.security_id
+                for a in account.activity
+                if a.security_id and a.security_id not in cash_like and lo < a.day <= hi
+            }
+            for security in sorted(set(was) | set(now) | traded):
+                verdict = _security(
+                    account.activity,
+                    cancelled,
+                    security,
+                    lo,
+                    hi,
+                    was.get(security),
+                    now.get(security),
+                )
+                units[verdict] += 1
+                if not verdict.startswith("agree"):
+                    astray[security][verdict] += 1
+            cash[_cash(account.activity, cancelled, cash_like, lo, hi, before, after)] += 1
+        lines.append(
+            f"  {label}: compared {_count(len(pairs) - unasked)}"
+            + (
+                f"; left out, as no complete ask covers their days, {_count(unasked)}"
+                if unasked
+                else ""
+            )
+        )
+        lines.append("    securities: " + _tally(units))
+        lines.append("    cash: " + _tally(cash))
+        for security, verdicts in sorted(astray.items(), key=lambda s: ordinals[s[0]]):
+            lines.append(f"    security {_count(ordinals[security])}: " + _tally(verdicts))
+    lines.append("")
+    return lines
+
+
+def _tally(found: Counter[str]) -> str:
+    return "; ".join(f"{label} {_count(n)}" for label, n in sorted(found.items())) or "none"
+
+
+def _day(report: Report) -> date:
+    return report.reported_at.astimezone().date()
+
+
+def _covered(covered: Sequence[tuple[date, date]], lo: date, hi: date) -> bool:
+    """Whether every day after `lo` through `hi` was completely asked for."""
+    day = lo + timedelta(days=1)
+    for start, end in sorted(covered):
+        if start <= day <= end:
+            day = end + timedelta(days=1)
+    return day > hi
+
+
+def _units(report: Report) -> dict[str, Decimal]:
+    """Units of each security the report holds, cash with a value left out, as the books hold
+    it as money (``hearth.plaid.opening``)."""
+    found: dict[str, Decimal] = defaultdict(Decimal)
+    for p in report.positions:
+        if not (p.cash and p.value is not None):
+            found[p.security_id] += p.quantity
+    return found
+
+
+def _moved(
+    activity: Sequence[Activity], cancelled: set[str], security: str, lo: date, hi: date, way: _Way
+) -> Decimal:
+    shift = timedelta(days=way.shift)
+    total = Decimal(0)
+    for a in activity:
+        if a.security_id != security or not lo < a.day + shift <= hi or a.quantity is None:
+            continue
+        if way.cancels_dropped and a.activity_id in cancelled:
+            continue
+        quantity = a.quantity
+        if way.sells_negative and a.type == "sell":
+            quantity = -abs(quantity)
+        elif way.sells_negative and a.type == "buy":
+            quantity = abs(quantity)
+        total += quantity
+    return total
+
+
+def _security(
+    activity: Sequence[Activity],
+    cancelled: set[str],
+    security: str,
+    lo: date,
+    hi: date,
+    was: Decimal | None,
+    now: Decimal | None,
+) -> str:
+    """How one security's step compares with its activity, as a fixed label."""
+    step = (now or Decimal(0)) - (was or Decimal(0))
+    moved = {way: _moved(activity, cancelled, security, lo, hi, way) for way in WAYS}
+    for way in WAYS:
+        if moved[way] == step:
+            return way.label()
+    for way in WAYS:
+        if abs(moved[way] - step) <= UNIT:
+            return way.label() + " within a thousandth of a unit"
+    if not was or not now:
+        return "disagree, the security came or went entirely"
+    ratio = max(abs(now), abs(was)) / min(abs(now), abs(was))
+    if ratio >= 2 and ratio == ratio.to_integral_value() and moved[WAYS[0]] == 0:
+        return "disagree, units changed by a whole multiple with no activity"
+    off = abs(moved[WAYS[0]] - step) / max(abs(was), abs(now), abs(moved[WAYS[0]]))
+    return "disagree, " + _bucket(off, PERCENTS, "%", scale=100)
+
+
+def _cash(
+    activity: Sequence[Activity],
+    cancelled: set[str],
+    cash_like: frozenset[str],
+    lo: date,
+    hi: date,
+    before: Report,
+    after: Report,
+) -> str:
+    """How the step in cash compares with the money activity moved, a sweep's trades left out
+    as cash to cash: the amount as sent, then with its fees added, then with them taken off."""
+    was, now = _money(before), _money(after)
+    if was is None or now is None:
+        return "not compared, a cash holding has no value"
+    step = now - was
+    for fees in (0, 1, -1):
+        for way in WAYS:
+            if way.sells_negative:
+                continue
+            shift = timedelta(days=way.shift)
+            moved = Decimal(0)
+            for a in activity:
+                if not lo < a.day + shift <= hi or a.amount is None:
+                    continue
+                if a.security_id in cash_like:
+                    continue
+                if way.cancels_dropped and a.activity_id in cancelled:
+                    continue
+                moved -= a.amount + fees * (a.fees or Decimal(0))
+            if abs(moved - step) <= CENT:
+                return way.label() + FEES[fees]
+    return "disagree"
+
+
+FEES = {0: "", 1: " (fees added to the amount)", -1: " (fees taken from the amount)"}
+"""How a step in cash agreed with the money activity moved, beside its reading (`_Way`)."""
+
+
+def _money(report: Report) -> Decimal | None:
+    total = Decimal(0)
+    for p in report.positions:
+        if p.cash:
+            if p.value is None:
+                return None
+            total += p.value
+    return total
