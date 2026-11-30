@@ -1049,6 +1049,150 @@ def _owing_half_cents(
     return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
 
 
+TWO_CURRENCIES = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Assets:Avery:Zq:Euros EUR
+2026-01-01 open Expenses:Zq:Travel
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Hotel" "Two nights"
+  Assets:Avery:Zq:Euros  -180.00 EUR
+  Expenses:Zq:Travel
+2026-09-20 * "Zq Exchange" "Dollars for euros"
+  Assets:Avery:Zq:Checking  -110.00 USD
+  Assets:Avery:Zq:Euros  100.00 EUR @ 1.10 USD
+2026-10-01 price EUR 1.1125 USD
+"""
+"""Avery's dollars and euros: a hotel paid in euros, and euros bought with dollars."""
+
+UNPRICED_EUROS = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Assets:Avery:Zq:Euros EUR
+2026-01-01 open Expenses:Zq:Travel
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-09-12 ! "Zq Hotel" "Two nights"
+  Assets:Avery:Zq:Euros  -180.00 EUR
+  Expenses:Zq:Travel
+2026-09-14 ! "Zq Cafe" "Coffee"
+  Assets:Avery:Zq:Checking  -5.00 USD
+  Expenses:Zq:Travel
+"""
+"""Avery's dollars and euros, which nothing prices: a hotel paid in euros and a coffee in
+dollars, neither reviewed. The hotel is in no figure in dollars, so in no row one leads to,
+and no count of unreviewed rows counts it."""
+
+
+AT_A_PRICE = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Expenses:Zq:Food
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Bistro" "Dinner"
+  Expenses:Zq:Food  100.00 EUR @ 1.10 USD
+  Assets:Avery:Zq:Checking  -110.00 USD
+2026-09-14 * "Zq Cafe" "Lunch"
+  Expenses:Zq:Food  20.00 EUR @@ 22.30 USD
+  Assets:Avery:Zq:Checking  -22.30 USD
+2026-10-01 price EUR 1.1125 USD
+"""
+"""Avery's meals abroad, paid from dollars and booked in euros at the price the card charged,
+per euro (`@`) and in all (`@@`): each is spending at that price, which neither the day's rate
+nor today's is."""
+
+
+def two_currencies(tmp_path: Path, clock: FakeClock, text: str = TWO_CURRENCIES) -> FirstDay:
+    """`text`, `TWO_CURRENCIES` unless told, as Avery's books."""
+    from hearth.accounts import claim
+
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(text)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name, called in (
+            ("Assets:Avery:Zq:Checking", "Checking"),
+            ("Assets:Avery:Zq:Euros", "Euros"),
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=called,
+                owners=[fresh.member_ids["avery"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return fresh
+
+
+def _two_currencies(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    fresh = two_currencies(tmp_path, clock)
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def _at_a_price(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    fresh = two_currencies(tmp_path, clock, AT_A_PRICE)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    september = {"from": "2026-09-01", "to": "2026-09-30", "within": "statements"}
+    rows = ask(door, "transactions", {**september, "categories": ["Expenses:Zq:Food"]})
+    assert (rows["total"], rows["sum"]) == (2, "-132.30"), rows
+    return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
+
+
+def _unpriced_euros(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    fresh = two_currencies(tmp_path, clock, UNPRICED_EUROS)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    september = {"from": "2026-09-01", "to": "2026-09-30"}
+    unreviewed = ask(door, "statement_summary", september)["unreviewed"]
+    assert unreviewed["rows"] == 1, unreviewed
+    return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
+
+
+def test_spending_in_another_currency_leads_to_its_row_at_the_statements_rate(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The hotel's 180.00 euros is spending of 195.30 dollars, at the 1.0850 of its day, not
+    the 1.1125 of the books' own: its row says that, so the line adds up to its row. A journal
+    that told only the dollars' legs would lead to no row at all."""
+    fresh = two_currencies(tmp_path, clock)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    september = {"from": "2026-09-01", "to": "2026-09-30"}
+    lines = ask(door, "statement_summary", september)["lines"]
+    (spending,) = [line for line in lines if line["key"] == "spending"]
+    assert spending["now"] == "195.30", spending
+    asked = {**september, "within": "statements", "categories": ["Expenses:Zq:Travel"]}
+    rows = ask(door, "transactions", asked)
+    assert (rows["total"], rows["sum"]) == (1, "-195.30"), rows
+    (hotel,) = rows["entries"]
+    assert (hotel["payee"], hotel["amount"], hotel["part"]) == ("Zq Hotel", "-195.30", "-195.30")
+    Crawl(door).crawl("statement_summary", september)
+
+
 HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
     "siblings": _siblings,
     "a month of one's own": _own_month,
@@ -1061,6 +1205,9 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "a bank writing finer than the cent": _finer,
     "a brokerage whose lots cost half cents": _half_cents,
     "half-even ties both ways, and a debt finer than a cent": _owing_half_cents,
+    "money in two currencies": _two_currencies,
+    "money in a currency nothing prices": _unpriced_euros,
+    "an expense booked in euros at a price": _at_a_price,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 
