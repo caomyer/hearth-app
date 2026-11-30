@@ -375,6 +375,10 @@ class Facing:
     postponed: bool = False
     """Whether the cut-over is after today, so the account is not carried on yet
     (``carrying.postponed``)."""
+    other_currency: bool = False
+    """Whether the base keeps the account in another currency than its bank reports it in, so
+    it is not carried (``carrying.other_currency``): matching refuses such a match, and one
+    confirmed before it did is set aside, its history ending where the base's does."""
 
 
 def facing(
@@ -389,6 +393,7 @@ def facing(
     (``carrying.carry``)."""
     posted = _posted(rows)
     plan = carrying.carry(held, account, posted)
+    other = carrying.other_currency(held, account, _banked(rows))
     return Facing(
         account,
         Stretch.of([r.day for r in posted]),
@@ -400,9 +405,15 @@ def facing(
         held.last_balance.get(account),
         held.last_pad.get(account),
         plan.cut_over,
-        kind is None or carrying.carries(kind),
+        (kind is None or carrying.carries(kind)) and not other,
         plan.cut_over > today,
+        other,
     )
+
+
+def _banked(rows: Sequence[Row]) -> frozenset[str]:
+    """Every currency a bank's rows are in."""
+    return frozenset(r.currency for r in rows if r.currency)
 
 
 def _posted(rows: Sequence[Row]) -> list[Row]:
@@ -466,6 +477,9 @@ class Refusal(StrEnum):
     connection's firmly enough to hand its history over (`recorded`)."""
     BOOKING = "booking"
     """The bank's rows cannot be taken once, so hearth cannot tell what moving it would meet."""
+    CURRENCY = "currency"
+    """The imported ledger keeps the account in another currency than its bank reports it in
+    (``carrying.other_currency``)."""
 
 
 class MatchRefused(Exception):  # noqa: N818 - it names a refusal, as `booking.Refused` does
@@ -922,6 +936,15 @@ def _target(found: Survey, one: Surveyed, held: Held, account_id: str, chosen: s
         raise MatchRefused(
             f"{target} is not under {where}, where {account_id} goes.", Refusal.WRONG_SIDE
         )
+    banked = _banked(connected.rows)
+    if carrying.other_currency(held, target, banked):
+        kept = ", ".join(sorted(carrying.kept_in(held, target)))
+        raise MatchRefused(
+            f"The imported ledger keeps {target} in {kept}, and {account_id}'s bank reports it"
+            f" in {', '.join(sorted(banked))}, so no connection is matched to it: hearth books"
+            " a bank's transactions in the bank's own currency.",
+            Refusal.CURRENCY,
+        )
     closed = held.closed_on.get(target)
     if closed is not None:
         raise MatchRefused(
@@ -1263,6 +1286,13 @@ def _facing(found: Facing) -> list[str]:
             "Not carried on yet: the base has an entry or a balance assertion on it dated after"
             f" today, so carrying it on would begin on {_day(found.cut_over)}; until then its"
             " history ends where the base's does",
+        ]
+    if found.other_currency:
+        last = found.cut_over - timedelta(days=1)
+        return [
+            *lines,
+            "Not carried on: the base keeps it in another currency than its bank reports it in,"
+            f" so its history ends where the base's does, on {_day(last)}",
         ]
     if not found.carried:
         last = found.cut_over - timedelta(days=1)

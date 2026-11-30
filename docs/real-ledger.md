@@ -224,13 +224,17 @@ A change stands until its author takes it back or the entry is put back as the l
 Once every change of facts on an account is taken back or put back, its entries are the ledger's again, so it may be matched: nothing then rests on a member's change, and should an undo bring a change of facts back after the match, the recompute sets it aside, the account being its bank's (`review.entries.KEPT`).
 The Connect page never makes this move; it sends the member to the command.
 
+No connection is matched to or moved onto an account the base keeps in another currency than its bank reports it in (`carrying.other_currency`, `Refusal.CURRENCY`): the currencies its `open` allows, where it names any, else every one it holds.
+Hearth books a bank's rows in the bank's own currency, so carried on, such an account would take rows its `open` refuses, and the recompute would fail, or hold two currencies as one balance.
+A match a household confirmed onto one before matching refused it is set aside: the account is not carried (`carrying.carried`, `carrying.set_aside`), its history ends where the base's does, every recompute holds, and the command and the app say why (`Facing.other_currency`).
+
 ### What carrying it on meets
 
 For each matched account, and each one proposed, the command also says what carrying it on from the base meets, by the one rule the books use (`matching.facing`, `carrying.carry`):
 how many of the feed's posted rows the base holds already, by Plaid id and, of the rest, by content;
 the days of the base's last entry, last balance assertion and last `pad` on the account, and the cut-over worked out from them;
 how many it does not hold that are dated before the cut-over, which hearth never brings in, and how many from it on, which hearth books.
-A matched brokerage is said not to be carried, with the day its history ends.
+A matched brokerage, or an account the base keeps in another currency than its bank, is said not to be carried, and why, with the day its history ends.
 
 A carried account is vouched for through its connection's last successful sync, as one hearth keeps itself is, and the base's entries that hold the bank's own rows count as entries from that connection (`books.vouched_over_base`).
 A matched account that is not carried, a brokerage, is vouched for only through the base's own last day on it, never through a later sync: nothing after the base was frozen is in the books, so a month after it reads as incomplete, however current the connection is, rather than as a quiet month.

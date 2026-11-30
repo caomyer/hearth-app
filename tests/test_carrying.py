@@ -1691,3 +1691,67 @@ def test_a_leg_booked_alone_becomes_a_transfer_once_its_partner_is_carried(
     ]
     assert transfer.flag == "*"
     assert {p.account for p in transfer.postings} == {"Assets:Avery:Zq:Checking", CARD}
+
+
+IN_EUROS = (
+    EARLY.replace(f"open {CHECKING} USD", f"open {CHECKING} EUR")
+    .replace("open Equity:Zq:Opening USD", "open Equity:Zq:Opening")
+    .replace("Assets:Zq:Checking  1000.00 USD", "Assets:Zq:Checking  1000.00 EUR")
+)
+"""A base that keeps the checking account in euros, which its bank reports in dollars."""
+
+
+def test_no_bank_account_is_matched_onto_one_the_ledger_keeps_in_another_currency(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Hearth books a bank's rows in the bank's own currency, so carried on, the base's checking
+    kept in euros would take dollars its `open` refuses: matching refuses it, says why, and
+    writes nothing, and the books still compute."""
+    household = build(tmp_path, clock, match=(), base=IN_EUROS, claims=(CHECKING,))
+    household.sync()
+
+    with pytest.raises(matching.MatchRefused) as refused:
+        matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
+
+    assert refused.value.why is matching.Refusal.CURRENCY
+    assert "keeps Assets:Zq:Checking in EUR" in str(refused.value)
+    assert "reports it in USD" in str(refused.value)
+    conn = household.fresh.connect()
+    try:
+        assert not [
+            a for a in Registry(conn).confirmed() if a.account_id == household.accounts["chk"]
+        ]
+    finally:
+        conn.close()
+    assert household.books() is not None
+    assert household.fresh.bookkeeper.status.failure is None
+
+
+def test_a_match_confirmed_onto_another_currency_before_hearth_refused_one_is_set_aside(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A household that confirmed such a match before matching refused one, its mapping written
+    as the registry keeps it: every recompute holds, the account is not carried, its history
+    ending where the base's does, and matching says why, in the app and on the terminal."""
+    household = build(tmp_path, clock, match=(), base=IN_EUROS, claims=(CHECKING,))
+    conn = household.fresh.connect()
+    try:
+        (checking,) = [a for a in accounts.all_accounts(conn) if a.ledger_account == CHECKING]
+        Registry(conn).confirm(household.accounts["chk"], checking.id, by=None, now=NOW)
+    finally:
+        conn.close()
+
+    found = household.sync()
+
+    assert household.fresh.bookkeeper.status.failure is None
+    assert CHECKING not in found.carried
+    survey = matching.survey(household.settings, NOW.date())
+    (one,) = [s for s in survey.accounts if s.matched == CHECKING]
+    assert one.facing is not None
+    assert (one.facing.carried, one.facing.other_currency) == (False, True)
+    said = "\n".join(matching.describe(survey))
+    assert "another currency than its bank reports it in" in said
+    # And the books keep computing as the bank goes on sending rows.
+    household.fresh.plaid.report(household.item, "chk", CHECKING_HELD + Decimal("50.00"))
+    household.sync()
+    assert household.fresh.bookkeeper.status.failure is None
