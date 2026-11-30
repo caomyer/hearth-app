@@ -205,11 +205,79 @@ def test_what_was_paid_is_kept_whole_across_many_fractional_lots() -> None:
     part = read([*buys[:1], act("s", DAY + timedelta(days=1), "sell", "sell", FUND, "-1", "-5.00")])
     ((units, _),) = held(part, "ZQFD")
     (lot,) = part.lots["ZQFD"]
-    paid_given = Decimal((part.entries[-1].postings[0].meta or {})[PAID])
+    given_up, back = (Decimal((p.meta or {})[PAID]) for p in part.entries[-1].postings[:2])
+    paid_given = given_up - back
     assert units == Decimal(2)
     assert lot.paid == Decimal("6.67")
-    assert paid_given + Decimal("6.67") == Decimal("10.00")
+    assert (given_up, back, paid_given) == (Decimal("10.00"), Decimal("6.67"), Decimal("3.33"))
     assert gains(part) == [-(Decimal("5.00") - paid_given)]
+
+
+def equal_pieces(tmp_path: Path, units: Decimal, paid: Decimal, piece: Decimal, at: str) -> None:
+    """A lot sold in equal pieces, the last of it in what is left: what is left of what was
+    paid stays within nothing and what was paid after every sell and ends at nothing, every
+    gain is what the sell brought less what was paid for what it gave up, exactly, and the
+    entries load under strict booking."""
+    pieces = int(units / piece)
+    history = [act("b", DAY, "buy", "buy", FUND, str(units), str(paid))]
+    history += [
+        act(f"s{n:04}", DAY + timedelta(days=1), "sell", "sell", FUND, str(-piece), f"-{at}")
+        for n in range(pieces)
+    ]
+    rest = units - pieces * piece
+    if rest:
+        history.append(
+            act("z", DAY + timedelta(days=2), "sell", "sell", FUND, str(-rest), f"-{at}")
+        )
+    found = read(history)
+    assert not found.unread
+    assert held(found, "ZQFD") == []
+    left = paid
+    given_in_all = Decimal(0)
+    for entry in found.entries[1:]:
+        marks = [Decimal((p.meta or {})[PAID]) for p in entry.postings if PAID in (p.meta or {})]
+        given = marks[0] - (marks[1] if len(marks) > 1 else Decimal(0))
+        left = marks[1] if len(marks) > 1 else Decimal(0)
+        assert Decimal(0) <= left <= paid, entry
+        assert -sum(gains_of(entry), Decimal(0)) == Decimal(at) - given, entry
+        given_in_all += given
+    assert left == 0
+    assert given_in_all == paid
+    to = Accounts()
+    opened = [ACCOUNT, to.gains, "Equity:Opening-Balances"]
+    text = [
+        'option "operating_currency" "USD"\n',
+        'option "booking_method" "STRICT"\n',
+        *(f"2026-01-01 open {name}\n" for name in opened),
+        *(printer.format_entry(e) for e in found.entries),
+    ]
+    ledger = tmp_path / f"pieces-{units}-{piece}.beancount"
+    ledger.write_text("\n".join(text))
+    load_ledger(ledger)
+
+
+def test_a_lot_sold_in_many_equal_pieces_gives_up_exactly_what_was_paid(tmp_path: Path) -> None:
+    equal_pieces(tmp_path, Decimal(1000), Decimal("10.00"), Decimal("1.5"), "0.02")
+    equal_pieces(tmp_path, Decimal("12.8913"), Decimal("1289.13"), Decimal("0.3913"), "40.00")
+    equal_pieces(tmp_path, Decimal(3), Decimal("10.00"), Decimal(1), "4.00")
+
+
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    units=st.decimals(min_value="1", max_value="2000", places=4),
+    paid=st.decimals(min_value="0.01", max_value="5000", places=2),
+    pieces=st.integers(min_value=2, max_value=60),
+    at=st.decimals(min_value="0.01", max_value="50", places=2),
+)
+def test_any_lot_sold_in_equal_pieces_gives_up_exactly_what_was_paid(
+    tmp_path: Path, units: Decimal, paid: Decimal, pieces: int, at: Decimal
+) -> None:
+    piece = (units / pieces).quantize(Decimal("0.0001"))
+    if piece <= 0:
+        return
+    equal_pieces(tmp_path, units, paid, piece, str(at))
 
 
 def test_an_amount_finer_than_the_cent_is_rounded_before_anything_is_read() -> None:
@@ -240,6 +308,9 @@ def test_a_sell_giving_up_any_unit_of_unknown_cost_books_no_gain_as_known() -> N
     # 500.00 for four: two at no known cost at 125.00 each, two of the 100.00 lots: what the
     # known lots gained, 50.00, never what all four brought over the known lots' cost.
     assert gains_of(sold) == [Decimal("-50.00")]
+    # Marked on the leg itself, so no reader of postings sums it as a known gain.
+    (leg,) = [p for p in sold.postings if p.account == Accounts().gains]
+    assert (leg.meta or {}).get(UNCERTAIN) is True
     out = read([act("s", DAY, "sell", "sell", FUND, "-1", "2.00")], start)
     assert out.entries[-1].meta[UNCERTAIN] is True
 
@@ -609,6 +680,7 @@ def test_any_history_books_exactly_under_strict_booking(
             assert posting.units.number is not None
             if posting.units.number > 0:
                 paid_in += number
+                given -= number
             else:
                 paid_in -= number
                 given += number

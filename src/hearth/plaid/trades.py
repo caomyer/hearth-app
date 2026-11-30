@@ -43,17 +43,20 @@ The rules come from what brokerages were seen to send (``hearth plaid activity -
   contracts are kept (multiplier, expiry, assignment).
 
 What was paid for a lot is the truth, kept as a total to the cent (`Lot.paid`) and written on
-each posting that brings a lot in or gives part of it up (`PAID`). A gain is what a sell brought
-less what was paid for what it gave up: a whole lot's total, or, for the one lot a sell gives up
-in part, its share, the rest staying with the lot, so a lot's parts always add up to what was
-paid. The cost per unit in braces is only beancount's carrier for the lot (`carrier`), within a
-hundred-thousandth of a cent of what was paid, so an entry is out by at most half a cent, in
-its one rounding, which beancount's own tolerance for the currency holds. Every amount of money
-is written to its currency's places, and an amount Plaid sends finer than that is rounded half
-to even before anything is read: the cash leg and what was paid then agree, and what the
-rounding left is in neither, for a later report's cash to find. A sell that gives up any unit
-whose cost is not known books no gain as known (`UNCERTAIN`): what its known lots gained is
-written, so the entry balances, and told apart, never as the whole.
+each posting that brings a lot in or gives it up (`PAID`). A gain is what a sell brought less
+what was paid for what it gave up: a whole lot's total, or, for the one lot a sell gives up in
+part, its share, what was paid for what is left of it pro rata. That lot is given up whole and
+comes back as what is left of it, of the same day, at what is left of what was paid, under a
+carrier of its own; so what is left of what was paid stays between nothing and what was paid,
+and the sell that takes the last of a lot gives up all that is left. The cost per unit in braces
+is only beancount's carrier for a lot (`carrier`), within a hundred-thousandth of a cent of what
+is left of what was paid, so an entry's weights stay within that of what it gave up, and no
+rounding leg is ever needed. Every amount of money is written to its currency's places, and an
+amount Plaid sends finer than that is rounded half to even before anything is read: the cash
+leg and what was paid then agree, and what the rounding left is in neither, for a later
+report's cash to find. A sell that gives up any unit whose cost is not known books no gain as
+known (`UNCERTAIN`, on the entry and on its gain's leg): what its known lots gained is written,
+so the entry balances, and told apart, never as the whole.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -512,8 +515,7 @@ class _Reader:
             left -= taken
             given.append((lot, taken))
         rest: Lot | None = None
-        weighed = sum((t * lot.cost for lot, t in given if lot.cost is not None), Decimal(0))
-        whole = sum((lot.paid or Decimal(0) for lot, t in given if t == lot.units), Decimal(0))
+        weighed = Decimal(0)
         postings: list[Posting] = []
         paid_given = Decimal(0)
         bare = Decimal(0)
@@ -527,24 +529,46 @@ class _Reader:
                 postings.append(Posting(self.account, Amount(-taken, held), None, at, None, None))
                 continue
             assert lot.paid is not None  # noqa: S101 - a lot at cost knows what was paid
-            if taken == lot.units:
-                share = lot.paid
-            else:
-                # The one lot given up in part: its share is what makes what was paid for all
-                # that was given up the carrier's weight to the cent; the rest stays with it.
-                share = cents(weighed, currency) - whole
-                rest = replace(lot, units=lot.units - taken, paid=lot.paid - share)
-            paid_given += share
+            assert lot.cost is not None  # noqa: S101 - as above
+            sold_at = Amount(price, currency) if price > 0 else None
+            # The whole lot is given up, at what was paid for it, so its carrier weighs it
+            # within a hundred-thousandth of a cent of that.
             postings.append(
                 Posting(
                     self.account,
-                    Amount(-taken, held),
+                    Amount(-lot.units, held),
                     _cost(lot),
-                    Amount(price, currency) if price > 0 else None,
+                    sold_at,
                     None,
-                    {PAID: _written(share, currency)},
+                    {PAID: _written(lot.paid, currency)},
                 )
             )
+            weighed += lot.units * lot.cost
+            if taken == lot.units:
+                paid_given += lot.paid
+                continue
+            # The one lot a sell gives up in part: its share is what was paid for what is left
+            # of it, pro rata, to the cent, and the rest comes back as the same lot, of the same
+            # day, at what is left of what was paid, under a carrier of its own; so what is left
+            # is never more than what was paid nor less than nothing, and the sell that takes the
+            # last of it gives up all that is left.
+            share = cents(lot.paid * taken / lot.units, currency)
+            units_left, paid_left = lot.units - taken, lot.paid - share
+            rest = Lot(
+                units_left, lot.day, carrier(paid_left, units_left, currency), currency, paid_left
+            )
+            postings.append(
+                Posting(
+                    self.account,
+                    Amount(units_left, held),
+                    _cost(rest),
+                    None,
+                    None,
+                    {PAID: _written(paid_left, currency)},
+                )
+            )
+            weighed -= units_left * (rest.cost or Decimal(0))
+            paid_given += share
         if proceeds:
             postings.append(self._cash(currency, proceeds))
         known = not bare and held not in self.uncertain
@@ -553,10 +577,12 @@ class _Reader:
         # once, which is not a gain anyone knows.
         gain = cents(proceeds - bare * price - weighed, currency) if bare else proceeds - paid_given
         if gain:
-            postings.append(Posting(self.to.gains, Amount(-gain, currency), None, None, None, None))
-        if not proceeds and not gain and weighed:
-            # Units given up for nothing that were paid for less than a cent: no leg of money
-            # says what, and beancount weighs what they cost to the last place.
+            # Marked on the leg itself where it is not known, so no reader sums it as known.
+            mark = None if known else {UNCERTAIN: True}
+            postings.append(Posting(self.to.gains, Amount(-gain, currency), None, None, None, mark))
+        if not proceeds and not gain and proceeds - bare * price - weighed - gain:
+            # Given up for nothing, with no leg of money: beancount then weighs what they cost
+            # to the last place, which only an amount of money could round in.
             return Why.TOO_SMALL
         del lots[: len(given)]
         if rest is not None:
