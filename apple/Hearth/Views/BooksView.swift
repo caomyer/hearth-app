@@ -51,18 +51,7 @@ final class Navigator {
     /// keyboard into, and Left or Shift-Tab in it moves the keyboard back out of.
     @ObservationIgnored private(set) var list: ScreenList?
     /// The sidebar's own list, which Left or Shift-Tab in a screen's list gives the keyboard.
-    ///
-    /// Its rows are made again once it is found. SwiftUI draws the row of the place the window
-    /// opens on as chosen before the list itself has chosen it, so that row's words never hear
-    /// that it is no longer chosen: moved from anywhere but a click on another row, as a figure
-    /// clicked through moves it, the place the window opened on stayed bold beside the row
-    /// chosen. Made again, every row is drawn from what the list has chosen.
-    @ObservationIgnored weak var sidebar: NSTableView? {
-        didSet {
-            guard let sidebar, sidebar !== oldValue else { return }
-            sidebar.reloadData()
-        }
-    }
+    @ObservationIgnored weak var sidebar: NSTableView?
     let desk: Desk
     private(set) var history = History<Location>()
     @ObservationIgnored private var retracing = false
