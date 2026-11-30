@@ -393,11 +393,15 @@ struct ReviewList: View {
                 QueueAccountMenu(review: review)
                 QueueCategoryMenu(review: review)
                 Spacer(minLength: 0)
-                Text("\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                // What they move, where it fits whole; a figure is never cut, so else the count.
+                ViewThatFits(in: .horizontal) {
+                    Text("\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved")
+                    Text("\(queue.remaining.rows.formatted()) waiting")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink3)
+                .monospacedDigit()
+                .lineLimit(1)
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 10)
