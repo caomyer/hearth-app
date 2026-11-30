@@ -4,14 +4,18 @@ sample, an inherited ledger, has no entry anyone may change.
 
     HEARTH_FIXTURE_PASSWORD=... uv run python -m tests.native.edited <data-dir>
 
-Avery and Blake keep a joint account; Blake gives its dinner a note and a payee, and Avery
-books it under another category, so its history names them both. Every value is invented.
+Avery and Blake keep a joint account; Blake gives its dinner a note, and Avery books it under
+another category, so its history names them both. Avery counts her wallet, kept by hand, and
+finds less in it than the books hold, so the difference waits in Review. Every value is
+invented.
 """
 
 import os
+import sqlite3
 import sys
 import tempfile
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from hearth import accounts, auth, books, db, ledger_import, members
@@ -19,12 +23,16 @@ from hearth.clock import system_clock
 from hearth.config import Settings
 from hearth.disclosure import Disclosure, may_learn, rulings_in
 from hearth.plaid import feed
+from hearth.review.entrydesk import EntryDesk
 from hearth.review.rulings import RulingStore
-from tests.test_base_entries import BASE, OWNERS
+from tests.test_base_entries import BASE, OWNERS, WALLET
 
 USERNAMES = ("avery", "blake")
 DINNER = "Joint dinner Zq"
 """The joint account's entry both members changed."""
+
+COUNTED = Decimal("41.60")
+"""What Avery counts in her wallet today: less than the books hold."""
 
 
 def build(data_dir: Path, password: str, *, now: datetime) -> Settings:
@@ -69,14 +77,17 @@ def build(data_dir: Path, password: str, *, now: datetime) -> Settings:
     )
     keeper.recompute(wait=True)
 
+    def desk_of(conn: sqlite3.Connection, username: str) -> EntryDesk:
+        member = members.find(conn, username)
+        assert member is not None
+        return Disclosure.load(conn, member, keeper.status).entry_desk(
+            RulingStore(conn), lambda: now
+        )
+
     def change(username: str, **amendment: object) -> None:
         conn = db.connect(settings.database)
         try:
-            member = members.find(conn, username)
-            assert member is not None
-            desk = Disclosure.load(conn, member, keeper.status).entry_desk(
-                RulingStore(conn), lambda: now
-            )
+            desk = desk_of(conn, username)
             (view,) = [
                 v
                 for v in desk.entries()
@@ -94,6 +105,12 @@ def build(data_dir: Path, password: str, *, now: datetime) -> Settings:
 
     change("blake", words={"note": "Zq birthday dinner, ours"})
     change("avery", category="Expenses:Zq:Garden")
+    conn = db.connect(settings.database)
+    try:
+        desk_of(conn, "avery").count(WALLET, day=now.astimezone().date(), number=COUNTED)
+    finally:
+        conn.close()
+    keeper.recompute(wait=True)
     return settings
 
 

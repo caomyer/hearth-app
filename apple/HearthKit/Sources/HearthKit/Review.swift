@@ -40,7 +40,12 @@ public struct ReviewQueue: Screen {
     /// A count of rows and the money they move, either way.
     public struct Tally: Decodable, Sendable, Equatable {
         public let rows: Int
+        /// What they move either way in the books' currency, each converted as the journal
+        /// converts it.
         public let moved: Money
+        /// The rows `moved` leaves out, by the currency each is in, which nothing converts into
+        /// the books': said beside it in words (`Journal.LeftOut.words`). Absent from an older engine.
+        public var leftOut: [Journal.LeftOut]? = nil
     }
 
     /// One value the queue can be narrowed to, and how many rows wait under it.
@@ -131,6 +136,16 @@ public enum ReviewOrder: String, Decodable, Sendable, CaseIterable, Hashable {
 }
 
 /// Rows of one kind: what one decision may settle, when it is one decision.
+extension ReviewQueue.Tally {
+    /// What `moved` leaves out, in words beside it: "not counting 2 in EUR"; nil for nothing.
+    public var notCounting: String? { Journal.LeftOut.words(leftOut, named: false) }
+}
+
+extension ReviewGroup {
+    /// What `total` and `moved` leave out, in words beside them; nil for nothing.
+    public var notCounting: String? { Journal.LeftOut.words(leftOut, named: false) }
+}
+
 public struct ReviewGroup: Decodable, Sendable, Equatable, Identifiable {
     /// What it is asked by, which binds a group's accept to it.
     public let name: String
@@ -141,6 +156,9 @@ public struct ReviewGroup: Decodable, Sendable, Equatable, Identifiable {
     public let size: Int
     public let total: Money
     public let moved: Money
+    /// The rows `moved` leaves out, by the currency each is in, which nothing converts into
+    /// the books': said beside it in words (`Journal.LeftOut.words`). Absent from an older engine.
+    public var leftOut: [Journal.LeftOut]? = nil
     public let suggested: [CategoryRef]
     /// Whether accepting it is one decision about one kind of transaction (`desk.one_decision`).
     public let oneDecision: Bool
@@ -164,6 +182,9 @@ public struct WhereAsk: Decodable, Sendable, Equatable {
     public let question: WhereGroup.Question
     public let total: Money
     public let moved: Money
+    /// The rows `moved` leaves out, by the currency each is in, which nothing converts into
+    /// the books': said beside it in words (`Journal.LeftOut.words`). Absent from an older engine.
+    public var leftOut: [Journal.LeftOut]? = nil
     public let since: Day
     public let mask: String?
     public let describedOnce: Bool
@@ -431,6 +452,9 @@ public struct WherePage: Screen {
     public let recomputing: Bool
     public let rows: Int
     public let moved: Money
+    /// The rows `moved` leaves out, by the currency each is in, which nothing converts into
+    /// the books': said beside it in words (`Journal.LeftOut.words`). Absent from an older engine.
+    public var leftOut: [Journal.LeftOut]? = nil
     public let groups: [WhereGroup]
 }
 

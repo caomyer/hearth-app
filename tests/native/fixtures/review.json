@@ -9,11 +9,13 @@
     "order": "size",
     "remaining": {
       "rows": 5,
-      "moved": "271.32"
+      "moved": "271.32",
+      "left_out": []
     },
     "shown": {
       "rows": 5,
-      "moved": "271.32"
+      "moved": "271.32",
+      "left_out": []
     },
     "filtered": false,
     "reviewed": 3,
@@ -30,7 +32,8 @@
     "kept": 1,
     "elsewhere": {
       "rows": 2,
-      "moved": "600.00"
+      "moved": "600.00",
+      "left_out": []
     },
     "left": {
       "for_you": 1,
@@ -68,6 +71,7 @@
         "size": 3,
         "total": "-171.93",
         "moved": "171.93",
+        "left_out": [],
         "suggested": [
           {
             "name": "Expenses:FoodAndDrink:Groceries",
@@ -89,6 +93,7 @@
         "size": 1,
         "total": "-87.39",
         "moved": "87.39",
+        "left_out": [],
         "suggested": [],
         "one_decision": false,
         "least_sure": "Moved onto an account that now takes only its bank's transactions",
@@ -103,6 +108,7 @@
         "size": 1,
         "total": "-12.00",
         "moved": "12.00",
+        "left_out": [],
         "suggested": [
           {
             "name": "Equity:Ledger-Bank-Difference",

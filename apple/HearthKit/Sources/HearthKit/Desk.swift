@@ -24,6 +24,8 @@ public final class Desk {
     public let statements: StatementsModel
     /// Bringing the household's ledger in, and matching accounts to it.
     public let ledger: LedgerFlow
+    /// The viewer's accounts kept by hand, and how they may name another one.
+    public let kept: ScreenModel<KeptScreen>
 
     /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
     /// this household as they change.
@@ -39,6 +41,7 @@ public final class Desk {
     @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
+    @ObservationIgnored private var pages: [() -> ScreenModel<AccountPage>?] = []
 
     /// `ledgerAsked` says whether this member was asked on this Mac if they keep a ledger,
     /// and `rememberLedgerAsked` keeps that they were; `reviewOrder` is the order Review was
@@ -69,6 +72,7 @@ public final class Desk {
         ledger = LedgerFlow(
             engine: engine, asked: ledgerAsked, remember: rememberLedgerAsked, pause: pause,
             signedOut: signedOut)
+        kept = ScreenModel(engine: engine, screen: "kept", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
         decisions.whenDecided { [weak self] in await self?.decided(pause: pause) }
@@ -78,7 +82,19 @@ public final class Desk {
 
     /// One account's own page: its balance and what it rests on.
     public func account(_ id: String) -> ScreenModel<AccountPage> {
-        ScreenModel(engine: engine, screen: "account", given: ["id": .text(id)], signedOut: signedOut)
+        let page = ScreenModel<AccountPage>(engine: engine, screen: "account", given: ["id": .text(id)], signedOut: signedOut)
+        pages.append { [weak page] in page }
+        return page
+    }
+
+    /// A transaction not made yet, on `account`, one of the viewer's accounts kept by hand.
+    public func newEntry(on account: Kept, kept: [Kept], today: Day) -> EntryEditor {
+        EntryEditor(newOn: account, kept: kept, today: today, engine: acting, decisions: decisions)
+    }
+
+    /// Counting an account kept by hand, or naming one hearth does not see.
+    public func byHand() -> ByHandSheet {
+        ByHandSheet(decisions: decisions)
     }
 
     /// One account's journal, which every filter of it keeps to that account.
@@ -113,10 +129,21 @@ public final class Desk {
             await whereItWent.refresh()
         }
         await overview.refresh()
+        if kept.state != .starting {
+            await kept.refresh()
+        }
         let overview = overview
+        let accounts = accounts
         let journals = journals.compactMap { $0() }
+        let pages = pages.compactMap { $0() }
         Task {
             await Self.follow(pause: pause) { await overview.refresh() }
+            if accounts.state != .starting {
+                await Self.follow(pause: pause) { await accounts.refresh() }
+            }
+            for page in pages where page.state != .starting {
+                await Self.follow(pause: pause) { await page.refresh() }
+            }
             for journal in journals where journal.state == .ready {
                 await Self.follow(pause: pause) { await journal.refresh() }
             }

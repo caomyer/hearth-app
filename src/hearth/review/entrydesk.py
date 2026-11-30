@@ -68,6 +68,7 @@ from hearth.review.hand import (
     before_counts,
     count_days,
     counted,
+    differences,
     made_entry,
 )
 from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
@@ -595,6 +596,22 @@ class EntryDesk:
             (day for account, day in count_days(self._entries) if account == ledger_account),
             default=None,
         )
+
+    def waiting_difference(self, ledger_account: str) -> tuple[date, Decimal] | None:
+        """The latest difference between a count of an account kept by hand and the books that
+        still waits in Review, placed or confirmed by nobody, as Review holds it: its day, and
+        what it moved the account by. Once it is placed or confirmed, an earlier one still
+        waiting is the one told. None when nothing waits on the account."""
+        waiting = [
+            (e.date, p.units.number)
+            for e in differences(self._entries)
+            if e.flag == "!"
+            for p in e.postings
+            if p.account == ledger_account
+            and isinstance(p.units, Amount)
+            and p.units.number is not None
+        ]
+        return max(waiting, default=None)
 
     def kept_by_hand(self) -> list[str]:
         """The member's own accounts kept by hand, which entries may be made on and counted:

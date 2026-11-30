@@ -128,11 +128,18 @@ struct ReviewRail: View {
     }
 
     private var foot: some View {
-        HStack {
-            Text("\((review.queue?.remaining.rows ?? 0).formatted()) waiting")
-                .accessibilityIdentifier("review.waiting")
-            Spacer(minLength: 8)
-            Text("\(Figures.exact(review.queue?.remaining.moved ?? Money(0), currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "\u{2212}", with: "")) moved")
+        VStack(alignment: .trailing, spacing: 2) {
+            HStack {
+                Text("\((review.queue?.remaining.rows ?? 0).formatted()) waiting")
+                    .accessibilityIdentifier("review.waiting")
+                Spacer(minLength: 8)
+                Text("\(Figures.exact(review.queue?.remaining.moved ?? Money(0), currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "\u{2212}", with: "")) moved")
+            }
+            // What the sum leaves out, said under it rather than left out silently.
+            if let words = review.queue?.remaining.notCounting {
+                Text(words)
+                    .accessibilityIdentifier("review.notCounting")
+            }
         }
         .font(.system(size: 12))
         .foregroundStyle(Palette.ink3)
@@ -397,7 +404,9 @@ struct ReviewList: View {
                 Spacer(minLength: 0)
                 // What they move, where it fits whole; a figure is never cut, so else the count.
                 ViewThatFits(in: .horizontal) {
-                    Text("\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved")
+                    Text(
+                        "\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved"
+                            + (queue.remaining.notCounting.map { ", \($0)" } ?? ""))
                     Text("\(queue.remaining.rows.formatted()) waiting")
                 }
                 .font(.system(size: 12))
@@ -532,6 +541,7 @@ private struct ListGroupHeading: View {
 
     private var caption: String {
         var said = "\(group.size.formatted()) · \(Figures.exact(group.moved, currency: queue.currency))"
+        if let words = group.notCounting { said += ", \(words)" }
         if group.oneDecision, group.size > 1, let suggested = group.suggested.first {
             said += " · Each suggests \(suggested.label)"
         } else if group.where != nil {

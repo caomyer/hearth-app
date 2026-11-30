@@ -151,6 +151,51 @@ def _nothing_moves(group: str) -> Moved | None:
     return None
 
 
+type Rates = Callable[[str, date], Decimal | None]
+"""The rate money in a currency converts into the books' currency at on a day, as the journal
+converts it (``reports.statements.converted``), or None where nothing ever priced it."""
+
+
+def _at_par(currency: str, day: date) -> Decimal | None:
+    return Decimal(1)
+
+
+@dataclass(frozen=True, slots=True)
+class Summed:
+    """What some rows add up to in the books' currency, each converted as the journal converts
+    it: the signed sum, the money they move either way, and how many of them nothing converts,
+    by the currency each is in, which neither sum holds and the screen names beside it."""
+
+    total: Decimal = Decimal(0)
+    moved: Decimal = Decimal(0)
+    left_out: tuple[tuple[str, int], ...] = ()
+
+
+def summed(views: Iterable[ItemView]) -> Summed:
+    """`views` added up, exactly, in the books' currency (`ItemView.worth`); a row nothing
+    converts is in neither sum, only counted in `left_out` (``docs/review.md``)."""
+    total = moved = Decimal(0)
+    apart: Counter[str] = Counter()
+    for view in views:
+        worth = view.worth
+        if worth is None:
+            apart[view.item.currency] += 1
+            continue
+        total += worth
+        moved += abs(worth)
+    return Summed(total, moved, tuple(sorted(apart.items())))
+
+
+def not_counting(left_out: Sequence[tuple[str, int]]) -> str:
+    """What a sum leaves out, in words beside it: "not counting 2 in EUR", "not counting 1 in
+    EUR and 3 in GBP"; empty when it leaves out nothing."""
+    each = [f"{rows:,} in {currency}" for currency, rows in left_out]
+    if not each:
+        return ""
+    joined = each[0] if len(each) == 1 else ", ".join(each[:-1]) + " and " + each[-1]
+    return f"not counting {joined}"
+
+
 @dataclass(frozen=True, slots=True)
 class ItemView:
     item: PileItem
@@ -163,6 +208,22 @@ class ItemView:
     (`BanksRow`)."""
     moved: Moved | None = None
     """What kind of move it is, when it moves money whose other side hearth does not see."""
+    rate: Decimal | None = Decimal(1)
+    """The rate its currency converts into the books' at on its day, as the journal converts
+    it (`Rates`): 1 for a row in the books' currency, None where nothing ever priced it."""
+    in_books: bool = True
+    """Whether its amount is in the books' currency, so a page names its currency where not."""
+
+    @property
+    def worth(self) -> Decimal | None:
+        """Its amount in the books' currency, exactly, or None where nothing converts it: what
+        every sum of rows on the desk adds (`summed`). Converted, it is written as the journal
+        writes the same row (``disclosure.journal``), without the places a rate brings."""
+        if self.rate is None:
+            return None
+        if self.in_books:
+            return self.item.amount
+        return (self.item.amount * self.rate).normalize()
 
     @property
     def unreviewed(self) -> bool:
@@ -713,8 +774,13 @@ class ReviewDesk:
         entries: Sequence[Directive] = (),
         decided: Mapping[str, Decision] | None = None,
         names: Mapping[MemberId, str] | None = None,
+        currency: str | None = None,
+        rates: Rates = _at_par,
     ) -> None:
         self._member = member
+        # The books' currency, and what money in any other converts into it at (`summed`).
+        self._currency = currency
+        self._rates = rates
         self._names = dict(names or {})
         self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
@@ -1685,9 +1751,16 @@ class ReviewDesk:
                 account(item),
                 bank_counts=item.account in self._banks,
                 moved=Moved.CARD if item.transfer else self._moves(item.group),
+                rate=self._rate(item),
+                in_books=self._currency is None or item.currency == self._currency,
             )
             for item in rows
         ]
+
+    def _rate(self, item: PileItem) -> Decimal | None:
+        if self._currency is None or item.currency == self._currency:
+            return Decimal(1)
+        return self._rates(item.currency, item.date)
 
 
 def _booked_as(decision: Decision) -> tuple[object, ...]:

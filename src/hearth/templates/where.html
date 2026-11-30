@@ -34,7 +34,7 @@
       <div class="hero">
         <h2 id="os-h" class="hero-label" style="font-size: var(--t-md); line-height: var(--lh-md)">Seen from one side</h2>
         <p class="hero-value">{{ "{:,}".format(page.rows) }}</p>
-        <p class="muted"><span class="tnum">{{ page.moved | money }}</span> moved, in {{ plural(page.groups | length, "group") }}. None of it is spending or income until you say.</p>
+        <p class="muted"><span class="tnum">{{ page.moved | money }}</span> moved{% if page.left_out %}, {{ not_counting(page.left_out) }}{% endif %}, in {{ plural(page.groups | length, "group") }}. None of it is spending or income until you say.</p>
       </div>
       {% if matched %}
       <div class="review-bulk">
@@ -89,7 +89,7 @@
       </div>
       <dl class="rgroup-figs">
         <div><dt>Transactions</dt><dd class="tnum">{{ "{:,}".format(count) }}</dd></div>
-        <div><dt>Total</dt><dd class="tnum{% if g.total > 0 %} amt-in{% endif %}">{% if g.total > 0 %}+{% endif %}{{ g.total | money }}</dd></div>
+        <div><dt>Total</dt><dd class="tnum{% if g.total > 0 %} amt-in{% endif %}">{% if g.total > 0 %}+{% endif %}{{ g.total | money }}{% if g.left_out %} <span class="faint">{{ not_counting(g.left_out) }}</span>{% endif %}</dd></div>
         <div><dt>Since</dt><dd>{{ g.since | month_year }}</dd></div>
       </dl>
       <div class="rgroup-act"></div>
@@ -162,7 +162,7 @@
         <thead><tr><th scope="col" class="col-hide-sm">Date</th><th scope="col">Description</th><th scope="col" class="num">Amount</th></tr></thead>
         <tbody>
           {% for row in g.rows %}
-          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.narration or row.item.payee or "No description" }}</span>{% if g.accounts | length > 1 and row.account %}<span class="second">{{ row.account.name }}</span>{% endif %}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td></tr>
+          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.narration or row.item.payee or "No description" }}</span>{% if g.accounts | length > 1 and row.account %}<span class="second">{{ row.account.name }}</span>{% endif %}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>

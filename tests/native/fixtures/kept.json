@@ -14,21 +14,27 @@
           "Blake"
         ],
         "currency": "USD",
-        "counted_on": null
+        "counted_on": null,
+        "waiting": null
       },
       {
         "id": "yjHHE_oJeg3Sylu8",
         "name": "Wallet",
         "shared_with": [],
         "currency": "USD",
-        "counted_on": null
+        "counted_on": "2026-10-02",
+        "waiting": {
+          "date": "2026-10-02",
+          "amount": "-18.40"
+        }
       },
       {
         "id": "iGeDcxov8gPl0LhA",
         "name": "OldLoan",
         "shared_with": [],
         "currency": "USD",
-        "counted_on": null
+        "counted_on": null,
+        "waiting": null
       }
     ],
     "set_aside": [],

@@ -539,7 +539,7 @@ def _difference(account: str, day: date, number: Decimal, currency: str) -> Tran
         day,
         "!",
         None,
-        "Your count and the books disagree by this much",
+        DIFFERENCE_WORDS,
         EMPTY_SET,
         EMPTY_SET,
         [
@@ -547,6 +547,11 @@ def _difference(account: str, day: date, number: Decimal, currency: str) -> Tran
             Posting(DIFFERENCE, -units, None, None, None, None),
         ],
     )
+
+
+DIFFERENCE_WORDS = "Difference with your count"
+"""What a count's difference is called, short, as the journal and Review title it; what it is
+is said beside it, where it is shown."""
 
 
 def _check(account: str, day: date, number: Decimal, currency: str, covered: Covered) -> Balance:

@@ -17,7 +17,7 @@
 <tr id="r-{{ rid }}" data-row{% if landing == rid %} data-focus{% endif %}>
   <td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td>
   <td><span class="primary">{{ what }}</span>{{ reason(row) }}</td>
-  <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
+  <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td>
   <td>
     <form method="post" action="/review/rows/book" id="f-{{ rid }}" data-decide>
       {{ back_fields(next_id) }}
@@ -90,7 +90,7 @@
       <div class="hero">
         <h2 id="rq-h" class="hero-label" style="font-size: var(--t-md); line-height: var(--lh-md)">Waiting for you</h2>
         <p class="hero-value">{{ "{:,}".format(remaining.rows) }}</p>
-        <p class="muted"><span class="tnum">{{ remaining.moved | money }}</span> moved, across {{ plural(q.group_count, "group") }}. Oldest from {{ q.oldest | year_day if q.oldest.year != today.year else q.oldest | day }}.</p>
+        <p class="muted"><span class="tnum">{{ remaining.moved | money }}</span> moved{% if remaining.left_out %}, {{ not_counting(remaining.left_out) }}{% endif %}, across {{ plural(q.group_count, "group") }}. Oldest from {{ q.oldest | year_day if q.oldest.year != today.year else q.oldest | day }}.</p>
         {% if q.one_sided.rows %}
         <p class="sm mt-2"><a href="/review/where">{{ "{:,}".format(q.one_sided.rows) }} more {{ "needs" if q.one_sided.rows == 1 else "need" }} to know where the money went</a> <span class="faint">&middot; counted apart</span></p>
         {% endif %}
@@ -153,7 +153,7 @@
       </form>
       {% if q.filter.active %}
       <p class="sm mt-4 rleft" role="status">
-        {% if q.shown.rows %}Showing <strong class="tnum">{{ "{:,}".format(q.shown.rows) }}</strong> of {{ "{:,}".format(remaining.rows) }} waiting, <span class="tnum">{{ q.shown.moved | money }}</span> moved{% if where.filter.group %}, in {{ where.filter.group }}{% endif %}{% if where.filter.text %}, matching &ldquo;{{ where.filter.text }}&rdquo;{% endif %}.{% else %}Nothing waiting matches this filter.{% endif %}
+        {% if q.shown.rows %}Showing <strong class="tnum">{{ "{:,}".format(q.shown.rows) }}</strong> of {{ "{:,}".format(remaining.rows) }} waiting, <span class="tnum">{{ q.shown.moved | money }}</span> moved{% if q.shown.left_out %}, {{ not_counting(q.shown.left_out) }}{% endif %}{% if where.filter.group %}, in {{ where.filter.group }}{% endif %}{% if where.filter.text %}, matching &ldquo;{{ where.filter.text }}&rdquo;{% endif %}.{% else %}Nothing waiting matches this filter.{% endif %}
         <a href="{{ where.cleared() }}">Show everything</a>
       </p>
       {% endif %}
@@ -191,7 +191,7 @@
       </div>
       <dl class="rgroup-figs">
         <div><dt>Transactions</dt><dd class="tnum">{% if group.rows | length < group.size %}{{ "{:,}".format(group.rows | length) }} <span class="faint">of {{ "{:,}".format(group.size) }}</span>{% else %}{{ "{:,}".format(group.size) }}{% endif %}</dd></div>
-        <div><dt>Total</dt><dd class="tnum">{{ group.total | money }}</dd></div>
+        <div><dt>Total</dt><dd class="tnum">{{ group.total | money }}{% if group.tally.left_out %} <span class="faint">{{ not_counting(group.tally.left_out) }}</span>{% endif %}</dd></div>
         <div><dt>Suggested</dt><dd>{% if suggested | length == 1 %}{{ category_label(suggested[0]) }}{% elif suggested %}Varies{% else %}<span class="faint">None</span>{% endif %}</dd></div>
       </dl>
       <div class="rgroup-act">
@@ -213,7 +213,7 @@
         <thead><tr><th scope="col" class="col-hide-sm">Date</th><th scope="col">Merchant</th><th scope="col" class="num">Amount</th></tr></thead>
         <tbody>
           {% for row in group.rows %}
-          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span>{{ reason(row) }}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td></tr>
+          <tr><td class="col-hide-sm muted tnum">{{ row_day(row.item.date) }}</td><td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span>{{ reason(row) }}</td><td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -294,7 +294,7 @@
           <tr>
             <td><span class="primary">{{ row.item.payee or row.item.narration or "No description" }}</span><span class="second">{% if row.decision.account %}{{ "Saved under" if row.decision.account.split(":")[0] in free else "Moved to" }} {{ category_label(row.decision.account) }}{% elif row.decision.parts %}Split across {{ row.decision.parts | length }} parts{% else %}Excluded: not a transaction{% endif %}</span></td>
             <td class="col-hide-sm muted">{{ when(row.decision.ruling.at, today) }}</td>
-            <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}</td>
+            <td class="num amt{% if row.item.amount > 0 %} amt-in{% endif %}">{{ row.item.amount | amount }}{% if not row.in_books %} {{ row.item.currency }}{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>

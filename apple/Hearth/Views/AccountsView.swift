@@ -299,10 +299,17 @@ private struct AccountList: View {
 
     private func head(_ tree: AccountTree) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Accounts")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .padding(.bottom, 4)
+            HStack(alignment: .center) {
+                Text("Accounts")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 16)
+                Button("Name an Account…") { navigator.byHand = .name }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .help("Name an account Hearth does not see, such as cash or a loan between family")
+                    .accessibilityIdentifier("accounts.name")
+            }
+            .padding(.bottom, 4)
             // Whether a balance agrees with its bank only where some balance is checked by one.
             Text(
                 checks
@@ -795,7 +802,10 @@ private struct AccountTop: View {
                     }
                 }
             } else {
+                // As wide as beside a chart at least: measured narrower, its wrapped lines
+                // would ask the window for more height than it has.
                 AccountHead(page: page)
+                    .frame(minWidth: Self.head, maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -809,6 +819,7 @@ private struct AccountTop: View {
 
 private struct AccountHead: View {
     let page: AccountPage
+    @Environment(Navigator.self) private var navigator
 
     private var account: Account { page.account }
 
@@ -848,9 +859,32 @@ private struct AccountHead: View {
             }
             .padding(.top, 16)
             .accessibilityIdentifier("account.balance")
-            StandingLine(account: account, asOf: page.asOf, currency: page.currency)
-                .padding(.top, 6)
-                .accessibilityIdentifier("account.standing")
+            Group {
+                if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting) {
+                    // An account kept by hand stands on what its owner counted.
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: account.counting ? "exclamationmark.circle" : kept.countedOn == nil ? "minus.circle" : "checkmark.circle")
+                            .foregroundStyle(account.counting ? Palette.warning : kept.countedOn == nil ? Palette.ink3 : Palette.favourable)
+                            .accessibilityHidden(true)
+                        Text(said)
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    StandingLine(account: account, asOf: page.asOf, currency: page.currency)
+                }
+            }
+            .padding(.top, 6)
+            .accessibilityIdentifier("account.standing")
+            if let kept = page.kept, let waiting = kept.waiting {
+                Text(ByHandWords.difference(waiting, currency: kept.currency))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("account.difference")
+            }
             ForEach(notes, id: \.self) { note in
                 Text(note)
                     .font(.system(size: 12))
@@ -866,6 +900,20 @@ private struct AccountHead: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.warning)
                     .padding(.top, 4)
+            }
+            if let kept = page.kept {
+                // An account kept by hand is added to and counted here.
+                HStack(spacing: 8) {
+                    Button("Add Transaction…") { navigator.byHand = .add(account: kept.id) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Add a transaction to it by hand (Command-N)")
+                        .accessibilityIdentifier("account.add")
+                    Button("Count Balance…") { navigator.byHand = .count(kept, today: page.asOf) }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .help("Say what it holds at the end of a day")
+                        .accessibilityIdentifier("account.count")
+                }
+                .padding(.top, 12)
             }
         }
     }

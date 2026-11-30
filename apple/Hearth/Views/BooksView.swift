@@ -56,6 +56,9 @@ final class Navigator {
     private(set) var history = History<Location>()
     @ObservationIgnored private var retracing = false
     @ObservationIgnored private var pages: [String: AccountScreen] = [:]
+    /// The sheet open over the books for an account kept by hand: a new transaction, a count,
+    /// or naming one hearth does not see.
+    var byHand: ByHandAsk?
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -101,6 +104,16 @@ final class Navigator {
 
     func open(_ account: AccountRef) {
         place = .account(account.id)
+    }
+
+    /// File › New Transaction: on the account the window is on, or the journal is narrowed
+    /// to, when it is one kept by hand; else on the first that is, with a choice of the others.
+    func addTransaction() {
+        if case .account(let id)? = place {
+            byHand = .add(account: id)
+        } else {
+            byHand = .add(account: desk.transactions.filter.account?.id)
+        }
     }
 
     /// The journal, narrowed to `category` over the period it already covers.
@@ -300,6 +313,10 @@ struct BooksView: View {
                 }
             }
         }
+        .sheet(item: $navigator.byHand) { ask in
+            ByHandSheetView(ask: ask, desk: navigator.desk) { navigator.byHand = nil }
+                .environment(navigator)
+        }
         .environment(navigator)
         .focusedSceneValue(\.navigator, navigator)
         .sheet(isPresented: ledgerShown) {
@@ -340,13 +357,33 @@ struct BooksView: View {
             offerUndo(navigator.desk.decisions.notice, decisions: navigator.desk.decisions)
         }
         .onChange(of: navigator.desk.accounts.content?.groups) { _, groups in
+            // A debug build asked to name an account opens the sheet once the accounts are in.
+            if !openedStart, groups != nil, StartScreen.byHand == "name" {
+                openedStart = true
+                navigator.byHand = .name
+            }
             // A debug build asked to open on an account by name opens it once it is listed.
             guard !openedStart, let name = StartScreen.account,
                 let found = groups?.flatMap(\.accounts).first(where: { $0.name == name })
             else { return }
             openedStart = true
             navigator.place = .account(found.id)
+            // And on one of its sheets, where it asks for one.
+            switch StartScreen.byHand {
+            case "new": navigator.byHand = .add(account: found.id)
+            case "count":
+                Task {
+                    await navigator.desk.kept.refresh()
+                    if case .ready(let kept) = navigator.desk.kept.state,
+                        let account = kept.accounts.first(where: { $0.id == found.id })
+                    {
+                        navigator.byHand = .count(account, today: kept.asOf)
+                    }
+                }
+            default: break
+            }
         }
+
     }
 
     /// Edit > Undo, and Command-Z: in Review, a step back through this sitting's own decisions,
@@ -552,6 +589,8 @@ private struct KeysRecorded: ViewModifier {
                             .opacity(0.01)
                             .frame(width: 1, height: 1)
                             .allowsHitTesting(false)
+                            // Its words as its label: a Text's own are told as its value.
+                            .accessibilityLabel(KeyRecord.shared.said.isEmpty ? "nothing recorded" : KeyRecord.shared.said)
                             .accessibilityIdentifier("debug.keys")
                     }
                 }

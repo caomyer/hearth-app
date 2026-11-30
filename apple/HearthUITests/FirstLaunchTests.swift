@@ -302,6 +302,11 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(payee, toSay: "Greenleaf Market", telling: app)
         app.typeKey("k", modifierFlags: [])
         waitFor(payee, toSay: "Kibble Co", telling: app)
+        // The record can be read, and holds the keys the app was given, so a failure further
+        // on says what happened rather than nothing.
+        let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+        XCTAssertTrue(record.exists, "the keys are not recorded")
+        XCTAssertTrue(text(of: record).contains("key k:"), "the record does not hold the keys given: \(text(of: record))")
         app.typeKey("j", modifierFlags: [])
         waitFor(payee, toSay: "Greenleaf Market", telling: app)
 
@@ -318,6 +323,10 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(remaining, toBegin: "1 waiting", telling: app)
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Booked Greenleaf Market as Pets.", telling: app)
+        // Edit > Undo names what it takes back.
+        XCTAssertTrue(
+            app.menuBars.menuItems["Undo Review Decision"].waitForExistence(timeout: 10),
+            "Edit > Undo does not name the decision")
         // What the screen offered as Command-Z was sent, for the record when it has no effect:
         // the notice's Undo shows only while this sitting has something to take back.
         offered = "the notice's Undo \(app.buttons["review.undo"].exists ? "shown" : "not shown")"
@@ -1064,6 +1073,67 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [there], timeout: timeout)
     }
 
+    /// An account kept by hand, from its naming to its first count and a transaction added by
+    /// hand, on the sample, which starts afresh at every launch: a cash jar is named on
+    /// Accounts, opens, is counted, and stands on its count; File › New Transaction opens on it,
+    /// Return adds nothing until there is an amount and a category, and Escape closes it.
+    @MainActor
+    func testAnAccountKeptByHandIsNamedCountedAndAddedTo() {
+        let app = sample(startingOn: "accounts")
+        let name = app.buttons["accounts.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 60), "Accounts offers no naming")
+        name.click()
+
+        let field = app.textFields["name.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 30), "the naming sheet did not open")
+        app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH 'Cash'")).firstMatch.click()
+        field.click()
+        field.typeText("Zq Jar")
+        app.buttons["name.save"].click()
+
+        // Named, it opens, kept by hand: it may be counted and added to.
+        let count = app.buttons["account.count"]
+        XCTAssertTrue(count.waitForExistence(timeout: 60), "the account named did not open as kept by hand")
+        XCTAssertEqual(text(of: app.staticTexts["account.name"]), "Zq Jar")
+        count.click()
+        let balance = app.textFields["count.balance"]
+        XCTAssertTrue(balance.waitForExistence(timeout: 30), "the count did not open")
+        balance.click()
+        balance.typeText("20.00")
+        app.buttons["count.save"].click()
+        let refusal = app.descendants(matching: .any)["count.refusal"].firstMatch
+        XCTAssertTrue(
+            balance.waitForNonExistence(timeout: 60),
+            "the count was not saved: \(refusal.exists ? text(of: refusal) : "no refusal said")")
+        // Its standing is said in the element's value or its label, as `text(of:)` reads it.
+        let standing = app.descendants(matching: .any)["account.standing"].firstMatch
+        let counted = Date().addingTimeInterval(60)
+        while !text(of: standing).hasPrefix("As you counted it on"), Date() < counted {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(
+            text(of: standing).hasPrefix("As you counted it on"), "\(text(of: standing)) is not as counted")
+
+        // File › New Transaction (Command-N), on the account the window is on.
+        app.menuBarItems["File"].click()
+        let menuItem = app.menuItems["New Transaction…"]
+        XCTAssertTrue(menuItem.waitForExistence(timeout: 10), "File has no New Transaction")
+        XCTAssertTrue(menuItem.isEnabled, "New Transaction is not offered on an account kept by hand")
+        menuItem.click()
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "New Transaction did not open")
+        let save = sheet.buttons["Add Transaction"]
+        XCTAssertTrue(
+            save.waitForExistence(timeout: 30),
+            "New Transaction says only: \(sheet.staticTexts.allElementsBoundByIndex.map(\.label))")
+        XCTAssertFalse(save.isEnabled, "a transaction with no amount could be added")
+        XCTAssertTrue(
+            sheet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zq Jar' OR value CONTAINS 'Zq Jar'")).firstMatch.exists,
+            "New Transaction did not open on the account the window is on")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 30), "Escape did not close New Transaction")
+    }
+
     /// The window opens wholly on its screen at its default size, however small the screen: on
     /// a 1024-point screen a window wider than it once opened centred, its sidebar under the
     /// leading edge and its toolbar's last control past the trailing one.
@@ -1137,7 +1207,8 @@ final class FirstLaunchTests: XCTestCase {
         guard XCTWaiter().wait(for: [said], timeout: timeout) != .completed else { return }
         let read = element.exists ? text(of: element) : "nothing, being gone"
         let record = app.descendants(matching: .any)["debug.keys"].firstMatch
-        let keys = record.exists ? record.label : "no record"
+        // Read as any text is: its value, else its label.
+        let keys = record.exists ? text(of: record) : "no record"
         // 4 is running in the foreground (`XCUIApplication.State`).
         XCTFail(
             "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue), and before Command-Z \(offered). What the keys did:\n\(keys)")

@@ -213,10 +213,11 @@ struct JournalView: View {
     private var empty: some View {
         let narrowed = !model.tokens.isEmpty || model.filter.show != .everything
         if narrowed {
-            Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.")
+            Unavailable(title: "Nothing matches", detail: "Remove a filter to see more.", compact: true)
         } else {
             Unavailable(
-                title: "No transactions in this period", detail: "Choose another period above.")
+                title: "No transactions in this period", detail: "Choose another period above.",
+                compact: true)
         }
     }
 }
@@ -839,6 +840,8 @@ private struct EntryRow: View {
         case .bank: return "Balance matches bank"
         case .brokerage: return "Holdings match brokerage"
         case .books, nil: return "Balance check passed"
+        // A member's word of what it held; who counted it is not told.
+        case .count: return "Counted"
         }
     }
 
@@ -932,15 +935,16 @@ private struct CategoryCell: View {
 
     private var split: String {
         let parts = entry.sides.filter { $0.category != nil }.count
-        return "Split across \(parts)"
+        // An entry with no category at all, as a pad's balance adjustment is, splits nothing.
+        return parts == 0 ? "Adjustment" : "Split across \(parts)"
     }
 
     private var words: String {
         switch (entry.kind, entry.waiting) {
-        case (.balance, _): "Balance check"
+        case (.balance, _): entry.checked == .count ? "Count" : "Balance check"
+        case (_, .difference): "To confirm in Review"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
-        case (_, .difference): "To confirm in Review"
         case (.transfer, nil): "Transfer"
         case (.transaction, nil): split
         }

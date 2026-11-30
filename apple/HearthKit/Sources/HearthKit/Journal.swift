@@ -34,11 +34,13 @@ public struct Journal: Screen {
 
         /// What the sum leaves out, in words beside it: "not counting 1 entry in EUR", "not
         /// counting 2 entries in EUR and 1 in GBP"; nil when it leaves out nothing.
-        public static func words(_ found: [LeftOut]?, locale: Locale = .current) -> String? {
+        /// `named: false` says only how many, as Review's sums of rows say it: "not counting
+        /// 2 in EUR".
+        public static func words(_ found: [LeftOut]?, named: Bool = true, locale: Locale = .current) -> String? {
             guard let found, !found.isEmpty else { return nil }
             let each = found.enumerated().map { index, one in
                 let count = one.rows.formatted(.number.locale(locale))
-                let noun = index > 0 ? "" : (one.rows == 1 ? " entry" : " entries")
+                let noun = index > 0 || !named ? "" : (one.rows == 1 ? " entry" : " entries")
                 return "\(count)\(noun) in \(one.currency)"
             }
             let joined = each.count == 1
@@ -174,6 +176,8 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
         case bank
         case brokerage
         case books
+        /// What a member counted an account kept by hand held: their word, not a bank's.
+        case count
     }
 
     /// Whether the entry moved money between two of the viewer's own accounts, shown once.

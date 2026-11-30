@@ -3,7 +3,7 @@
 viewer's own desk (``hearth.native.editing``). Every value is invented."""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -14,6 +14,7 @@ from hearth.native import editing
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import Doorway
 from hearth.review import hand
+from tests.conftest import FakeClock
 from tests.firstday import FirstDay
 from tests.native.test_doorway import differences
 from tests.test_base_entries import WALLET, id_of, newest
@@ -246,6 +247,35 @@ def test_an_account_kept_by_hand_says_its_currency_and_when_it_was_counted(
     assert new["new"]["currency"] == "USD"
     account = ask(wallet, "avery", "account", {"id": cash})
     assert account["kept"]["counted_on"] == DAY.isoformat()
+    # The first count anchors the account: nothing to disagree with.
+    assert account["kept"]["waiting"] is None
+
+
+def test_what_a_count_and_the_books_disagree_by_is_told_to_its_owners_while_it_waits(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    cash = account_id(wallet, CASH)
+    later = DAY + timedelta(days=3)
+    for day, balance in ((DAY, "80.00"), (later, "61.60")):
+        done = acted(wallet, "avery", "count", account=cash, date=day.isoformat(), balance=balance)
+        assert done.outcome is Acted.COUNTED
+        recompute(wallet)
+
+    for viewer in ("avery", "blake"):
+        kept = ask(wallet, viewer, "account", {"id": cash})["kept"]
+        waiting = {k: v for k, v in kept["waiting"].items() if k != "leads"}
+        assert waiting == {"date": later.isoformat(), "amount": "-18.40"}
+        # It leads to the one row of the journal that is that difference.
+        assert "rows" in kept["waiting"]["leads"]["amount"]
+    # Placed under a category, it waits no longer.
+    queue = ask(wallet, "avery", "review")
+    (row,) = [r for r in queue["rows"] if r["account"]["id"] == cash]
+    booked = acted(
+        wallet, "avery", "book", row=row["id"], says=row["says"], category="Expenses:Zq:Lost"
+    )
+    assert booked.outcome is Acted.BOOKED
+    recompute(wallet)
+    assert ask(wallet, "avery", "account", {"id": cash})["kept"]["waiting"] is None
 
 
 def test_a_count_that_would_move_a_check_is_refused_as_a_counts_own(
@@ -663,6 +693,9 @@ def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
     rows = [e for e in reversed(journal["entries"]) if e["kind"] == "transaction"]
     (difference,) = [e for e in rows if e["review"]]
     assert (difference["amount"], difference["unreviewed"]) == ("-3.50", True)
+    # Called shortly, and waiting to be placed or confirmed, never asked for a category.
+    assert (difference["payee"] or difference["narration"]) == "Difference with your count"
+    assert difference["waiting"] == "difference"
     assert ask(wallet, "blake", "entry", {"id": difference["entry"]})["entry"]["from"] == "count"
     held = Decimal("100.00")
     for row in rows:
@@ -673,4 +706,144 @@ def test_a_counted_accounts_journal_has_a_row_for_every_step_of_its_balance(
     on_review = page["on_review"]
     assert (on_review["rows"], on_review["moved"]) == (1, "-3.50")
     checks = [e for e in journal["entries"] if e["kind"] == "balance"]
-    assert {e["checked"] for e in checks} == {"books"}
+    # A count's own check is told apart from a check the books hold: a member's word.
+    assert {e["checked"] for e in checks} == {"count"}
+
+
+def follow(fresh: FirstDay, viewer: str, page: dict[str, Any]) -> tuple[int, Decimal]:
+    """How many rows `kept.waiting.amount`'s lead finds, and what they add up to, as the
+    click-through crawl follows it."""
+    lead = page["kept"]["waiting"]["leads"]["amount"]
+    given = {**page["asks"][lead["rows"]], **lead["days"], "limit": 200}
+    found = ask(fresh, viewer, "transactions", given)
+    assert found["state"] == "ready", found
+    return found["total"], Decimal(found["sum"])
+
+
+def test_the_latest_difference_still_waiting_is_told_and_leads_to_it_alone(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """Two differences wait on the cash wallet, and one on a second wallet on the day of the
+    latest: what is told is the latest, and its lead finds that one row alone. Once it is
+    confirmed, the one before it, still waiting in Review, is told instead."""
+    from hearth import accounts
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.review.rulings import RulingStore
+    from tests import test_by_hand as by_hand
+
+    tin = "Assets:Avery:Zq:Tin"
+    conn = wallet.connect()
+    try:
+        accounts.name_account(
+            conn,
+            ledger_account=tin,
+            name="Tin",
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[wallet.member_ids["avery"]],
+            by=wallet.member_ids["avery"],
+            now=wallet.clock(),
+        )
+    finally:
+        conn.close()
+    recompute(wallet)
+    second, third = DAY + timedelta(days=2), DAY + timedelta(days=4)
+    for account, day, held in (
+        (CASH, DAY, "100.00"),
+        (CASH, second, "90.00"),
+        (CASH, third, "70.00"),
+        (tin, DAY, "50.00"),
+        (tin, third, "45.00"),
+    ):
+        acted(
+            wallet,
+            "avery",
+            "count",
+            account=account_id(wallet, account),
+            date=day.isoformat(),
+            balance=held,
+        )
+        recompute(wallet)
+    cash = account_id(wallet, CASH)
+    page = ask(wallet, "avery", "account", {"id": cash})
+    waiting = {k: v for k, v in page["kept"]["waiting"].items() if k != "leads"}
+    assert waiting == {"date": third.isoformat(), "amount": "-20.00"}
+    assert follow(wallet, "avery", page) == (1, Decimal("-20.00"))
+    (latest,) = [
+        d
+        for d in by_hand.differences(wallet)
+        if d.date == third and any(p.account == CASH for p in d.postings)
+    ]
+    conn = wallet.connect()
+    try:
+        viewer = find(conn, "avery")
+        assert viewer is not None
+        desk = Disclosure.load(conn, viewer, wallet.bookkeeper.status).review_desk(
+            RulingStore(conn), wallet.clock
+        )
+        desk.set_account(str(latest.meta["review-id"]), "Expenses:Zq:Snacks")
+    finally:
+        conn.close()
+    recompute(wallet)
+    page = ask(wallet, "avery", "account", {"id": cash})
+    waiting = {k: v for k, v in page["kept"]["waiting"].items() if k != "leads"}
+    assert waiting == {"date": second.isoformat(), "amount": "-10.00"}
+    assert follow(wallet, "avery", page) == (1, Decimal("-10.00"))
+
+
+def test_what_waits_is_the_journal_row_through_every_step(wallet: FirstDay) -> None:  # noqa: F811
+    """Count, recount later, enter before the recount, recount the same day in too many
+    places and then rightly: after each act the books recompute, and what is told as waiting
+    is exactly the one row its lead finds, for whoever is told it."""
+    cash = account_id(wallet, CASH)
+    later = DAY + timedelta(days=3)
+    steps: list[tuple[str, dict[str, object]]] = [
+        ("count", {"account": cash, "date": DAY.isoformat(), "balance": "80.00"}),
+        ("count", {"account": cash, "date": later.isoformat(), "balance": "61.60"}),
+        (
+            "enter",
+            {
+                "account": cash,
+                "date": (DAY + timedelta(days=1)).isoformat(),
+                "amount": "-10.00",
+                "category": "Expenses:Zq:Snacks",
+            },
+        ),
+        ("count", {"account": cash, "date": later.isoformat(), "balance": "75.005"}),
+        ("count", {"account": cash, "date": later.isoformat(), "balance": "75.00"}),
+    ]
+    told = 0
+    for action, given in steps:
+        door(wallet, "avery").act(action, given)
+        recompute(wallet)
+        for viewer in ("avery", "blake"):
+            page = ask(wallet, viewer, "account", {"id": cash})
+            waiting = page.get("kept") and page["kept"]["waiting"]
+            if not waiting:
+                continue
+            told += 1
+            assert follow(wallet, viewer, page) == (1, Decimal(waiting["amount"])), (
+                action,
+                waiting,
+            )
+    assert told, "a difference waited at some step"
+
+
+def test_a_waiting_difference_on_an_account_kept_in_euros_leads_to_its_row(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """An account kept by hand in another currency than the books': its count's difference is
+    told as waiting, in euros, and its lead finds the one row that is it."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    euros = account_id(fresh, EUROS)
+    done = acted(fresh, "avery", "count", account=euros, date="2025-09-01", balance="90.00")
+    assert done.outcome is Acted.COUNTED, done
+    recompute(fresh)
+    page = ask(fresh, "avery", "account", {"id": euros})
+    waiting = {k: v for k, v in page["kept"]["waiting"].items() if k != "leads"}
+    assert waiting == {"date": "2025-09-01", "amount": "-10.00"}
+    assert follow(fresh, "avery", page) == (1, Decimal("-10.00"))

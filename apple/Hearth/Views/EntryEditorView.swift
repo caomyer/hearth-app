@@ -39,7 +39,10 @@ struct EntryEditorView: View {
         .task {
             if editor.state == .opening { await editor.open() }
             arrangeForSnapshot()
+            if editor.draft?.entry.isNew == true { focus = .amount }
         }
+        // A new transaction, made, closes its sheet; its notice says where it went.
+        .onChange(of: editor.made) { _, made in if made { close() } }
         .accessibilityIdentifier("editor")
     }
 
@@ -125,6 +128,24 @@ struct EntryEditorView: View {
     private func head(_ draft: EntryDraft) -> some View {
         let entry = draft.entry
         return VStack(alignment: .leading, spacing: 6) {
+            if entry.isNew {
+                Text("New Transaction")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                facts(draft)
+                    .padding(.top, 8)
+            } else {
+                known(draft)
+            }
+        }
+    }
+
+    /// The headline of a row that is made: its day and account, its amount as it stands, why
+    /// any of that stays as it is, and the fields of what may change.
+    @ViewBuilder
+    private func known(_ draft: EntryDraft) -> some View {
+        let entry = draft.entry
+        VStack(alignment: .leading, spacing: 6) {
             Text([Figures.day(entry.date, asOf: editor.screen?.asOf), entry.account?.name].compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
@@ -160,25 +181,50 @@ struct EntryEditorView: View {
                     labelled("Date") {
                         DayField(
                             text: bound.dayText, day: draft.typedDay ?? entry.date, focus: $focus,
-                            invalid: draft.typedDay == nil)
+                            invalid: !draft.dayText.isEmpty && draft.typedDay == nil)
                     }
                     .frame(width: 170)
                 }
+                if entry.isNew {
+                    labelled("Money") {
+                        Picker("Money", selection: bound.outgoing) {
+                            Text("Out").tag(true)
+                            Text("In").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(height: 28)
+                        .help("Whether the money left the account or came into it")
+                        .accessibilityIdentifier("editor.direction")
+                    }
+                    .frame(width: 96)
+                }
                 if entry.may.amount {
                     labelled("Amount") {
-                        TextField("", text: bound.amountText)
-                            .modifier(FieldStyle(focused: focus == .amount, invalid: draft.typedAmount == nil))
+                        TextField(entry.isNew ? "0.00" : "", text: bound.amountText)
+                            .modifier(FieldStyle(focused: focus == .amount, invalid: !draft.amountText.isEmpty && draft.typedAmount == nil))
                             .focused($focus, equals: .amount)
                             .monospacedDigit()
                             .multilineTextAlignment(.trailing)
                             .onSubmit { tidyAmount() }
                             .onChange(of: focus) { was, _ in if was == .amount { tidyAmount() } }
+                            .plainTyping()
                             .accessibilityIdentifier("editor.amount")
                     }
                 }
             }
             labelled("Account") {
-                if entry.may.account, editor.movesTo.count > 1 {
+                if entry.isNew, editor.keptAccounts.count > 1 {
+                    // Another account kept by hand: what it may take is asked of it anew.
+                    AccountMenu(
+                        account: Binding(
+                            get: { draft.account },
+                            set: { chosen in
+                                guard let kept = editor.keptAccounts.first(where: { $0.id == chosen?.id }) else { return }
+                                Task { await editor.choose(kept) }
+                            }),
+                        accounts: editor.movesTo)
+                } else if entry.may.account, editor.movesTo.count > 1 {
                     AccountMenu(account: bound.account, accounts: editor.movesTo)
                 } else {
                     Text(draft.account?.name ?? "")
@@ -193,7 +239,8 @@ struct EntryEditorView: View {
     /// The amount as the app writes amounts, once it is one: its minus, grouping and places.
     private func tidyAmount() {
         guard let draft = editor.draft, let amount = draft.typedAmount else { return }
-        editor.draft?.amountText = EntryDraft.shown(amount, places: draft.places)
+        // A new one's amount is shown without its sign, which Out or In says.
+        editor.draft?.amountText = EntryDraft.shown(draft.entry.isNew ? abs(amount) : amount, places: draft.places)
     }
 
     private var words: some View {
@@ -231,8 +278,10 @@ struct EntryEditorView: View {
                     split(draft)
                 } else {
                     HStack(spacing: 8) {
+                        // A new transaction goes to another account only as a part of a split.
                         TargetMenu(
-                            target: bound.category, categories: categories, accounts: editor.accounts,
+                            target: bound.category, categories: categories,
+                            accounts: draft.entry.isNew ? [] : editor.accounts,
                             placeholder: "Choose a category", identifier: "editor.category")
                         Button("Split…") { startSplit(draft) }
                             .buttonStyle(QuietButtonStyle())
@@ -265,6 +314,7 @@ struct EntryEditorView: View {
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
                         .frame(width: 96)
+                        .plainTyping()
                         .accessibilityIdentifier("editor.part.share")
                     Button {
                         editor.draft?.removePart(part.id)
@@ -311,21 +361,27 @@ struct EntryEditorView: View {
                     .foregroundStyle(draft.remainder == 0 ? Palette.ink3 : Palette.warning)
                     .accessibilityIdentifier("editor.remainder")
             }
-            HStack(spacing: 8) {
-                Button(draft.saveLabel) { Task { await editor.save() } }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .help("Command-Return")
-                    .disabled(!draft.canSave || editor.isSaving)
-                    .accessibilityIdentifier("editor.save")
-                Button("Cancel", action: cancel)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.cancelAction)
-                    .help("Escape")
-                    .accessibilityIdentifier("editor.cancel")
-                Spacer(minLength: 0)
+            if draft.entry.isNew {
+                // In a sheet, as every sheet on the Mac: Cancel on the left, the default on the
+                // right, Return making it and Escape cancelling.
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    cancelButton
+                    saveButton(draft)
+                        .keyboardShortcut(.defaultAction)
+                        .help("Return")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 8) {
+                    saveButton(draft)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .help("Command-Return")
+                    cancelButton
+                    Spacer(minLength: 0)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
             if draft.entry.may.putBack {
                 Button(putBackLabel(draft.entry)) { Task { await editor.putBack() } }
                     .buttonStyle(QuietButtonStyle())
@@ -335,6 +391,21 @@ struct EntryEditorView: View {
             }
         }
         .padding(.top, 2)
+    }
+
+    private func saveButton(_ draft: EntryDraft) -> some View {
+        Button(draft.saveLabel) { Task { await editor.save() } }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!draft.canSave || editor.isSaving)
+            .accessibilityIdentifier("editor.save")
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", action: cancel)
+            .buttonStyle(SecondaryButtonStyle())
+            .keyboardShortcut(.cancelAction)
+            .help("Escape")
+            .accessibilityIdentifier("editor.cancel")
     }
 
     private func putBackLabel(_ entry: EditableEntry) -> String {
@@ -395,6 +466,7 @@ private struct DayField: View {
                 .focused(focus, equals: .day)
                 .onSubmit(tidy)
                 .onChange(of: focus.wrappedValue) { was, _ in if was == .day { tidy() } }
+                .plainTyping()
                 .accessibilityIdentifier("editor.date")
             Button {
                 picking = true
@@ -462,6 +534,8 @@ private struct AccountMenu: View {
         .frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
+        .accessibilityLabel("Account")
+        .accessibilityValue(account?.name ?? "")
         .accessibilityIdentifier("editor.account")
     }
 }
