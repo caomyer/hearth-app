@@ -328,7 +328,7 @@ class Disclosure:
         row = self._gate.disclose(
             Facet.ACCOUNT_BALANCES, account.owners, lambda: account_rows(h, [account])[0]
         )
-        coverage = next((c for c in h.books.coverage if c.account == account.ledger_account), None)
+        coverage = h.coverage(account)
         # Judged with its part, as `covers` asks, so a quiet month is not read as a gap; but
         # another account with no history yet says nothing of whether this one is whole.
         part = next(p for p in h.parts if p.owners == account.owners)

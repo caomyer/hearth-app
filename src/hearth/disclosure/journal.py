@@ -29,7 +29,7 @@ from enum import StrEnum
 from beancount.core.data import Balance, Posting, Transaction
 
 from hearth.accounts import Account
-from hearth.books import Books, indexed
+from hearth.books import PADDED, Books, indexed, states_a_balance
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.plaid.opening import anchors, held, reconciling
@@ -75,8 +75,6 @@ class Waiting(StrEnum):
 
 ADJUSTED = "Balance adjustment"
 """What an entry a `pad` made is called in the journal, whose own words are beancount's."""
-PADDED = "P"
-"""The flag beancount gives an entry a `pad` made."""
 
 CONFIRMED = frozenset({LEDGER_BANK, hand.DIFFERENCE})
 """What a balance and the books disagree by is booked against, a carried account's with its
@@ -263,13 +261,6 @@ def journal(
         ),
         sum=sum((_moved_by(e, narrowed) for _, e in shown), Decimal(0)),
     )
-
-
-def _of_a_balance(entry: Transaction) -> bool:
-    """Whether a row says what a balance and the books disagree by: a carried account's
-    difference with its bank, a count's difference, or what a pad adds to meet a check."""
-    basis = (entry.meta or {}).get(hand.BASIS)
-    return reconciling(entry) or basis == hand.COUNT_DIFFERENCE or entry.flag == PADDED
 
 
 def _told(books: Books, place: int, one: bool) -> bool:
@@ -561,7 +552,7 @@ class _Reader:
             if is_balance_sheet(p.account) and units(p, entry).currency == self._currency
         ]
         mine = [p for p in legs if p.account in self._sees]
-        if _of_a_balance(entry):
+        if states_a_balance(entry):
             # What a balance and the books disagree by is a statement about the balance: told
             # only to whoever may see how the account's balance came to be.
             mine = [p for p in mine if p.account in self._history]
