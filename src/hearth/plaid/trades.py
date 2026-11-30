@@ -42,11 +42,18 @@ The rules come from what brokerages were seen to send (``hearth plaid activity -
 - Derivatives are held as reported and their activity is counted, never read, until their
   contracts are kept (multiplier, expiry, assignment).
 
-Every amount of money is written to its currency's places: a money leg and a gain. A lot's cost
-per unit has the fewest places that make its units times it what was paid, to the cent
-(`per_unit`), so a lot's cost in all, as statements and Holdings read it, is what was paid; the
-entry is then out by less than half a cent, which beancount's own tolerance for the currency
-holds, and nothing else takes it up.
+What was paid for a lot is the truth, kept as a total to the cent (`Lot.paid`) and written on
+each posting that brings a lot in or gives part of it up (`PAID`). A gain is what a sell brought
+less what was paid for what it gave up: a whole lot's total, or, for the one lot a sell gives up
+in part, its share, the rest staying with the lot, so a lot's parts always add up to what was
+paid. The cost per unit in braces is only beancount's carrier for the lot (`carrier`), within a
+hundred-thousandth of a cent of what was paid, so an entry is out by at most half a cent, in
+its one rounding, which beancount's own tolerance for the currency holds. Every amount of money
+is written to its currency's places, and an amount Plaid sends finer than that is rounded half
+to even before anything is read: the cash leg and what was paid then agree, and what the
+rounding left is in neither, for a later report's cash to find. A sell that gives up any unit
+whose cost is not known books no gain as known (`UNCERTAIN`): what its known lots gained is
+written, so the entry balances, and told apart, never as the whole.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -70,8 +77,13 @@ FLAGGED = "!"
 """Every entry read here waits for its member, as every row the import books does."""
 
 UNCERTAIN = "gain-not-known"
-"""Metadata on a sell of a security whose lots are uncertain: the gain it books is what the
-lots it gave up say, which an unread row before it may have made the wrong ones."""
+"""Metadata on a sell whose gain is not known: of a security whose lots are uncertain, as an
+unread row before it may have made them the wrong ones, or one that gives up units whose cost
+is not known. What it books in gains is what its known lots say, never the whole."""
+
+PAID = "paid"
+"""Posting metadata on a lot brought in, what was paid for it, and on a lot given up, what was
+paid for the part given up: to the cent, the truth a lot's cost is read from (phase 3)."""
 
 
 class Why(StrEnum):
@@ -100,6 +112,8 @@ class Why(StrEnum):
     """A split of a security the account holds none of."""
     OTHER = "other"
     """A shape nothing here reads."""
+    TOO_SMALL = "too_small"
+    """It gives up, for nothing, units that were paid for less than a cent: no money says it."""
 
 
 TOUCHES = frozenset(
@@ -112,6 +126,7 @@ TOUCHES = frozenset(
         Why.NO_UNITS,
         Why.NOTHING_HELD,
         Why.OTHER,
+        Why.TOO_SMALL,
     }
 )
 """Reasons a row on a security, left out, leaves what is held of it uncertain."""
@@ -124,8 +139,11 @@ class Lot:
     units: Decimal
     day: date
     cost: Decimal | None
-    """Per unit, in `currency`; None where nobody said what it cost."""
+    """Per unit, in `currency`, beancount's carrier for what was paid (`carrier`); None where
+    nobody said what it cost."""
     currency: str
+    paid: Decimal | None = None
+    """What was paid for the units it still holds, to the cent; None where `cost` is."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,12 +182,14 @@ def start_of(report: Report, cash_like: frozenset[str], *, basis: bool = False) 
             continue
         if not p.quantity:
             continue
-        cost = None
-        if basis and p.cost_basis is not None and p.currency is not None:
-            cost = per_unit(p.cost_basis, p.quantity, p.currency)
         held = commodity(p.security_id, p.ticker)
-        # A cost in no currency anyone said is no cost: the lot is held at one not known.
-        lots[held] = (*lots.get(held, ()), Lot(p.quantity, day, cost, p.currency or ""))
+        if basis and p.cost_basis is not None and p.currency is not None and p.quantity > 0:
+            paid = cents(p.cost_basis, p.currency)
+            lot = Lot(p.quantity, day, carrier(paid, p.quantity, p.currency), p.currency, paid)
+        else:
+            # A cost in no currency anyone said is no cost: the lot is held at one not known.
+            lot = Lot(p.quantity, day, None, p.currency or "")
+        lots[held] = (*lots.get(held, ()), lot)
     return Start(day, lots, money)
 
 
@@ -178,13 +198,27 @@ def cents(number: Decimal, currency: str) -> Decimal:
     return number.quantize(Decimal(1).scaleb(-amounts.places(currency)), ROUND_HALF_EVEN)
 
 
-def per_unit(
-    total: Decimal, units: Decimal, currency: str, within: Decimal | None = None
-) -> Decimal:
-    """A cost or price per unit with the fewest places from the currency's own that make
-    `units` times it `total` to the cent, or, given `within`, closer to it than that: the most
-    it is ever out by is half a cent, or `within`."""
-    target = abs(within) if within is not None else Decimal(1).scaleb(-amounts.places(currency)) / 2
+CLOSE = Decimal("0.0000001")
+"""How near to what was paid a lot's carrier makes it: a hundred-thousandth of a cent."""
+
+
+def carrier(paid: Decimal, units: Decimal, currency: str) -> Decimal:
+    """A lot's cost per unit, as beancount carries it: the fewest places from `currency`'s own
+    that bring its units times it within `CLOSE` of what was paid. Only a carrier: what was
+    paid is the lot's `paid`, never this times its units."""
+    exact = paid / units
+    for places in range(amounts.places(currency), 17):
+        found = exact.quantize(Decimal(1).scaleb(-places), ROUND_HALF_EVEN)
+        if abs(found * units - paid) <= CLOSE:
+            return found
+    return exact.quantize(Decimal(1).scaleb(-16), ROUND_HALF_EVEN)
+
+
+def per_unit(total: Decimal, units: Decimal, currency: str) -> Decimal:
+    """A price per unit with the fewest places from the currency's own that make `units`
+    times it `total` to within half a cent: what a sell's units at no known cost are given up
+    at."""
+    target = Decimal(1).scaleb(-amounts.places(currency)) / 2
     exact = total / units
     for places in range(amounts.places(currency), 40):
         found = exact.quantize(Decimal(1).scaleb(-places), ROUND_HALF_EVEN)
@@ -428,30 +462,36 @@ class _Reader:
         self.money[currency] = self.money.get(currency, Decimal(0)) + written
         return Posting(self.account, Amount(written, currency), None, None, None, None)
 
-    def _lot(self, a: Activity, units: Decimal, paid: Decimal, currency: str) -> tuple[str, Lot]:
+    def _lot(self, a: Activity, units: Decimal, paid: Decimal, currency: str) -> Posting:
+        """A lot of `units` bought on `a`'s day for `paid`, held, and the posting that brings
+        it in, saying what was paid."""
         held = self._commodity(a)
-        lot = Lot(units, a.day, per_unit(paid, units, currency), currency)
+        lot = Lot(units, a.day, carrier(paid, units, currency), currency, paid)
         self.lots.setdefault(held, []).append(lot)
-        return held, lot
+        return Posting(
+            self.account,
+            Amount(units, held),
+            _cost(lot),
+            None,
+            None,
+            {PAID: _written(paid, currency)},
+        )
 
     def _buy(self, a: Activity, currency: str) -> Why | None:
         if not a.quantity or a.quantity < 0:
             return Why.NO_UNITS
         if a.amount is None or a.amount <= 0:
             return Why.NO_AMOUNT
-        held, lot = self._lot(a, a.quantity, cents(a.amount, currency), currency)
-        self._post(
-            a,
-            [
-                Posting(self.account, Amount(a.quantity, held), _cost(lot), None, None, None),
-                self._cash(currency, -a.amount),
-            ],
-        )
+        paid = cents(a.amount, currency)
+        self._post(a, [self._lot(a, a.quantity, paid, currency), self._cash(currency, -paid)])
         return None
 
     def _sell(self, a: Activity, currency: str) -> Why | None:
         """Lots given up oldest first for what the sell brought: nothing, for a sell at no
-        price, or less than nothing, where its fees came to more than it brought."""
+        price, or less than nothing, where its fees came to more than it brought. Its gain is
+        what it brought less what was paid for what it gave up; where it gives up any unit
+        whose cost is not known, that gain is not known, and what its known lots say is
+        written, told apart (`UNCERTAIN`)."""
         if not a.quantity:
             return Why.NO_UNITS
         if a.amount is None:
@@ -463,35 +503,38 @@ class _Reader:
             return Why.MORE_THAN_HELD
         proceeds = cents(-a.amount, currency)
         price = per_unit(proceeds, units, currency) if proceeds > 0 else Decimal(0)
-        postings: list[Posting] = []
-        cost_known = Decimal(0)
-        bare = Decimal(0)
-        known = False
+        given: list[tuple[Lot, Decimal]] = []
         left = units
-        while left:
-            lot = lots[0]
+        for lot in lots:
+            if not left:
+                break
             taken = min(lot.units, left)
             left -= taken
-            if taken == lot.units:
-                lots.pop(0)
-            else:
-                lots[0] = replace(lot, units=lot.units - taken)
+            given.append((lot, taken))
+        rest: Lot | None = None
+        weighed = sum((t * lot.cost for lot, t in given if lot.cost is not None), Decimal(0))
+        whole = sum((lot.paid or Decimal(0) for lot, t in given if t == lot.units), Decimal(0))
+        postings: list[Posting] = []
+        paid_given = Decimal(0)
+        bare = Decimal(0)
+        for lot, taken in given:
             if lot.cost is None:
-                # At no known cost: given up at what it brought, so no gain is told on it.
+                # At no known cost: given up at what the sell brought for each unit.
+                if taken != lot.units:
+                    rest = replace(lot, units=lot.units - taken)
                 bare += taken
-                postings.append(
-                    Posting(
-                        self.account,
-                        Amount(-taken, held),
-                        None,
-                        Amount(price, currency),
-                        None,
-                        None,
-                    )
-                )
+                at = Amount(price, currency)
+                postings.append(Posting(self.account, Amount(-taken, held), None, at, None, None))
                 continue
-            known = True
-            cost_known += taken * lot.cost
+            assert lot.paid is not None  # noqa: S101 - a lot at cost knows what was paid
+            if taken == lot.units:
+                share = lot.paid
+            else:
+                # The one lot given up in part: its share is what makes what was paid for all
+                # that was given up the carrier's weight to the cent; the rest stays with it.
+                share = cents(weighed, currency) - whole
+                rest = replace(lot, units=lot.units - taken, paid=lot.paid - share)
+            paid_given += share
             postings.append(
                 Posting(
                     self.account,
@@ -499,30 +542,32 @@ class _Reader:
                     _cost(lot),
                     Amount(price, currency) if price > 0 else None,
                     None,
-                    None,
+                    {PAID: _written(share, currency)},
                 )
             )
-        postings.append(self._cash(currency, proceeds))
-        if known:
-            # What it brought over what its known lots cost, the units at no known cost taken
-            # at what they brought: to the cent, which leaves the entry out by under half one.
-            gain = cents(proceeds - bare * price - cost_known, currency)
-            if gain:
-                postings.append(
-                    Posting(self.to.gains, Amount(-gain, currency), None, None, None, None)
-                )
-        elif proceeds <= 0 and bare:
-            # Units at no known cost given up for nothing, or for money out: a gain or loss of
-            # what it brought, which no cost says is one, so it is told as the gain it was.
-            postings.append(
-                Posting(self.to.gains, Amount(-proceeds, currency), None, None, None, None)
-            )
-        self._post(a, postings, doubted=held in self.uncertain)
+        if proceeds:
+            postings.append(self._cash(currency, proceeds))
+        known = not bare and held not in self.uncertain
+        # What it brought less what was paid for what it gave up; where units at no known cost
+        # are among them, what balances it against what everything was weighed at, rounded
+        # once, which is not a gain anyone knows.
+        gain = cents(proceeds - bare * price - weighed, currency) if bare else proceeds - paid_given
+        if gain:
+            postings.append(Posting(self.to.gains, Amount(-gain, currency), None, None, None, None))
+        if not proceeds and not gain and weighed:
+            # Units given up for nothing that were paid for less than a cent: no leg of money
+            # says what, and beancount weighs what they cost to the last place.
+            return Why.TOO_SMALL
+        del lots[: len(given)]
+        if rest is not None:
+            lots.insert(0, rest)
+        self._post(a, postings, doubted=not known)
         return None
 
     def _split(self, a: Activity, currency: str) -> Why | None:
-        """More units of what is held, at the same cost in all: each lot restated by one ratio,
-        its cost per unit, where known, divided by it; units at no known cost restated alone."""
+        """More units of what is held, at what was paid for them: each lot restated by one
+        ratio, its carrier divided by it, where its cost is known, which needs the ratio exact;
+        units at no known cost restated alone, which needs none."""
         if not a.quantity or a.amount:
             return Why.NO_UNITS
         held = self._commodity(a)
@@ -578,9 +623,8 @@ class _Reader:
             ]
         else:
             assert bought.quantity is not None  # noqa: S101 - paired only with units
-            held, lot = self._lot(bought, bought.quantity, -money, currency)
             postings = [
-                Posting(self.account, Amount(bought.quantity, held), _cost(lot), None, None, None),
+                self._lot(bought, bought.quantity, -money, currency),
                 Posting(other, Amount(money, currency), None, None, None, None),
             ]
             also.append(bought)
@@ -589,23 +633,41 @@ class _Reader:
 
 
 def _restated(lots: Sequence[Lot], have: Decimal, now: Decimal) -> list[Lot] | None:
-    """Each lot by the ratio `now` holds to `have`, its cost per unit divided by it, or None
-    where any of that is not exact: a lot's cost in all is then not what it was to the last
-    place, and an entry that restates lots at cost alone holds no money it could round in."""
+    """Each lot restated so they hold `now` in all: one at cost by the ratio `now` holds to
+    `have`, its carrier divided by it and what was paid for it the same, or None where that is
+    not exact, as an entry restating lots at cost holds no money it could round in; units at no
+    known cost by the same ratio to their own places, the last of them holding what that leaves,
+    as nothing is weighed against them."""
+    known = [lot for lot in lots if lot.cost is not None]
     with localcontext() as exact:
         exact.traps[Inexact] = True
         try:
             ratio = now / have
-            return [
-                replace(
-                    lot,
-                    units=lot.units * ratio,
-                    cost=None if lot.cost is None else lot.cost / ratio,
-                )
-                for lot in lots
-            ]
+            at_cost = {
+                id(lot): replace(lot, units=lot.units * ratio, cost=lot.cost / ratio)  # type: ignore[operator]
+                for lot in known
+            }
         except Inexact:
-            return None
+            if known:
+                return None
+            at_cost = {}
+    ratio = now / have
+    bare = [lot for lot in lots if lot.cost is None]
+    found: dict[int, Lot] = dict(at_cost)
+    if bare:
+        target = now - sum((lot.units for lot in at_cost.values()), Decimal(0))
+        given = Decimal(0)
+        for lot in bare[:-1]:
+            places = Decimal(1).scaleb(min(lot.units.as_tuple().exponent, -6))  # type: ignore[arg-type]
+            units = (lot.units * ratio).quantize(places, ROUND_HALF_EVEN)
+            found[id(lot)] = replace(lot, units=units)
+            given += units
+        found[id(bare[-1])] = replace(bare[-1], units=target - given)
+    return [found[id(lot)] for lot in lots]
+
+
+def _written(number: Decimal, currency: str) -> str:
+    return format(amounts.written(number, currency), "f")
 
 
 def _cost(lot: Lot) -> Cost | None:

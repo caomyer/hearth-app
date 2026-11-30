@@ -24,6 +24,7 @@ from hearth.books import load_ledger
 from hearth.plaid.client import Activity, Position, Security
 from hearth.plaid.feed import Report
 from hearth.plaid.trades import (
+    PAID,
     UNCERTAIN,
     Accounts,
     Lot,
@@ -92,6 +93,14 @@ def unread(found: Traded) -> dict[str, Why]:
 
 def held(found: Traded, symbol: str) -> list[tuple[Decimal, Decimal | None]]:
     return [(lot.units, lot.cost) for lot in found.lots.get(symbol, ())]
+
+
+def gains_of(entry: Transaction) -> list[Decimal]:
+    return [
+        p.units.number
+        for p in entry.postings
+        if p.account == Accounts().gains and p.units is not None and p.units.number is not None
+    ]
 
 
 def gains(found: Traded) -> list[Decimal]:
@@ -171,6 +180,90 @@ def test_a_sell_for_nothing_or_less_gives_up_its_units_all_the_same() -> None:
     assert gains(found) == [Decimal("100.50"), Decimal("400.00"), Decimal("-100.00")]
     assert held(found, "ZQFD") == []
     assert found.money == {"USD": Decimal("-400.50")}
+    # No leg of nothing: the sell for nothing writes no cash and no zero gain.
+    for entry in found.entries:
+        assert all(p.units is None or p.units.number != 0 for p in entry.postings), entry
+
+
+def test_what_was_paid_is_kept_whole_across_many_fractional_lots() -> None:
+    """A hundred buys of three units for 10.00 each: their lots cost 1,000.00 in all, as was
+    paid, whatever the carrier's places; selling all 300 for 1,100.00 gains 100.00 exactly;
+    selling part of a lot leaves the rest of what was paid on it."""
+    buys = [act(f"b{n:03}", DAY, "buy", "buy", FUND, "3", "10.00") for n in range(100)]
+    found = read(buys)
+    assert sum((lot.paid or Decimal(0) for lot in found.lots["ZQFD"]), Decimal(0)) == Decimal(
+        "1000.00"
+    )
+    (carried,) = {lot.cost for lot in found.lots["ZQFD"]}
+    assert carried is not None
+    assert carried.as_tuple().exponent < -2, carried  # type: ignore[operator]
+    assert abs(3 * carried - Decimal("10.00")) <= Decimal("0.0000001")
+    sold = read(
+        [*buys, act("s", DAY + timedelta(days=1), "sell", "sell", FUND, "-300", "-1100.00")]
+    )
+    assert gains(sold) == [Decimal("-100.00")]
+    part = read([*buys[:1], act("s", DAY + timedelta(days=1), "sell", "sell", FUND, "-1", "-5.00")])
+    ((units, _),) = held(part, "ZQFD")
+    (lot,) = part.lots["ZQFD"]
+    paid_given = Decimal((part.entries[-1].postings[0].meta or {})[PAID])
+    assert units == Decimal(2)
+    assert lot.paid == Decimal("6.67")
+    assert paid_given + Decimal("6.67") == Decimal("10.00")
+    assert gains(part) == [-(Decimal("5.00") - paid_given)]
+
+
+def test_an_amount_finer_than_the_cent_is_rounded_before_anything_is_read() -> None:
+    """A Plaid amount with three places is rounded half to even first: the cash leg and what
+    was paid agree, to the cent, and what the rounding left is in neither, for a later report's
+    cash to find."""
+    found = read([act("b", DAY, "buy", "buy", FUND, "1", "10.005")])
+    (entry,) = found.entries
+    cash = [p for p in entry.postings if p.units is not None and p.units.currency == "USD"]
+    assert [p.units.number for p in cash if p.units is not None] == [Decimal("-10.00")]
+    assert found.lots["ZQFD"][0].paid == Decimal("10.00")
+
+
+def test_a_sell_giving_up_any_unit_of_unknown_cost_books_no_gain_as_known() -> None:
+    """Two units at no known cost and three bought: selling four writes what the known lots
+    gained, so the entry balances, and says its gain is not known; so does units at no known
+    cost given up for money out."""
+    start = Start(BEFORE, {"ZQFD": (Lot(Decimal(2), BEFORE, None, ""),)})
+    found = read(
+        [
+            act("b", DAY, "buy", "buy", FUND, "3", "300.00"),
+            act("s", DAY + timedelta(days=1), "sell", "sell", FUND, "-4", "-500.00"),
+        ],
+        start,
+    )
+    sold = found.entries[-1]
+    assert sold.meta[UNCERTAIN] is True
+    # 500.00 for four: two at no known cost at 125.00 each, two of the 100.00 lots: what the
+    # known lots gained, 50.00, never what all four brought over the known lots' cost.
+    assert gains_of(sold) == [Decimal("-50.00")]
+    out = read([act("s", DAY, "sell", "sell", FUND, "-1", "2.00")], start)
+    assert out.entries[-1].meta[UNCERTAIN] is True
+
+
+def test_a_reinvestment_of_negative_units_is_not_one() -> None:
+    found = read(
+        [
+            act("d", DAY, "cash", "dividend", FUND, amount="-10.00"),
+            act("b", DAY, "buy", "buy", FUND, "-0.5", "10.00"),
+        ]
+    )
+    assert unread(found) == {"b": Why.NO_UNITS}
+    assert found.money == {"USD": Decimal("10.00")}
+    assert found.uncertain == {"ZQFD": DAY}
+
+
+def test_a_split_of_units_at_no_known_cost_needs_no_exact_ratio() -> None:
+    start = Start(
+        BEFORE,
+        {"ZQFD": (Lot(Decimal(3), BEFORE, None, ""), Lot(Decimal(3), BEFORE, None, ""))},
+    )
+    found = read([act("x", DAY, "transfer", "split", FUND, "1")], start)
+    assert not found.unread
+    assert sum((units for units, _ in held(found, "ZQFD")), Decimal(0)) == Decimal(7)
 
 
 def test_a_sell_of_more_than_is_held_is_not_read_and_its_security_is_uncertain() -> None:
@@ -347,7 +440,9 @@ def test_a_start_is_a_report_each_security_one_lot_of_the_reports_day() -> None:
         day, {"ZQFD": (Lot(Decimal("2.5"), day, None, "USD"),)}, {"USD": Decimal("300.00")}
     )
     taken = start_of(report, cash, basis=True)
-    assert taken.lots["ZQFD"] == (Lot(Decimal("2.5"), day, Decimal("96.00"), "USD"),)
+    assert taken.lots["ZQFD"] == (
+        Lot(Decimal("2.5"), day, Decimal("96.00"), "USD", Decimal("240.00")),
+    )
 
 
 UNITS = st.decimals(min_value="0.000001", max_value="50", places=6)
@@ -432,9 +527,9 @@ def test_any_history_books_exactly_under_strict_booking(
 ) -> None:
     """Whatever the activity, the entries load under strict booking with no error, every
     reduction naming its lot; the account then holds what the reader says it holds; every
-    amount of money is to the cent and every entry is out by less than half of one; and the
+    amount of money is to the cent and every entry is out by at most half of one; and the
     gains are what an independent FIFO finds, within half a cent a sell."""
-    lots = [Lot(Decimal(3), DAY - timedelta(days=40), Decimal(90), "USD")]
+    lots = [Lot(Decimal(3), DAY - timedelta(days=40), Decimal(90), "USD", Decimal(270))]
     if unknown:
         lots.append(Lot(unknown, DAY - timedelta(days=40), None, ""))
     start = Start(BEFORE, {"ZQFD": tuple(lots)})
@@ -483,7 +578,7 @@ def test_any_history_books_exactly_under_strict_booking(
         for posting in entry.postings:
             if posting.account == ACCOUNT:
                 kept.add_position(posting)
-        # Money to the cent; the entry out by under half of one, in nothing but its rounding.
+        # Money to the cent; the entry out by at most half of one, in nothing but its rounding.
         for posting in entry.postings:
             if posting.units is not None and posting.units.currency == "USD":
                 number = posting.units.number
@@ -493,10 +588,45 @@ def test_any_history_books_exactly_under_strict_booking(
             (convert.get_weight(p).number for p in entry.postings if p.units is not None),  # type: ignore[no-untyped-call]
             Decimal(0),
         )
-        assert abs(residue) < Decimal("0.005"), (entry, residue)
+        assert abs(residue) <= Decimal("0.005"), (entry, residue)
     after = kept.get_positions()  # type: ignore[no-untyped-call]
     assert not any(p.units.number < 0 for p in after if p.cost), kept
     assert sorted(map(str, after)) == sorted(map(str, parsed))
+    # What was paid is the truth, to the cent: a holding's cost is what was paid for what it
+    # still holds, and every gain anyone may know is what was brought less what was paid.
+    paid_in = Decimal(270)
+    for entry in found.entries:
+        given = Decimal(0)
+        for posting in entry.postings:
+            if (
+                posting.account != ACCOUNT
+                or posting.cost is None
+                or PAID not in (posting.meta or {})
+            ):
+                continue
+            number = Decimal((posting.meta or {})[PAID])
+            assert posting.units is not None
+            assert posting.units.number is not None
+            if posting.units.number > 0:
+                paid_in += number
+            else:
+                paid_in -= number
+                given += number
+        if entry.meta.get(UNCERTAIN) or entry.narration != "sell sell":
+            continue
+        cash = sum(
+            (
+                p.units.number or Decimal(0)
+                for p in entry.postings
+                if p.account == ACCOUNT and p.units is not None and p.units.currency == "USD"
+            ),
+            Decimal(0),
+        )
+        assert -sum((Decimal(n) for n in gains_of(entry)), Decimal(0)) == cash - given, entry
+    held_paid = sum(
+        (lot.paid or Decimal(0) for lots in found.lots.values() for lot in lots), Decimal(0)
+    )
+    assert held_paid == paid_in
     sells = sum(1 for a in history if a.type == "sell")
     booked = -sum((Fraction(n) for n in gains(found)), Fraction(0))
     # Bare units given up for money out are a loss the reader books and FIFO cannot price.
