@@ -29,7 +29,14 @@ from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed, Withheld
 from hearth.disclosure.holdings import HeldAccount, HoldingsView
-from hearth.disclosure.journal import Opening, opening, running, runs, runs_from
+from hearth.disclosure.journal import (
+    Exchanged,
+    Opening,
+    exchanged,
+    opening,
+    running,
+    runs_from,
+)
 from hearth.disclosure.people import AccountRow, account_rows
 from hearth.names import household_name
 from hearth.plaid.opening import anchors, held, reconciling
@@ -587,8 +594,9 @@ class OnReview:
 def on_review(h: Household, account: Account) -> OnReview | None:
     """`OnReview` for whoever may see both the account's balance and its transactions, as it
     counts rows and says how much they moved; None for anyone else, and for an account whose
-    balance is not a sum of its rows (`journal.runs`)."""
-    if not runs(h, account):
+    balance is not a sum of its rows: one told no running balance (`journal.running`), as one
+    that holds, or held, anything but its own money."""
+    if running(h, account) is None:
         return None
     ledger, books = account.ledger_account, h.books
     gap = books.unseen_between.get(ledger)
@@ -640,6 +648,10 @@ class AccountHistory:
     holds_other: bool = False
     """Whether it holds anything but its own currency today, a security or money in another,
     for whoever may see its balance: what prices make of it, never its opening and rows."""
+    exchanged: Exchanged = ()
+    """What changing other money for its own moved it by that no row holds, from each day on
+    (`journal.exchanged`): on a day it holds its own money alone, its balance is its `opening`,
+    its rows and this. Told with its `opening`, to whoever may see how its balance came to be."""
 
 
 def history(h: Household, account: Account, listed: HoldingsView) -> AccountHistory:
@@ -652,6 +664,7 @@ def history(h: Household, account: Account, listed: HoldingsView) -> AccountHist
         # With the running balance it starts, and only where one is told (`journal.running`).
         runs_from=runs_from(h, account) if running(h, account) is not None else None,
         opening=opening(h, account),
+        exchanged=exchanged(h, account),
         holds_other=h.gate.may(Facet.ACCOUNT_BALANCES, account.owners)
         and any(
             p.holding.commodity != kept_in(h.books, account.ledger_account)

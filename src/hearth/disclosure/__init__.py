@@ -57,6 +57,7 @@ from hearth.disclosure.household import HouseholdView, household
 from hearth.disclosure.journal import (
     ByRows,
     Entry,
+    Exchanged,
     Filter,
     Journal,
     Opening,
@@ -66,6 +67,7 @@ from hearth.disclosure.journal import (
     journal,
     newest,
 )
+from hearth.disclosure.journal import exchanged as journal_exchanged
 from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
@@ -428,6 +430,15 @@ class Disclosure:
         if account is None or not _visible(h, account):
             raise Concealed
         return journal_opening(h, account)
+
+    def exchanged(self, account_id: str) -> Exchanged:
+        """What changing other money for its own moved one account the viewer may see by that
+        no row holds (`journal.exchanged`), told with its opening: empty wherever that is."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return journal_exchanged(h, account)
 
     def at_cost(self, account_id: str, day: date) -> ByRows | None:
         """What one account held at cost at the end of `day`, told apart as its journal tells

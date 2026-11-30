@@ -391,7 +391,73 @@ class Crawl:
                 {"account": identity, "from": opening["day"], "to": on, "limit": 1},
             )
             found += Decimal(opening["value"]) + Decimal(rows["sum"])
+            # What changing other money for its own moved it by, which no row holds, worked
+            # out here from the entries alone: told as a part of its own wherever it is any.
+            moved = self._exchanged(page, opening["day"], on)
+            assert moved is not None, (screen, figure.at, identity)
+            told = lead["parts"].get("exchanged")
+            assert Decimal(told or 0) == moved, (screen, figure.at, told, moved)
+            assert told is None or len(lead["parts"]["accounts"]) == 1, (screen, figure.at)
+            found += moved
         judged(screen, figure, found, lead)
+
+    def _unweighed(self, screen: str, answer: dict[str, Any], figure: Figure) -> bool:
+        """Whether a balance is an account's on a day after it held other money its rows cannot
+        weigh (`_exchanged`), from its opening: on its own page, or as a balance sheet's row."""
+        if screen == "account" and figure.at.startswith(("/balances/", "/account/balance/")):
+            page = answer
+            on = figure.above[0].get("day") or answer["as_of"]
+        elif screen == "balance_sheet":
+            row = figure.above[1]
+            page = ask(self.door, "account", {"id": row["account"]["id"]})
+            period = answer["period"]
+            on = period["to"] if figure.at.endswith("/end/value") else _before(period["from"])
+        else:
+            return False
+        opening = page["opening"]
+        if opening is None or on < opening["day"]:
+            return False
+        return self._exchanged(page, opening["day"], on) is None
+
+    def _exchanged(self, page: dict[str, Any], start: str, on: str) -> Decimal | None:
+        """What changing other money for its own moved an account by from `start` through
+        `on` that none of its rows holds, by the rule stated here, not the engine's: its own
+        money moves by every posting on it in the books' currency, while its rows tell each
+        posting on it in anything else held at no cost by what it weighs, its units at the
+        price it was booked at, or its units, converted at its day's rate; so what no row
+        holds is those weights with the sign turned. None where one has no rate, which nothing
+        can then make up exactly. A lot held at its cost is in neither. An account kept in
+        another currency than the books' tells its own money alone in its rows, as in its
+        balance, so nothing is left out of them."""
+        books = self._disclosure()._household().books
+        currency, ledger = books.currency, page["account"]["ledger"]
+        if page["currency"] != currency:
+            return Decimal(0)
+        first, last = date.fromisoformat(start), date.fromisoformat(on)
+        moved = Decimal(0)
+        for place, entry in enumerate(books.entries):
+            if not isinstance(entry, Transaction) or not first <= entry.date <= last:
+                continue
+            if not _a_row(books, place):
+                continue
+            for posting in entry.postings:
+                units = posting.units
+                if posting.account != ledger or units is None or units.number is None:
+                    continue
+                if units.currency == currency or isinstance(posting.cost, Cost):
+                    continue
+                number, commodity = units.number, units.currency
+                if posting.price is not None and posting.price.number is not None:
+                    number, commodity = units.number * posting.price.number, posting.price.currency
+                rate = (
+                    Decimal(1)
+                    if commodity == currency
+                    else books.prices.price(commodity, entry.date, currency)
+                )
+                if rate is None:
+                    return None
+                moved -= number * rate
+        return moved
 
     def _sheet(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -545,6 +611,12 @@ class Crawl:
         """A reason is the one that is true of the figure, from what its own answer says."""
         reason, at, here = lead["why"], figure.at, figure.above[0]
         match reason:
+            case "prices" if screen == "account" and at.startswith(
+                ("/balances/", "/account/balance/")
+            ):
+                # An account's balance on a day: what prices make of it only on a day it held
+                # anything but its own money, as the point and the balance say themselves.
+                true = here.get("securities") is True
             case "prices":
                 true = (
                     screen == "holdings"
@@ -567,6 +639,10 @@ class Crawl:
                     or (screen == "overview" and at.startswith(("/net_worth/", "/history/")))
                     or (screen == "holdings" and not self._transactions(figure.above[1]["id"]))
                 )
+            case "exchanged":
+                # A balance on a day it held its own money alone, after it held other money its
+                # rows cannot weigh: what that gained or lost is in no row and nothing here.
+                true = self._unweighed(screen, answer, figure)
             case "opening":
                 # What an account opened with, or what of a holding it opened with.
                 true = (
@@ -2420,6 +2496,16 @@ TEN_SHARES = """\
 2026-09-01 price ZQKD 110.00 USD
 """
 
+CASH_FIRST = """\
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Shares  1000.00 USD
+  Equity:Zq:Opening
+2026-02-10 * "Zq Gift" "Cash in"
+  Assets:Avery:Zq:Shares  50.00 USD
+  Income:Zq:Gifts
+"""
+"""An account that holds money alone for its first two months."""
+
 IN_KIND = {
     "a security given in kind": IN_KIND_HEAD
     + """\
@@ -2533,6 +2619,38 @@ IN_KIND = {
 2026-10-01 * "Zq Split" "Two for one, moved"
   Assets:Avery:Zq:Shares  -10 ZQKD {100.00 USD}
   Assets:Blake:Zq:Shares   20 ZQKD {50.00 USD}
+""",
+    "euros held a while": IN_KIND_HEAD
+    + CASH_FIRST
+    + """\
+2026-03-01 price EUR 1.10 USD
+2026-03-15 * "Zq Gift" "Euros"
+  Assets:Avery:Zq:Shares  20.00 EUR @ 1.10 USD
+  Income:Zq:Gifts  -22.00 USD
+2026-06-15 * "Zq Changed" "Euros to dollars"
+  Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
+  Assets:Avery:Zq:Shares  24.00 USD
+""",
+    "euros nothing converts, held a while": IN_KIND_HEAD
+    + CASH_FIRST
+    + """\
+2026-03-15 * "Zq Gift" "Euros"
+  Assets:Avery:Zq:Shares  20.00 EUR
+  Income:Zq:Gifts  -20.00 EUR
+2026-06-15 * "Zq Changed" "Euros to dollars"
+  Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
+  Assets:Avery:Zq:Shares  24.00 USD
+""",
+    "a dividend in cash while holding": IN_KIND_HEAD
+    + CASH_FIRST
+    + """\
+2026-03-15 * "Zq Bought" "Ten"
+  Assets:Avery:Zq:Shares  10 ZQKD {50.00 USD}
+  Assets:Avery:Zq:Shares  -500.00 USD
+2026-04-01 price ZQKD 55.00 USD
+2026-05-15 * "Zq Dividend" "Cash"
+  Assets:Avery:Zq:Shares  12.34 USD
+  Income:Zq:Gifts
 """,
     "shares sold within the same account, cash only now": IN_KIND_HEAD
     + TEN_SHARES
@@ -2880,6 +2998,65 @@ def test_a_move_in_kind_with_an_equity_posting_is_an_opening(
     Crawl(door).crawl("statement_summary", given)
 
 
+def test_what_changing_euros_back_gained_is_a_part_of_the_balance_no_row_holds(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Twenty euros come in at 1.10 and go back at 1.20: the journal tells them as rows of
+    22.00 and 0.00, by what they weighed, while the account's dollars grew by 2.00 more. Each
+    day it held euros its balance is what prices make of it; from the day it changed them back
+    its balance is its opening, its rows and that 2.00, told as its own part; and no running
+    balance of its dollars alone is told, as one would have been false while it held euros."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["euros held a while"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    page = ask(door, "account", {"id": ids["Avery shares"]})
+    balance = page["account"]["balance"]
+    assert (balance["value"], balance["securities"]) == ("1074.00", False), balance
+    assert balance["leads"]["value"]["parts"]["exchanged"] == "2.00", balance["leads"]
+    held = {p["day"]: (p["securities"], p["leads"]["value"]) for p in page["balances"]}
+    assert held["2026-04-30"] == (True, {"why": "prices"}), held
+    assert held["2026-02-28"][1]["parts"].get("exchanged") is None, held
+    assert held["2026-06-15"][1]["parts"]["exchanged"] == "2.00", held
+    rows = ask(door, "transactions", {"account": ids["Avery shares"], "from": "2026-01-01"})
+    assert rows["entries"]
+    assert all(e["balance"] is None for e in rows["entries"]), rows
+
+
+def test_euros_nothing_weighs_leave_later_balances_with_nothing_that_adds_up(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Euros that came in at no price, which nothing converts, are in no row's sum: what they
+    gained or lost as they went back for dollars is not known, so a balance after leads to no
+    rows that would add up to it, but says why."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["euros nothing converts, held a while"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    page = ask(door, "account", {"id": ids["Avery shares"]})
+    assert page["account"]["balance"]["leads"]["value"] == {"why": "exchanged"}
+    held = {p["day"]: p["leads"]["value"] for p in page["balances"]}
+    assert "parts" in held["2026-02-28"], held
+    assert held["2026-06-15"] == {"why": "exchanged"}, held
+
+
+def test_an_account_holding_shares_today_tells_its_money_only_days_by_its_rows(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The rule holds whatever an account holds today: an account that bought shares after two
+    months of money alone, and holds them still, has an opening, and those months are its
+    opening and rows; the days it held shares are what prices make of it."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["a dividend in cash while holding"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    page = ask(door, "account", {"id": ids["Avery shares"]})
+    assert page["opening"] is not None
+    assert page["account"]["balance"]["securities"] is True
+    kinds = {
+        (p["securities"], "parts" if "parts" in p["leads"]["value"] else p["leads"]["value"]["why"])
+        for p in page["balances"]
+    }
+    assert kinds == {(False, "parts"), (True, "prices")}, kinds
+
+
 def test_an_account_that_held_shares_tells_no_running_balance_of_its_money_alone(
     tmp_path: Path, clock: FakeClock
 ) -> None:
@@ -2906,6 +3083,47 @@ def test_an_account_that_held_shares_tells_no_running_balance_of_its_money_alone
     assert rows["entries"]
     assert all(e["balance"] is None for e in rows["entries"]), rows
     Crawl(door).crawl("account", {"id": ids["Avery shares"]})
+
+
+EUROS_THEN_COUNTED = (
+    IN_KIND_HEAD
+    + "2026-01-01 open Equity:Zq:Counted\n"
+    + CASH_FIRST
+    + """\
+2026-03-01 price EUR 1.10 USD
+2026-03-15 * "Zq Gift" "Euros"
+  Assets:Avery:Zq:Shares  20.00 EUR @ 1.10 USD
+  Income:Zq:Gifts  -22.00 USD
+2026-06-15 * "Zq Changed" "Euros to dollars"
+  Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
+  Assets:Avery:Zq:Shares  24.00 USD
+2026-07-01 * "Zq Count" "Counted"
+  balance: "count"
+  Assets:Avery:Zq:Shares  6.00 USD
+  Equity:Zq:Counted
+2026-08-10 * "Zq Gift" "Cash after"
+  Assets:Avery:Zq:Shares  25.00 USD
+  Income:Zq:Gifts
+"""
+)
+"""Avery's account holds euros a while, changes them back, and is then counted, which its
+running balance starts again from (`EntryIndex.Account.restart`); then cash comes in. A count
+is hearth's for an account a member named, written here into a ledger only to make one."""
+
+
+def test_a_running_balance_is_told_again_from_a_restart_after_other_money(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Whether an account held anything but its own money is asked only of the days its running
+    balance would tell: from the day it starts again on, so euros held before a count say
+    nothing of the balance after it, which is told."""
+    fresh = in_kind(tmp_path, clock, EUROS_THEN_COUNTED)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    page = ask(door, "account", {"id": ids["Avery shares"]})
+    assert page["opening"]["since"] == "count", page["opening"]
+    rows = ask(door, "transactions", {"account": ids["Avery shares"], "from": "2026-07-01"})
+    assert [(e["date"], e["balance"]) for e in rows["entries"]] == [("2026-08-10", "1105.00")]
 
 
 @pytest.mark.parametrize(

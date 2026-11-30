@@ -451,7 +451,9 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
     assert books is not None  # noqa: S101 - asked only once there are books
     asks = leads.Asks()
     first = min((s.earliest for s in spans), default=books.as_of)
-    figures = _Balance(found.id, books.as_of, history, asks, bool(told["transactions"]), first)
+    figures = _Balance(
+        found.id, books.as_of, history, asks, bool(told["transactions"]), first, books.currency
+    )
     balance = told["balance"]
     if isinstance(balance, dict):
         balance["leads"] = figures.balance(balance["value"] is not None)
@@ -493,6 +495,8 @@ class _Balance:
     """Whether the viewer may see its transactions (`AccountRow.transactions`)."""
     first: date
     """The first day of its history, from which every row on it is in its journal."""
+    currency: str = CURRENCY
+    """The books' currency, which what changing other money moved it by is in."""
 
     def on(
         self,
@@ -513,11 +517,11 @@ class _Balance:
             # it held, never its opening and its rows in money.
             return leads.why(leads.Why.PRICES)
         if opening is not None and day is not None and day >= opening.day:
-            return leads.parts([self.id], day)
+            return leads.balance(
+                self.id, day, self.history.exchanged, lambda n: _row(n, self.currency)
+            )
         if day is None or isinstance(self.history.points, Withheld) or not self.rows:
             return leads.why(leads.Why.SHARED_TOTAL)
-        if self.history.held is not None:
-            return leads.why(leads.Why.PRICES)
         if ledger:
             return leads.why(leads.Why.LEDGER)
         if opening is not None and opening.since is None and day < opening.day:
@@ -525,6 +529,8 @@ class _Balance:
             # comes before them (`journal.opening`): nothing at all, as a statement's row
             # says, or what they opened it with, which no row is.
             return leads.of() if held == 0 else leads.why(leads.Why.OPENING)
+        if self.history.held is not None:
+            return leads.why(leads.Why.PRICES)
         return leads.why(leads.Why.NOT_KNOWN)
 
     def balance(self, known: bool) -> Answer:
