@@ -982,10 +982,14 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             balance.waitForNonExistence(timeout: 60),
             "the count was not saved: \(refusal.exists ? text(of: refusal) : "no refusal said")")
+        // Its standing is said in the element's value or its label, as `text(of:)` reads it.
         let standing = app.descendants(matching: .any)["account.standing"].firstMatch
-        let counted = expectation(
-            for: NSPredicate(format: "label BEGINSWITH 'As you counted it on'"), evaluatedWith: standing)
-        wait(for: [counted], timeout: 60)
+        let counted = Date().addingTimeInterval(60)
+        while !text(of: standing).hasPrefix("As you counted it on"), Date() < counted {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertTrue(
+            text(of: standing).hasPrefix("As you counted it on"), "\(text(of: standing)) is not as counted")
 
         // File › New Transaction, on the account the window is on.
         app.typeKey("n", modifierFlags: .command)
