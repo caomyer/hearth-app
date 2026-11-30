@@ -153,6 +153,9 @@ class Books:
     """Accounts hearth opened for a brokerage account, whatever it holds: Plaid sends them no
     history, so none is `awaiting`, and each is an investment account whether or not its
     holdings are in yet."""
+    reported: frozenset[str] = frozenset()
+    """Accounts whose balance a bank or a brokerage reports: those a confirmed connection feeds,
+    carried on, held back or invested. Only such an account can stop arriving (`behind`)."""
     positioned: dict[str, date] = field(default_factory=dict)
     """Each account that holds what its brokerage reported, with the day it reported it
     (`positioned`). Nothing says what it held on any day before, so no month before that day
@@ -637,6 +640,7 @@ def compute(
         unknown={**(unknown or {}), **(unproved or {})},
         unseen=hidden,
         invested=invested,
+        reported=fixed,
         positioned={**positioned(entries), **counts.first},
         pile=pile,
         carried={account: c.cut_over for account, c in carried.items()},

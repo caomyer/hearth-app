@@ -8,6 +8,7 @@ struct HearthApp: App {
 
     init() {
         DebugLaunch.applyAppearance()
+        AccountsLaunch.forget()
         Snapshot.arrange()
     }
 

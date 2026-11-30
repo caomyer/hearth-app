@@ -160,10 +160,20 @@ public struct Account: Decodable, Sendable, Equatable, Identifiable {
     /// Whether its bank's balance meets the books only by a difference between the imported
     /// ledger and the bank that nobody has confirmed in Review yet.
     public let reconciling: Bool
+    /// Whether what its latest count and the books disagree by waits in Review, so its balance
+    /// is not checked by that count yet.
+    public let counting: Bool
     /// Where the ledger keeps it, in full: `Assets:Avery:Checking`; told to its owners alone.
     public let ledger: String?
     /// Whether the books close it. Told with its balance; to anyone else it is never closed.
     public let closed: Bool
+
+    /// Whether the bank column has anything to say of it: a balance some bank, brokerage or
+    /// count checks, one that differs or waits to be confirmed, and every absence. One kept in
+    /// a ledger alone, which nothing checks, has nothing to say there; its page says so.
+    public var hasStanding: Bool {
+        standing != .unchecked || reconciling || counting
+    }
 
     public struct Balance: Decodable, Sendable, Equatable {
         /// Nil while it is not known, which is never the same as zero.

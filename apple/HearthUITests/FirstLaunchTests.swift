@@ -679,15 +679,8 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
                 .waitForExistence(timeout: 60), "Accounts did not open")
-        // The first row is the sample's Avery, the place its checking account is kept beneath:
-        // Return on a parent closes it, and opens it again.
-        accounts.typeKey(.downArrow, modifierFlags: [])
-        accounts.typeKey(.return, modifierFlags: [])
-        let checking = accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
-        let closed = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
-        wait(for: [closed], timeout: 20)
-        accounts.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent again")
+        // The first row is Everyday checking, all the sample's Avery holds in cash, which the
+        // tree folds into one row at the top.
         accounts.typeKey(.downArrow, modifierFlags: [])
         accounts.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
@@ -882,6 +875,66 @@ final class FirstLaunchTests: XCTestCase {
     /// A chosen row of a statement's table.
     private func chosenRow(of table: XCUIElement) -> XCUIElement {
         table.descendants(matching: .outlineRow).matching(NSPredicate(format: "selected == true")).firstMatch
+    }
+
+    /// Accounts is an outline on the Mac, a hundred accounts and more: Left closes the chosen
+    /// parent and, from a closed parent at the top, gives the keyboard to the sidebar; Right
+    /// opens it again; the filter narrows to what is typed, Down lands on the first match and
+    /// Return opens it; Back returns to the tree as it was left, scrolled to that account.
+    @MainActor
+    func testTheAccountsTreeIsAnOutlineOnTheMac() {
+        let app = sample(
+            startingOn: "accounts", size: "1200x760", extra: ["-sampleMany", "YES", "-accountsForget", "YES"])
+        let checking = app.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
+        XCTAssertTrue(checking.waitForExistence(timeout: 90), "Accounts did not open on the large sample")
+        let avery = app.descendants(matching: .any)["accounts.parent.Assets:Avery"].firstMatch
+        XCTAssertTrue(avery.exists, "the sample's Avery is not a parent row")
+
+        // The tree has the keyboard once it is in: Down chooses Avery, Left closes it.
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.leftArrow, modifierFlags: [])
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
+        wait(for: [gone], timeout: 20)
+        // Right opens it again.
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent")
+        // Closed, and Left again: from the top of its group, back to the sidebar, whose Up
+        // then moves to the place above Accounts.
+        app.typeKey(.leftArrow, modifierFlags: [])
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)], timeout: 20)
+        app.typeKey(.leftArrow, modifierFlags: [])
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitForPlace(app, "Statements")
+        // Accounts again, with Avery as it was left, closed; Right opens it.
+        app.typeKey("6", modifierFlags: .command)
+        waitForPlace(app, "Accounts")
+        XCTAssertTrue(avery.waitForExistence(timeout: 30))
+        XCTAssertFalse(checking.exists, "Avery was not remembered closed")
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent")
+
+        // The filter: typed, then Down onto the first match, then Return opens it.
+        let filter = app.textFields["accounts.filter"]
+        filter.click()
+        filter.typeText("Lot8")
+        let lot = app.descendants(matching: .any)["accounts.row.Avery Property Lot8"].firstMatch
+        XCTAssertTrue(lot.waitForExistence(timeout: 20), "the filter did not find the account")
+        XCTAssertFalse(checking.exists, "the filter left an account it does not match")
+        filter.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        let name = app.staticTexts["account.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30), "Return did not open the account")
+        waitFor(name, toSay: "Avery Property Lot8")
+        XCTAssertEqual(text(of: app.staticTexts["account.ledger"]), "Assets:Avery:Property:Lot8")
+
+        // Back: the whole tree, Avery open, scrolled to the account it was left from, far down.
+        app.typeKey("[", modifierFlags: .command)
+        waitForPlace(app, "Accounts")
+        XCTAssertTrue(lot.waitForExistence(timeout: 30), "Back did not return to the account's row")
+        XCTAssertTrue(checking.exists, "Back lost what was open")
+        XCTAssertTrue(lot.isHittable, "Back did not scroll to the account it was left from")
+        app.terminate()
     }
 
     /// Waits until the window's title, which says where the window is, is `title`.

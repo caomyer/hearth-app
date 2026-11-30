@@ -7,7 +7,12 @@ public struct AccountTree: Sendable, Equatable {
     /// One line of the tree: a place, how deep it is, and whether it is open.
     public struct Row: Sendable, Equatable, Identifiable {
         public let group: String
+        /// The place the row stands for: where a chain of places with one place beneath each
+        /// is folded into one row, the last of them.
         public let node: Accounts.Node
+        /// What the row is called: its place's name, or the folded chain's ("Avery : Banks :
+        /// Alder"); an account at the end of a chain goes by its own name alone.
+        public let title: String
         /// The account kept here; nil for a parent only.
         public let account: Account?
         /// 0 for a place at the top of its group.
@@ -102,19 +107,30 @@ public struct AccountTree: Sendable, Equatable {
     }
 
     private func append(
-        _ node: Accounts.Node, group: String, accounts: [String: Account], depth: Int, parent: String?,
+        _ top: Accounts.Node, group: String, accounts: [String: Account], depth: Int, parent: String?,
         matched: Bool, into out: inout [Row]
     ) {
-        guard shows(node, accounts: accounts, matched: matched) else { return }
-        let matched = matched || matches(node)
+        guard shows(top, accounts: accounts, matched: matched) else { return }
+        var node = top
+        var matched = matched || matches(top)
+        var names = [top.name]
+        var beneath = node.children.filter { shows($0, accounts: accounts, matched: matched) }
+        // A place that is no account and has one place beneath it shown is folded into that
+        // one, as a file tree folds a chain of folders: one row, not a row for each.
+        while node.account == nil, beneath.count == 1 {
+            node = beneath[0]
+            matched = matched || matches(node)
+            names.append(node.name)
+            beneath = node.children.filter { shows($0, accounts: accounts, matched: matched) }
+        }
+        let title = node.account != nil && beneath.isEmpty ? node.name : names.joined(separator: " : ")
         let key = Self.key(group: group, place: node.id)
-        let beneath = node.children.filter { shows($0, accounts: accounts, matched: matched) }
         // Narrowed, every place on the way to what matches is open, whatever was closed.
         let isOpen = !words.isEmpty || !closed.contains(key)
         out.append(
             Row(
-                group: group, node: node, account: node.account.flatMap { accounts[$0] }, depth: depth,
-                parent: parent, hasChildren: !beneath.isEmpty, isOpen: isOpen))
+                group: group, node: node, title: title, account: node.account.flatMap { accounts[$0] },
+                depth: depth, parent: parent, hasChildren: !beneath.isEmpty, isOpen: isOpen))
         guard isOpen else { return }
         for child in beneath {
             append(child, group: group, accounts: accounts, depth: depth + 1, parent: key, matched: matched, into: &out)

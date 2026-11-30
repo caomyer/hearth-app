@@ -211,7 +211,7 @@ extension DebugLaunch {
 /// How Accounts opens in a debug build, so each of its states can be drawn without a click:
 /// `-accountsFilter <words>` narrowed to those words, `-accountsShowQuiet YES` with closed and
 /// empty accounts shown, `-accountsCollapsed YES` with every parent closed. None of them is
-/// remembered.
+/// remembered. `-accountsForget YES` forgets what was.
 enum AccountsLaunch {
     static var filter: String? {
         #if DEBUG
@@ -234,6 +234,18 @@ enum AccountsLaunch {
             UserDefaults.standard.bool(forKey: "accountsCollapsed")
         #else
             false
+        #endif
+    }
+
+    /// `-accountsForget YES`: which places were closed, for every household, forgotten before
+    /// the books open, so a test starts from a tree with everything open.
+    static func forget() {
+        #if DEBUG
+            let defaults = UserDefaults.standard
+            guard defaults.bool(forKey: "accountsForget") else { return }
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("accounts closed ") {
+                defaults.removeObject(forKey: key)
+            }
         #endif
     }
 }

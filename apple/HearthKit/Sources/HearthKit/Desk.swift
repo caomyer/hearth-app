@@ -31,6 +31,9 @@ public final class Desk {
         didSet { rememberClosedPlaces(closedPlaces.sorted()) }
     }
 
+    /// The row of the Accounts tree last chosen, so Back returns to it, scrolled to.
+    @ObservationIgnored public var accountsChosen: String?
+
     private let engine: any Asking
     @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void
     private let signedOut: @MainActor () -> Void

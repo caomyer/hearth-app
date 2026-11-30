@@ -191,7 +191,7 @@ struct AccountWordsTests {
          "standing":"\(standing.rawValue)","why":\(why.map { "\"\($0)\"" } ?? "null"),"checked":null,
          "failed":null,"updated":null,"behind":false,"priced":null,"transactions":true,
          "institution":null,"mask":null,"attention":false,"unseen_kind":null,"reconciling":\(reconciling),
-         "ledger":"Assets:Avery:Savings","closed":false}
+         "counting":false,"ledger":"Assets:Avery:Savings","closed":false}
         """
     }
 

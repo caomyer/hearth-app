@@ -294,7 +294,7 @@ Each account says what its balance rests on, its `standing`, and every absence i
 | `withheld` | Its balance is not shared with the viewer. |
 
 The balance, its kind and its standing go with the account balances facet.
-The day its data is known through (`updated`), whether that is long ago (`behind`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
+The day its data is known through (`updated`), whether that is long ago for an account a bank reports, which alone can stop arriving (`behind`, `Books.reported`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
 Its bank's name is given only to the member whose connection feeds it, as is `attention`, which says that connection must be signed in to again; for an account hearth does not see, where its owner said it is.
 `reconciling` says an `unchecked` account's bank's balance meets the books only by a difference nobody has confirmed yet in Review, and goes with its balance.
 Each account says where the ledger keeps it (`ledger`), to its owners alone, as every ledger name is, and null to anyone else; and whether the books close it (`closed`), which goes with its balance, since a close says it holds nothing, and to anyone else it is never closed.

@@ -78,70 +78,37 @@ private struct AccountList: View {
 
     var body: some View {
         let tree = tree
-        VStack(alignment: .leading, spacing: 0) {
-            head(tree)
+        ScrollViewReader { scroller in
+            ScrollView {
+                // The heading and the filter scroll away; the column heads stay over the
+                // columns as the tree scrolls under them. Heading, heads and rows share one
+                // width, the page's between its margins, whatever the rows hold.
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    head(tree)
+                    Section {
+                        lines(tree)
+                    } header: {
+                        ColumnHeads().background(Palette.surface)
+                    }
+                }
                 .padding(.horizontal, 28)
                 .padding(.top, 24)
-            ScrollViewReader { scroller in
-                ScrollView {
-                    // The column heads stay over the columns as the tree scrolls under them,
-                    // and are as wide as its rows.
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        Section {
-                            ForEach(tree.sections) { section in
-                                GroupHead(group: section.group, currency: accounts.currency)
-                                ForEach(section.rows) { row in
-                                    TreeLine(
-                                        row: row, asOf: accounts.asOf, currency: accounts.currency,
-                                        chosen: focused && chosen == row.id,
-                                        toggle: { toggle(row) }, open: { open(row) }
-                                    )
-                                    .id(row.id)
-                                }
-                            }
-                            if tree.sections.isEmpty {
-                                Text(filter.isEmpty ? "Every account is closed or holds nothing." : "No account matches \u{201C}\(filter)\u{201D}.")
-                                    .foregroundStyle(Palette.ink3)
-                                    .padding(.vertical, 16)
-                                    .accessibilityIdentifier("accounts.none")
-                            }
-                        } header: {
-                            ColumnHeads().background(Palette.surface)
-                        }
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 24)
-                }
-                .onChange(of: chosen) { _, chosen in
-                    guard let chosen else { return }
-                    scroller.scrollTo(chosen)
-                }
+                .padding(.bottom, 24)
             }
-            // The arrows choose a row, Right and Left open and close a parent, and Return
-            // opens the account, as in an outline on the Mac.
-            .focusable()
-            .focused($focused)
-            .focusEffectDisabled()
-            .onKeyPress(.downArrow) { choose(tree.step(1, from: chosen)) }
-            .onKeyPress(.upArrow) { choose(tree.step(-1, from: chosen)) }
-            .onKeyPress(.rightArrow) { act(tree.right(from: chosen)) }
-            // Left closes the chosen parent, then goes up to its parent, and from the top of
-            // a group gives the keyboard back to the sidebar.
-            .onKeyPress(.leftArrow) { act(tree.left(from: chosen)) }
-            .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
-            .onKeyPress(.return) {
-                guard let row = tree.rows.first(where: { $0.id == chosen }) else { return .ignored }
-                open(row)
-                return .handled
+            .onChange(of: chosen) { _, chosen in
+                navigator.desk.accountsChosen = chosen
+                guard let chosen else { return }
+                scroller.scrollTo(chosen)
             }
-            .onKeyPress(keys: ["f"]) { press in
-                guard press.modifiers == .command else { return .ignored }
-                filtering = true
-                return .handled
+            .task {
+                // Back on Accounts, on the row it left from, scrolled to as it was left.
+                guard let left = navigator.desk.accountsChosen else { return }
+                chosen = left
+                try? await Task.sleep(for: .milliseconds(50))
+                scroller.scrollTo(left, anchor: .center)
             }
         }
         .font(.system(size: 13))
-        .frame(maxWidth: 940, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The list has the keyboard once it is in, as a list on the Mac does, unless the
         // person is arrowing through the sidebar, which keeps it (`Navigator.keepsSidebar`).
@@ -156,6 +123,54 @@ private struct AccountList: View {
             navigator.shown(screenList)
         }
         .onDisappear { navigator.gone(Self.owner) }
+    }
+
+    /// The tree's lines, which hold the keyboard: the filter above them is apart from them, so
+    /// a key typed in it is the field's alone.
+    private func lines(_ tree: AccountTree) -> some View {
+        let narrowed = !filter.trimmingCharacters(in: .whitespaces).isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(tree.sections) { section in
+                GroupHead(group: section.group, currency: accounts.currency, narrowed: narrowed)
+                ForEach(section.rows) { row in
+                    TreeLine(
+                        row: row, asOf: accounts.asOf, currency: accounts.currency,
+                        chosen: focused && chosen == row.id, narrowed: narrowed,
+                        toggle: { toggle(row) }, open: { open(row) }
+                    )
+                    .id(row.id)
+                }
+            }
+            if tree.sections.isEmpty {
+                Text(filter.isEmpty ? "Every account is closed or holds nothing." : "No account matches \u{201C}\(filter)\u{201D}.")
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.vertical, 16)
+                    .accessibilityIdentifier("accounts.none")
+            }
+        }
+        // The arrows choose a row, Right and Left open and close a parent, and Return opens
+        // the account, as in an outline on the Mac.
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.downArrow) { choose(tree.step(1, from: chosen)) }
+        .onKeyPress(.upArrow) { choose(tree.step(-1, from: chosen)) }
+        .onKeyPress(.rightArrow) { act(tree.right(from: chosen)) }
+        // Left closes the chosen parent, then goes up to its parent, and from the top of a
+        // group gives the keyboard back to the sidebar.
+        .onKeyPress(.leftArrow) { act(tree.left(from: chosen)) }
+        .onKeyPress(keys: [.tab]) { press in press.modifiers == .shift ? toSidebar() : .ignored }
+        .onKeyPress(.return) {
+            guard let row = tree.rows.first(where: { $0.id == chosen }) else { return .ignored }
+            open(row)
+            return .handled
+        }
+        .onKeyPress(keys: ["f"]) { press in
+            guard press.modifiers == .command else { return .ignored }
+            filtering = true
+            return .handled
+        }
+        .accessibilityIdentifier("accounts.tree")
     }
 
     private func head(_ tree: AccountTree) -> some View {
@@ -180,7 +195,14 @@ private struct AccountList: View {
                 Spacer(minLength: 0)
                 QuietToggle(count: tree.quietCount, shows: $showsQuiet)
             }
-            .padding(.bottom, 14)
+            if !filter.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text("Totals are of everything, not only what is shown.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, 6)
+                    .accessibilityIdentifier("accounts.filterNote")
+            }
+            Color.clear.frame(height: 14)
         }
     }
 
@@ -339,6 +361,8 @@ private struct ColumnHeads: View {
 private struct GroupHead: View {
     let group: Accounts.Group
     let currency: String
+    /// While the tree is narrowed, a total is of more than is shown, and drawn quieter.
+    let narrowed: Bool
 
     var body: some View {
         HStack(spacing: Column.spacing) {
@@ -353,7 +377,7 @@ private struct GroupHead: View {
                     Text(Subtotal.text(total, currency: currency))
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Palette.ink2)
+                        .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink2)
                 }
             }
             .frame(width: Column.balance, alignment: .trailing)
@@ -382,6 +406,8 @@ private struct TreeLine: View {
     let asOf: Day
     let currency: String
     let chosen: Bool
+    /// While the tree is narrowed, a parent's total is of more than is shown, and drawn quieter.
+    let narrowed: Bool
     let toggle: () -> Void
     let open: () -> Void
 
@@ -403,7 +429,8 @@ private struct TreeLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle(chosen: chosen))
-        .help(([row.account.map { "Open \($0.name)" }, row.node.path].compactMap { $0 }).joined(separator: ", "))
+        // Where the ledger keeps it, in full, where the viewer is told.
+        .help(row.node.path ?? row.title)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(row.account.map { "accounts.row.\($0.name)" } ?? "accounts.parent.\(row.node.id)")
@@ -425,7 +452,7 @@ private struct TreeLine: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(row.isOpen ? "Close \(row.node.name)" : "Open \(row.node.name)")
+                    .accessibilityLabel(row.isOpen ? "Close \(row.title)" : "Open \(row.title)")
                 } else {
                     Color.clear.frame(width: Column.disclosure, height: 1)
                 }
@@ -451,7 +478,7 @@ private struct TreeLine: View {
     }
 
     private var title: some View {
-        Text(row.node.name)
+        Text(row.title)
             .font(.system(size: 13, weight: row.account == nil ? .medium : .regular))
             .foregroundStyle(isClosed ? Palette.ink3 : Palette.ink)
             .lineLimit(1)
@@ -460,15 +487,11 @@ private struct TreeLine: View {
 
     private var isClosed: Bool { row.account?.closed == true }
 
-    /// What the line says beside the name: where the ledger keeps an account the household
-    /// named, and where it is and whose.
+    /// What the line says beside the name: where it is and whose. Where the ledger keeps it is
+    /// its help, and its page's, the tree being its hierarchy already.
     private var second: String? {
         guard let account = row.account else { return nil }
-        let last = row.node.path?.split(separator: ":").last.map(String.init)
-        let parts = [
-            row.node.path == nil || row.node.name == last ? nil : row.node.path,
-            account.whereAbouts, account.unseenKind, account.whose,
-        ].compactMap { $0 }
+        let parts = [account.whereAbouts, account.unseenKind, account.whose].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -503,13 +526,13 @@ private struct TreeLine: View {
             Text(Subtotal.text(total, currency: currency))
                 .font(.system(size: 13, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(Palette.ink2)
+                .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink2)
                 .lineLimit(1)
-                .help("What every account beneath \(row.node.name) holds, together")
+                .help("What every account beneath \(row.title) holds, together")
         } else if row.hasChildren {
             Text("\u{2013}")
                 .foregroundStyle(Palette.ink3)
-                .help("Not every balance beneath \(row.node.name) is one you are told, so there is no total")
+                .help("Not every balance beneath \(row.title) is one you are told, so there is no total")
         }
     }
 
@@ -517,7 +540,9 @@ private struct TreeLine: View {
     /// with the full line as its help.
     @ViewBuilder
     private var standing: some View {
-        if let account = row.account {
+        // Words for an exception alone: an account nothing checks, kept in a ledger or by hand,
+        // has nothing to say here, and its page says why.
+        if let account = row.account, account.hasStanding {
             let full = account.status(asOf: asOf, currency: currency)
             ViewThatFits(in: .horizontal) {
                 StandingWords(account: account, words: full)
@@ -663,6 +688,15 @@ private struct AccountHead: View {
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .accessibilityIdentifier("account.name")
+            if let ledger = account.ledger {
+                // Where the ledger keeps it, told to its owners alone, to copy from.
+                Text(ledger)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Palette.ink3)
+                    .textSelection(.enabled)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("account.ledger")
+            }
             if let about {
                 Text(about)
                     .foregroundStyle(Palette.ink3)

@@ -324,7 +324,13 @@ def standing(
         checked=((check.date - timedelta(days=1) if check else None) if transactions else WITHHELD),
         failed=failure,
         updated=updated if transactions else WITHHELD,
-        behind=(books.behind(updated) if updated else False) if transactions else WITHHELD,
+        # Only an account a bank reports can stop arriving: one kept in a ledger alone, or by
+        # hand, ends where its entries end, which is no sign of anything gone wrong.
+        behind=(
+            (books.behind(updated) if updated and ledger in books.reported else False)
+            if transactions
+            else WITHHELD
+        ),
         priced=row.priced if row and row.invested else None,
         transactions=transactions,
         spans=gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: _spans(h, ledger)),

@@ -25,7 +25,8 @@ extension Account {
         case .checked:
             return "Matches its last balance check" + on(checked)
         case .unchecked:
-            return reconciling ? "Difference with its bank to confirm" : "Not checked against a bank"
+            if reconciling { return "Difference with its bank to confirm" }
+            return counting ? "Difference with your count to confirm" : "Not checked against a bank"
         case .notKnown:
             return "Not known yet"
         case .arriving:
@@ -48,7 +49,7 @@ extension Account {
         case .matches: "Matches bank"
         case .holdings: "As reported"
         case .checked: "Checked"
-        case .unchecked: reconciling ? "To confirm" : "Not checked"
+        case .unchecked: reconciling || counting ? "To confirm" : "Not checked"
         case .notKnown: "Not known yet"
         case .arriving: "Being brought in"
         case .unseen: "Not seen"

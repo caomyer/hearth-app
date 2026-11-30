@@ -37,29 +37,50 @@ struct AccountTreeTests {
     @Test("everything is open until it is closed, and a closed parent hides what is beneath it")
     func opens() throws {
         var tree = AccountTree(accounts: try accounts())
-        let all = tree.rows.map(\.node.path)
-        #expect(all.prefix(4) == ["Assets:Avery", "Assets:Avery:Larkspur", "Assets:Avery:Larkspur:Checking", "Assets:Avery:Larkspur:Savings"])
-        #expect(tree.rows[2].depth == 2)
-        #expect(tree.rows[2].parent == key("Cash", "Assets:Avery:Larkspur"))
-        tree.closed = [key("Cash", "Assets:Avery:Larkspur")]
+        let bank = key("Cash", "Assets:Avery:Larkspur")
+        #expect(tree.rows.prefix(3).map(\.node.path) == ["Assets:Avery:Larkspur", "Assets:Avery:Larkspur:Checking", "Assets:Avery:Larkspur:Savings"])
+        #expect(tree.rows[1].depth == 1)
+        #expect(tree.rows[1].parent == bank)
+        tree.closed = [bank]
         let cash = tree.rows.filter { $0.group == "Cash" }.map(\.node.path)
-        #expect(cash == ["Assets:Avery", "Assets:Avery:Larkspur"])
-        #expect(tree.rows[1].isOpen == false)
+        #expect(cash == ["Assets:Avery:Larkspur"])
+        #expect(tree.rows[0].isOpen == false)
+    }
+
+    @Test("a chain of places with one place beneath each is one row, and a lone account stands at its top")
+    func folds() throws {
+        let tree = AccountTree(accounts: try accounts())
+        let cash = try #require(tree.rows.first)
+        // Avery holds only Larkspur, which is no account: one row for the two.
+        #expect(cash.title == "Avery : Larkspur")
+        #expect(cash.depth == 0)
+        #expect(cash.node.total?.value == nil)
+        // The card is all Avery's credit holds: it stands at the group's top, by its own name.
+        let card = try #require(tree.rows.first { $0.group == "Credit" })
+        #expect(card.title == "Rewards card")
+        #expect(card.depth == 0)
+        #expect(card.account?.name == "Rewards card")
+        #expect(card.node.path == "Liabilities:Avery:Larkspur:Card")
+        #expect(!card.hasChildren)
+        // Investments: the chain folds into its one account, with its own balance.
+        let brokerage = try #require(tree.rows.first { $0.group == "Investments" })
+        #expect(brokerage.title == "Brokerage")
     }
 
     @Test("the filter narrows to what matches by name or path, with the places on the way, all open")
     func narrows() throws {
-        var tree = AccountTree(accounts: try accounts(), closed: [key("Cash", "Assets:Avery")])
+        var tree = AccountTree(accounts: try accounts(), closed: [key("Cash", "Assets:Avery:Larkspur")])
         tree.filter = "savings"
-        #expect(tree.rows.map(\.node.path) == ["Assets:Avery", "Assets:Avery:Larkspur", "Assets:Avery:Larkspur:Savings"])
+        // What is left on the way to the one match folds into it.
+        #expect(tree.rows.map(\.node.path) == ["Assets:Avery:Larkspur:Savings"])
         #expect(tree.rows.allSatisfy { $0.isOpen })
         tree.filter = "Larkspur:Checking"
         #expect(tree.rows.last?.account?.name == "Everyday checking")
         tree.filter = "nothing like it"
         #expect(tree.sections.isEmpty)
-        // A parent that matches shows everything beneath it.
+        // A parent that matches shows everything beneath it, open whatever was closed.
         tree.filter = "Larkspur"
-        #expect(tree.rows.filter { $0.group == "Cash" }.count == 4)
+        #expect(tree.rows.filter { $0.group == "Cash" }.count == 3)
     }
 
     @Test("an account closed or holding nothing is left out until asked for, and counted")
@@ -94,22 +115,38 @@ struct AccountTreeTests {
     @Test("Right opens a parent, then goes into it; Left closes it, goes up, then to the sidebar")
     func keys() throws {
         var tree = AccountTree(accounts: try accounts())
-        let top = key("Cash", "Assets:Avery")
         let bank = key("Cash", "Assets:Avery:Larkspur")
         let checking = key("Cash", "Assets:Avery:Larkspur:Checking")
-        #expect(tree.step(1, from: nil) == top)
-        #expect(tree.step(1, from: top) == bank)
-        #expect(tree.step(-1, from: top) == top)
-        #expect(tree.right(from: top) == .choose(bank))
+        #expect(tree.step(1, from: nil) == bank)
+        #expect(tree.step(1, from: bank) == checking)
+        #expect(tree.step(-1, from: bank) == bank)
+        #expect(tree.right(from: bank) == .choose(checking))
         #expect(tree.right(from: checking) == .nothing)
         #expect(tree.left(from: checking) == .choose(bank))
         #expect(tree.left(from: bank) == .close(bank))
         tree.closed = [bank]
         #expect(tree.right(from: bank) == .open(bank))
-        #expect(tree.left(from: bank) == .choose(top))
-        tree.closed = [top]
-        #expect(tree.left(from: top) == .toSidebar)
+        #expect(tree.left(from: bank) == .toSidebar)
         #expect(tree.left(from: nil) == .toSidebar)
+    }
+
+    @Test("the bank column speaks only of a balance something checks, or one that differs")
+    func standing() throws {
+        let accounts = try accounts()
+        let checking = try #require(accounts.account("h1LQFxEvalLFwj4a"))
+        #expect(checking.hasStanding)
+        let json = """
+            {"state": "ready", "computed_at": "2026-10-15T12:00:00Z", "as_of": "2026-10-15", "currency": "USD",
+             "recomputing": false, "groups": [{"name": "Cash", "yours": true, "total": null,
+             "accounts": [\(account("a", "Assets:Zq:Kept", value: "10.00", closed: false))],
+             "tree": [\(leaf("a", "Assets:Zq:Kept"))]}]}
+            """
+        guard case .ready(let kept) = try decode(json, as: Accounts.self) else {
+            Issue.record("a ready answer")
+            return
+        }
+        // Kept in a ledger alone, nothing checks it: nothing to say of it there.
+        #expect(kept.groups[0].accounts[0].hasStanding == false)
     }
 
     private func account(_ id: String, _ path: String, value: String?, closed: Bool) -> String {

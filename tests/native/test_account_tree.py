@@ -106,6 +106,10 @@ def test_an_account_can_be_a_parent_too_and_a_closed_one_says_so(world: World) -
     )
     listed = {a["ledger"]: a for g in answer["groups"] for a in g["accounts"]}
     assert listed["Assets:Zq:AverySolo:Old"]["closed"] is True
+    # Kept in the ledger alone, it ends where its entries end, six weeks ago, and is not behind:
+    # only an account a bank reports can stop arriving.
+    assert listed["Assets:Zq:AverySolo:Old"]["updated"] == "2026-09-01"
+    assert listed["Assets:Zq:AverySolo:Old"]["behind"] is False
     assert listed["Assets:Zq:AverySolo"]["closed"] is False
 
 
