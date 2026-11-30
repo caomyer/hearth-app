@@ -73,6 +73,10 @@ states=(
     balance             "-startScreen statements:balance"
     balance-cost        "-startScreen statements:balance -statementsValuation cost"
     years               "-startScreen statements:years"
+    lead-cell           "-startScreen statements:income -clickThrough cell:Groceries:0"
+    lead-balance        "-startScreen statements:balance -clickThrough balance:Everyday_checking"
+    lead-net-worth      "-startScreen statements:summary -clickThrough summaryNetWorth"
+    lead-holding        "-startScreen holding:INTX"
     accounts            "-startScreen accounts"
     accounts-many       "-startScreen accounts -sampleMany YES"
     accounts-collapsed  "-startScreen accounts -sampleMany YES -accountsCollapsed YES"
@@ -112,7 +116,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # Its own process, in the background (`env` becomes the executable, keeping its
             # pid); a state that fails to draw within its time is said and stopped, never
             # waited on.
-            env "${env[@]}" $binary "${books[@]}" \
+            env "${env[@]}" $binary -ApplePersistenceIgnoreState YES "${books[@]}" \
                 -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 \
                 "${args[@]}" >/dev/null 2>&1 &
             pid=$!

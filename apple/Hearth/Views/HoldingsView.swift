@@ -746,6 +746,14 @@ private struct PriceDetail: View {
                 Text([held.ticker ?? "No ticker", account.name].joined(separator: " · "))
                     .foregroundStyle(Palette.ink3)
                     .padding(.top, 2)
+                if let made = HoldingsText.madeOf(held, currency: currency) {
+                    // Its value made up again: prices, not transactions, make it.
+                    Text(made)
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 10)
+                        .accessibilityIdentifier("price.madeOf")
+                }
                 used.padding(.top, 16)
                 history.padding(.top, 24)
             }

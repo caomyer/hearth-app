@@ -21,6 +21,9 @@ public struct JournalFilter: Sendable, Hashable {
     public var show: Show
     /// The rows a statement's figure adds up, which it opens onto.
     public var statement: StatementRows?
+    /// A balance an account's journal was opened from: its rows from its opening through the
+    /// balance's day, which with the opening make the balance up.
+    public var balance: BalanceOn?
 
     public init(
         period: Period = .yearToDate, account: AccountRef? = nil, category: CategoryRef? = nil,
@@ -42,10 +45,30 @@ public struct JournalFilter: Sendable, Hashable {
         public let label: String
         /// Every category the figure adds up; empty for every row the statements read.
         public let categories: [String]
+        /// The very ask the figure's lead names (`Lead.journal`), sent as the engine wrote it;
+        /// nil from an engine that writes no leads, when `categories` are asked for instead.
+        public let ask: Given?
 
-        public init(label: String, categories: [String]) {
+        public init(label: String, categories: [String], ask: Given? = nil) {
             self.label = label
             self.categories = categories
+            self.ask = ask
+        }
+    }
+
+    /// A balance, on its account's own journal: what it held at the end of `day`, from what it
+    /// opened with and its rows since.
+    public struct BalanceOn: Sendable, Hashable {
+        public let account: String
+        public let day: Day
+        public let figure: Money
+        public let opening: AccountPage.Opening?
+
+        public init(account: String, day: Day, figure: Money, opening: AccountPage.Opening?) {
+            self.account = account
+            self.day = day
+            self.figure = figure
+            self.opening = opening
         }
     }
 
@@ -55,6 +78,11 @@ public struct JournalFilter: Sendable, Hashable {
     /// What the engine is asked, for the entries from `offset`.
     public func given(offset: Int, limit: Int) -> Given {
         var given: Given = ["offset": .number(offset), "limit": .number(limit)]
+        if let ask = statement?.ask {
+            // A figure's own rows, exactly as its lead names them, narrowed further only by
+            // what the person adds.
+            given.merge(ask) { mine, _ in mine }
+        }
         if let (from, to) = period.bounds {
             given["from"] = .text(from.iso)
             given["to"] = .text(to.iso)
@@ -64,7 +92,7 @@ public struct JournalFilter: Sendable, Hashable {
         // The engine takes at most 200 characters of words to find.
         if !words.isEmpty { given["text"] = .text(String(words.prefix(200))) }
         if show != .everything { given["show"] = .text(show.rawValue) }
-        if let statement {
+        if let statement, statement.ask == nil {
             given["within"] = .text("statements")
             if !statement.categories.isEmpty { given["categories"] = .list(statement.categories) }
         }
@@ -106,7 +134,10 @@ public struct JournalFilter: Sendable, Hashable {
     public func removing(_ token: Token) -> JournalFilter {
         var filter = self
         switch token {
-        case .period: filter.period = .yearToDate
+        case .period:
+            filter.period = .yearToDate
+            // A balance is its days: without them, the journal is no longer of it.
+            filter.balance = nil
         case .account: filter.account = nil
         case .category: filter.category = nil
         case .text: filter.text = ""
