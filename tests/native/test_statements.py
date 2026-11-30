@@ -267,6 +267,9 @@ def test_the_balance_sheet_groups_accounts_start_beside_end(world: World) -> Non
     assert bare(shares["end"]) == {
         "value": "12345.60",
         "cost": "12345.60",
+        # Every lot it holds it opened with, which no row is.
+        "opened": "12345.60",
+        "moved": "0.00",
         "gain": "0.00",
         "securities": True,
         "is_floor": False,

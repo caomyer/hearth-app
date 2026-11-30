@@ -4,7 +4,6 @@ books it computes, and every case in which it writes nothing."""
 import json
 import os
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -500,21 +499,17 @@ def test_a_serving_hearth_takes_up_an_import_made_beside_it(
         books.from_household(settings, rulings=rulings_in, learns=may_learn),
         lambda: NOW,
         standing=lambda: books.standing(settings),
+        syncing=lambda now: books.syncing(settings, now),
     )
     keeper.recompute()
     assert keeper.status.books is not None
     assert keeper.status.books.entries == ()
-    stop = keeper.recompute_on_change(every=0.01)
-    try:
-        import_ledger(settings, source, now=NOW)
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            found = keeper.status.books
-            if found is not None and found.entries:
-                break
-            threading.Event().wait(0.02)
-    finally:
-        stop.set()
+    import_ledger(settings, source, now=NOW)
+
+    # The serving hearth's watcher looking, as it does every few seconds, until it has seen
+    # the import twice (``Bookkeeper.recompute_on_change``).
+    seen = keeper.look(wait=True)
+    keeper.look(seen, wait=True)
 
     found = keeper.status.books
     assert found is not None

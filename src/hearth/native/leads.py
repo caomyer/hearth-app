@@ -5,8 +5,9 @@ figure's own key, and is one of:
 
 - `rows`: the journal ask that makes it up, whose `sum` is the figure (or, where `negated` is
   true, the figure with its sign turned: money spent, which the journal says as money out), and
-  whose `total` is
-  a figure that counts rows. The ask is the answer's `asks` entry the lead names, which holds
+  whose `total` is a figure that counts rows; a household figure is that sum to its
+  currency's places, any other exactly (``hearth.amounts``).
+  The ask is the answer's `asks` entry the lead names, which holds
   everything a `transactions` ask takes but its days, with the days `days` says: the answer's
   `period` (when it says none), its `against`, the `column` the figure is in (a row of cells:
   column `i` for cell `i`), or the days it gives. An answer names each ask once, however many
@@ -38,6 +39,8 @@ from hearth.native.common import day as _day
 
 STATEMENTS = "statements"
 """A journal narrowed to the rows the viewer's statements read (`doorway.WITHIN`)."""
+YOURS = "yours"
+"""A journal narrowed to the rows of the accounts the viewer alone owns (`doorway.WITHIN`)."""
 
 
 class Why(StrEnum):
@@ -60,6 +63,9 @@ class Why(StrEnum):
     DIFFERENCE = "difference"
     """What a carried account's imported ledger and its bank disagree by as of its cut-over,
     which its member confirms in Review: one row of the journal of every account."""
+    ROUNDING = "rounding"
+    """What entries leave over within the tolerance beancount balances them to, and what
+    writing every line of a change to the cent leaves: no row's."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""
@@ -80,7 +86,13 @@ class Asks:
     found: list[Answer] = field(default_factory=list)
     _at: dict[str, int] = field(default_factory=dict)
 
-    def rows(self, asked: Mapping[str, object], *, days: Days, negated: bool = False) -> Answer:
+    def rows(
+        self,
+        asked: Mapping[str, object],
+        *,
+        days: Days,
+        negated: bool = False,
+    ) -> Answer:
         """A lead to the rows `asked` picks out, over `days`: everything a `transactions` ask
         takes but its days, which are the lead's."""
         key = json.dumps(asked, sort_keys=True)
@@ -95,9 +107,9 @@ class Asks:
         return found
 
 
-def days(start: date, end: date) -> Answer:
+def days(start: date, end: date) -> dict[str, str]:
     """The days of a journal ask."""
-    return {"from": _day(start), "to": _day(end)}
+    return {"from": start.isoformat(), "to": end.isoformat()}
 
 
 def parts(accounts: Sequence[str], on: date) -> Answer:

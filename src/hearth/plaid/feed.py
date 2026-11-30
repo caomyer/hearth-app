@@ -201,6 +201,17 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     CREATE INDEX feed_activity_fetch_by_item ON feed_activity_fetch (item_id, id);
     """,
+    """
+    -- A write of more than one step outside a sync's run, as asking for holdings is: each
+    -- brokerage's report, then their prices. While one is here, held by its lease as a run is,
+    -- what the databases hold is half of it, and a serving hearth takes none of it up yet.
+    CREATE TABLE feed_writing (
+        id INTEGER PRIMARY KEY,
+        what TEXT NOT NULL,
+        heartbeat_at TEXT NOT NULL,
+        owner TEXT NOT NULL
+    ) STRICT;
+    """,
 )
 
 
@@ -370,6 +381,42 @@ class Feed:
         balances = self._db.execute("SELECT max(recorded_at) FROM feed_balance").fetchone()
         fetches = self._db.execute("SELECT max(id) FROM feed_activity_fetch").fetchone()
         return (*runs, *reports, *balances, *fetches)
+
+    def syncing(self, now: datetime) -> set[str]:
+        """Each Item a sync is writing to now: a run not finished that still holds its Item, by
+        the rule a sync is refused another by (`start_run`), its lease fresh and its owner alive.
+        A sync writes in steps, its run, the accounts and balances, its pages, the Item's last
+        sync and last its end, so while one holds its Item the databases hold half of it. A run
+        whose lease has lapsed, or whose owner has gone, holds nothing: nothing will finish it."""
+        rows = self._db.execute(
+            "SELECT * FROM feed_run WHERE outcome = ?", (Outcome.RUNNING.value,)
+        ).fetchall()
+        return {str(row["item_id"]) for row in rows if _holds(row, now)}
+
+    def writing_held(self, now: datetime) -> bool:
+        """Whether a write outside a sync's run is under way (`writing`), held by the rule a
+        run is: its lease fresh and its owner alive."""
+        rows = self._db.execute("SELECT heartbeat_at, owner FROM feed_writing").fetchall()
+        return any(
+            datetime.fromisoformat(row["heartbeat_at"]) > now - LEASE
+            and owner.is_alive(row["owner"])
+            for row in rows
+        )
+
+    @contextmanager
+    def writing(self, what: str, *, now: datetime) -> Iterator[None]:
+        """Hold a write of several steps outside a sync's run, as holdings and their prices
+        are written, so no serving hearth takes up half of it (``books.syncing``)."""
+        with db.transaction(self._db):
+            held = self._db.execute(
+                "INSERT INTO feed_writing (what, heartbeat_at, owner) VALUES (?, ?, ?)",
+                (what, now.isoformat(), owner.this_process()),
+            ).lastrowid
+        try:
+            yield
+        finally:
+            with db.transaction(self._db):
+                self._db.execute("DELETE FROM feed_writing WHERE id = ?", (held,))
 
     def cursor(self, item_id: str) -> str | None:
         row = self._db.execute(

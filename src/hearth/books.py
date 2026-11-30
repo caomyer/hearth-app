@@ -154,6 +154,9 @@ class Books:
     """Accounts hearth opened for a brokerage account, whatever it holds: Plaid sends them no
     history, so none is `awaiting`, and each is an investment account whether or not its
     holdings are in yet."""
+    reported: frozenset[str] = frozenset()
+    """Accounts whose balance a bank or a brokerage reports: those a confirmed connection feeds,
+    carried on, held back or invested. Only such an account can stop arriving (`behind`)."""
     positioned: dict[str, date] = field(default_factory=dict)
     """Each account that holds what its brokerage reported, with the day it reported it
     (`positioned`). Nothing says what it held on any day before, so no month before that day
@@ -185,6 +188,8 @@ class Books:
     begun: frozenset[str] = frozenset()
     """Carried accounts with a ruling on one of their review rows (`begun`): from then on the
     match, and the base, are fixed."""
+    closes: Mapping[str, date] = field(default_factory=dict)
+    """Each account the books close, with the day they close it."""
     kinds: Mapping[str, Kind] = field(default_factory=dict)
     """Each income and expense account the books name, with what kind of money it is: as a
     person said, or as its name says (``hearth.categories``)."""
@@ -645,6 +650,7 @@ def compute(
         unknown={**(unknown or {}), **(unproved or {})},
         unseen=hidden,
         invested=invested,
+        reported=fixed,
         positioned={**positioned(entries), **counts.first},
         pile=pile,
         carried={account: c.cut_over for account, c in carried.items()},
@@ -656,6 +662,11 @@ def compute(
         },
         reconciling=reconciling(entries),
         begun=begun(ledger, carried, {r for r, d in decided.items() if d.ruling is not None}),
+        closes={
+            account: closed
+            for account, (_, closed, _) in opens_of(entries).items()
+            if closed is not None
+        },
         kinds=categories.kinds(_categories(entries), kinds or {}),
         prices=lookup,
         price_sources=tuple(price_sources),
@@ -1160,6 +1171,13 @@ def month_ends(today: date, count: int) -> list[date]:
     return ends[::-1]
 
 
+_UNNOTED: Hashable = object()
+"""No recompute has started yet, so nothing is noted."""
+
+_UNKNOWN: Hashable = object()
+"""Where things stand could not be read; never equal to anything but itself."""
+
+
 class Bookkeeper:
     """Holds the latest books and runs recomputes, one at a time.
 
@@ -1171,15 +1189,22 @@ class Bookkeeper:
 
     `standing` says where what the books are computed from stands (`standing`): each recompute
     notes it as it starts, so `recompute_on_change` can tell when something changed it since,
-    whichever process did.
+    whichever process did. `syncing` says whether a sync is writing now (`syncing`), as of the
+    bookkeeper's clock: until it has ended, nothing it wrote is taken up.
     """
 
     def __init__(
-        self, establish: Establish, clock: Clock, *, standing: Standing | None = None
+        self,
+        establish: Establish,
+        clock: Clock,
+        *,
+        standing: Standing | None = None,
+        syncing: Syncing | None = None,
     ) -> None:
         self._establish = establish
         self._clock = clock
         self._standing = standing
+        self._syncing = syncing
         self._noted: Hashable = _UNNOTED
         self._lock = threading.Lock()
         self._wanted = threading.Event()
@@ -1251,10 +1276,11 @@ class Bookkeeper:
         sync` run by hand brings it: that process cannot reach these books, only the databases
         both read. A change this process made is noted by the recompute it starts, so it is
         not recomputed twice; a recompute that failed is not retried until something changes.
-        A change is taken up only once it has settled, unchanged across two looks: a sync
-        writes in steps, its run, the balances, its end and the connection's last sync, and
-        books recomputed between them would hold half of it. Setting the event returned stops
-        it.
+        A change is taken up only once it has settled, unchanged across two looks (`look`),
+        and never while a sync is writing (`syncing`): a sync writes in steps, its run, the
+        balances, its pages, the connection's last sync and its end, and books recomputed
+        between them would hold half of it, however far apart its steps are. Setting the event
+        returned stops it.
         """
         if self._standing is None:
             raise ValueError("a bookkeeper told nothing to watch cannot watch it")
@@ -1264,15 +1290,36 @@ class Bookkeeper:
         def run() -> None:
             seen: Hashable = _UNNOTED
             while not stop.wait(every):
-                if self._noted is _UNNOTED:
-                    continue  # the first recompute has not started; it notes where things stand
-                where = self._where()
-                if where != self._noted and where == seen:
-                    self.recompute()
-                seen = where
+                seen = self.look(seen)
 
         threading.Thread(target=run, name="hearth-recompute-on-change", daemon=True).start()
         return stop
+
+    def look(self, seen: Hashable = _UNNOTED, *, wait: bool = False) -> Hashable:
+        """One look of `recompute_on_change`, given what the look before it saw: recompute when
+        where things stand has changed since the last recompute started and is what the look
+        before saw too, and no sync is writing now. Returns what this look saw, for the next;
+        while a sync writes, nothing, so two more looks after it has ended are what take it up.
+        With `wait`, a recompute it starts is in place when it returns."""
+        if self._standing is None:
+            raise ValueError("a bookkeeper told nothing to watch cannot watch it")
+        if self._noted is _UNNOTED:
+            return seen  # the first recompute has not started; it notes where things stand
+        if self._writing():
+            return _UNNOTED
+        where = self._where()
+        if where != self._noted and where == seen:
+            self.recompute(wait=wait)
+        return where
+
+    def _writing(self) -> bool:
+        if self._syncing is None:
+            return False
+        try:
+            return self._syncing(self._clock())
+        except Exception:
+            _log.exception("could not tell whether a sync is writing")
+            return False
 
     def _where(self) -> Hashable:
         if self._standing is None:
@@ -1334,11 +1381,8 @@ type Establish = Callable[[datetime], Books]
 type Standing = Callable[[], Hashable]
 """Where what the books are computed from stands now (`standing`)."""
 
-_UNNOTED: Hashable = object()
-"""No recompute has started yet, so nothing is noted."""
-
-_UNKNOWN: Hashable = object()
-"""Where things stand could not be read; never equal to anything but itself."""
+type Syncing = Callable[[datetime], bool]
+"""Whether a sync is writing at the moment given (`syncing`)."""
 
 type Rulings = Callable[[sqlite3.Connection], Ruled]
 """How the rulings recorded in a database decide review rows and the entries members change
@@ -1433,10 +1477,13 @@ def standing(settings: Settings) -> Hashable:
     household's accounts and their owners, each named account, each ruling, each uploaded
     statement and each kind of category a person set. An inherited ledger is the household's,
     read on every recompute, so the size and modification time of every file it read last,
-    the prices it states among them, and of every folder they are in, are part of it too; and
-    so is
-    the digest of the base hearth imported, which changes when an import, in this process or
+    the prices it states among them, are part of it too, and the names in every folder they
+    are in, so a file an include would find appearing there is (`_listing`); and so is the
+    digest of the base hearth imported, which changes when an import, in this process or
     another, replaces it (``hearth.base``).
+
+    A plain value, equal to itself while nothing changes, which other work may be keyed on;
+    whether a sync is writing now is another question (`syncing`).
     """
     with feed.Feed.open(settings.feed_database) as fed:
         fed_at = fed.standing()
@@ -1459,14 +1506,34 @@ def standing(settings: Settings) -> Hashable:
         )
     finally:
         conn.close()
-    ledger: tuple[tuple[int, int] | None, ...] | None = None
+    ledger: tuple[Hashable, ...] | None = None
     if settings.ledger is not None:
         opened = settings.ledger.absolute()
-        read = (opened, *_read_files.get(opened, ()))
-        ledger = tuple(
-            _stat(found) for found in dict.fromkeys((*read, *(path.parent for path in read)))
-        )
+        read = tuple(dict.fromkeys((opened, *_read_files.get(opened, ()))))
+        folders = tuple(dict.fromkeys(path.parent for path in read))
+        ledger = (*(_stat(found) for found in read), *(_listing(folder) for folder in folders))
     return (fed_at, app, ledger, base.standing(settings.ledger_base))
+
+
+def syncing(settings: Settings, now: datetime) -> bool:
+    """Whether a sync is writing to a connection the household has now, in this process or
+    another (``Feed.syncing``): what the databases hold meanwhile is half of it. A removed
+    connection's runs say nothing."""
+    with feed.Feed.open(settings.feed_database) as fed:
+        if fed.writing_held(now):
+            return True
+        writing = fed.syncing(now)
+    if not writing:
+        return False
+    conn = db.connect(settings.database)
+    try:
+        removed = {
+            str(row["item_id"])
+            for row in conn.execute("SELECT item_id FROM plaid_items WHERE state = 'removed'")
+        }
+    finally:
+        conn.close()
+    return bool(writing - removed)
 
 
 def _stat(path: Path) -> tuple[int, int] | None:
@@ -1475,6 +1542,30 @@ def _stat(path: Path) -> tuple[int, int] | None:
     except OSError:
         return None
     return (stat.st_size, stat.st_mtime_ns)
+
+
+_INCIDENTAL = ("-wal", "-shm", "-journal")
+"""What a SQLite database beside a ledger keeps for a moment and lets go of, a connection's
+log, shared memory and journal: never a file a ledger reads."""
+
+
+def _listing(folder: Path) -> tuple[str, ...] | None:
+    """The names in `folder` a ledger could come to include: every one but the hidden files
+    an editor or a write in progress keeps for a moment, and what a SQLite database beside it
+    keeps while a connection is open (`_companion`). A folder's own modification time moves
+    with each of those, so it would never settle where a ledger sits beside its databases, as
+    the demo's does."""
+    try:
+        names = {found.name for found in folder.iterdir()}
+    except OSError:
+        return None
+    return tuple(sorted(n for n in names if not n.startswith(".") and not _companion(n, names)))
+
+
+def _companion(name: str, names: Collection[str]) -> bool:
+    """Whether `name` is what SQLite keeps beside a database in `names`: a ledger's own file
+    named so, with no database of that name beside it, is a file like any other."""
+    return any(name.endswith(end) and name.removesuffix(end) in names for end in _INCIDENTAL)
 
 
 @dataclass(frozen=True, slots=True)

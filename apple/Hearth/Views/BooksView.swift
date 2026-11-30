@@ -223,6 +223,11 @@ struct ScreenList {
     let owner: AnyHashable
     let enter: @MainActor () -> Void
     let holds: @MainActor (NSResponder?) -> Bool
+    /// Whether Left is the list's own on its chosen row, as an outline's is on a row that is
+    /// open or beneath another: it closes the row, or goes up to its parent. Left gives the
+    /// keyboard back to the sidebar only where the list does not keep it, from a closed row at
+    /// the top of an outline, or anywhere in a flat list (`SidebarKeys`).
+    var keepsLeft: @MainActor () -> Bool = { false }
 }
 
 /// What an account's page asks the engine: the account, and its own journal.
@@ -247,9 +252,11 @@ struct BooksView: View {
     var body: some View {
         NavigationSplitView {
             Sidebar(navigator: navigator)
-                // Opened at its narrowest, which every screen's narrowest fit and its panel are
-                // measured against at the smallest window; it can be drawn wider.
-                .navigationSplitViewColumnWidth(min: SidebarColumn.idealWidth, ideal: SidebarColumn.idealWidth, max: 340)
+                // Six places and no more, so one width that fits the longest with Review's
+                // count: drawn wider, it is never wider than every screen's narrowest fit at
+                // the smallest window was measured against (`Sidebar.widest`).
+                .navigationSplitViewColumnWidth(
+                    min: Sidebar.narrowest, ideal: Sidebar.width, max: Sidebar.widest)
         } detail: {
             VStack(spacing: 0) {
                 if isSample {
@@ -314,6 +321,12 @@ struct BooksView: View {
             if StartScreen.settings { openSettings() }
         }
         .task {
+            // A debug build asked for a size draws the sidebar at the width it opens at, once
+            // the books' split is up.
+            if DebugLaunch.windowSize != nil {
+                try? await Task.sleep(for: .milliseconds(400))
+                DebugLaunch.applySidebarWidth()
+            }
             // A debug build asked to click a figure clicks it once its screen is in.
             if let click = DebugClick.requested { await DebugClick.perform(click, navigator: navigator) }
         }
@@ -386,58 +399,50 @@ struct BooksView: View {
     }
 }
 
-/// The places in the books, then every account the viewer may see, grouped, each with its
-/// balance in whole units and a mark when it needs its owner.
-/// The sidebar's column: opened at this width, its narrowest.
-enum SidebarColumn {
-    static let idealWidth: CGFloat = 240
-}
-
-private struct Sidebar: View {
+/// The places in the books, and nothing else: every account is on Accounts, which says when
+/// one of them needs its owner.
+struct Sidebar: View {
     @Bindable var navigator: Navigator
     /// Whether the list has been drawn once (`chosen`).
     @State private var up = false
+
+    /// The width the sidebar opens at, and every snapshot draws it at (`DebugLaunch`).
+    static let width: CGFloat = 200
+    static let narrowest: CGFloat = 180
+    /// The widest it may be dragged: the width every screen's narrowest fit was measured
+    /// against at the smallest window.
+    static let widest: CGFloat = 240
 
     /// Everything waiting on the viewer, those waiting to be told where their money went
     /// among them, as the pages' own count is.
     private var waiting: Int { navigator.desk.overview.content?.review.waiting ?? 0 }
 
+    /// Whether an account the viewer may see needs them: its bank to be signed in to again.
+    private var needsYou: Bool {
+        navigator.desk.accounts.content?.groups.contains { $0.accounts.contains(where: \.attention) } ?? false
+    }
+
     var body: some View {
         List(selection: chosen) {
-            Section {
-                Label("Overview", systemImage: "house")
-                    .tag(Place.overview)
-                    .accessibilityIdentifier("sidebar.overview")
-                Label("Review", systemImage: "checklist")
-                    .badge(waiting)
-                    .tag(Place.review)
-                    .accessibilityIdentifier("sidebar.review")
-                Label("Transactions", systemImage: "list.bullet.rectangle")
-                    .tag(Place.transactions)
-                    .accessibilityIdentifier("sidebar.transactions")
-                Label("Holdings", systemImage: "chart.line.uptrend.xyaxis")
-                    .tag(Place.holdings)
-                    .accessibilityIdentifier("sidebar.holdings")
-                Label("Statements", systemImage: "doc.text")
-                    .tag(Place.statements)
-                    .accessibilityIdentifier("sidebar.statements")
-                Label("Accounts", systemImage: "building.columns")
-                    .tag(Place.accounts)
-                    .accessibilityIdentifier("sidebar.accounts")
-            }
-            if let accounts = navigator.desk.accounts.content {
-                ForEach(accounts.groups) { group in
-                    Section(group.name) {
-                        ForEach(group.accounts) { account in
-                            SidebarAccount(
-                                account: account, currency: accounts.currency,
-                                chosen: navigator.place == .account(account.id)
-                            )
-                            .tag(Place.account(account.id))
-                        }
-                    }
-                }
-            }
+            Label("Overview", systemImage: "house")
+                .tag(Place.overview)
+                .accessibilityIdentifier("sidebar.overview")
+            Label("Review", systemImage: "checklist")
+                .badge(waiting)
+                .tag(Place.review)
+                .accessibilityIdentifier("sidebar.review")
+            Label("Transactions", systemImage: "list.bullet.rectangle")
+                .tag(Place.transactions)
+                .accessibilityIdentifier("sidebar.transactions")
+            Label("Holdings", systemImage: "chart.line.uptrend.xyaxis")
+                .tag(Place.holdings)
+                .accessibilityIdentifier("sidebar.holdings")
+            Label("Statements", systemImage: "doc.text")
+                .tag(Place.statements)
+                .accessibilityIdentifier("sidebar.statements")
+            AccountsPlace(needsYou: needsYou, chosen: navigator.place == .accounts)
+                .tag(Place.accounts)
+                .accessibilityIdentifier("sidebar.accounts")
         }
         .listStyle(.sidebar)
         .onAppear {
@@ -461,51 +466,28 @@ private struct Sidebar: View {
     }
 }
 
-private struct SidebarAccount: View {
-    let account: Account
-    let currency: String
+/// Accounts in the sidebar, with a mark when an account on it needs its owner; the account's
+/// row on Accounts says which, and what to do.
+private struct AccountsPlace: View {
+    let needsYou: Bool
     /// Whether the row is the chosen one, drawn on the selection's blue.
     let chosen: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            // The name takes whatever the balance leaves, and is cut only when nothing is left.
-            Text(account.name)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(1)
-                .help(account.name)
+            Label("Accounts", systemImage: "building.columns")
             Spacer(minLength: 6)
-            if account.attention {
+            if needsYou {
                 // On the chosen row, a white disc with the mark in the selection's blue: amber
                 // on that blue would not read.
                 Image(systemName: "exclamationmark.circle.fill")
                     .symbolRenderingMode(chosen ? .palette : .monochrome)
                     .foregroundStyle(chosen ? Palette.accent : Palette.warning, .white)
-                    .help("Sign in to its bank again")
-                    .accessibilityLabel("Needs you")
+                    .help("An account needs you: its bank asks to be signed in to again")
             }
-            trailing
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("sidebar.account.\(account.name)")
-    }
-
-    @ViewBuilder
-    private var trailing: some View {
-        if let text = account.sidebarText(currency: currency) {
-            // The secondary style, which the sidebar turns white on its chosen row, as a fixed
-            // grey would not be.
-            Text(text)
-                .monospacedDigit()
-                .foregroundStyle(account.standing == .failed ? AnyShapeStyle(Palette.unfavourable) : AnyShapeStyle(.secondary))
-                .fixedSize()
-        } else {
-            Image(systemName: StandingMark.symbol(account.standing))
-                .foregroundStyle(.secondary)
-                .help(account.status(asOf: Day(Date()), currency: currency))
-                .accessibilityLabel(account.status(asOf: Day(Date()), currency: currency))
-        }
+        .accessibilityLabel(needsYou ? "Accounts, an account needs you" : "Accounts")
     }
 }
 
