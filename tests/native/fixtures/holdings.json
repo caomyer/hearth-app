@@ -24,6 +24,7 @@
             "units": "15",
             "freshness": "current",
             "price": {"value": "1234.56", "day": "2026-10-14", "source": "eodhd", "fetched_at": "2026-10-15T06:00:00Z", "age": 1},
+            "priced_in": null,
             "value": "18518.40",
             "cost": "17345.60",
             "gain": "1172.80"
@@ -36,6 +37,7 @@
             "units": "3",
             "freshness": "unpriced",
             "price": null,
+            "priced_in": null,
             "value": null,
             "cost": "150.00",
             "gain": null
@@ -48,6 +50,7 @@
             "units": "4",
             "freshness": "stale",
             "price": {"value": "25.00", "day": "2026-10-05", "source": "eodhd", "fetched_at": "2026-10-06T06:00:00Z", "age": 10},
+            "priced_in": null,
             "value": "100.00",
             "cost": "80.00",
             "gain": "20.00"
@@ -60,6 +63,7 @@
             "units": "2",
             "freshness": "current",
             "price": {"value": "7.50", "day": "2026-10-14", "source": "hand", "fetched_at": "2026-10-15T06:00:00Z", "age": 1},
+            "priced_in": null,
             "value": "15.00",
             "cost": null,
             "gain": null
@@ -72,6 +76,7 @@
             "units": "212.30",
             "freshness": "current",
             "price": null,
+            "priced_in": null,
             "value": "212.30",
             "cost": "212.30",
             "gain": null

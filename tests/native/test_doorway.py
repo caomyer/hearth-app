@@ -979,3 +979,46 @@ def test_an_account_said_to_be_another_members_changes_no_answer_a_member_is_giv
     assert told() == before
     mine = Doorway(over.settings, over.bookkeeper, assignee)
     assert "Wigwam Kept Aside" in json.dumps(every_answer(mine, over)), "it is theirs now"
+
+
+LEDGER_PRICED = f"""
+{household.OPENED} commodity ZQLP
+2026-10-01 * "A private holding only the ledger prices"
+  Assets:Zq:BlakeSolo  3 ZQLP {{40.00 USD}}
+  Equity:Opening
+2026-10-13 price ZQLP 41.4141 USD
+2026-08-31 price ZQBB 688.8888 USD
+"""
+"""Blake's sole account, holding a commodity only the ledger prices, and a price the ledger
+states of what it already holds, on a day nothing else prices it."""
+
+
+@pytest.mark.parametrize("scenario", SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_a_price_the_ledger_states_is_told_only_to_whoever_may_see_a_holding_of_it(
+    world: World, scenario: str, viewer: str
+) -> None:
+    """A price is a market fact, but one the household's own ledger states of a private
+    holding is the household's: every screen, each price history among them, tells it only
+    to a viewer who may see a holding of it, as a stored price is told."""
+    choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
+    choices.update(SCENARIOS[scenario])
+    for username, shared in choices.items():
+        world.choose(username, shared)
+    with world.ledger.open("a") as ledger:
+        ledger.write(LEDGER_PRICED)
+    world.recompute()
+    door = Bridge(world.settings, world.bookkeeper, world.clock, importer=None, worker=None)
+    assert door.sign_in(viewer, password_of(viewer)) is Outcome.SIGNED_IN
+    answers: list[object] = [door.answer(ask) for ask in asks.SCREENS if ask not in NARROWED]
+    answers += [door.answer("price_history", {"symbol": s}) for s in ("ZQLP", "ZQBB")]
+    answers += [door.answer(ask, given) for ask, given in narrowings(world)]
+    seen = json.dumps(answers)
+
+    visible = household.shared(Facet.ACCOUNT_BALANCES, frozenset({"blake"}))
+    for text in ("41.4141", "688.8888", "ZQLP"):
+        if visible(viewer, choices):
+            # The crawl reaches it: told where the holding is.
+            assert text in seen, f"{viewer} was not told {text!r}"
+        else:
+            assert text not in seen, f"{viewer} could see the ledger's price: {text!r}"

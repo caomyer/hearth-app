@@ -48,13 +48,10 @@ from hearth.plaid import booking, feed
 from hearth.reports.balances import check_balance_assertions
 from hearth.reports.common import is_balance_sheet
 from hearth.review.rulings import RulingStore
+from hearth.valuation import ledgerprices
 from hearth.valuation.holdings import holdings_at
 from hearth.valuation.networth import NetWorth, value_holdings
 from hearth.valuation.pricetable import PriceTable
-from hearth.valuation.quotes import Quote
-
-LEDGER_PRICE = "ledger"
-"""The source of a price the ledger itself holds, as the check values its holdings at."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -985,7 +982,7 @@ def _check(
     entries = loaded.entries
     currency = next(iter(loaded.options["operating_currency"]), books.CURRENCY)
     held = [h for h in holdings_at(entries, today) if is_balance_sheet(h.account)]
-    worth = value_holdings(held, _priced(entries, now), as_of=today, currency=currency)
+    worth = value_holdings(held, _priced(entries, currency, now), as_of=today, currency=currency)
     top = [n for n in noted if n.file == frozen.root]
     runs = tuple(n.value for n in top if n.kind == "plugin" and books.runs(n.value))
     used = {id(n) for n in top if n.kind == "plugin" and books.runs(n.value)}
@@ -1027,17 +1024,11 @@ def _unused(note: _Noted, top: bool) -> str:
             return f'custom "{note.value}"'
 
 
-def _priced(entries: tuple[Directive, ...], now: datetime) -> PriceTable:
-    """Every price the ledger holds, as the books' own price table holds stored ones: the
-    newest on or before a day, and each commodity's first in a currency, so an imported
-    ledger is valued, and converted at a first price, exactly as the books are."""
-    return PriceTable.of(
-        Quote(entry.currency, entry.date, number, entry.amount.currency, LEDGER_PRICE, "price", now)
-        for entry in entries
-        if isinstance(entry, Price)
-        and isinstance(number := entry.amount.number, Decimal)
-        and number > 0
-    )
+def _priced(entries: tuple[Directive, ...], currency: str, now: datetime) -> PriceTable:
+    """Every price the ledger states in `currency`, as the books take them
+    (``valuation.ledgerprices``): the newest on or before a day, so an imported ledger is
+    valued here exactly as the books will value it."""
+    return PriceTable.of(ledgerprices.quotes(entries, currency, now))
 
 
 def describe(outcome: Outcome) -> list[str]:

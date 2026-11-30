@@ -3,9 +3,11 @@
 The books keep it (``books.Books.prices``) so any day can be valued after the database is
 closed: a statement's start and end, a year's close. It answers as ``books.stored_prices``
 does, by the same rule: of every current price from the sources named, the latest day on or
-before the one asked wins, then the one fetched last. Each symbol's prices are arrays of plain
-numbers, looked up by bisection, so ten years of daily closes for forty securities is a few
-megabytes, not a hundred and fifty thousand objects; a `Quote` is made only when asked for.
+before the one asked wins, then, on one day, any stored price over one the household's ledger
+states (``valuation.ledgerprices``), then the one fetched last. Each symbol's prices are
+arrays of plain numbers, looked up by bisection, so ten years of daily closes for forty
+securities is a few megabytes, not a hundred and fifty thousand objects; a `Quote` is made
+only when asked for.
 """
 
 from array import array
@@ -15,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+from hearth.valuation import ledgerprices
 from hearth.valuation.pricestore import PriceStore
 from hearth.valuation.quotes import Quote
 
@@ -80,6 +83,21 @@ class PriceTable:
         table._order()
         return table
 
+    def stating(self, quotes: Iterable[Quote]) -> PriceTable:
+        """This table with `quotes` too, as a new table: this one is left as it is."""
+        table = PriceTable()
+        table._currencies = list(self._currencies)
+        table._sources = list(self._sources)
+        for symbol, series in self._series.items():
+            copied = _Series(ref_names=list(series.ref_names), wide=list(series.wide))
+            for name in _COLUMNS:
+                getattr(copied, name).extend(getattr(series, name))
+            table._series[symbol] = copied
+        for quote in quotes:
+            table.add(quote)
+        table._order()
+        return table
+
     def add(self, quote: Quote) -> None:
         self._add(
             quote.symbol,
@@ -116,9 +134,16 @@ class PriceTable:
         series.fetched.append((fetched - _EPOCH) // timedelta(microseconds=1))
 
     def _order(self) -> None:
+        # Sorted stably, so of two prices alike the one added last stays last.
+        stated = _index(self._sources, ledgerprices.SOURCE)
         for symbol, series in self._series.items():
             order = sorted(
-                range(len(series.days)), key=lambda i: (series.days[i], series.fetched[i])
+                range(len(series.days)),
+                key=lambda i: (
+                    series.days[i],
+                    series.sources[i] != stated,
+                    series.fetched[i] if series.sources[i] != stated else 0,
+                ),
             )
             if order == list(range(len(order))):
                 continue
@@ -141,6 +166,9 @@ class PriceTable:
         if found is None:
             return None
         series, i = found
+        return self._quote(symbol, series, i)
+
+    def _quote(self, symbol: str, series: _Series, i: int) -> Quote:
         return Quote(
             symbol=symbol,
             as_of=date.fromordinal(series.days[i]),
@@ -160,6 +188,27 @@ class PriceTable:
         if self._currencies[series.currencies[i]] != currency:
             return None
         return _price(series, i)
+
+    def closes(self, symbol: str, through: date, currency: str) -> tuple[Quote, ...]:
+        """The price of `symbol` each day it has one in `currency`, through `through`, oldest
+        first: on each, the one a valuation of that day takes."""
+        series = self._series.get(symbol)
+        if series is None:
+            return ()
+        last = bisect_right(series.days, through.toordinal())
+        found: list[Quote] = []
+        for i in range(last):
+            if i + 1 < last and series.days[i + 1] == series.days[i]:
+                continue  # a later price of the same day stands for it
+            if self._currencies[series.currencies[i]] != currency:
+                continue
+            found.append(self._quote(symbol, series, i))
+        return tuple(found)
+
+    def sources(self) -> tuple[str, ...]:
+        """Every source a price in the table is from."""
+        used = {s for series in self._series.values() for s in series.sources}
+        return tuple(name for n, name in enumerate(self._sources) if n in used)
 
     def day(self, symbol: str, on_or_before: date) -> date | None:
         """The day of the price `price` would give."""

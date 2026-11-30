@@ -11,6 +11,7 @@ A silently wrong net worth is the worst thing hearth could show, because its who
 | Units held: cash, card balances, fund shares | The books: a ledger's, or hearth's own | `holdings.holdings_at` |
 | What a position cost, when every lot of it is at cost | The books: a ledger's lots | `holdings.Holding.cost` |
 | Prices, with provenance | The app database, table `price` | `pricestore.PriceStore` |
+| Prices the household's own ledger states | Its `price` directives, in the books | `ledgerprices.quotes` |
 | Where prices come from | A `quotes.PriceSource` implementation | `refresh.refresh_prices` |
 | What it is all worth | Computed, never stored as a fact | `networth.value_holdings` |
 
@@ -51,6 +52,24 @@ A price stored outside those bounds all the same is held whole and valued as it 
 
 The table is append-only.
 When a source sends a different price for a day it already priced, the newer row becomes current and the older one stays, so a wrong quote that once fed a figure remains visible (`PriceStore.revisions`).
+
+### The ledger's own prices
+
+A `price` directive in the ledger hearth reads, the base it imported or one inherited at `HEARTH_LEDGER`, is the household's own word for what a commodity was worth on a day, so it is a price.
+A holding is unpriced only when no source has any price for it, the ledger included.
+Each recompute takes them from the books' entries (`ledgerprices.quotes`) and lays them beside the stored prices in the table the books are valued at (`PriceTable.stating`), under source `ledger`, with the name of the file that states each as its `source_ref` and the recompute's moment as `fetched_at`.
+They are never written to the `price` table: the base is an input, read afresh each time, and the `price` table holds only what hearth fetched or was told.
+The import's own check values the ledger with exactly the same function, so the figure it prints is the figure the books give.
+
+- A price of a commodity in the books' currency is taken as stated.
+- A price of the books' currency in a commodity (`price USD 0.92 ZQEU`) is taken as its inverse, exactly, as beancount's own price map reads it; of a direct and an inverse price on one day, the direct one stands.
+- Of two prices the ledger states on one day, the later line stands, as in beancount.
+- A commodity with no price in the books' currency, directly or inversely, keeps the prices it has in other currencies, so it is unpriced for what it is, priced in a currency hearth does not convert, and says so (`priced_in` on the doorway's holding), never as though nothing priced it.
+  Two hops, a fund priced in a currency that is itself priced in the books' currency, are never multiplied into a price: a product of two prices has no one day it is the price of, so its age could not be told honestly.
+
+Against a stored price, the newest day wins, as between any two sources.
+On the same day a stored price, fetched from a brokerage or EODHD or typed by a member, wins over the ledger's: it was taken after the ledger was written, and a frozen base can no longer be corrected.
+A ledger price as old as a month values its holding all the same, marked stale with its day and age, as an old quote is; it is never dropped.
 
 ## Honest valuation
 

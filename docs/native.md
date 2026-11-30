@@ -320,7 +320,9 @@ An account is listed when it is a brokerage's (`books.invested`) or holds anythi
 Each holding says what the books hold it as (`symbol`), its `ticker` and `name` where it has them, its `units`, and its `freshness`, `current`, `stale` or `unpriced` (`hearth.valuation.networth`).
 Every absence is its own, and none is ever written as zero:
 
-- `price` is the stored price it is valued at, with its `day`, its `source`, when it was fetched (`fetched_at`), and its `age` in days; null for cash and for a holding with no price.
+- `price` is the price it is valued at, with its `day`, its `source`, when it was fetched (`fetched_at`), and its `age` in days; null for cash and for a holding with no price.
+  Its source is `ledger` for a price the household's own ledger states, whose `fetched_at` is the moment the books were computed, when it was read (`docs/valuation.md`, "The ledger's own prices").
+- `priced_in` is the currency its only price is in, when it is unpriced because hearth does not convert that currency into the books' own; null otherwise, and for a holding nothing prices at all.
 - `value` is null for a holding with no price, which every total then leaves out and counts in `unpriced`, so it is a floor.
 - `cost` is what its lots cost in the books (`valuation.holdings.Holding.cost`); cash costs itself.
   It is null where the books hold no cost, as for anything a brokerage reported in hearth's own books, and `gain` is then null too: never a gain against zero.
@@ -329,7 +331,8 @@ Every absence is its own, and none is ever written as zero:
 `totals`, for each account and for all of them, are `value` and `cost` with how many holdings each leaves out (`unpriced`, `uncosted`), `gain` with how many holdings that are not cash it leaves out (`ungained`), and how many accounts are not known yet (`waiting`).
 
 `price_history` answers a security the viewer may see a holding of, and nothing else: one held only in an account whose balances they may not see is `missing`, exactly like one nobody holds, as is cash.
-It says where today's price came from (`price`), and `closes`, oldest first, one a day up to the books' own: the price a valuation of that day would take from the sources the books were valued from (`books.price_sources`), with its source.
+It says where today's price came from (`price`), and `closes`, oldest first, one a day up to the books' own: the price a valuation of that day takes from the prices the books were valued at (`books.prices`, the household's ledger's among them), with its source.
+A price the ledger states of a private holding is the household's word, not the market's, so it is told by the same rule as the holding: only to a viewer who may see a holding of it.
 
 ### Review
 
