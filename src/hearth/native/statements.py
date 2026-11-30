@@ -55,7 +55,7 @@ what prices make of a fraction of a share is finer than any amount is ever booke
 
 
 def _money(value: Decimal | None) -> str | None:
-    """An amount of money, to the cent, and never "-0.00"."""
+    """An amount of money, to the cent, half a cent to the even cent, and never "-0.00"."""
     if value is None:
         return None
     # Precise enough for any amount, however large, that a price typed by hand can make.

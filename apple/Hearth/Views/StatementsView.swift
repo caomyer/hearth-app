@@ -269,10 +269,16 @@ private struct SummaryTab: View {
         if !summary.againstCovered {
             lines.append("The books do not hold all of the same days a year before, so nothing is set against them.")
         }
+        // What rows before a first valuation moved in the lines, which why it changed takes back
+        // out: said with the account it comes in with, so the two lines read as one.
+        let before = summary.why?.others.first { $0.key == "before_valued" }?.amount
+        let earlier = before.map { abs($0.amount) >= Decimal(string: "0.005")! } ?? false
         for valued in summary.valuedFrom {
             let day = Figures.day(valued.day, asOf: summary.asOf)
             if valued.day > summary.period.to {
                 lines.append("\(valued.account) was first valued on \(day), after this period, so net worth at its end is not known.")
+            } else if earlier {
+                lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period; what it moved before then is in the lines above and taken back out under Before it was first valued.")
             } else {
                 lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period.")
             }
