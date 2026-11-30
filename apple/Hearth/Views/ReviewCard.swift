@@ -88,7 +88,7 @@ struct ReviewCard: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("review.payee")
-            Text(Figures.cents(row.amount, currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "$", with: row.amount.amount > 0 ? "+$" : "$"))
+            Text(Figures.exact(row.amount, currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "$", with: row.amount.amount > 0 ? "+$" : "$"))
                 .foregroundStyle(row.amount.amount > 0 ? Palette.favourable : Palette.ink)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -110,7 +110,7 @@ struct ReviewCard: View {
     @ViewBuilder
     private var bankWords: some View {
         if ReviewKind.isCount(row) {
-            Text("Your count and the books disagree by \(Figures.cents(Money(abs(row.amount.amount)), currency: currency)) as of \(Figures.day(row.date, asOf: review.queue?.asOf)).")
+            Text("Your count and the books disagree by \(Figures.exact(Money(abs(row.amount.amount)), currency: currency)) as of \(Figures.day(row.date, asOf: review.queue?.asOf)).")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .padding(.top, 8)
@@ -632,7 +632,7 @@ private struct BeforeRow: View {
             Text(by)
                 .foregroundStyle(Palette.ink3)
                 .frame(width: 96, alignment: .leading)
-            Text(Figures.amount(earlier.amount))
+            Text(Figures.exactAmount(earlier.amount))
                 .foregroundStyle(Palette.ink)
                 .monospacedDigit()
                 .frame(width: 92, alignment: .trailing)

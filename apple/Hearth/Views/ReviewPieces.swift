@@ -75,6 +75,7 @@ struct CategorySearch: View {
                     }
                     .onChange(of: ui.typed) { ui.highlighted = 0 }
                     .accessibilityIdentifier("review.search")
+                    .plainTyping()
             }
             .font(.system(size: 13))
             .padding(.leading, 10)
@@ -481,9 +482,9 @@ struct SplitBox: View {
     }
 
     private func sum(_ draft: EntryDraft) -> String {
-        let whole = Figures.cents(Money(abs(draft.total)), currency: desk.review.queue?.currency ?? "USD")
+        let whole = Figures.exact(Money(abs(draft.total)), currency: desk.review.queue?.currency ?? "USD")
         if draft.remainder == 0 { return "The parts come to \(whole), the whole transaction." }
-        let left = Figures.cents(Money(abs(draft.remainder)), currency: desk.review.queue?.currency ?? "USD")
+        let left = Figures.exact(Money(abs(draft.remainder)), currency: desk.review.queue?.currency ?? "USD")
         return "\(left) is left to place of \(whole)."
     }
 
@@ -542,7 +543,7 @@ struct GroupSheet: View {
                             Text(row.account?.name ?? "")
                                 .foregroundStyle(Palette.ink3)
                                 .frame(width: 120, alignment: .leading)
-                            Text(Figures.amount(row.amount))
+                            Text(Figures.exactAmount(row.amount, currency: review.queue?.currency ?? "USD"))
                                 .monospacedDigit()
                                 .frame(width: 84, alignment: .trailing)
                         }
@@ -563,7 +564,7 @@ struct GroupSheet: View {
             .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
             HStack(spacing: 10) {
-                Text("\(ReviewWords.transactions(rows.count)) · \(Figures.cents(total(rows), currency: review.queue?.currency ?? "USD"))")
+                Text("\(ReviewWords.transactions(rows.count)) · \(Figures.exact(total(rows), currency: review.queue?.currency ?? "USD"))")
                     .foregroundStyle(Palette.ink2)
                 Spacer()
                 ActButton(title: "Cancel", key: "esc") { ui.close() }

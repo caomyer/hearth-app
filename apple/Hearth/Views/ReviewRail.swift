@@ -33,6 +33,7 @@ struct ReviewRail: View {
                     .focused(focus, equals: .find)
                     .onExitCommand { focus.wrappedValue = .flow }
                     .accessibilityIdentifier("review.find")
+                    .plainTyping()
                 if ui.find.isEmpty {
                     Keycap("\u{2318}F")
                 } else {
@@ -131,7 +132,7 @@ struct ReviewRail: View {
             Text("\((review.queue?.remaining.rows ?? 0).formatted()) waiting")
                 .accessibilityIdentifier("review.waiting")
             Spacer(minLength: 8)
-            Text("\(Figures.cents(review.queue?.remaining.moved ?? Money(0), currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "\u{2212}", with: "")) moved")
+            Text("\(Figures.exact(review.queue?.remaining.moved ?? Money(0), currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "\u{2212}", with: "")) moved")
         }
         .font(.system(size: 12))
         .foregroundStyle(Palette.ink3)
@@ -219,7 +220,7 @@ private struct RailRow: View {
                     .foregroundStyle(skipped ? Palette.ink3 : Palette.ink)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Figures.amount(row.amount))
+                Text(Figures.exactAmount(row.amount))
                     .font(.system(size: 13))
                     .monospacedDigit()
                     .foregroundStyle(skipped ? Palette.ink3 : row.amount.amount > 0 ? Palette.favourable : Palette.ink)
@@ -380,6 +381,7 @@ struct ReviewList: View {
                     TextField("Find a merchant", text: $ui.find)
                         .textFieldStyle(.plain)
                         .focused(focus, equals: .find)
+                        .plainTyping()
                     if ui.find.isEmpty { Keycap("\u{2318}F") }
                 }
                 .font(.system(size: 13))
@@ -391,7 +393,7 @@ struct ReviewList: View {
                 QueueAccountMenu(review: review)
                 QueueCategoryMenu(review: review)
                 Spacer(minLength: 0)
-                Text("\(queue.remaining.rows.formatted()) waiting · \(Figures.cents(queue.remaining.moved, currency: queue.currency)) moved")
+                Text("\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink3)
                     .monospacedDigit()
@@ -523,7 +525,7 @@ private struct ListGroupHeading: View {
     }
 
     private var caption: String {
-        var said = "\(group.size.formatted()) · \(Figures.cents(group.moved, currency: queue.currency))"
+        var said = "\(group.size.formatted()) · \(Figures.exact(group.moved, currency: queue.currency))"
         if group.oneDecision, group.size > 1, let suggested = group.suggested.first {
             said += " · Each suggests \(suggested.label)"
         } else if group.where != nil {
@@ -575,7 +577,7 @@ private struct ListRow: View {
             Text(suggested)
                 .foregroundStyle(row.suggested == nil && !row.elsewhere ? Palette.ink3 : Palette.ink2)
                 .frame(width: 140, alignment: .leading)
-            Text(Figures.amount(row.amount))
+            Text(Figures.exactAmount(row.amount))
                 .monospacedDigit()
                 .foregroundStyle(row.amount.amount > 0 ? Palette.favourable : Palette.ink)
                 .frame(width: 92, alignment: .trailing)

@@ -14,6 +14,20 @@ struct FiguresTests {
         #expect(Figures.month(Day(year: 2026, month: 9, day: 30), locale: unitedStates) == "Sep 2026")
     }
 
+    @Test("a row, or a sum of rows, is written exactly: padded to its currency's places, never cut")
+    func exact() {
+        #expect(Figures.exact(money("2000"), currency: "USD", locale: unitedStates) == "$2,000.00")
+        #expect(Figures.exact(money("-1.005"), currency: "USD", locale: unitedStates) == "\u{2212}$1.005")
+        #expect(Figures.exact(money("2491.995"), currency: "USD", locale: unitedStates) == "$2,491.995")
+        #expect(Figures.exact(money("1.500"), currency: "USD", locale: unitedStates) == "$1.50")
+        #expect(Figures.exact(money("1200"), currency: "JPY", locale: unitedStates) == "\u{00A5}1,200")
+        #expect(Figures.exact(money("1.2"), currency: "BHD", locale: unitedStates).hasSuffix("1.200"))
+        #expect(Figures.exactAmount(money("-1.005"), locale: unitedStates) == "\u{2212}1.005")
+        #expect(Figures.exactAmount(money("84.1"), locale: unitedStates) == "+84.10")
+        #expect(Figures.exactAmount(money("300"), signed: false, locale: unitedStates) == "300.00")
+        #expect(Figures.exactAmount(money("-0.00"), locale: unitedStates) == "0.00")
+    }
+
     @Test("a total is whole dollars")
     func total() {
         #expect(Figures.total(money("846683.89"), currency: "USD", locale: unitedStates) == "$846,684")

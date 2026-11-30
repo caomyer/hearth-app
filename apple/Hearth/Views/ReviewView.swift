@@ -62,7 +62,7 @@ struct ReviewView: View {
             if let queue = review.queue {
                 GeometryReader { proxy in
                     let compact = proxy.size.height < ReviewLayout.compactBelow
-                    let folds = proxy.size.width + SidebarColumn.idealWidth < ReviewLayout.railFoldsBelow
+                    let folds = proxy.size.width + Sidebar.width < ReviewLayout.railFoldsBelow
                     HStack(spacing: 0) {
                         if ui.railShown, !ui.listing {
                             ReviewRail(review: review, ui: ui, focus: $focus)
