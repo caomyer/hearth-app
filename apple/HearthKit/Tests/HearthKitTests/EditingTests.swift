@@ -149,6 +149,9 @@ struct EditingTests {
         let undo = EditableEntry.Change(ruling: 2, by: "you", at: at, set: ["taken back"], standing: false, undoable: false)
         #expect(EntryWords.change(gone, calendar: calendar).hasSuffix(" · no longer stands"))
         #expect(!EntryWords.change(undo, calendar: calendar).contains("no longer"))
+        let back = EditableEntry.Change(ruling: 3, by: "Blake", at: at, set: ["brought back"], standing: false, undoable: false)
+        #expect(EntryWords.change(back, calendar: calendar).hasPrefix("Blake brought it back · "))
+        #expect(!EntryWords.change(back, calendar: calendar).contains("no longer"))
     }
 
     @Test("an entry of the ledger shows its day and amount as the app writes them, and reads them as typed")

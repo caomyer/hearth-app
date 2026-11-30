@@ -24,8 +24,10 @@ public enum EntryWords {
         let day = DateComponentsFormatterDay.day(change.at, calendar: calendar)
         let who = change.by == "you" ? "You" : change.by.isEmpty ? "Someone" : change.by
         let said = "\(who) \(did(change.set)) · \(day)"
-        // An undo is itself never taken back; anything else not standing was, or was set aside.
-        if change.standing || change.set.contains("taken back") { return said }
+        // An undo, or the row brought back into the person's accounts, is an event, never itself
+        // taken back; anything else not standing was taken back, or set aside.
+        let events: Set<String> = ["taken back", "brought back"]
+        if change.standing || !events.isDisjoint(with: change.set) { return said }
         return "\(said) · no longer stands"
     }
 
@@ -35,6 +37,7 @@ public enum EntryWords {
         let acts = [
             "accepted": "accepted it", "excluded": "excluded it", "split": "split it",
             "left out": "left it out", "put back": "put it back", "taken back": "took back a change",
+            "brought back": "brought it back",
         ]
         var done = set.compactMap { acts[$0] }
         let fields = set.filter { acts[$0] == nil }.map { "the \($0)" }
