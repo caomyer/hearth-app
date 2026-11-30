@@ -415,6 +415,8 @@ def test_only_the_rows_the_base_does_not_hold_are_booked_from_the_cut_over_on(
         e for e in found.entries if isinstance(e, Transaction) and e.narration == "Opening balance"
     ]
     assert found.carried == {CHECKING: CHECKING_CUT, CARD: CARD_CUT}
+    # Its bank reports each: either may stop arriving, and is then said to be behind.
+    assert {CHECKING, CARD} <= found.reported
     assert _reconciling(found) == []
 
 

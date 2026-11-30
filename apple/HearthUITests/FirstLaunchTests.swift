@@ -785,10 +785,16 @@ final class FirstLaunchTests: XCTestCase {
         waitForPlace(app, "Holdings")
         for _ in 0..<2 { app.typeKey(.downArrow, modifierFlags: []) }
         waitForPlace(app, "Accounts")
+        // Accounts is the last place: the sidebar lists no account, so Down goes nowhere, and
+        // the sidebar still has the keyboard, whose Right moves it into the tree, on its first
+        // account, which Return opens.
         app.typeKey(.downArrow, modifierFlags: [])
+        waitForPlace(app, "Accounts")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
             app.staticTexts["account.balance"].waitForExistence(timeout: 30),
-            "Down from Accounts did not reach the first account")
+            "Right and Return from the sidebar on Accounts did not open the first account")
     }
 
     /// Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first

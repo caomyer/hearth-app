@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -58,6 +59,8 @@ private struct AccountList: View {
     @State private var showsQuiet = false
     @FocusState private var focused: Bool
     @FocusState private var filtering: Bool
+    /// Whether the tree is longer than the window, so a scroll bar may take its own room.
+    @State private var scrolls = false
 
     private var tree: AccountTree {
         AccountTree(accounts: accounts, closed: closedPlaces, filter: filter, showsQuiet: showsQuiet)
@@ -91,9 +94,18 @@ private struct AccountList: View {
                         ColumnHeads().background(Palette.surface)
                     }
                 }
-                .padding(.horizontal, 28)
+                .padding(.leading, 28)
+                .padding(.trailing, scrolls ? Self.beside : 28)
                 .padding(.top, 24)
                 .padding(.bottom, 24)
+            }
+            // A scroll bar that takes its own room, where scroll bars always show, is there only
+            // while the tree is longer than the window; the margin gives it its room then, so
+            // the table's right edge stays where it is whether the tree scrolls or not.
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height > geometry.containerSize.height + 0.5
+            } action: { _, scrolls in
+                self.scrolls = scrolls
             }
             .onChange(of: chosen) { _, chosen in
                 navigator.desk.accountsChosen = chosen
@@ -207,6 +219,13 @@ private struct AccountList: View {
     }
 
     private static let owner = "accounts"
+
+    /// The page's margin on the trailing side, less a scroll bar that takes its own room.
+    private static var beside: CGFloat {
+        let scroller = NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+        return max(0, 28 - scroller)
+    }
 
     /// The tree as the sidebar's keys reach it: moved into, it has the keyboard on the chosen
     /// row, or the first. It reads its own Left and Shift-Tab, so it is held by nothing.
@@ -468,8 +487,8 @@ private struct TreeLine: View {
                             .foregroundStyle(Palette.ink3)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            // Judged by the room for 90 points of it, then given whatever is left.
-                            .frame(minWidth: 90, idealWidth: 90, maxWidth: .infinity, alignment: .leading)
+                            // Judged by the room for a word of it, then given whatever is left.
+                            .frame(minWidth: 48, idealWidth: 48, maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 title
@@ -487,11 +506,11 @@ private struct TreeLine: View {
 
     private var isClosed: Bool { row.account?.closed == true }
 
-    /// What the line says beside the name: where it is and whose. Where the ledger keeps it is
+    /// What the line says beside the name: whose it is, then where. Where the ledger keeps it is
     /// its help, and its page's, the tree being its hierarchy already.
     private var second: String? {
         guard let account = row.account else { return nil }
-        let parts = [account.whereAbouts, account.unseenKind, account.whose].compactMap { $0 }
+        let parts = [account.whose, account.whereAbouts, account.unseenKind].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
