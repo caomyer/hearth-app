@@ -1032,8 +1032,13 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertFalse(avery.isSelected, "Back chose Cash's Avery for Investments'")
         XCTAssertTrue(brokerage.exists, "Investments' Avery did not stay open")
         XCTAssertFalse(checking.exists, "Cash's Avery did not stay closed")
-        // Cash's Avery open again, for what follows.
-        app.descendants(matching: .any)["accounts.parent.Cash:Assets:Avery"].firstMatch.click()
+        // Cash's Avery open again, for what follows: Back brought Investments' Avery to the
+        // middle, far down, so the outline is scrolled up to its top, where Cash's Avery is, to
+        // click it (a positive scroll is up, as the test runner's own scrolls into view show).
+        let averyWords = app.descendants(matching: .any)["accounts.parent.Cash:Assets:Avery"].firstMatch
+        tree.scroll(byDeltaX: 0, deltaY: 5000)
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: averyWords)], timeout: 20)
+        averyWords.click()
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
