@@ -14,14 +14,13 @@ figure's own key, and is one of:
 - `parts`: the accounts a balance adds up, on a day: each account's `opening` and the journal's
   rows on it from then through that day.
 - `sheet`: the balance sheet a net worth is, asked with `sheet`, at its `start`, its `end`, or
-  its `change` between them.
+  its `change` between them; `without` the accounts it shows with no start, by id, when it
+  is a start that claims nothing for them.
 - `of`: the figures, in the same answer and named by their JSON pointer, it is made of, and how:
   their `sum` (when it says no `by`), the `difference` of the first and the rest, or a `ratio`
   of them. A pointer that
   starts with a number is relative to the object the lead is in (`relative`).
-- `why`: none of these, and why: `prices` (a value prices make, not rows), `ratio`,
-  `shared_total` (a total shared without its transactions), `not_known`, or `opening` (what an
-  account opened with, which no row is).
+- `why`: none of these, and why, the one reason true of the figure (`Why`).
 
 Every lead is built from what the answer already says (its days, its categories, its accounts'
 ids), from `Disclosure`'s views alone, so following it tells the viewer nothing the answer did
@@ -46,10 +45,21 @@ class Why(StrEnum):
 
     PRICES = "prices"
     """A value prices make: what was held, at what it was worth, never a sum of rows."""
-    RATIO = "ratio"
     SHARED_TOTAL = "shared_total"
     """A total another part of the household shares without its transactions."""
     NOT_KNOWN = "not_known"
+    FIRST_VALUED = "first_valued"
+    """What accounts first valued inside a period held at the end of that day, by their
+    brokerage's first report or their first count, which no row and no start is."""
+    LEDGER = "ledger"
+    """What a carried account's imported ledger held before its cut-over: the ledger's own
+    figure, from its own opening, which the journal's rows of it do not start from."""
+    FAILED_CHECK = "failed_check"
+    """What a balance check asserted, and what the recompute it failed worked out: neither is in
+    the books shown, which are the last that held (`books.Bookkeeper`)."""
+    DIFFERENCE = "difference"
+    """What a carried account's imported ledger and its bank disagree by as of its cut-over,
+    which its member confirms in Review: one row of the journal of every account."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""
@@ -95,10 +105,15 @@ def parts(accounts: Sequence[str], on: date) -> Answer:
     return {"parts": {"accounts": list(accounts), "on": _day(on)}}
 
 
-def sheet(start: date, end: date, *, market: bool, at: str) -> Answer:
-    """A net worth: the balance sheet of `start` through `end`, at its start, end or change."""
+def sheet(start: date, end: date, *, market: bool, at: str, without: Sequence[str] = ()) -> Answer:
+    """A net worth: the balance sheet of `start` through `end`, at its start, end or change;
+    `without` the accounts it shows with no start, which the figure claims nothing for, as the
+    sheet's own rows of the others add up to it."""
     asked = {**days(start, end), "valuation": "market" if market else "cost"}
-    return {"sheet": asked, "at": at}
+    found: Answer = {"sheet": asked, "at": at}
+    if without:
+        found["without"] = list(without)
+    return found
 
 
 def of(*pointers: str, by: str = "sum") -> Answer:

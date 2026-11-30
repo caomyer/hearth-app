@@ -30,7 +30,7 @@ from hearth.disclosure.gate import WITHHELD, Disclosed
 from hearth.disclosure.holdings import HeldAccount, HoldingsView
 from hearth.disclosure.journal import Opening, opening, runs, runs_from
 from hearth.disclosure.people import AccountRow, account_rows
-from hearth.plaid.opening import anchors, held
+from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.coverage import Span
 from hearth.review.hand import is_count
 from hearth.sharing import Facet
@@ -430,7 +430,8 @@ def on_review(h: Household, account: Account) -> OnReview | None:
         entry = books.entries[place]
         if entry.date > books.as_of:
             break
-        if not isinstance(entry, Transaction) or entry.flag != "!":
+        # Its difference with its bank is in its opening, never a row of its own journal.
+        if not isinstance(entry, Transaction) or entry.flag != "!" or reconciling(entry):
             continue
         if gap is not None and gap[0] <= entry.date <= gap[1]:
             continue

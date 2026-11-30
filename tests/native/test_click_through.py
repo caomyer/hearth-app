@@ -19,9 +19,11 @@ A figure with no lead fails, unless `NOT_YET` names it with what will lead it.
 
 import importlib
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -33,8 +35,11 @@ from hearth.review.ids import says
 from hearth.review.rulings import Action, Part, RulingStore, Scope
 from hearth.sharing import DEFAULT_SHARED
 from tests import household
-from tests.conftest import World
+from tests.conftest import FakeClock, World
+from tests.firstday import FirstDay, first_day
 from tests.native.test_doorway import STATEMENT_PERIODS
+from tests.test_base_entries import Desk
+from tests.test_by_hand import DAY, count, enter, wallet  # noqa: F401
 from tests.test_privacy_boundary import SCENARIOS
 
 journal = importlib.import_module("hearth.disclosure.journal")
@@ -46,7 +51,7 @@ FIGURE = re.compile(r"-?\d+(\.\d+)?")
 NOT_FIGURES = frozenset({"id", "mask", "key", "name", "label", "symbol", "ticker"})
 """Keys whose values are never figures, however they read."""
 
-COUNTS = frozenset({"rows", "waiting"})
+COUNTS = frozenset({"rows", "waiting", "unplaced"})
 """Keys whose whole numbers count rows, and so are figures too: `waiting` but where it counts
 accounts not known yet (`NOT_COUNTS`)."""
 
@@ -88,8 +93,8 @@ NOT_YET: dict[tuple[str, str], str] = {
     **{("year_by_year", f"/years/*/{key}"): BY_KIND for key in ("pay", "spending", "tax", "saved")},
     **{
         ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
-        for top in ("assets", "liabilities")
-        for beneath in ("/children/*", "/children/*/children/*")
+        for top in ("assets",)
+        for beneath in ("/children/*/children/*",)
         for at in ("start", "end")
         for key in ("cost", "value")
     },
@@ -118,19 +123,6 @@ NOT_YET: dict[tuple[str, str], str] = {
             "unplaced_income/rows",
             "unplaced_income/moved",
         )
-    },
-    ("overview", "/net_worth/over_year"): (
-        "of: net worth less its point a year before, once the history sends that day (3b)"
-    ),
-    ("overview", "/net_worth/since_month_start"): (
-        "of: net worth less last month's end, wherever the history holds that day (3b: "
-        "where it does not, the history gains it)"
-    ),
-    **{
-        ("account", f"/account/failed/{key}"): (
-            "why: the bank's balance and the books', which disagree; 3b names this `bank`"
-        )
-        for key in ("asserted", "computed")
     },
 }
 """Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
@@ -206,11 +198,27 @@ def resolve(answer: Any, pointer: str, above: tuple[Any, ...] = ()) -> Any:
     return found
 
 
-def pending(screen: str, at: str) -> str | None:
-    for (asked, pattern), reason in NOT_YET.items():
+HELD_ONLY = frozenset(k for k, reason in NOT_YET.items() if reason == LOTS)
+"""Entries of `NOT_YET` only for what holds a security: money costs what it is, and leads."""
+
+
+def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, str] | None:
+    """The entry of `NOT_YET` a figure is on, if any: of `HELD_ONLY`, only what holds a
+    security, and of its values only at cost, which its lots make, as prices make it at
+    market value."""
+    for asked, pattern in NOT_YET:
         shape = re.escape(pattern).replace(r"\*", r"[^/]+")
-        if asked == screen and re.fullmatch(shape, at):
-            return reason
+        if asked != screen or not re.fullmatch(shape, figure.at):
+            continue
+        if figure.above[0].get("key") == "before_valued":
+            # Of why's other parts, the one that leads already.
+            continue
+        if (asked, pattern) in HELD_ONLY:
+            if figure.above[0].get("securities") is False:
+                continue
+            if pattern.endswith("/value") and answer.get("valuation") != "cost":
+                continue
+        return asked, pattern
     return None
 
 
@@ -219,6 +227,8 @@ class Crawl:
 
     def __init__(self, door: Doorway) -> None:
         self.door = door
+        self.met: set[tuple[str, str]] = set()
+        """The entries of `NOT_YET` a figure that leads nowhere was found on."""
         accounts = ask(door, "accounts")
         self.ids = {a["id"] for g in accounts["groups"] for a in g["accounts"]}
         whole = self.journal({"from": "1900-01-01"})
@@ -255,10 +265,12 @@ class Crawl:
     def follow(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
         lead = figure.lead
         where = (screen, figure.at)
+        on = pending(screen, answer, figure)
         if lead is None:
-            reason = pending(screen, figure.at)
-            assert reason is not None, f"{where}: a figure that leads nowhere"
+            assert on is not None, f"{where}: a figure that leads nowhere"
+            self.met.add(on)
             return
+        assert on is None, f"{where}: on NOT_YET, but it leads somewhere"
         kinds = {"rows", "parts", "sheet", "of", "why"} & lead.keys()
         assert len(kinds) == 1, (where, lead)
         (kind,) = kinds
@@ -270,7 +282,11 @@ class Crawl:
         days = self.days(answer, figure, lead.get("days", "period"))
         given = {**answer["asks"][lead["rows"]], **days}
         for name in [*given.get("categories", []), given.get("category")]:
-            assert name is None or name in self.categories, (screen, figure.at, name)
+            # A category the journal books to, or a branch above some.
+            known = name is None or any(
+                c == name or c.startswith(f"{name}:") for c in self.categories
+            )
+            assert known, (screen, figure.at, name)
         if "account" in given:
             assert given["account"] in self.ids, (screen, figure.at)
         first = ask(self.door, "transactions", {**given, "limit": 1})
@@ -314,6 +330,32 @@ class Crawl:
         worth = sheet["net_worth"]
         at = lead["at"]
         found = worth["change"] if at == "change" else (worth[at] or {}).get("value")
+        if "without" in lead:
+            # A start that claims nothing for the accounts the sheet shows with none: what
+            # its rows of every other account held then.
+            assert at == "start", (screen, figure.at, lead)
+            assert lead["without"], (screen, figure.at, lead)
+            rows = [
+                r
+                for top in ("assets", "liabilities")
+                for r in _rows(sheet[top])
+                if r["account"] is not None
+            ]
+            ids = {r["account"]["id"] for r in rows}
+            assert set(lead["without"]) <= ids, (screen, figure.at, lead)
+            for row in rows:
+                if row["account"]["id"] in lead["without"]:
+                    assert row["start"] is None, (screen, figure.at, row)
+            found = str(
+                sum(
+                    (
+                        Decimal(r["start"]["value"])
+                        for r in rows
+                        if r["account"]["id"] not in lead["without"] and r["start"] is not None
+                    ),
+                    Decimal(0),
+                )
+            )
         assert found is not None, (screen, figure.at, lead)
         assert Decimal(found) == figure.value, (screen, figure.at, found)
 
@@ -334,15 +376,66 @@ class Crawl:
             assert made[0] - sum(made[1:], Decimal(0)) == figure.value, (screen, figure.at, made)
         else:
             assert lead["by"] == "ratio", (screen, figure.at)
-            assert made, (screen, figure.at)
+            # A change over what it is set against, or saved over pay less tax: worked out
+            # again from the figures as they are written, to the cent.
+            assert len(made) in (2, 3), (screen, figure.at, made)
+            below = abs(made[1]) if len(made) == 2 else made[1] - made[2]
+            assert below != 0, (screen, figure.at, made)
+            found = made[0] / below
+            near = Decimal("0.0001") * max(Decimal(1), abs(found))
+            assert abs(found - figure.value) <= near, (screen, figure.at, made, figure.value)
 
     def _why(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
     ) -> None:
-        assert lead["why"] in {"prices", "ratio", "shared_total", "not_known", "opening"}, (
-            screen,
-            figure.at,
-        )
+        """A reason is the one that is true of the figure, from what its own answer says."""
+        reason, at, here = lead["why"], figure.at, figure.above[0]
+        match reason:
+            case "prices":
+                true = (
+                    screen == "holdings"
+                    or at.startswith("/held/")
+                    or here.get("securities") is True
+                    or at in {"/market", "/why/market"}
+                    or (at.endswith("/gain") and answer.get("valuation") == "cost")
+                    or (screen == "account" and answer.get("held") is not None)
+                )
+            case "shared_total":
+                true = (screen == "account" and not answer["account"]["transactions"]) or (
+                    screen == "overview" and at.startswith(("/net_worth/", "/history/"))
+                )
+            case "opening":
+                true = screen == "account" and at == "/opening/value"
+            case "difference":
+                true = (
+                    screen == "account"
+                    and at == "/opening/difference"
+                    and answer["opening"]["since"] == "difference"
+                )
+            case "failed_check":
+                true = screen == "account" and at.startswith("/account/failed/")
+            case "first_valued":
+                before = here.get("key") == "before_valued"
+                true = (at == "/why/first_valued" or before) and bool(answer["late"])
+            case "ledger":
+                true = self._before_cut_over(screen, answer, figure)
+            case _:
+                true = False
+        assert true, (screen, at, reason)
+
+    def _before_cut_over(self, screen: str, answer: dict[str, Any], figure: Figure) -> bool:
+        """Whether a balance is a carried account's before its cut-over: its imported ledger's
+        own figure, as its page says, on a day before its running balance starts."""
+        if screen == "account":
+            return figure.above[0].get("ledger") is True
+        if screen != "balance_sheet":
+            return False
+        row = figure.above[1]
+        page = ask(self.door, "account", {"id": row["account"]["id"]})
+        opening = page["opening"]
+        period = answer["period"]
+        on = period["to"] if figure.at.endswith("/end/value") else _before(period["from"])
+        return opening is not None and opening["since"] == "difference" and on < opening["day"]
 
     def crawl(self, screen: str, given: dict[str, Any] | None = None) -> int:
         answer = ask(self.door, screen, given or {})
@@ -352,6 +445,15 @@ class Crawl:
         for figure in found:
             self.follow(screen, answer, figure)
         return len(found)
+
+
+def _before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
+def _rows(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """A balance sheet row and every row beneath it."""
+    return [row, *(r for child in row["children"] for r in _rows(child))]
 
 
 def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -364,12 +466,29 @@ def doorway(world: World, viewer: str) -> Doorway:
     return Doorway(world.settings, world.bookkeeper, viewer)
 
 
-def asked(world: World) -> list[tuple[str, dict[str, Any]]]:
-    """Every screen with figures: Overview, Holdings, every account's page, and every
-    statement every way the doorway's crawl narrows one."""
+PERIODS: list[dict[str, Any]] = [
+    *STATEMENT_PERIODS,
+    {"from": "2026-01-01", "to": "2026-12-31"},
+    {"from": "2026-08-01", "to": "2026-09-30"},
+    {"from": "2026-09-02", "to": "2026-09-02"},
+    {"from": "2026-09-01", "to": "2026-09-01"},
+    {"from": "2026-05-01", "to": "2026-08-31"},
+    {"from": "2025-01-01", "to": "2025-12-31"},
+    {"from": "2024-01-01", "to": "2024-12-31"},
+]
+"""Every way the crawl narrows a statement: the doorway crawl's, a whole year, days that start
+or end on a carried account's cut-over, a stretch before any history, and earlier years."""
+
+
+def asked(
+    door: Doorway, periods: list[dict[str, Any]] = PERIODS
+) -> list[tuple[str, dict[str, Any]]]:
+    """Every screen with figures: Overview, Holdings, the page of every account the viewer
+    may see, and every statement every way `periods` narrows one."""
     found: list[tuple[str, dict[str, Any]]] = [("overview", {}), ("holdings", {})]
-    found += [("account", {"id": i}) for i in world.account_ids.values()]
-    for period in STATEMENT_PERIODS:
+    accounts = ask(door, "accounts")
+    found += [("account", {"id": a["id"]}) for g in accounts["groups"] for a in g["accounts"]]
+    for period in periods:
         for valuation in ("market", "cost"):
             found += [
                 ("statement_summary", {**period, "valuation": valuation}),
@@ -382,6 +501,13 @@ def asked(world: World) -> list[tuple[str, dict[str, Any]]]:
     return found
 
 
+def walk(door: Doorway, periods: list[dict[str, Any]] = PERIODS) -> Crawl:
+    crawl = Crawl(door)
+    counted = sum(crawl.crawl(screen, given) for screen, given in asked(door, periods))
+    assert counted > 0
+    return crawl
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS)
 @pytest.mark.parametrize("viewer", household.USERNAMES)
 def test_every_figure_leads_to_exactly_what_makes_it_up(
@@ -391,9 +517,168 @@ def test_every_figure_leads_to_exactly_what_makes_it_up(
     choices.update(SCENARIOS[scenario])
     for username, shared in choices.items():
         world.choose(username, shared)
-    crawl = Crawl(doorway(world, viewer))
-    counted = sum(crawl.crawl(screen, given) for screen, given in asked(world))
-    assert counted > 0
+    walk(doorway(world, viewer))
+
+
+SIBLINGS = """
+2026-01-01 open Expenses:Food
+2026-01-01 open Expenses:FoodTruck
+2026-10-06 * "Payee Corner Grocer" ""
+  Assets:Zq:AverySolo  -30.00 USD
+  Expenses:Food
+2026-10-07 * "Payee Taco Van" ""
+  Assets:Zq:AverySolo  -12.00 USD
+  Expenses:FoodTruck
+"""
+"""Two categories whose names share a beginning, which a branch must never take in together."""
+
+
+def _siblings(tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest) -> list[Doorway]:
+    world: World = request.getfixturevalue("world")
+    with world.ledger.open("a") as ledger:
+        ledger.write(SIBLINGS)
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+    return [doorway(world, viewer) for viewer in household.USERNAMES]
+
+
+def _carried(kind: str) -> Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]:
+    def build_it(
+        tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+    ) -> list[Doorway]:
+        from tests.native.test_carried import door
+        from tests.test_carrying import CHECKING, CHECKING_HELD, EARLY, build
+
+        if kind == "early":
+            h = build(tmp_path, clock, match=("chk",), base=EARLY, claims=(CHECKING,))
+            h.fresh.plaid.report(h.item, "chk", CHECKING_HELD + Decimal("50.00"))
+        else:
+            h = build(tmp_path, clock)
+            if kind == "differing":
+                h.fresh.plaid.report(h.item, "chk", CHECKING_HELD - Decimal("8.00"))
+        h.sync()
+        return [door(h, viewer) for viewer in ("avery", "blake")]
+
+    return build_it
+
+
+def _based(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    from tests.test_by_hand import based_on
+
+    fresh = based_on(tmp_path, clock, "")
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def _wallet(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    """A wallet kept by hand, counted twice with a difference between, and an entry made by
+    hand split across two categories."""
+    from tests.test_by_hand import CASH
+
+    fresh = first_day(tmp_path, clock)
+    conn = fresh.connect()
+    try:
+        from hearth import accounts
+
+        accounts.name_account(
+            conn,
+            ledger_account=CASH,
+            name="Cash",
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids["avery"], fresh.member_ids["blake"]],
+            by=fresh.member_ids["avery"],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    count(fresh, "avery", date(2026, 9, 30), "100.00")
+    with Desk(fresh, "avery") as desk:
+        desk.enter(
+            CASH,
+            day=date(2026, 10, 1),
+            number=Decimal("-6.50"),
+            currency="USD",
+            category=None,
+            parts=[
+                Part("Expenses:Zq:Coffee", Decimal("-2.50"), "USD"),
+                Part("Expenses:Zq:Cake", None, "USD"),
+            ],
+            words=None,
+        )
+    count(fresh, "avery", date(2026, 10, 3), "90.00")
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def _sample(tmp_path: Path, _clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    """The sample household the app opens: two years of history, so a period set against the
+    same days a year before has rows on both sides, and prices that move every day."""
+    from tests.native.test_statements import sample
+
+    settings, keeper = sample(tmp_path)
+    return [Doorway(settings, keeper, v) for v in ("avery", "blake")]
+
+
+HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
+    "siblings": _siblings,
+    "carried": _carried("plain"),
+    "carried, differing from its bank": _carried("differing"),
+    "carried, its base far before its bank": _carried("early"),
+    "an imported ledger with accounts kept by hand": _based,
+    "a wallet counted twice": _wallet,
+    "the sample": _sample,
+}
+"""Households beside the crawl's own, each a shape a figure's lead must hold in."""
+
+SAMPLE_PERIODS: list[dict[str, Any]] = [
+    {},
+    {"from": "2025-01-01", "to": "2025-12-31"},
+    {"from": "2026-01-01", "to": "2026-09-30"},
+    {"from": "2025-12-31", "to": "2025-12-31"},
+]
+
+
+@pytest.mark.parametrize("name", HOUSEHOLDS)
+def test_every_figure_leads_to_exactly_what_makes_it_up_in_every_household(
+    tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest, name: str
+) -> None:
+    periods = SAMPLE_PERIODS if name == "the sample" else PERIODS
+    for door in HOUSEHOLDS[name](tmp_path / "household", clock, request):
+        walk(door, periods)
+
+
+def test_not_yet_names_exactly_the_figures_that_lead_nowhere(
+    tmp_path: Path, clock: FakeClock, world: World, request: pytest.FixtureRequest
+) -> None:
+    """Every pattern on `NOT_YET` is met by a figure that leads nowhere, in some household;
+    and no figure that leads anywhere is on it (`Crawl.follow`)."""
+    met: set[tuple[str, str]] = set()
+    for scenario in ("defaults", "everyone shares everything"):
+        choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
+        choices.update(SCENARIOS[scenario])
+        for username, shared in choices.items():
+            world.choose(username, shared)
+        for viewer in household.USERNAMES:
+            met |= walk(doorway(world, viewer)).met
+    for door in _carried("differing")(tmp_path / "carried", clock, request):
+        met |= walk(door).met
+    for door in _sample(tmp_path / "sample", clock, request):
+        met |= walk(door, SAMPLE_PERIODS).met
+    unmet = set(NOT_YET) - met - UNMET
+    assert not unmet, "\n".join(map(str, sorted(unmet)))
+    assert not UNMET & met, "met now: take it off UNMET"
+
+
+UNMET = frozenset(
+    ("overview", f"/review/{at}")
+    for at in ("not_spending", "tax_unreviewed", "unplaced_income/rows", "unplaced_income/moved")
+)
+"""Entries of `NOT_YET` no household here meets: this month's rows on the viewer's own desk
+that are tax, not spending, or income nothing has placed. Part 3b leads them all, with a
+household that has such rows."""
 
 
 TOLD_APART = (
@@ -506,6 +791,43 @@ STATEMENTS_ASKED = [
 ]
 
 
+def test_what_a_line_was_a_year_before_leads_over_those_days(world: World) -> None:
+    """No household here holds a whole year before its statements, so no figure is ever set
+    against one that the crawl could add up; each line's earlier figure still leads to the rows
+    of the same days a year before, and its figure now to the period's."""
+    from hearth.disclosure.statements import Line
+    from hearth.native import leads
+    from hearth.native.statements import _Lines
+    from hearth.reports.statements import Tone
+
+    line = Line("pay", "Pay", Decimal(10), Decimal(8), Tone.QUIET, ("Income:Wages",))
+    found: dict[str, Any] = _Lines(leads.Asks(), ("lines",), (line,)).figures(0)
+    assert "days" not in found["now"]
+    assert found["before"]["days"] == "against"
+    assert found["now"]["rows"] == found["before"]["rows"]
+
+
+def test_a_journal_narrowed_both_ways_keeps_and_sums_by_one_rule(world: World) -> None:
+    """Narrowed to categories and to a category at once, an entry is kept, and its part
+    summed, only for a side that is in both: of Casey's row split between tapestries and
+    cormorants, asked for both with the branch of tapestries, the tapestries alone; asked
+    for tapestries with the branch of cormorants, nothing."""
+    split_across_two_categories(world)
+    door = doorway(world, "casey")
+    both = [household.AMENDED_PART, "Expenses:Cormorants"]
+    days = {"from": "2026-10-01", "to": "2026-10-15"}
+    asked = {**days, "categories": both, "category": household.AMENDED_PART}
+    one = ask(door, "transactions", asked)
+    assert (one["total"], one["sum"]) == (1, "-20.00")
+    assert [e["part"] for e in one["entries"]] == ["-20.00"]
+    none = ask(
+        door,
+        "transactions",
+        {**days, "categories": [household.AMENDED_PART], "category": "Expenses:Cormorants"},
+    )
+    assert (none["total"], none["sum"]) == (0, "0")
+
+
 def test_the_crawl_holds_a_split_to_both_its_parts(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -554,3 +876,39 @@ def test_the_crawl_holds_a_balance_to_its_opening(
 
     monkeypatch.setattr("hearth.disclosure.balances.opening", from_nothing)
     assert caught(world, "avery", pages)
+
+
+def test_a_counted_accounts_balance_leads_to_its_rows_and_its_counts_difference(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """An account kept by hand opens at its first count, and a later count the books disagree
+    with is a row of its journal (`review.hand`): its balance is that opening and its rows,
+    the difference among them, and every figure of every screen still leads to what makes it
+    up for both its owners."""
+    count(wallet, "avery", date(2026, 9, 1), "100.00")
+    enter(wallet, "avery", date(2026, 9, 15), "-6.50")
+    count(wallet, "avery", DAY, "80.00")
+    wallet.bookkeeper.recompute(wait=True)
+    assert wallet.bookkeeper.status.failure is None, wallet.bookkeeper.status.failure
+    period = {"from": "2026-09-01", "to": DAY.isoformat()}
+    for viewer in ("avery", "blake"):
+        door = Doorway(wallet.settings, wallet.bookkeeper, viewer)
+        crawl = Crawl(door)
+        (identity,) = crawl.ids
+        page = ask(door, "account", {"id": identity})
+        balance = page["account"]["balance"]
+        assert (balance["value"], page["opening"]["value"]) == ("80.00", "100.00"), page
+        assert "parts" in balance["leads"]["value"], balance["leads"]
+        rows = crawl.journal({"account": identity, "from": "2026-09-01"})
+        moved = sorted(Decimal(e["amount"]) for e in rows if e["kind"] == "transaction")
+        assert moved == [Decimal("-13.50"), Decimal("-6.50")], rows
+        for screen, given in [
+            ("account", {"id": identity}),
+            ("overview", {}),
+            ("holdings", {}),
+            ("statement_summary", period),
+            ("income_statement", period),
+            ("balance_sheet", period),
+            ("year_by_year", {}),
+        ]:
+            crawl.crawl(screen, given)

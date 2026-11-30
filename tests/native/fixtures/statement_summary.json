@@ -574,6 +574,7 @@
     },
     "why": {
       "start": "0",
+      "first_valued": "0",
       "saved": "-5001.81",
       "investment_income": "0",
       "market": "0.00",
@@ -644,6 +645,9 @@
           },
           "at": "end"
         },
+        "first_valued": {
+          "of": []
+        },
         "market": {
           "why": "prices"
         }
@@ -696,6 +700,7 @@
     },
     "is_floor": false,
     "late": [],
+    "valued_from": [],
     "leads": {
       "market": {
         "why": "prices"

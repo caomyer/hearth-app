@@ -45,10 +45,10 @@ from hearth.disclosure import (
 )
 from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, Standing
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
-from hearth.disclosure.household import HouseholdView
+from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side
 from hearth.names import readable
-from hearth.native import leads, ledger, review, statements
+from hearth.native import editing, leads, ledger, review, statements
 from hearth.native.common import (
     CATEGORY,
     DAY,
@@ -189,6 +189,7 @@ class Doorway:
             self.settings,
             self.importer,
             self.viewer,
+            conn,
         )
 
     def act(self, action: str, given: Given | None = None) -> Done:
@@ -201,6 +202,8 @@ class Doorway:
             self.worker.forget(self.viewer)
         if action in LEDGER_ACTIONS:
             return self._ledger(action, given or {})
+        if action in editing.ACTS:
+            return self._edit(action, given or {})
         decision = review.DECISIONS.get(action)
         if decision is None:
             return Acted.MISSING
@@ -217,11 +220,46 @@ class Doorway:
             try:
                 done = decision.make(view.review_desk(RulingStore(conn), self.clock), asked)
             except Concealed:
-                return Acted.MISSING
+                if action != "undo":
+                    return Acted.MISSING
+                # Not a review decision of the viewer's: one of their changes to an entry, or
+                # nothing of theirs at all.
+                try:
+                    assert isinstance(asked, int)  # noqa: S101 - read by `review._read_undo`
+                    done = editing.undo(view, asked, self._around(conn))
+                except Concealed:
+                    return Acted.MISSING
         finally:
             conn.close()
         if done.rows:
             # A ruling changes the books, so they are recomputed, behind the app.
+            self.bookkeeper.recompute_in_background()
+        return done
+
+    def _edit(self, action: str, given: Given) -> Done:
+        """Change, make, put back or count an entry, or name an account, as the viewer, through
+        their own desk of entries and nothing else; then recompute the books behind it."""
+        act = editing.ACTS[action]
+        try:
+            asked = act.read(given)
+        except Malformed:
+            return Acted.MISSING
+        conn = db.connect(self.settings.database)
+        try:
+            member = members.find(conn, self.viewer)
+            if member is None:
+                return Acted.MISSING
+            view = Disclosure.load(conn, member, self.bookkeeper.status)
+            if view.books is None:
+                # Proved over the latest books, so none is taken before there are any.
+                return editing.refused("not_ready")
+            try:
+                done = act.make(view, asked, self._around(conn))
+            except Malformed, Concealed:
+                return Acted.MISSING
+        finally:
+            conn.close()
+        if done.ruling is not None or done.outcome is Acted.NAMED:
             self.bookkeeper.recompute_in_background()
         return done
 
@@ -282,7 +320,7 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
     return {
         "connected": household.connected,
         "net_worth": {
-            **leads.told(figures.headline()),
+            **leads.told(figures.headline(headline)),
             "value": _money(headline.value),
             "is_known": headline.is_known,
             "is_partial": headline.is_partial,
@@ -319,13 +357,14 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
 class _Worth:
     """What the household's net worth leads to: the balance sheet of the day, where it adds up
     exactly the parts the viewer's statements read in full; a total another member shares
-    without its transactions otherwise."""
+    without its transactions otherwise. Its change since a day is the history's point of that
+    day where the history has one, and the balance sheet's change since then where not."""
 
     as_of: date
     known: bool
     whole: bool
-    month_start: int | None
-    """Where in the history last month's end is, which net worth since then is made of."""
+    days: tuple[date, ...]
+    """The day of each point of the history, in its order."""
 
     @classmethod
     def of(cls, view: Disclosure, found: HouseholdView) -> _Worth:
@@ -334,9 +373,8 @@ class _Worth:
         assert books is not None  # noqa: S101 - asked only once there are books
         named = {part.name for part in headline.parts}
         whole = not headline.without and named == view.statement_parts()
-        ended = books.as_of.replace(day=1) - timedelta(days=1)
-        at = next((i for i, p in enumerate(found.history) if p.day == ended), None)
-        return cls(books.as_of, headline.is_known, whole, at)
+        days = tuple(p.day for p in found.history)
+        return cls(books.as_of, headline.is_known, whole, days)
 
     def on(self, day: date) -> Answer:
         if not self.known:
@@ -345,12 +383,24 @@ class _Worth:
             return {"value": leads.why(leads.Why.SHARED_TOTAL)}
         return {"value": leads.sheet(day, day, market=True, at="end")}
 
-    def headline(self) -> Answer:
-        found = self.on(self.as_of)
-        if self.month_start is not None:
-            at = leads.pointer("history", self.month_start, "value")
-            found["since_month_start"] = leads.of("/net_worth/value", at, by="difference")
-        return found
+    def since(self, day: date) -> Answer:
+        """Net worth's change since the end of `day`."""
+        if day in self.days:
+            at = leads.pointer("history", self.days.index(day), "value")
+            return leads.of("/net_worth/value", at, by="difference")
+        if not self.known:
+            return leads.why(leads.Why.NOT_KNOWN)
+        if not self.whole:
+            return leads.why(leads.Why.SHARED_TOTAL)
+        return leads.sheet(day + timedelta(days=1), self.as_of, market=True, at="change")
+
+    def headline(self, found: Headline) -> Answer:
+        told = self.on(self.as_of)
+        if found.since_month_start is not None and found.month_start is not None:
+            told["since_month_start"] = self.since(found.month_start)
+        if found.over_year is not None and found.year_before is not None:
+            told["over_year"] = self.since(found.year_before)
+        return told
 
 
 def accounts(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -379,7 +429,8 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
     books = view.books
     assert books is not None  # noqa: S101 - asked only once there are books
     asks = leads.Asks()
-    figures = _Balance(found.id, books.as_of, history, asks)
+    first = min((s.earliest for s in spans), default=books.as_of)
+    figures = _Balance(found.id, books.as_of, history, asks, bool(told["transactions"]), first)
     balance = told["balance"]
     if isinstance(balance, dict):
         balance["leads"] = figures.balance(balance["value"] is not None)
@@ -394,6 +445,9 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         # bank's transactions are brought in only from `from`, the ledger's entry ahead.
         "held_back": None if held is None else {"through": _day(held[0]), "from": _day(held[1])},
         **_account_history(history, figures),
+        # Whether the viewer keeps it by hand, so may make entries on it and count it, in
+        # which currency, and when they last counted it.
+        "kept": editing.kept_of(view, asked, around),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
     }
@@ -401,35 +455,43 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
 
 @dataclass(frozen=True, slots=True)
 class _Balance:
-    """What an account's balances lead to: its rows from its opening, where its running
-    balance is told; what prices make it worth, for what it holds; a total its owner shares
-    without its transactions, for a viewer who may see its balance alone."""
+    """What an account's balances lead to, each by the one reason that is true of it: its rows
+    from its opening, where its running balance is told; what prices make it worth, for what
+    it holds; a total its owner shares without its transactions, for a viewer who may see its
+    balance alone; what its imported ledger held, before a carried account's cut-over."""
 
     id: str
     as_of: date
     history: AccountHistory
     asks: leads.Asks
+    rows: bool
+    """Whether the viewer may see its transactions (`AccountRow.transactions`)."""
+    first: date
+    """The first day of its history, from which every row on it is in its journal."""
 
-    def on(self, day: date | None) -> Answer:
+    def on(self, day: date | None, *, ledger: bool = False) -> Answer:
         opening = self.history.opening
         if opening is not None and day is not None and day >= opening.day:
             return leads.parts([self.id], day)
-        if day is None or isinstance(self.history.points, Withheld):
+        if day is None or isinstance(self.history.points, Withheld) or not self.rows:
             return leads.why(leads.Why.SHARED_TOTAL)
-        return leads.why(leads.Why.PRICES)
+        if self.history.held is not None:
+            return leads.why(leads.Why.PRICES)
+        if ledger:
+            return leads.why(leads.Why.LEDGER)
+        return leads.why(leads.Why.NOT_KNOWN)
 
     def balance(self, known: bool) -> Answer:
         return {"value": self.on(self.as_of)} if known else {}
 
     def point(self, point: BalancePoint) -> Answer:
         day = None if isinstance(point.day, Withheld) else point.day
-        return {"value": self.on(day)}
+        return {"value": self.on(day, ledger=point.ledger)}
 
     def on_review(self) -> Answer:
         opening = self.history.opening
-        if opening is None:
-            return {}
-        days = {"from": opening.day.isoformat(), "to": self.as_of.isoformat()}
+        start = opening.day if opening is not None else self.first
+        days = {"from": start.isoformat(), "to": self.as_of.isoformat()}
         lead = self.asks.rows({"account": self.id, "show": "unreviewed"}, days=days)
         return {"rows": lead, "moved": lead}
 
@@ -452,13 +514,26 @@ def _account_history(found: AccountHistory, figures: _Balance) -> Answer:
         "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
         # What it held before the first entry its running balance runs through, so its balance
         # on any day is this and its entries since (`journal.opening`).
+        # `since` says what it starts again from where it does not run from its first entry:
+        # a carried account's imported ledger at its last `difference` with its bank, that
+        # difference in it and waiting in Review, or an account a member named at its first
+        # `count`.
         "opening": (
             None
             if found.opening is None
             else {
                 "day": _day(found.opening.day),
                 "value": _money(found.opening.value),
-                "leads": {"value": leads.why(leads.Why.OPENING)},
+                "since": None if found.opening.since is None else found.opening.since.value,
+                "difference": _money(found.opening.difference),
+                "leads": {
+                    "value": leads.why(leads.Why.OPENING),
+                    **(
+                        {"difference": leads.why(leads.Why.DIFFERENCE)}
+                        if found.opening.difference is not None
+                        else {}
+                    ),
+                },
             }
         ),
     }
@@ -582,7 +657,13 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
     words Review gives it (``review.reasons``): only those, which the journal marks with their
     review id, as a reason says what their owners decided before."""
     assert isinstance(asked, Window)  # noqa: S101 - read by `window`
-    found = view.journal(asked.narrowed, offset=asked.offset, limit=asked.limit)
+    found = view.journal(
+        asked.narrowed,
+        offset=asked.offset,
+        limit=asked.limit,
+        rulings=around.rulings,
+        clock=around.clock,
+    )
     why = review.reasons(view, around, {e.review for e in found.window if e.review is not None})
     counts = found.counts
     return {
@@ -686,6 +767,8 @@ SCREENS: Mapping[str, Screen] = {
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
     "year_by_year": Screen(statements.read_years, statements.years_screen),
     "holdings": Screen(_nothing, holdings),
+    "entry": Screen(editing.read_entry, editing.entry_screen),
+    "kept": Screen(_nothing, editing.kept_screen),
     "price_history": Screen(_symbol, price_history),
     "ledger": Screen(_nothing, ledger.ledger_screen, of_books=False),
     "ledger_check": Screen(
@@ -739,6 +822,10 @@ def _account(found: AccountStanding) -> Answer:
                 "asserted": _money(found.failed.asserted),
                 "computed": _money(found.failed.computed),
                 "as_of": _day(found.failed.as_of),
+                "leads": {
+                    "asserted": leads.why(leads.Why.FAILED_CHECK),
+                    "computed": leads.why(leads.Why.FAILED_CHECK),
+                },
             }
         ),
         "updated": None if isinstance(found.updated, Withheld) else _day(found.updated),
@@ -861,6 +948,8 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         "amount": _money(entry.amount),
         "sides": [_side(side) for side in entry.sides],
         "review": entry.review,
+        # An entry on the viewer's own desk of entries to change, which changes it from here.
+        "entry": entry.entry,
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
         "part": _money(entry.part),
         # Narrowed to an account whose running balance may be told, what it held after this.

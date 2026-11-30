@@ -159,9 +159,16 @@ public struct StatementSummary: Screen {
     public let unreviewed: StatementUnreviewed
     /// Whether net worth leaves out holdings with no price, so is at least what it says.
     public let isFloor: Bool
-    /// Accounts whose holdings the books know only from inside the period: net worth's start,
-    /// and why it changed, are without them.
+    /// Accounts whose holdings the books know only from inside the period: net worth's start
+    /// is without them, and why it changed takes each in on the day in `valuedFrom`.
     public let late: [String]
+    /// The day each account of `late` was first valued.
+    public let valuedFrom: [ValuedFrom]
+
+    public struct ValuedFrom: Decodable, Sendable, Equatable {
+        public let account: String
+        public let day: Day
+    }
 
     /// The figures that change when tax is counted as spending.
     public struct Counted: Decodable, Sendable, Equatable {
@@ -182,6 +189,9 @@ public struct StatementSummary: Screen {
     /// left, shown, never hidden.
     public struct Why: Decodable, Sendable, Equatable {
         public let start: Money
+        /// What the accounts first valued inside the period held at the end of the day each
+        /// was, which no start claims: `late` names them.
+        public let firstValued: Money
         public let saved: Money
         public let investmentIncome: Money
         /// Nil at cost, where nothing is valued at the market.

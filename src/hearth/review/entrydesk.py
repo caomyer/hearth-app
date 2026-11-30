@@ -18,6 +18,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cached_property
 
 from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
@@ -31,6 +32,7 @@ from hearth.review.desk import (
     MOST_PARTS,
     Changed,
     Checked,
+    NotAnAmount,
     NotOpen,
     NotTheirs,
     TooManyParts,
@@ -48,6 +50,7 @@ from hearth.review.entries import (
     Kind,
     MayAmend,
     Opens,
+    OwnersOf,
     booked_as,
     fits,
     held_amount,
@@ -59,7 +62,14 @@ from hearth.review.entries import (
     touched,
     with_facts,
 )
-from hearth.review.hand import NOT_OPEN_THEN, Keeping, before_counts, counted, made_entry
+from hearth.review.hand import (
+    NOT_OPEN_THEN,
+    Keeping,
+    before_counts,
+    count_days,
+    counted,
+    made_entry,
+)
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -109,6 +119,22 @@ class NotKeptByHand(ValueError):  # noqa: N818 - it names a refusal, as Conceale
 
     def __init__(self, why: str) -> None:
         super().__init__(why.removeprefix("it was set aside: ").replace("it is on ", "", 1))
+
+
+class NotYet(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An entry made by hand, or a count, dated after today: the books hold what has
+    happened."""
+
+    def __init__(self) -> None:
+        super().__init__("that day has not come yet")
+
+
+class OtherCurrency(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """An entry or a part in another currency than an account it is on is kept in
+    (``hand.keeping``)."""
+
+    def __init__(self) -> None:
+        super().__init__("an entry is in the currency each account it is on is kept in")
 
 
 class Unbookable(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -209,26 +235,12 @@ class EntryDesk:
         self._names = names
         self._clock = clock
         self._held = {a.ledger_account for a in accounts}
+        self._by_id = {a.id: a for a in accounts}
+        self._by_ledger = {a.ledger_account: a for a in accounts}
         self._named = {a.ledger_account for a in accounts if a.named is not None}
-        self._taken = set(editable) | {
-            str(e.meta["entry-id"])
-            for e in self._entries
-            if isinstance(e, Transaction) and "entry-id" in (e.meta or {})
-        }
-        # An entry as it stands is the member's to see and change only while they own every
-        # account it posts to now, as well as every one it posted to as the ledger has it.
-        owned = {
-            entry_id: found
-            for entry_id, found in editable.items()
-            if may_amend(member, touched(found, self._owners))
-        }
-        standing = resolve(owned, rulings, self._owners, may_amend)
-        self._mine = {
-            entry_id: found
-            for entry_id, found in owned.items()
-            if entry_id not in standing
-            or may_amend(member, touched(found, self._owners, posted(standing[entry_id])))
-        }
+        self._editable_ids = frozenset(editable)
+        self._made: set[str] = set()
+        self._mine, standing = on_desk(member, editable, self._owners, rulings, may_amend)
         self._away = [
             self._moved(found, standing[entry_id])
             for entry_id, found in editable.items()
@@ -236,15 +248,37 @@ class EntryDesk:
             and entry_id in standing
             and any(member in self._owners(a) for a in found.held)
         ]
-        self._checks = Checks(self._entries)
-        self._now = {}
+
+    # What reads every entry of the books is worked out only when an act or a view needs it,
+    # so a desk asked only which entries are the member's (`ids`) reads none of them.
+
+    @cached_property
+    def _taken(self) -> set[str]:
+        return (
+            set(self._editable_ids)
+            | {
+                str(e.meta["entry-id"])
+                for e in self._entries
+                if isinstance(e, Transaction) and "entry-id" in (e.meta or {})
+            }
+            | self._made
+        )
+
+    @cached_property
+    def _checks(self) -> Checks:
+        return Checks(self._entries)
+
+    @cached_property
+    def _now(self) -> dict[str, Transaction]:
+        found: dict[str, Transaction] = {}
         for entry in self._entries:
             entry_id = (
                 (entry.meta or {}).get("entry-id") if isinstance(entry, Transaction) else None
             )
             if isinstance(entry_id, str) and entry_id in self._mine:
                 assert isinstance(entry, Transaction)  # noqa: S101 - only transactions are named
-                self._now[entry_id] = entry
+                found[entry_id] = entry
+        return found
 
     def moved_away(self) -> list[MovedAway]:
         """Every entry of the member's own accounts another owner moved onto an account the
@@ -356,6 +390,55 @@ class EntryDesk:
         Raises `Concealed` for an entry not on the desk, `Changed` for one changed since it
         was shown, `Unbookable`, `Kept`, `Checked`, `NotTheirs` for an account that is not the
         member's, `NotOpen`, `TooMuch` and `TooManyParts`."""
+        found, action, category, parts, words, facts = self._amending(
+            entry_id, version, says, category, parts, words, facts
+        )
+        return self._record(
+            found,
+            action,
+            category,
+            parts=parts or (),
+            words=words,
+            facts=facts,
+            shown=version,
+        )
+
+    def moves(self, entry_id: str) -> list[Account]:
+        """The member's own accounts `amend` would move the entry onto, a change of its
+        account alone, as it is now: the very checks `amend` makes, so what the app offers is
+        exactly what it takes."""
+        found = self._found(entry_id)
+        version = self.version(entry_id)
+        accepted = []
+        for account in sorted(self._by_ledger.values(), key=lambda a: (a.name, a.id)):
+            if self.account(account.id) is None:
+                continue
+            try:
+                self._amending(
+                    entry_id,
+                    version,
+                    found.says,
+                    None,
+                    None,
+                    None,
+                    Facts(account=account.ledger_account),
+                )
+            except Concealed, ValueError:
+                continue
+            accepted.append(account)
+        return accepted
+
+    def _amending(
+        self,
+        entry_id: str,
+        version: int,
+        says: str,
+        category: str | None,
+        parts: Sequence[Part] | None,
+        words: Words | None,
+        facts: Facts | None,
+    ) -> tuple[Editable, Action, str | None, Sequence[Part] | None, Words | None, Facts | None]:
+        """Every check `amend` makes, raising as it does, and what it would record."""
         found = self._found(entry_id)
         if found.says != says or self.version(entry_id) != version:
             raise Changed
@@ -392,15 +475,7 @@ class EntryDesk:
             else Action.WORDS
         )
         self._prove(found, now, action, category, parts or (), words, facts)
-        return self._record(
-            found,
-            action,
-            category,
-            parts=parts or (),
-            words=words,
-            facts=facts,
-            shown=version,
-        )
+        return found, action, category, parts, words, facts
 
     def put_back(self, entry_id: str, *, version: int, says: str) -> Ruling:
         """Put one entry back as the ledger had it, or a card payment as hearth booked it:
@@ -445,6 +520,70 @@ class EntryDesk:
         }
         return {made_id: why for made_id, why in self._by_hand.items() if made_id in mine}
 
+    @property
+    def _today(self) -> date:
+        """The household's own day, as the clock reads it where hearth runs."""
+        return self._clock().astimezone().date()
+
+    def _new_part(self, account: str, currency: str, mine: Collection[str]) -> None:
+        """Refuse a part of an entry made by hand onto `account`, as `enter` refuses one: a
+        category, or one of the member's accounts kept by hand in the entry's currency."""
+        root = account.split(":")[0]
+        if root in HELD and account not in mine:
+            raise NotTheirs
+        if root in HELD and self._keeping.currencies[account] != currency:
+            raise OtherCurrency
+        if root not in HELD | CATEGORIES:
+            raise NotTheirs
+
+    def new_parts(self, account: str) -> list[Account]:
+        """The member's own accounts a part of a new entry on `account` may go to: the very
+        check `enter` makes of each part, so what the app offers is exactly what it takes."""
+        currency = self.currency_of(account)
+        mine = self.kept_by_hand()
+        accepted = []
+        for ledger in mine:
+            try:
+                self._new_part(ledger, currency, mine)
+            except ValueError:
+                continue
+            found = self.own(ledger)
+            if found is not None:
+                accepted.append(found)
+        return accepted
+
+    def ids(self) -> frozenset[str]:
+        """The id of every entry on the member's desk: an entry's id is told only to whoever
+        may change it."""
+        return frozenset(self._mine)
+
+    def account(self, account_id: str) -> Account | None:
+        """One of the member's own accounts, by its id; None for anyone else's, or none."""
+        found = self._by_id.get(account_id)
+        if found is None or not self._may_amend(self._member, [found.owners]):
+            return None
+        return found
+
+    def own(self, ledger_account: str) -> Account | None:
+        """One of the member's own accounts, by its ledger name; None for anyone else's."""
+        found = self._by_ledger.get(ledger_account)
+        if found is None or not self._may_amend(self._member, [found.owners]):
+            return None
+        return found
+
+    def shared_with(self, account: Account) -> list[str]:
+        """Who else owns `account`, one of the member's own, by name: whom anything put on it
+        is shown to, as they own it too."""
+        return sorted(self._names.get(m, "") for m in account.owners if m != self._member)
+
+    def counted_on(self, ledger_account: str) -> date | None:
+        """The day the member's account kept by hand was last counted, as the books hold its
+        counts; None for one never counted."""
+        return max(
+            (day for account, day in count_days(self._entries) if account == ledger_account),
+            default=None,
+        )
+
     def kept_by_hand(self) -> list[str]:
         """The member's own accounts kept by hand, which entries may be made on and counted:
         each balance-sheet account they own that the books keep by hand (``Books.keeping``):
@@ -486,11 +625,13 @@ class EntryDesk:
         `TooManyParts`."""
         mine = self.kept_by_hand()
         if currency != self.currency_of(account):
-            raise ValueError("an entry is in the currency its account is kept in")
+            raise OtherCurrency
+        if day > self._today:
+            raise NotYet
         found = bounded(number)
         places = self._precision.get(currency)
         if found is None or found == 0 or _finer_than(found, CENT, places):
-            raise ValueError("an entry's amount is other than zero, written as its currency is")
+            raise NotAnAmount
         found = written(found, places)
         if (category is None) == (parts is None):
             raise ValueError("an entry made by hand goes to one category, or is split")
@@ -504,21 +645,15 @@ class EntryDesk:
         if len(parts) > MOST_PARTS:
             raise TooManyParts
         if any(part.currency != currency for part in parts):
-            raise ValueError("an entry's parts are in its currency")
+            raise OtherCurrency
         for part in parts:
             check_account(part.account)
-            root = part.account.split(":")[0]
-            if root in HELD and part.account not in mine:
-                raise NotTheirs
-            if root in HELD and self._keeping.currencies[part.account] != currency:
-                raise ValueError("an entry is in the currency each account it is on is kept in")
-            if root not in HELD | CATEGORIES:
-                raise NotTheirs
+            self._new_part(part.account, currency, mine)
             self._open(part.account, day, currency)
         if account not in self._named:
             self._open(account, day, currency)
         if any(_finer_than(part.number, found, places) for part in parts):
-            raise ValueError("a share is written to more decimal places than its entry")
+            raise NotAnAmount
         if split(found, parts, currency, places) is None:
             raise TooMuch
         words = _words(words)
@@ -556,6 +691,7 @@ class EntryDesk:
             facts=facts,
         )
         self._taken.add(entry_id)
+        self._made.add(entry_id)
         return ruling, entry_id
 
     def count(self, account: str, *, day: date, number: Decimal) -> Ruling:
@@ -568,10 +704,12 @@ class EntryDesk:
         open to the day after, `CountChecked` for a count that would not stand, and
         `TooLarge`."""
         currency = self.currency_of(account)
+        if day > self._today:
+            raise NotYet
         places = self._precision.get(currency)
         found = bounded(number)
         if found is None or _finer_than(found, CENT, places):
-            raise ValueError("a count is an amount written as its currency is")
+            raise NotAnAmount
         # A count of nothing is of nothing, never of "-0".
         found = written(abs(found) if found == 0 else found, places)
         count_id = count_review_id(account, day)
@@ -722,7 +860,7 @@ class EntryDesk:
             facts.number == 0
             or _finer_than(facts.number, held_amount(found), places_for(found, self._precision))
         ):
-            raise ValueError("an entry's amount is other than zero, written as its currency is")
+            raise NotAnAmount
         recorded = replace(facts, touches=found.held)
         why = fits(found, recorded, self._fixed, self._opens, self._precision)
         if why == NOT_OPEN:
@@ -778,7 +916,7 @@ class EntryDesk:
             self._open(part.account, entry.date, currency)
         places = self._precision.get(currency)
         if any(_finer_than(part.number, amount, places) for part in parts):
-            raise ValueError("a share is written to more decimal places than its entry")
+            raise NotAnAmount
         if split(amount, parts, currency, self._precision.get(currency)) is None:
             raise TooMuch
 
@@ -869,6 +1007,32 @@ class EntryDesk:
             )
         except Stale:
             raise Changed from None
+
+
+def on_desk(
+    member: MemberId,
+    editable: Mapping[str, Editable],
+    owners: OwnersOf,
+    rulings: RulingStore,
+    may_amend: MayAmend,
+) -> tuple[dict[str, Editable], dict[str, Amended]]:
+    """Every entry on `member`'s desk, and what the rulings on record make of every entry they
+    own as the ledger has it. An entry as it stands is the member's to see and change only
+    while they own every account it posts to now, as well as every one it posted to as the
+    ledger has it. Reads no entry of the books but those `editable` holds."""
+    owned = {
+        entry_id: found
+        for entry_id, found in editable.items()
+        if may_amend(member, touched(found, owners))
+    }
+    standing = resolve(owned, rulings, owners, may_amend)
+    mine = {
+        entry_id: found
+        for entry_id, found in owned.items()
+        if entry_id not in standing
+        or may_amend(member, touched(found, owners, posted(standing[entry_id])))
+    }
+    return mine, standing
 
 
 CENT = Decimal("0.01")

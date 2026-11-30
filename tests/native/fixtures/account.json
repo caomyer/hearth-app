@@ -107,9 +107,12 @@
       }
     },
     "runs_from": "2026-09-02",
+    "kept": null,
     "opening": {
       "day": "2026-09-24",
       "value": "1215.58",
+      "since": null,
+      "difference": null,
       "leads": {
         "value": {
           "why": "opening"

@@ -153,6 +153,24 @@ def made_on(made: Made, without: Collection[str] = ()) -> dict[str, date]:
     return found
 
 
+def until(made: Made, today: date) -> Made:
+    """`made` without any entry or count dated after `today`, the household's own day, each
+    set aside saying why: the books hold what has happened, and a day years ahead bounds
+    nothing a count or an entry derives."""
+    later = {
+        c.review_id
+        for c in (*made.entries, *made.counts)
+        if c.facts is not None and c.facts.day is not None and c.facts.day > today
+    }
+    if not later:
+        return made
+    return Made(
+        tuple(c for c in made.entries if c.review_id not in later),
+        tuple(c for c in made.counts if c.review_id not in later),
+        {**made.reasons, **dict.fromkeys(later, NOT_YET)},
+    )
+
+
 def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> Transaction | None:
     """The entry an `Action.ENTER` ruling makes, or None for one the app database holds that
     cannot be an entry: no readable facts, parts that do not add up to its amount, or one in
@@ -211,6 +229,7 @@ COUNT_CHECKED = (
     " your ledger holds"
 )
 UNREADABLE = "it was set aside: what was saved of it cannot be read"
+NOT_YET = "it was set aside: it is dated after today, which has not come yet"
 REPLACED = "it was set aside: a later count of the same account on the same day replaces it"
 
 
@@ -537,6 +556,12 @@ def counts_history(entry: Directive) -> bool:
     transaction lists as every balance is, but history of the account kept by hand it counts,
     as nothing else says that account is whole through a month."""
     return (entry.meta or {}).get(BASIS) in (COUNT, COUNT_DIFFERENCE)
+
+
+def opens_count(entry: Directive) -> bool:
+    """Whether `entry` is the opening a first count gives an account a member named: what it
+    held at the end of that day, whatever its rows from nothing came to before."""
+    return isinstance(entry, Transaction) and (entry.meta or {}).get(BASIS) == COUNT
 
 
 def is_count(entry: Directive) -> bool:

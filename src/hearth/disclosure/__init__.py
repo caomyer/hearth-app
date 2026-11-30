@@ -54,7 +54,8 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, journal, newest
+from hearth.disclosure.journal import Entry, Filter, Journal, Opening, journal, newest
+from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
@@ -400,10 +401,29 @@ class Disclosure:
             raise Concealed
         return history(h, account, holdings(h))
 
-    def journal(self, narrowed: Filter, *, offset: int, limit: int) -> Journal:
+    def opening(self, account_id: str) -> Opening | None:
+        """What one account the viewer may see held before the first entry its running balance
+        runs through (`journal.opening`), as its page says it: None wherever its running
+        balance is not told. The same as `history`'s, without its balances over time."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return journal_opening(h, account)
+
+    def journal(
+        self,
+        narrowed: Filter,
+        *,
+        offset: int,
+        limit: int,
+        rulings: RulingStore | None = None,
+        clock: Clock | None = None,
+    ) -> Journal:
         """The entries the viewer may see that `narrowed` leaves, newest first, `limit` of them
         from `offset`. An account it names that the viewer may not see the transactions of is
-        not there."""
+        not there. Given the rulings on record, each entry on the viewer's own desk of entries
+        to change says its id (`entry_desk`), and no other does."""
         h = self._household()
         account = None
         if narrowed.account is not None:
@@ -411,8 +431,24 @@ class Disclosure:
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
         within = statements.within(h) if narrowed.statement else None
+        changes: frozenset[str] = frozenset()
+        if rulings is not None and h.books is not None:
+            from hearth.review.desk import owners_of
+            from hearth.review.entrydesk import on_desk
+
+            mine, _ = on_desk(
+                self._viewer.id, h.books.editable, owners_of(self._accounts), rulings, may_amend
+            )
+            changes = frozenset(mine)
         return journal(
-            h, self._accounts, narrowed, offset=offset, limit=limit, account=account, within=within
+            h,
+            self._accounts,
+            narrowed,
+            offset=offset,
+            limit=limit,
+            account=account,
+            within=within,
+            changes=changes,
         )
 
     def newest(self, narrowed: Filter) -> Iterator[Entry]:

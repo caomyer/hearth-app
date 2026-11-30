@@ -83,6 +83,7 @@ It answers three things that share one set of numbers, so they always agree:
 - A holding booked without a lot, as hearth books what a brokerage reports, costs what it was worth on the day it was booked.
   One booked before anything priced it, as a brokerage's report can be, stays on its own day and is converted at its first price, and so is money in a currency received before its first rate, with its income or spending in its own month; each figure that holds such an amount says how many (`Flows.later`), as a stale price is said.
   At market value such a holding is not valued until its first price, which is then said on the unpriced line.
+- A holding with neither a price nor a cost, as money in a currency nothing prices, is in neither value: it is named (`Held.unvalued`), and every value it is in, at cost and at market, is a floor.
 - Less of a holding with no lot gives up its average cost, whatever it went for; moved between two accounts in one entry, it keeps what it cost.
 - A split of a holding with no lot is an entry in one commodity, with no lot and no price, of one of two shapes alone, and it changes units and nothing else: no cost, no value, no opening (`Ledger._splits`).
   One takes the old position out of an account and puts the new one in the same account, whatever else balances it.
@@ -142,7 +143,7 @@ They differ where their rules do:
 ### Why net worth changed
 
 ```
-start + saved from work + investment income + market movement + other = end
+start + first valued in this period + saved from work + investment income + market movement + other = end
 ```
 
 "Other" is never one hidden number: each part is its own line (`statements.Other`):
@@ -172,9 +173,15 @@ A period is set against the same days a year before, so part of a year is never 
 A period is `covered` when the books hold every month it touches in full, by `figures.flows_cover`.
 A figure from a period the books do not hold in full is not set against anything: its earlier figure is none, never zero.
 
-A brokerage's holdings are known from the day it reported them (`books.positioned`), and nothing says what it held before.
+A brokerage's holdings are known from the day it reported them, and an account a member named from the day it was first counted (`books.positioned`); nothing says what either held before.
 So a net worth on any day before that has no figure, and is set against nothing: net worth's start, and its end for a period that ended before; the account's start on the balance sheet; and the year in Year by year.
-Why net worth changed is then worked out without the account, and names it.
+Why net worth changed still ends where net worth and the balance sheet do, and names the account (`statements.over`).
+Its start claims nothing for the account, which comes in on its own line, "First valued in this period", at what it held at the end of the day it was first valued (`Bridge.first_valued`); its rows from the next day on are in the usual lines.
+Its rows before then are spending, pay or whatever else they were, in the summary's lines exactly as the income statement counts them, so a word means one figure on every tab; but what the account was first valued at already holds what they moved, so why net worth changed takes them back out on a line of its own under Other, "Before it was first valued" (`Other.BEFORE_VALUED`), worked out as what the lines read over the whole period less what they read from each account's first valuation on, and shown only when it is not nothing.
+For a period that ends before such a day there is no net worth to explain, so no why at all.
+The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it, with the day it was first valued (`valued_from`).
+
+Every amount of money a statement says is to the cent (`native.statements.CENT`), half a cent to the even cent, the books being kept in dollars, however finely prices value a fraction of a share; why net worth changed puts what that leaves over its lines in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written.
 
 A change is coloured only when it is both over 1,000 in the operating currency and over 10% of what it is set against (`statements.MATERIAL`, one named pair).
 The colour says whether it is good or bad for the household (`Tone`), never up or down: more spending or tax is unfavourable, more pay, saved or investment income favourable.

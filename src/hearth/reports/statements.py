@@ -8,7 +8,8 @@ that share one set of numbers, so they always agree:
 - `Ledger.flows`: every income and expense account's money over a period, and every other
   amount that moved what the statement's accounts hold;
 - `Ledger.held`: what each account held at the end of a day, at cost and at market value;
-- `bridge`: why what was held at the start became what was held at the end.
+- `bridge`: why what was held at the start became what was held at the end, and `over`, the
+  same where an account is valued only from a day inside the period, which it is taken in at.
 
 A statement reads the accounts it is given (`scope`) and nothing else; who may see which is
 ``hearth.disclosure``'s to decide, and it decides before anything here is asked.
@@ -226,10 +227,11 @@ class Held:
     def value(self, market: bool) -> Decimal:
         return self.market if market else self.cost
 
-    @property
-    def is_floor(self) -> bool:
-        """Whether its market value leaves out holdings with no price."""
-        return bool(self.unpriced)
+    def is_floor(self, market: bool) -> bool:
+        """Whether its value, at market or at cost, leaves something it holds out, so it is at
+        least what it says: at market a lot with no price, and at either a holding with neither
+        a price nor a cost."""
+        return bool(self.unvalued) or (market and bool(self.unpriced))
 
 
 def total(held: Iterable[Held]) -> Held:
@@ -272,6 +274,10 @@ class Other(StrEnum):
     the books did not book as income."""
     ROUNDING = "rounding"
     """What entries leave over within the tolerance beancount balances them to."""
+    BEFORE_VALUED = "before_valued"
+    """What an account first valued inside the period moved in the lines above before that
+    day, taken back out: it is in what it was first valued at (`Bridge.first_valued`), as net
+    worth never held the account until then (`bridge`, `over`)."""
 
 
 class PayBooking(StrEnum):
@@ -411,6 +417,9 @@ class Bridge:
     movement: Decimal | None
     """What prices did to what was held; None at cost."""
     others: Mapping[Other, Decimal]
+    first_valued: Decimal = ZERO
+    """What the accounts first valued inside the period held at the end of the day each was
+    (`Over.first_valued`): in `end`, and in no `start`, as nothing says what they held before."""
 
     @property
     def other(self) -> Decimal:
@@ -419,7 +428,12 @@ class Bridge:
     @property
     def explained(self) -> Decimal:
         return (
-            self.start + self.saved + self.investment_income + (self.movement or ZERO) + self.other
+            self.start
+            + self.first_valued
+            + self.saved
+            + self.investment_income
+            + (self.movement or ZERO)
+            + self.other
         )
 
     @property
@@ -427,22 +441,168 @@ class Bridge:
         return self.end - self.explained
 
 
-def movement(opening: Held, closing: Held, moved: Flows) -> Decimal:
+def movement(
+    opening: Held, closing: Held, moved: Flows, first_valued: Held | None = None
+) -> Decimal:
     """What prices did to what was held over the period: its market value at the end, less at
-    the start, less every posting's value on its day and each lot's value on its first price,
-    and with what the market made of rows booked a little off the day's price."""
-    return closing.market - opening.market - moved.marks - moved.priced + moved.beside
+    the start and what accounts first valued in it were worth then, less every posting's value
+    on its day and each lot's value on its first price, and with what the market made of rows
+    booked a little off the day's price."""
+    came = first_valued.market if first_valued is not None else ZERO
+    return closing.market - opening.market - came - moved.marks - moved.priced + moved.beside
 
 
-def bridge(opening: Held, closing: Held, moved: Flows, *, market: bool) -> Bridge:
+LINED = (Other.OTHER_INCOME, Other.NOT_SPENDING, Other.UNPLACED)
+"""The parts of "Other" a statement's lines say as well: income and expenses of other kinds,
+and rows not placed yet, which its unreviewed rows count."""
+
+
+def bridge(
+    opening: Held,
+    closing: Held,
+    moved: Flows,
+    *,
+    market: bool,
+    first_valued: Held | None = None,
+    lines: Flows | None = None,
+) -> Bridge:
+    """Why what was held at the start became what was held at the end. `moved` is what moved
+    what was held; `lines`, where it is other, what the statement's lines read, every row of
+    every account in scope over the whole period, an account's rows before it was first valued
+    among them (`Over.lines`). Saved from work, investment income and the parts of "Other" a
+    line of the statement says (`LINED`) are then the lines', and what those earlier rows moved
+    in them is taken back out on its own line, `Other.BEFORE_VALUED`, so the change adds up as
+    before and says each line as the statement does."""
+    told = moved if lines is None else lines
+    others = moved.others(market)
+    if lines is not None:
+        said = lines.others(market)
+        before = moved.saved - lines.saved + moved.investment_income - lines.investment_income
+        for key in LINED:
+            before += others[key] - said[key]
+            others[key] = said[key]
+        others[Other.BEFORE_VALUED] = before
     return Bridge(
         market=market,
         start=opening.value(market),
         end=closing.value(market),
-        saved=moved.saved,
-        investment_income=moved.investment_income,
-        movement=movement(opening, closing, moved) if market else None,
-        others=moved.others(market),
+        saved=told.saved,
+        investment_income=told.investment_income,
+        movement=movement(opening, closing, moved, first_valued) if market else None,
+        others=others,
+        first_valued=first_valued.value(market) if first_valued is not None else ZERO,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Over:
+    """A period over a scope some of whose accounts are first valued inside it (`over`)."""
+
+    opening: dict[str, Held]
+    """What each account held at the end of the day before the period, of those valued then."""
+    closing: dict[str, Held]
+    """What each account held at the end of the period, of those valued by then."""
+    flows: Flows
+    """What moved what was held: each account's rows from the day after it was first valued."""
+    lines: Flows
+    """What the statement's lines read: every row of every account in scope, over the whole
+    period, as the income statement reads them."""
+    first_valued: dict[str, Held]
+    """Each account first valued inside the period, at what it held at the end of that day."""
+
+    @property
+    def came(self) -> Held:
+        return total(self.first_valued.values())
+
+
+def over(
+    ledger: Ledger,
+    period: Period,
+    scope: Collection[str],
+    kind: Callable[[str], Kind],
+    known_from: Mapping[str, date],
+) -> Over:
+    """The period over `scope`, where an account in `known_from` is valued only from the end of
+    the day it names, which claims nothing about any day before (``books.positioned``, the day a
+    brokerage first reported its holdings or an account kept by hand was first counted).
+
+    An account valued from before the period is read as any other; one valued from a day after
+    it ends is left out of all of it; and one first valued inside it is in no opening, enters at
+    what it held at the end of its day (`Over.first_valued`), and is read with the rest from the
+    next day on. So the period is read in spans, each ending on such a day, over the accounts
+    valued through all of it, and the spans' flows added up: their sum and what came in this
+    way make up the change from the opening to the closing, to the cent."""
+    valued = {
+        a: known_from[a] if a in known_from and known_from[a] > period.before else None
+        for a in scope
+        if a not in known_from or known_from[a] <= period.end
+    }
+    days = sorted({d for d in valued.values() if d is not None})
+    spans: list[tuple[Period, frozenset[str]]] = []
+    first = period.start
+    for last in [*days, period.end]:
+        if first <= last:
+            inside = frozenset(a for a, d in valued.items() if d is None or d < first)
+            spans.append((Period(first, last), inside))
+        first = last + timedelta(days=1)
+    from_start = frozenset(a for a, d in valued.items() if d is None)
+    return Over(
+        opening=ledger.held(period.before, from_start),
+        closing=ledger.held(period.end, valued.keys()),
+        flows=joined(period, [ledger.flows(span, inside, kind) for span, inside in spans]),
+        lines=ledger.flows(period, scope, kind),
+        first_valued={
+            a: total(ledger.held(d, {a}).values()) for a, d in valued.items() if d is not None
+        },
+    )
+
+
+def joined(period: Period, parts: Iterable[Flows]) -> Flows:
+    """The flows of consecutive spans of `period`, added up into the period's."""
+    by_account: defaultdict[str, Decimal] = defaultdict(Decimal)
+    kinds: dict[str, Kind] = {}
+    cost: defaultdict[Other, Decimal] = defaultdict(Decimal)
+    market: defaultdict[Other, Decimal] = defaultdict(Decimal)
+    marks = priced = beside = ZERO
+    waiting = Unreviewed()
+    unconverted = later = 0
+    for part in parts:
+        for account, amount in part.by_account.items():
+            by_account[account] += amount
+        kinds.update(part.kinds)
+        for other, amount in part.at_cost.items():
+            cost[other] += amount
+        for other, amount in part.at_market.items():
+            market[other] += amount
+        marks += part.marks
+        priced += part.priced
+        beside += part.beside
+        u = part.unreviewed
+        waiting = Unreviewed(
+            waiting.rows + u.rows,
+            waiting.income + u.income,
+            waiting.expenses + u.expenses,
+            waiting.unplaced + u.unplaced,
+            waiting.unplaced_out + u.unplaced_out,
+            waiting.unplaced_in + u.unplaced_in,
+            waiting.spending + u.spending,
+            waiting.tax + u.tax,
+        )
+        unconverted += part.unconverted
+        later += part.later
+    kept = {a: n for a, n in sorted(by_account.items()) if n != 0}
+    return Flows(
+        period=period,
+        by_account=kept,
+        kinds={a: kinds[a] for a in kept},
+        at_cost=dict(cost),
+        at_market=dict(market),
+        marks=marks,
+        priced=priced,
+        beside=beside,
+        unreviewed=waiting,
+        unconverted=unconverted,
+        later=later,
     )
 
 
