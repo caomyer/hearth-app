@@ -490,6 +490,14 @@ def test_undo_takes_back_one_change_and_a_split_leaning_on_its_amount_is_set_asi
     ]
     assert found.amended[late].reasons == (NOT_SPLIT,)
     desks_agree_with_the_books(based)
+    # The split is on record, but the books set it aside: it does not stand.
+    with Desk(based, "avery") as desk:
+        told = desk.history(late)
+    assert [(c.sets, c.standing) for c in told] == [
+        (("amount",), False),
+        (("split",), False),
+        (("taken back",), False),
+    ]
 
 
 def test_put_back_returns_an_entry_to_what_the_ledger_holds(based: FirstDay) -> None:
@@ -1912,7 +1920,7 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
     """Avery moves the joint lunch onto her loan, changes it there and gives it a note, a week
     later, and moves it back: Blake owns it again and sees it whole as it stands, note
     included, but its history tells Blake only the move away and the move back, by whom and
-    when, never what Avery did to it while it was hers alone."""
+    when, the move back as that alone, never what Avery did to it while it was hers alone."""
     entry_id = id_of(based, "Joint lunch Zq")
     with Desk(based, "blake") as desk:
         before = desk.version(entry_id)
@@ -1940,8 +1948,83 @@ def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owne
     assert before == 0
     assert view.entry is not None
     assert view.entry.meta["note"] == "Note Private While Away Zq"
-    assert [(c.by, c.sets) for c in told] == [("Avery", ("account",)), ("Avery", ("amount",))]
+    assert [(c.by, c.sets) for c in told] == [
+        ("Avery", ("moved away",)),
+        ("Avery", ("brought back",)),
+    ]
     assert told[0].at == away.at
+
+
+def test_taking_back_an_earlier_change_leaves_an_entry_moved_away_private(
+    based: FirstDay,
+) -> None:
+    """Avery books the joint lunch under another category, moves it onto her loan, takes the
+    category back and gives it a note: the move still stands, so the entry is Avery's alone,
+    and Blake is told the category and the move, nothing after."""
+    entry_id = id_of(based, "Joint lunch Zq")
+    first = amend(based, "avery", "Joint lunch Zq", category="Expenses:Zq:Books")
+    amend(based, "avery", "Joint lunch Zq", facts=Facts(account=LOAN))
+    recompute(based)
+    with Desk(based, "avery") as desk:
+        desk.undo(first)
+    recompute(based)
+    amend(based, "avery", "Joint lunch Zq", words={"note": "Zq Avery's alone"})
+    recompute(based)
+
+    with Desk(based, "avery") as desk:
+        assert [c.sets for c in desk.history(entry_id)] == [
+            ("category",),
+            ("account",),
+            ("taken back",),
+            ("note",),
+        ]
+    # Brought back to the joint account, it is Blake's again, and so is what is done since.
+    amend(based, "avery", "Joint lunch Zq", facts=Facts(account=JOINT))
+    recompute(based)
+    amend(based, "avery", "Joint lunch Zq", words={"note": "Zq ours again"})
+    recompute(based)
+    with Desk(based, "blake") as desk:
+        assert [c.sets for c in desk.history(entry_id)] == [
+            ("category",),
+            ("moved away",),
+            ("brought back",),
+            ("note",),
+        ]
+
+
+def test_an_entrys_history_is_the_rulings_that_counted_told_while_its_viewer_owned_it(
+    based: FirstDay,
+) -> None:
+    """Moved onto Avery's loan, a ruling Blake recorded on the joint lunch round the desk
+    decided nothing: once the entry is back on the joint account, neither owner is told
+    Blake made it."""
+    entry_id = id_of(based, "Joint lunch Zq")
+    away = amend(based, "avery", "Joint lunch Zq", facts=Facts(account=LOAN))
+    recompute(based)
+    conn = based.connect()
+    try:
+        RulingStore(conn).record(
+            member_id=find(conn, "blake").id,  # type: ignore[union-attr]
+            scope=Scope.ROW,
+            group=None,
+            action=Action.WORDS,
+            account=None,
+            note=None,
+            rows={entry_id: None},
+            says={entry_id: "zq"},
+            at=based.clock(),
+            words={"note": "Zq Blake round the desk"},
+        )
+    finally:
+        conn.close()
+    with Desk(based, "avery") as desk:
+        desk.undo(away)
+    recompute(based)
+
+    for member in ("avery", "blake"):
+        with Desk(based, member) as desk:
+            told = desk.history(entry_id)
+        assert all(c.by != "Blake" for c in told), member
 
 
 BLAKES_OWN = """

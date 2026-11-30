@@ -260,6 +260,17 @@ A count's opening, differences and checks are balances, kept out of transaction 
 A count's check is the member's own word, not a bank's, so rows may still be moved into a counted account in Review, and its next difference takes them in.
 No connection is matched to an account with an entry made by hand or a count on it (`RulingStore.amended_facts`).
 
+### A row's history
+
+Every row on a member's desk has a history (`ReviewDesk.history`): each ruling recorded on it, oldest first, who made it, by name, and what it set (accepted, category, split, excluded, payee, description, note, put back, taken back, moved away or brought back), as an entry of the household's own ledger has one (`EntryDesk.history`).
+A joint account's owners own its rows together, so each is told the other's changes by name, as the owner decided.
+A change is told if the member owned every account the row was on just before it or just after it: a move onto another member's own account is told, and the move back, and nothing done to the row while it was wholly on that account.
+Each move is told as that alone, by whom and when, never what else it set: the move away as "moved away", so a note set as the row left is not the other owner's to learn, and the move back as "brought back", as a category chosen in the same act is the row's present category, which the member sees anyway.
+Who owned the row when is never worked out by replaying what each change did: it is what the changes up to it decide, by the one rule the books decide every row by (`desk.applies`, `decision.decide`, and a carried account's guard), so the history and the books cannot disagree.
+A change whose author was not entitled to make it decided nothing, and is told to nobody.
+A change stands while the books hold it: one taken back, or one the books set aside (a check it would break, a carried account it would land on), does not.
+An entry's history is told by the same rule (`EntryDesk.history`, over `entries.timeline`).
+
 ### A bank connected again
 
 A bank removed and connected again sends its whole history again, under new transaction ids, so every row of it has a new review id; the books take each transaction once, from the working connection, as before (`booking._gives_way`, `Registry.connected_twice`).
