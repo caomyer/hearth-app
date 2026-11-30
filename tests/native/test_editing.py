@@ -14,6 +14,7 @@ from hearth.native import editing
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import Doorway
 from hearth.review import hand
+from tests.conftest import FakeClock
 from tests.firstday import FirstDay
 from tests.native.test_doorway import differences
 from tests.test_base_entries import WALLET, id_of, newest
@@ -828,3 +829,21 @@ def test_what_waits_is_the_journal_row_through_every_step(wallet: FirstDay) -> N
                 waiting,
             )
     assert told, "a difference waited at some step"
+
+
+def test_a_waiting_difference_on_an_account_kept_in_euros_leads_to_its_row(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """An account kept by hand in another currency than the books': its count's difference is
+    told as waiting, in euros, and its lead finds the one row that is it."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    euros = account_id(fresh, EUROS)
+    done = acted(fresh, "avery", "count", account=euros, date="2025-09-01", balance="90.00")
+    assert done.outcome is Acted.COUNTED, done
+    recompute(fresh)
+    page = ask(fresh, "avery", "account", {"id": euros})
+    waiting = {k: v for k, v in page["kept"]["waiting"].items() if k != "leads"}
+    assert waiting == {"date": "2025-09-01", "amount": "-10.00"}
+    assert follow(fresh, "avery", page) == (1, Decimal("-10.00"))
