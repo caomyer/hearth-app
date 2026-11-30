@@ -791,6 +791,22 @@ STATEMENTS_ASKED = [
 ]
 
 
+def test_what_a_line_was_a_year_before_leads_over_those_days(world: World) -> None:
+    """No household here holds a whole year before its statements, so no figure is ever set
+    against one that the crawl could add up; each line's earlier figure still leads to the rows
+    of the same days a year before, and its figure now to the period's."""
+    from hearth.disclosure.statements import Line
+    from hearth.native import leads
+    from hearth.native.statements import _Lines
+    from hearth.reports.statements import Tone
+
+    line = Line("pay", "Pay", Decimal(10), Decimal(8), Tone.QUIET, ("Income:Wages",))
+    found: dict[str, Any] = _Lines(leads.Asks(), ("lines",), (line,)).figures(0)
+    assert "days" not in found["now"]
+    assert found["before"]["days"] == "against"
+    assert found["now"]["rows"] == found["before"]["rows"]
+
+
 def test_a_journal_narrowed_both_ways_keeps_and_sums_by_one_rule(world: World) -> None:
     """Narrowed to categories and to a category at once, an entry is kept, and its part
     summed, only for a side that is in both: of Casey's row split between tapestries and
