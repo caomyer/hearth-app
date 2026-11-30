@@ -583,47 +583,114 @@
         {
           "key": "other_income",
           "label": "Other income",
-          "amount": "7940.48"
+          "amount": "7940.48",
+          "leads": {
+            "amount": {
+              "of": []
+            }
+          }
         },
         {
           "key": "not_spending",
           "label": "Not counted as spending",
-          "amount": "0"
+          "amount": "0",
+          "leads": {
+            "amount": {
+              "of": []
+            }
+          }
         },
         {
           "key": "opening",
           "label": "Opening balances and adjustments",
-          "amount": "156745.10"
+          "amount": "156745.10",
+          "opened": "156745.10",
+          "moved": "0.00",
+          "leads": {
+            "amount": {
+              "of": [
+                "0/opened",
+                "0/moved"
+              ]
+            },
+            "opened": {
+              "why": "opening"
+            },
+            "moved": {
+              "rows": 11
+            }
+          }
         },
         {
           "key": "unplaced",
           "label": "Not placed yet",
-          "amount": "0"
+          "amount": "0",
+          "leads": {
+            "amount": {
+              "rows": 8
+            }
+          }
         },
         {
           "key": "outside",
           "label": "Moved to or from accounts outside the statement",
-          "amount": "-777.31"
+          "amount": "-777.31",
+          "opened": "-777.31",
+          "moved": "0.00",
+          "leads": {
+            "amount": {
+              "of": [
+                "0/opened",
+                "0/moved"
+              ]
+            },
+            "opened": {
+              "why": "opening"
+            },
+            "moved": {
+              "rows": 12
+            }
+          }
         },
         {
           "key": "taken",
           "label": "Gains already counted in value, booked as income",
-          "amount": "0"
+          "amount": "0",
+          "leads": {
+            "amount": {
+              "why": "prices"
+            }
+          }
         },
         {
           "key": "unpriced",
           "label": "Holdings with no price, not valued",
-          "amount": "0.00"
+          "amount": "0.00",
+          "leads": {
+            "amount": {
+              "why": "prices"
+            }
+          }
         },
         {
           "key": "realised",
           "label": "Gains not booked as income",
-          "amount": "0"
+          "amount": "0",
+          "leads": {
+            "amount": {
+              "why": "prices"
+            }
+          }
         },
         {
           "key": "rounding",
           "label": "Rounding the books allow",
-          "amount": "0"
+          "amount": "0",
+          "leads": {
+            "amount": {
+              "why": "rounding"
+            }
+          }
         }
       ],
       "end": "158906.46",
@@ -650,6 +717,37 @@
         },
         "market": {
           "why": "prices"
+        },
+        "saved": {
+          "rows": 2
+        },
+        "investment_income": {
+          "rows": 3
+        },
+        "other": {
+          "of": [
+            "/why/others/0/amount",
+            "/why/others/1/amount",
+            "/why/others/2/amount",
+            "/why/others/3/amount",
+            "/why/others/4/amount",
+            "/why/others/5/amount",
+            "/why/others/6/amount",
+            "/why/others/7/amount",
+            "/why/others/8/amount"
+          ]
+        },
+        "difference": {
+          "of": [
+            "/why/end",
+            "/why/start",
+            "/why/first_valued",
+            "/why/saved",
+            "/why/investment_income",
+            "/why/market",
+            "/why/other"
+          ],
+          "by": "difference"
         }
       }
     },
@@ -774,6 +872,13 @@
       {
         "within": "statements",
         "show": "unplaced_in"
+      },
+      {
+        "within": "statements",
+        "show": "adjustments"
+      },
+      {
+        "within": "across"
       }
     ]
   }

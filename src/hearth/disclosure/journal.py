@@ -112,6 +112,10 @@ class Show(StrEnum):
     took money out: in no spending total until placed, as a member's month counts them."""
     UNPLACED_INCOME = "unplaced_income"
     """The same, of rows that brought money in: in no income total until placed."""
+    ADJUSTMENTS = "adjustments"
+    """The rows against equity outside Review's waiting accounts: a pad or an adjustment after
+    an account's rows, what a balance and the books disagree by; each by that part, as why
+    net worth changed counts it beside the openings, which no row is (`Other.OPENING`)."""
 
 
 UNPLACED = frozenset(
@@ -135,6 +139,11 @@ class Within(StrEnum):
     YOURS = "yours"
     """The viewer's own accounts, of which they are the one owner: the rows their own month
     counts (``figures.month_flows``, by who paid)."""
+    ACROSS = "across"
+    """Not the rows of the viewer's statements' accounts but the moves across their edge:
+    entries that move an account the statements read and one they do not, each by what it
+    moved the accounts they read (`Entry.part`), as why net worth changed counts them
+    (`Other.OUTSIDE`)."""
 
 
 class Waiting(StrEnum):
@@ -233,6 +242,9 @@ class Entry:
     unresolved: Decimal | None = None
     """Of an unreviewed row nothing has said what it was yet (``books.uncategorised``), what
     waits against `pile.UNRESOLVED`, positive for money out; None for every other entry."""
+    adjusts: Decimal | None = None
+    """What it booked against equity outside Review's waiting accounts (`Show.ADJUSTMENTS`),
+    in the ledger's signs; None where it booked nothing there."""
 
     @property
     def suggested(self) -> bool:
@@ -334,6 +346,10 @@ def journal(
             and start <= entry.date <= end
             and _told(books, index, one)
         ):
+            if within is not None and narrowed.within is Within.ACROSS:
+                if _crosses(entry, within):
+                    found.extend(((entry.date, 0, index), e) for e in reader.across(entry, within))
+                continue
             if within is not None and not _read_by(entry, within):
                 continue
             if narrowed.merchant is not None and merchant_of(entry) != narrowed.merchant:
@@ -581,6 +597,8 @@ def _by_part(narrowed: Filter) -> bool:
         or narrowed.category is not None
         or _unplaced(narrowed)
         or _held(narrowed)
+        or narrowed.show is Show.ADJUSTMENTS
+        or narrowed.within is Within.ACROSS
     )
 
 
@@ -671,11 +689,14 @@ def _wanted(category: str | None, narrowed: Filter) -> bool:
 def _part(entry: Entry, narrowed: Filter) -> Entry:
     """The entry, with the part of it the categories asked for are, in the sign of what it did
     to the viewer's accounts."""
-    if not _by_part(narrowed) or _held(narrowed):
-        # Narrowed to a security, each entry was read with its units (`_Reader.moved_on`).
+    if not _by_part(narrowed) or _held(narrowed) or narrowed.within is Within.ACROSS:
+        # Narrowed to a security, or across the statements' edge, each entry was read with
+        # its part (`_Reader.moved_on`, `_Reader.across`).
         return entry
     if _unplaced(narrowed):
         return replace(entry, part=_not_placed(entry, narrowed.show))
+    if narrowed.show is Show.ADJUSTMENTS:
+        return replace(entry, part=-(entry.adjusts or Decimal(0)))
     mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
     return replace(entry, part=-mine)
 
@@ -692,6 +713,12 @@ def _not_placed(entry: Entry, show: Show) -> Decimal:
         case Show.UNPLACED_SPENDING | Show.UNPLACED_INCOME:
             return -(entry.unresolved or Decimal(0))
     return came - out
+
+
+def _crosses(entry: Transaction, within: frozenset[str]) -> bool:
+    """Whether `entry` moves an account in `within` and one outside it."""
+    legs = {p.account for p in entry.postings if is_balance_sheet(p.account)}
+    return bool(legs & within) and not legs <= within
 
 
 def _read_by(entry: Transaction, within: frozenset[str]) -> bool:
@@ -746,6 +773,8 @@ def _shows(entry: Entry, show: Show) -> bool:
             return entry.unresolved is not None and entry.unresolved > 0
         case Show.UNPLACED_INCOME:
             return entry.unresolved is not None and entry.unresolved < 0
+        case Show.ADJUSTMENTS:
+            return entry.adjusts is not None
 
 
 class _Reader:
@@ -802,6 +831,22 @@ class _Reader:
             # Its words name the bank, which is never said; it is confirmed in Review alone.
             found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
         return found + [self._moved(entry, p) for p in apart]
+
+    def across(self, entry: Transaction, within: frozenset[str]) -> list[Entry]:
+        """The entry, as the journal shows it, by what it moved the accounts in `within`, in
+        money (`Entry.part`): one entry, its first, however many the viewer is shown of it."""
+        read = self.entries(entry)
+        if not read:
+            return []
+        moved = sum(
+            (
+                units(p, entry).number
+                for p in entry.postings
+                if p.account in within and units(p, entry).currency == self._currency
+            ),
+            Decimal(0),
+        )
+        return [replace(read[0], part=moved)]
 
     def moved_on(
         self, entry: Transaction, account: Account, commodity: str | None, *, cost: bool
@@ -873,6 +918,13 @@ class _Reader:
             for p in rest
             if p.account in WAITING and units(p, entry).currency == self._currency
         ]
+        adjusted = [
+            units(p, entry).number
+            for p in rest
+            if root(p.account) not in CATEGORY_ROOTS
+            and p.account not in WAITING
+            and units(p, entry).currency == self._currency
+        ]
         unresolved = None
         if uncategorised(entry):
             unresolved = sum(
@@ -917,6 +969,7 @@ class _Reader:
                 else None
             ),
             unresolved=unresolved,
+            adjusts=sum(adjusted, Decimal(0)) if adjusted else None,
         )
 
     def _entry_id(self, entry: Transaction) -> str | None:

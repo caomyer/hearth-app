@@ -11,7 +11,7 @@ Anything that does not exist and anything the viewer may not see raise the same
 
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -60,6 +60,7 @@ from hearth.disclosure.journal import (
     Filter,
     Journal,
     Opening,
+    Show,
     Within,
     held_by_rows,
     journal,
@@ -487,7 +488,7 @@ class Disclosure:
         match within:
             case None:
                 return None
-            case Within.STATEMENTS:
+            case Within.STATEMENTS | Within.ACROSS:
                 return statements.within(h)
             case Within.YOURS:
                 me = frozenset({self._viewer.id})
@@ -513,7 +514,21 @@ class Disclosure:
         """This period, this year so far unless told, against the same days a year before, over
         the parts the viewer may see in full (``hearth.disclosure.statements``)."""
         h = self._household()
-        return statements.summary(h, _period(h, start, end), market=market)
+        period = _period(h, start, end)
+        found = statements.summary(h, period, market=market)
+        # Of the openings' line of why net worth changed, the part that is the journal's
+        # rows.
+        narrowed = Filter(
+            start=period.start,
+            end=period.end,
+            within=Within.STATEMENTS,
+            show=Show.ADJUSTMENTS,
+        )
+        adjusted = self.journal(narrowed, offset=0, limit=1).sum
+        # And of its moves across the statement's edge, the part that is rows.
+        across = Filter(start=period.start, end=period.end, within=Within.ACROSS)
+        crossed = self.journal(across, offset=0, limit=1).sum
+        return replace(found, adjusted=adjusted, crossed=crossed)
 
     def income_statement(
         self, start: date | None, end: date | None, by: Columns

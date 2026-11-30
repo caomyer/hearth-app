@@ -403,6 +403,13 @@ class Summary:
     with_tax: WithTax | None = None
     """The same figures with tax counted as spending; None when the scope holds no tax, as
     they would be these."""
+    adjusted: Decimal = Decimal(0)
+    """What the period's adjustments moved, exactly as the journal of the statement's rows
+    adds them up (`journal.Show.ADJUSTMENTS`): the part of the openings' line that is rows."""
+    crossed: Decimal = Decimal(0)
+    """What the period's rows across the statement's edge moved, exactly as the journal adds
+    them up (`journal.Within.ACROSS`): the part of the moves across it that is rows, beside
+    openings that cross it."""
 
 
 @dataclass(frozen=True, slots=True)

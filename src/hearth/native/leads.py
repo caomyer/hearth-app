@@ -5,8 +5,9 @@ figure's own key, and is one of:
 
 - `rows`: the journal ask that makes it up, whose `sum` is the figure (or, where `negated` is
   true, the figure with its sign turned: money spent, which the journal says as money out), and
-  whose `total` is
-  a figure that counts rows. The ask is the answer's `asks` entry the lead names, which holds
+  whose `total` is a figure that counts rows; where `cents` is true, the figure is that sum
+  written to the cent, half a cent to the even cent, as a statement writes what lots cost.
+  The ask is the answer's `asks` entry the lead names, which holds
   everything a `transactions` ask takes but its days, with the days `days` says: the answer's
   `period` (when it says none), its `against`, the `column` the figure is in (a row of cells:
   column `i` for cell `i`), or the days it gives. An answer names each ask once, however many
@@ -62,6 +63,9 @@ class Why(StrEnum):
     DIFFERENCE = "difference"
     """What a carried account's imported ledger and its bank disagree by as of its cut-over,
     which its member confirms in Review: one row of the journal of every account."""
+    ROUNDING = "rounding"
+    """What entries leave over within the tolerance beancount balances them to, and what
+    writing every line of a change to the cent leaves: no row's."""
     OPENING = "opening"
     """What an account opened with: its bank's balance less the rows it reported, or what its
     imported ledger held, which no row of the journal is (`journal.opening`)."""
@@ -82,9 +86,17 @@ class Asks:
     found: list[Answer] = field(default_factory=list)
     _at: dict[str, int] = field(default_factory=dict)
 
-    def rows(self, asked: Mapping[str, object], *, days: Days, negated: bool = False) -> Answer:
+    def rows(
+        self,
+        asked: Mapping[str, object],
+        *,
+        days: Days,
+        negated: bool = False,
+        cents: bool = False,
+    ) -> Answer:
         """A lead to the rows `asked` picks out, over `days`: everything a `transactions` ask
-        takes but its days, which are the lead's."""
+        takes but its days, which are the lead's. With `cents`, the figure is their sum written
+        to the cent, as a statement writes money, where what lots cost is finer than that."""
         key = json.dumps(asked, sort_keys=True)
         if key not in self._at:
             self._at[key] = len(self.found)
@@ -94,6 +106,8 @@ class Asks:
             found["days"] = days if isinstance(days, str) else dict(days)
         if negated:
             found["negated"] = True
+        if cents:
+            found["cents"] = True
         return found
 
 

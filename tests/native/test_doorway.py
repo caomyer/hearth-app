@@ -260,6 +260,9 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     # The rows of the viewer's own accounts alone, every way a figure leads to them.
     asked += [("transactions", {"within": "yours", "show": s.value, "limit": 200}) for s in Show]
     asked += [("transactions", {"within": "yours", "categories": [c]}) for c in categories]
+    # The moves across the edge of the viewer's statements.
+    asked += [("transactions", {"within": "across", "from": "2000-01-01", "limit": 200})]
+    asked += [("transactions", {"within": "across", "show": s.value}) for s in Show]
     asked += [("transactions", {"within": "statements", "show": s.value}) for s in Show]
     # Every account's journal narrowed to every security in the household, cash and one
     # nobody holds among them.

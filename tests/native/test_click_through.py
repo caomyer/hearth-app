@@ -14,7 +14,7 @@ viewer, at the same moment:
 - `why`: a reason, and `shared_total` only where the figure holds a part of the household the
   viewer may see no transactions of.
 
-A figure with no lead fails, unless `NOT_YET` names it with what will lead it.
+A figure with no lead fails.
 """
 
 import importlib
@@ -22,7 +22,7 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -57,23 +57,6 @@ accounts not known yet (`NOT_COUNTS`)."""
 
 NOT_COUNTS = re.compile(r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting")
 """Where `waiting` counts a brokerage's accounts not known yet, which no row makes up."""
-
-BRIDGE = (
-    "rows: the journal of exactly the entries in that line of why net worth changed, each by the "
-    "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
-)
-
-NOT_YET: dict[tuple[str, str], str] = {
-    ("statement_summary", "/why/saved"): BRIDGE,
-    ("statement_summary", "/why/investment_income"): BRIDGE,
-    ("statement_summary", "/why/others/*/amount"): BRIDGE,
-    ("statement_summary", "/why/other"): "of: its `others`, once each leads (3b)",
-    ("statement_summary", "/why/difference"): (
-        "of: the end, less the start and every line above it, once each leads (3b)"
-    ),
-}
-"""Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
-second engine PR of click-through empties this, and anything else without a lead fails."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,26 +128,11 @@ def resolve(answer: Any, pointer: str, above: tuple[Any, ...] = ()) -> Any:
     return found
 
 
-def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, str] | None:
-    """The entry of `NOT_YET` a figure is on, if any."""
-    for asked, pattern in NOT_YET:
-        shape = re.escape(pattern).replace(r"\*", r"[^/]+")
-        if asked != screen or not re.fullmatch(shape, figure.at):
-            continue
-        if figure.above[0].get("key") == "before_valued":
-            # Of why's other parts, the one that leads already.
-            continue
-        return asked, pattern
-    return None
-
-
 class Crawl:
     """One viewer's doorway, following leads."""
 
     def __init__(self, door: Doorway) -> None:
         self.door = door
-        self.met: set[tuple[str, str]] = set()
-        """The entries of `NOT_YET` a figure that leads nowhere was found on."""
         accounts = ask(door, "accounts")
         self.ids = {a["id"] for g in accounts["groups"] for a in g["accounts"]}
         whole = self.journal({"from": "1900-01-01"})
@@ -201,12 +169,7 @@ class Crawl:
     def follow(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
         lead = figure.lead
         where = (screen, figure.at)
-        on = pending(screen, answer, figure)
-        if lead is None:
-            assert on is not None, f"{where}: a figure that leads nowhere"
-            self.met.add(on)
-            return
-        assert on is None, f"{where}: on NOT_YET, but it leads somewhere"
+        assert lead is not None, f"{where}: a figure that leads nowhere"
         kinds = {"rows", "parts", "sheet", "of", "why"} & lead.keys()
         assert len(kinds) == 1, (where, lead)
         (kind,) = kinds
@@ -237,6 +200,9 @@ class Crawl:
             assert figure.value == first["total"], (screen, figure.at, figure.value, first["total"])
             return
         found = -total if lead.get("negated") else total
+        if lead.get("cents"):
+            # Written to the cent, as a statement writes what lots cost.
+            found = found.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
         assert found == figure.value, (screen, figure.at, given, figure.value, found)
 
     def _parts(
@@ -334,6 +300,13 @@ class Crawl:
                     or here.get("securities") is True
                     or at in {"/market", "/why/market"}
                     or (at.endswith("/gain") and answer.get("valuation") == "cost")
+                    # Of why net worth changed, what prices made: a gain its value already
+                    # held, lots no price values, a holding given up for more or less than it
+                    # cost.
+                    or (
+                        at.startswith("/why/others/")
+                        and here.get("key") in {"taken", "unpriced", "realised"}
+                    )
                     or (screen == "account" and answer.get("held") is not None)
                 )
             case "shared_total":
@@ -346,6 +319,7 @@ class Crawl:
                 # What an account opened with, or what of a holding it opened with.
                 true = (
                     (screen == "account" and at == "/opening/value")
+                    or (screen == "statement_summary" and at.endswith("/opened"))
                     or (screen in {"account", "holdings"} and "/opened/" in at)
                     or (screen == "balance_sheet" and at.endswith("/opened"))
                 )
@@ -357,6 +331,8 @@ class Crawl:
                 )
             case "failed_check":
                 true = screen == "account" and at.startswith("/account/failed/")
+            case "rounding":
+                true = at.startswith("/why/others/") and here.get("key") == "rounding"
             case "first_valued":
                 before = here.get("key") == "before_valued"
                 true = (at == "/why/first_valued" or before) and bool(answer["late"])
@@ -639,32 +615,6 @@ def test_every_figure_leads_to_exactly_what_makes_it_up_in_every_household(
     periods = SAMPLE_PERIODS if name == "the sample" else PERIODS
     for door in HOUSEHOLDS[name](tmp_path / "household", clock, request):
         walk(door, periods)
-
-
-def test_not_yet_names_exactly_the_figures_that_lead_nowhere(
-    tmp_path: Path, clock: FakeClock, world: World, request: pytest.FixtureRequest
-) -> None:
-    """Every pattern on `NOT_YET` is met by a figure that leads nowhere, in some household;
-    and no figure that leads anywhere is on it (`Crawl.follow`)."""
-    met: set[tuple[str, str]] = set()
-    for scenario in ("defaults", "everyone shares everything"):
-        choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
-        choices.update(SCENARIOS[scenario])
-        for username, shared in choices.items():
-            world.choose(username, shared)
-        for viewer in household.USERNAMES:
-            met |= walk(doorway(world, viewer)).met
-    for door in _carried("differing")(tmp_path / "carried", clock, request):
-        met |= walk(door).met
-    for door in _sample(tmp_path / "sample", clock, request):
-        met |= walk(door, SAMPLE_PERIODS).met
-    unmet = set(NOT_YET) - met - UNMET
-    assert not unmet, "\n".join(map(str, sorted(unmet)))
-    assert not UNMET & met, "met now: take it off UNMET"
-
-
-UNMET: frozenset[tuple[str, str]] = frozenset()
-"""Entries of `NOT_YET` no household here meets."""
 
 
 TOLD_APART = (
@@ -1159,8 +1109,9 @@ def test_a_holdings_units_lead_to_the_units_its_rows_moved(
     assert not holdings_caught(doors)
     moved_on = journal._Reader.moved_on
 
-    def in_money(self: Any, entry: Any, account: Any, commodity: str) -> list[Entry]:
-        return [replace(e, part=e.amount) for e in moved_on(self, entry, account, commodity)]
+    def in_money(self: Any, entry: Any, account: Any, commodity: Any, *, cost: bool) -> Any:
+        found = moved_on(self, entry, account, commodity, cost=cost)
+        return [replace(e, part=e.amount) for e in found]
 
     monkeypatch.setattr(journal._Reader, "moved_on", in_money)
     assert holdings_caught(doors)
@@ -1229,3 +1180,67 @@ def test_a_cost_leads_to_what_its_rows_lots_cost(
 
     monkeypatch.setattr(journal, "_moved_of", in_units)
     assert anywhere()
+
+
+def openings_apart(door: Doorway) -> dict[str, tuple[str, str]]:
+    """Of Avery's 2025 in the imported ledger, why net worth changed by its openings and by its
+    moves across the statement's edge, each told apart: what openings brought in, and what
+    the journal's rows moved."""
+    why = ask(door, "statement_summary", {"from": "2025-01-01", "to": "2025-12-31"})["why"]
+    return {
+        o["key"]: (o["opened"], o["moved"])
+        for o in why["others"]
+        if o["key"] in {"opening", "outside"}
+    }
+
+
+def test_why_net_worth_changed_tells_openings_from_rows(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the imported ledger, Avery's 2025 opens every account in one entry, which crosses
+    the statement's edge to Blake's cash and to the account nobody owns, and pads the wallet
+    later. The pad is a row of the openings' line, and the opening entry none; of the moves
+    across the edge, the opening entry is none of the rows, and the move to Blake and the seeds
+    shared with Blake are, each by what moved Avery's own accounts. What openings brought in
+    is the rest of each line, so only the rows' part is the journal's to add up: a journal of
+    adjustments that found none, or of moves across that counted both sides, says another
+    part, and is told apart from the openings wrongly."""
+    (avery, _) = _based(tmp_path, clock, request)
+    expected = {"opening": ("0.00", "37.00"), "outside": ("-400.00", "-60.00")}
+    assert openings_apart(avery) == expected
+    shows, across = journal._shows, journal._Reader.across
+
+    def no_adjustments(entry: Entry, show: Show) -> bool:
+        return show is not Show.ADJUSTMENTS and bool(shows(entry, show))
+
+    def both_sides(self: Any, entry: Any, within: frozenset[str]) -> list[Entry]:
+        found: list[Entry] = across(self, entry, frozenset(p.account for p in entry.postings))
+        return found
+
+    with monkeypatch.context() as patched:
+        patched.setattr(journal, "_shows", no_adjustments)
+        assert openings_apart(avery) != expected
+    with monkeypatch.context() as patched:
+        patched.setattr(journal._Reader, "across", both_sides)
+        assert openings_apart(avery) != expected
+
+
+def test_why_saved_from_work_leads_to_its_pay_tax_and_spending(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why net worth changed says saved from work, which is pay less tax and spending: a lead
+    to its pay and spending alone would not add up where Avery paid tax that month."""
+    from hearth.native import statements
+
+    own_month(world)
+    assert not caught(world, "avery", STATEMENTS_OF_OCTOBER)
+    categories = statements._Bridge.categories
+
+    def without_tax(self: Any, *keys: str) -> Any:
+        return categories(self, *(k for k in keys if k != "tax"))
+
+    monkeypatch.setattr(statements._Bridge, "categories", without_tax)
+    assert caught(world, "avery", STATEMENTS_OF_OCTOBER)
