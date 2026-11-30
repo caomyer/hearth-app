@@ -40,10 +40,11 @@ An account valued at prices is the exception: its value is a price times units, 
 
 ## Household figures
 
-A household figure is rounded (`amounts.money`): to its currency's places, half to even, never written as -0.
-That covers net worth, what the Overview says, statements and the Accounts tree's totals.
+A household figure is made of leaves, each rounded once to its currency's places, half to even, never written as -0 (`amounts.leaf`), and summed as written, never rounded again (`amounts.written_sum`).
+A leaf is one account's holding of one commodity on one day, valued, or one account's money under one line over one period.
+That covers net worth, what the Overview says, statements, Holdings' totals and the Accounts tree's totals, so everything written under a total adds up to it.
 It is the only rounding of money anywhere.
-Where rows finer than the cent lie beneath, such a total may differ by a cent from what its children are written as (`docs/reports.md`).
+The same period told at two grains may differ by half a cent for each leaf (`docs/reports.md`, "Rounding").
 
 A security's units, a price and a ratio such as a savings rate are not money, and are neither padded nor rounded.
 

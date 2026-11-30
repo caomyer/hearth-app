@@ -34,7 +34,7 @@ from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.coverage import Span
 from hearth.review.hand import is_count
 from hearth.sharing import Facet
-from hearth.valuation.networth import NetWorth
+from hearth.valuation.networth import NetWorth, account_value
 
 
 class Standing(StrEnum):
@@ -389,7 +389,7 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
         before = cut_over is not None and day < cut_over
         return BalancePoint(
             day=day,
-            value=sum((p.value for p in held if p.value is not None), Decimal(0)),
+            value=account_value(held, valuation.currency),
             is_floor=any(p.value is None for p in held),
             priced=max((p.quote.as_of for p in held if p.quote), default=None),
             ledger=before,

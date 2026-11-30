@@ -25,6 +25,7 @@ from beancount.core.data import Directive
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.amounts import leaf
 from hearth.categories import Kind
 from hearth.disclosure.common import Household, LeftOut, PartRef, left_out
 from hearth.disclosure.gate import Concealed
@@ -266,15 +267,17 @@ def period_of(h: Household, s: Scope, start: date | None, end: date | None) -> P
     return Period(first, last)
 
 
-def read(h: Household, s: Scope, period: Period) -> Reading:
-    """One period over the scope. Accounts whose holdings are known only from later than its
+def read(h: Household, s: Scope, period: Period, *, exact: bool = False) -> Reading:
+    """One period over the scope, as a statement writes it, every leaf to the cent
+    (`Ledger.written`), or `exact`. Accounts whose holdings are known only from later than its
     start (`books.positioned`) are left out of what it compares, and named."""
     positioned = h.books.positioned
     late = tuple(
         a for a in s.accounts if positioned.get(a.ledger_account, date.min) > period.before
     )
     known_from = {a.ledger_account: positioned[a.ledger_account] for a in late}
-    found = over(ledger(h), period, s.ledger, h.books.kind, known_from)
+    books = ledger(h) if exact else ledger(h).written()
+    found = over(books, period, s.ledger, h.books.kind, known_from)
     return Reading(
         period=period,
         flows=found.lines,
@@ -449,7 +452,7 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
     both = _Compared(now, read(h, s, against))
     n, t = now.flows, both.then.flows
     start, end = now.start, now.end
-    whole = total(ledger(h).held(period.end, s.ledger).values())
+    whole = total(ledger(h).written().held(period.end, s.ledger).values())
     has_tax = taxed(h, s)
     rate = SAVINGS_RATE_AFTER_TAX if has_tax else SAVINGS_RATE
     return Summary(
@@ -472,18 +475,9 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         lines=_lines(both, with_tax=False, rate=rate, pay=pay_label(h, s)),
         # Why net worth changed adds up to its end, which is the balance sheet's: none while an
         # account of the scope is valued only from after the period.
-        bridge=(
-            bridge(
-                start,
-                end,
-                now.held_moved,
-                market=market,
-                first_valued=now.first_valued,
-                lines=n,
-            )
-            if s.known and not _late(h, s, period.end)
-            else None
-        ),
+        bridge=_bridge(h, s, now, market=market)
+        if s.known and not _late(h, s, period.end)
+        else None,
         valuing=replace(_valuing([start, whole], market, whole), later=n.later),
         unreviewed=n.unreviewed,
         late=now.late,
@@ -491,6 +485,31 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         floor=whole.is_floor(market),
         taxed=has_tax,
         with_tax=_with_tax(both, pay_label(h, s)) if has_tax else None,
+    )
+
+
+def _bridge(h: Household, s: Scope, now: Reading, *, market: bool) -> Bridge:
+    """Why net worth changed, its lines as written, each leaf to the cent, and what nothing
+    explains of the exact books, never what writing them left: that is the rounding."""
+    exact = read(h, s, now.period, exact=True)
+    found = bridge(
+        exact.start,
+        exact.end,
+        exact.held_moved,
+        market=market,
+        first_valued=exact.first_valued,
+        lines=exact.flows,
+    )
+    return replace(
+        bridge(
+            now.start,
+            now.end,
+            now.held_moved,
+            market=market,
+            first_valued=now.first_valued,
+            lines=now.flows,
+        ),
+        exact=found.difference,
     )
 
 
@@ -715,7 +734,7 @@ def income_statement(h: Household, period: Period, by: Columns) -> IncomeStateme
     spans = columns(period, by)
     if len(spans) > MOST_COLUMNS:
         raise Concealed
-    found = ledger(h)
+    found = ledger(h).written()
     per = [found.flows(span, s.ledger, books.kind) for span in spans]
     whole = found.flows(period, s.ledger, books.kind)
     income = _tree("Income", per, whole)
@@ -732,7 +751,11 @@ def income_statement(h: Household, period: Period, by: Columns) -> IncomeStateme
         income=income,
         expenses=expenses,
         net=tuple(i - e for i, e in zip(income.cells, expenses.cells, strict=True)),
-        net_total=income.total - expenses.total,
+        # The whole period's figures are what its columns add up to as written, so a total
+        # column always foots (``amounts.written_sum``): never the period's own leaves.
+        net_total=sum(
+            (i - e for i, e in zip(income.cells, expenses.cells, strict=True)), Decimal(0)
+        ),
         unreviewed=whole.unreviewed,
         later=whole.later,
         taxed=taxed(h, s),
@@ -753,21 +776,21 @@ def _totals(per: Sequence[Flows], whole: Flows) -> tuple[Total, ...]:
             "spending",
             SPENDING,
             tuple(f.spending for f in per),
-            whole.spending,
+            sum((f.spending for f in per), Decimal(0)),
             categories(Kind.SPENDING),
         ),
         Total(
             "tax",
             _tax_label(whole.tax, *(f.tax for f in per)),
             tuple(f.tax for f in per),
-            whole.tax,
+            sum((f.tax for f in per), Decimal(0)),
             categories(Kind.TAX),
         ),
         Total(
             "spending_with_tax",
             SPENDING_WITH_TAX,
             tuple(f.spending_with_tax for f in per),
-            whole.spending_with_tax,
+            sum((f.spending_with_tax for f in per), Decimal(0)),
             categories(Kind.SPENDING, Kind.TAX),
         ),
     )
@@ -797,7 +820,9 @@ def _tree(top: str, per: Sequence[Flows], whole: Flows) -> Node:
             kind=whole.kinds.get(name)
             or next((f.kinds[name] for f in per if name in f.kinds), None),
             cells=cells,
-            total=sum((whole.by_account.get(a, Decimal(0)) for a in beneath), Decimal(0)),
+            # What its columns add up to as written: the statement's leaf is an account in a
+            # column, so its total column foots whatever the columns are.
+            total=sum(cells, Decimal(0)),
             children=tuple(sorted(kids, key=lambda k: (-k.total, k.label))),
         )
 
@@ -843,7 +868,7 @@ class BalanceSheet:
 def balance_sheet(h: Household, period: Period, *, market: bool) -> BalanceSheet:
     s = scope(h)
     books = h.books
-    found = ledger(h)
+    found = ledger(h).written()
     opening, closing = found.held(period.before, s.ledger), found.held(period.end, s.ledger)
     paid = {
         day: _paid(books.entries, day, s.ledger, books.currency)
@@ -930,7 +955,10 @@ def _paid(
             cost = holding.cost.number
         else:
             cost = None
-        found[holding.account] = None if before is None or cost is None else before + cost
+        # Each holding's cost is a leaf, written once (``amounts.leaf``), as its value is.
+        found[holding.account] = (
+            None if before is None or cost is None else before + leaf(cost, currency)
+        )
     return found
 
 
@@ -1007,7 +1035,7 @@ def years(h: Household, *, market: bool) -> Years:
     """Every year the books hold of the viewer's statement scope, oldest first."""
     s = scope(h)
     books = h.books
-    books_read = ledger(h)
+    books_read = ledger(h).written()
     first = books_read.first_day(s.ledger)
     if first is None:
         return Years(s, market, ())

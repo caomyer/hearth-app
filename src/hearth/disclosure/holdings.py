@@ -21,6 +21,8 @@ from decimal import Decimal
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.amounts import leaf, written_sum
+from hearth.books import CURRENCY
 from hearth.disclosure.common import Household, MemberRef, PartRef
 from hearth.disclosure.gate import Concealed
 from hearth.disclosure.worth import PrivateHoldings, security_names, viewer_first
@@ -273,13 +275,20 @@ def _held(valued: Valued, currency: str, names: dict[str, str]) -> Held:
 
 
 def _totals(held: Iterable[Held], *, waiting: int) -> Totals:
+    """What holdings add up to as each is written (``amounts.written_sum``): a holding's value
+    and cost are leaves, and its gain the difference of the two as written."""
     found: Sequence[Held] = tuple(held)
+    gains = [
+        leaf(p.value, CURRENCY) - leaf(p.cost, CURRENCY)
+        for p in found
+        if p.gain is not None and p.value is not None and p.cost is not None
+    ]
     return Totals(
-        value=sum((p.value for p in found if p.value is not None), Decimal(0)),
+        value=written_sum((p.value for p in found if p.value is not None), CURRENCY),
         unpriced=sum(1 for p in found if p.value is None),
-        cost=sum((p.cost for p in found if p.cost is not None), Decimal(0)),
+        cost=written_sum((p.cost for p in found if p.cost is not None), CURRENCY),
         uncosted=sum(1 for p in found if p.cost is None),
-        gain=sum((g for p in found if (g := p.gain) is not None), Decimal(0)),
+        gain=sum(gains, Decimal(0)),
         ungained=sum(1 for p in found if not p.is_cash and p.gain is None),
         waiting=waiting,
     )
