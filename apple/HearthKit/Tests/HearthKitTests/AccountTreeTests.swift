@@ -173,7 +173,7 @@ struct AccountTreeTests {
         #expect(tree.rows.compactMap { $0.account?.id } == ["c", "d"])
     }
 
-    @Test("the bank column speaks only of a balance something checks, or one that differs")
+    @Test("the Check column speaks only of a balance something checks, or one that differs")
     func standing() throws {
         let accounts = try accounts()
         let checking = try #require(accounts.account("h1LQFxEvalLFwj4a"))

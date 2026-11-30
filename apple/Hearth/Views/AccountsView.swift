@@ -145,7 +145,7 @@ private struct AccountList: View {
             // Only where some account's balance is checked, differs, or waits to be confirmed:
             // with none, Balance is the last column, on the right edge.
             if checks {
-                TableColumn("Bank balance") { line in
+                TableColumn("Check") { line in
                     StandingCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
                 }
                 .width(Column.standing)

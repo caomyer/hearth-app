@@ -190,7 +190,7 @@ public struct Account: Decodable, Sendable, Equatable, Identifiable {
     /// Whether the books close it. Told with its balance; to anyone else it is never closed.
     public let closed: Bool
 
-    /// Whether the bank column has anything to say of it: a balance some bank, brokerage or
+    /// Whether the Check column has anything to say of it: a balance some bank, brokerage or
     /// count checks, one that differs or waits to be confirmed, and every absence. One kept in
     /// a ledger alone, which nothing checks, has nothing to say there; its page says so.
     public var hasStanding: Bool {
