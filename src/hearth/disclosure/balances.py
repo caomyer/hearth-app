@@ -35,6 +35,7 @@ from hearth.disclosure.journal import (
     exchanged,
     opening,
     running,
+    runs,
     runs_from,
 )
 from hearth.disclosure.people import AccountRow, account_rows
@@ -594,9 +595,10 @@ class OnReview:
 def on_review(h: Household, account: Account) -> OnReview | None:
     """`OnReview` for whoever may see both the account's balance and its transactions, as it
     counts rows and says how much they moved; None for anyone else, and for an account whose
-    balance is not a sum of its rows: one told no running balance (`journal.running`), as one
-    that holds, or held, anything but its own money."""
-    if running(h, account) is None:
+    balance is not a sum of its rows at all (`journal.runs`). One that holds or held a security
+    is told it all the same: how many of its rows wait, and what they moved, is no less true
+    for its balance being what prices make of it."""
+    if not runs(h, account):
         return None
     ledger, books = account.ledger_account, h.books
     gap = books.unseen_between.get(ledger)

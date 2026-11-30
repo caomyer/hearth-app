@@ -63,12 +63,19 @@ public struct JournalFilter: Sendable, Hashable {
         public let day: Day
         public let figure: Money
         public let opening: AccountPage.Opening?
+        /// What changing other money for its own moved it by, which no row holds: with its
+        /// opening and its rows, what makes the balance up.
+        public let exchanged: Money?
 
-        public init(account: String, day: Day, figure: Money, opening: AccountPage.Opening?) {
+        public init(
+            account: String, day: Day, figure: Money, opening: AccountPage.Opening?,
+            exchanged: Money? = nil
+        ) {
             self.account = account
             self.day = day
             self.figure = figure
             self.opening = opening
+            self.exchanged = exchanged
         }
     }
 

@@ -556,6 +556,9 @@ def _account_history(found: AccountHistory, figures: _Balance, currency: str = C
     """What an account held over time, what it holds, and what of its balance rests on review:
     each null where the viewer may not see it (`Disclosure.history`)."""
     points = None if isinstance(found.points, Withheld) else found.points
+    # What it holds first, so its figures name the journal asks in the order Holdings does, and
+    # the two tell one holding alike, whatever else the page leads to.
+    held = None if found.held is None else _held_account(found.held, figures.asks)
     on_review = _on_review(found.on_review, currency)
     if on_review is not None:
         on_review["leads"] = figures.on_review()
@@ -572,7 +575,7 @@ def _account_history(found: AccountHistory, figures: _Balance, currency: str = C
                 for point in points
             ]
         ),
-        "held": None if found.held is None else _held_account(found.held, figures.asks),
+        "held": held,
         "on_review": on_review,
         "runs_from": _day(found.runs_from) if found.runs_from is not None else None,
         # What it held before the first entry its running balance runs through, so its balance

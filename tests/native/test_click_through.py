@@ -449,11 +449,15 @@ class Crawl:
                 number, commodity = units.number, units.currency
                 if posting.price is not None and posting.price.number is not None:
                     number, commodity = units.number * posting.price.number, posting.price.currency
-                rate = (
-                    Decimal(1)
-                    if commodity == currency
-                    else books.prices.price(commodity, entry.date, currency)
-                )
+                # Its rate that day: its latest price on or before it, or, booked before
+                # anything priced it, its first price ever, as every statement converts.
+                rate = Decimal(1) if commodity == currency else None
+                if rate is None:
+                    rate = books.prices.price(commodity, entry.date, currency)
+                if rate is None:
+                    earliest = books.prices.first(commodity, currency)
+                    if earliest is not None:
+                        rate = books.prices.price(commodity, earliest, currency)
                 if rate is None:
                     return None
                 moved -= number * rate
@@ -2641,6 +2645,33 @@ IN_KIND = {
   Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
   Assets:Avery:Zq:Shares  24.00 USD
 """,
+    "euros before any euro price": IN_KIND_HEAD
+    + """\
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Shares  1000.00 USD
+  Equity:Zq:Opening
+2026-02-15 * "Zq Gift" "Euros, unpriced then"
+  Assets:Avery:Zq:Shares  20.00 EUR
+  Income:Zq:Gifts  -20.00 EUR
+2026-04-01 price EUR 1.10 USD
+2026-06-15 * "Zq Changed" "Euros to dollars"
+  Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
+  Assets:Avery:Zq:Shares  24.00 USD
+""",
+    "euros in its opening": IN_KIND_HEAD
+    + """\
+2026-01-02 * "Zq Opening" "Cash and euros"
+  Assets:Avery:Zq:Shares  1000.00 USD
+  Assets:Avery:Zq:Shares  20.00 EUR @ 1.10 USD
+  Equity:Zq:Opening  -1022.00 USD
+2026-03-01 price EUR 1.10 USD
+2026-06-15 * "Zq Changed" "Euros to dollars"
+  Assets:Avery:Zq:Shares  -20.00 EUR @ 1.20 USD
+  Assets:Avery:Zq:Shares  24.00 USD
+2026-08-10 * "Zq Gift" "Cash after"
+  Assets:Avery:Zq:Shares  25.00 USD
+  Income:Zq:Gifts
+""",
     "a buy after a cash-only stretch": IN_KIND_HEAD
     + CASH_FIRST
     + """\
@@ -3078,6 +3109,8 @@ def test_an_account_that_held_shares_tells_no_running_balance_of_its_money_alone
     ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
     page = ask(door, "account", {"id": ids["Avery shares"]})
     assert page["opening"] is not None
+    # What of its rows waits on review is a count of rows, as true as ever.
+    assert page["on_review"] is not None
     assert page["account"]["balance"]["securities"] is False
     assert "parts" in page["account"]["balance"]["leads"]["value"]
     kinds = {
