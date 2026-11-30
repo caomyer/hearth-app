@@ -1010,6 +1010,33 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
 
+        // Avery is a place of Cash and of Investments both, and each is its own row: closing
+        // Cash's leaves Investments' open and not chosen; Investments' chosen is the one
+        // chosen again after going away and coming Back.
+        let investing = tree.outlineRows.containing(.any, identifier: "accounts.parent.Investments:Assets:Avery").firstMatch
+        let brokerage = app.descendants(matching: .any)["accounts.row.Individual brokerage"].firstMatch
+        XCTAssertTrue(investing.exists, "Investments' Avery is not a row of the outline")
+        app.typeKey(.leftArrow, modifierFlags: [])
+        wait(for: [expectation(for: gone, evaluatedWith: checking)], timeout: 20)
+        XCTAssertTrue(brokerage.exists, "closing Cash's Avery closed Investments' too")
+        XCTAssertFalse(investing.isSelected, "Investments' Avery is chosen with Cash's")
+        investing.click()
+        wait(for: [expectation(for: chosen, evaluatedWith: investing)], timeout: 20)
+        XCTAssertFalse(avery.isSelected, "Cash's Avery is chosen with Investments'")
+        app.typeKey("1", modifierFlags: .command)
+        waitForPlace(app, "Overview")
+        app.typeKey("[", modifierFlags: .command)
+        waitForPlace(app, "Accounts")
+        wait(for: [expectation(for: chosen, evaluatedWith: investing)], timeout: 20)
+        XCTAssertFalse(avery.isSelected, "Back chose Cash's Avery for Investments'")
+        XCTAssertTrue(brokerage.exists, "Investments' Avery did not stay open")
+        XCTAssertFalse(checking.exists, "Cash's Avery did not stay closed")
+        // Cash's Avery open again, for what follows.
+        avery.click()
+        wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
+
         // The filter: typed, then Down onto the first match, then Return opens it.
         let filter = app.textFields["accounts.filter"]
         filter.click()

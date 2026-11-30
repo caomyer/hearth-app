@@ -138,6 +138,41 @@ struct AccountTreeTests {
         #expect(tree.keys == [AccountTree.groupKey("Cash"), key("Cash", "Assets:Avery:Larkspur:Savings")])
     }
 
+    @Test("a place of one path in two kinds is two rows, each with its own key, open or closed apart")
+    func onePathTwoKinds() throws {
+        let json = """
+            {"state": "ready", "computed_at": "2026-10-15T12:00:00Z", "as_of": "2026-10-15", "currency": "USD",
+             "recomputing": false, "groups": [
+              {"name": "Cash", "yours": true, "total": null,
+               "accounts": [\(account("a", "Assets:Zq:Bank:Checking", value: "10.00", closed: false)),
+                            \(account("b", "Assets:Zq:Bank:Savings", value: "20.00", closed: false))],
+               "tree": [{"name": "Zq", "path": "Assets:Zq", "account": null, "total": null, "children": [
+                 \(leaf("a", "Assets:Zq:Bank:Checking")), \(leaf("b", "Assets:Zq:Bank:Savings"))]}]},
+              {"name": "Investments", "yours": true, "total": null,
+               "accounts": [\(account("c", "Assets:Zq:Broker:One", value: "30.00", closed: false)),
+                            \(account("d", "Assets:Zq:Broker:Two", value: "40.00", closed: false))],
+               "tree": [{"name": "Zq", "path": "Assets:Zq", "account": null, "total": null, "children": [
+                 \(leaf("c", "Assets:Zq:Broker:One")), \(leaf("d", "Assets:Zq:Broker:Two"))]}]}]}
+            """
+        guard case .ready(let accounts) = try decode(json, as: Accounts.self) else {
+            Issue.record("a ready answer")
+            return
+        }
+        var tree = AccountTree(accounts: accounts)
+        // Every line's key is its own, the kinds' and the places' alike.
+        #expect(Set(tree.keys).count == tree.keys.count)
+        #expect(Set(tree.rows.map(\.id)).count == tree.rows.count)
+        let cash = key("Cash", "Assets:Zq")
+        let investing = key("Investments", "Assets:Zq")
+        #expect(cash != investing)
+        #expect(tree.rows.filter { $0.node.path == "Assets:Zq" }.map(\.id) == [cash, investing])
+        // Closing the one leaves the other open.
+        tree.closed = [cash]
+        #expect(!tree.isOpen(cash))
+        #expect(tree.isOpen(investing))
+        #expect(tree.rows.compactMap { $0.account?.id } == ["c", "d"])
+    }
+
     @Test("the bank column speaks only of a balance something checks, or one that differs")
     func standing() throws {
         let accounts = try accounts()
