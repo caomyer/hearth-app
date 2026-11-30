@@ -166,18 +166,99 @@ def rounded(screen: str, figure: Figure) -> bool:
     )
 
 
-def judged(screen: str, figure: Figure, found: Decimal, *why: object) -> None:
-    """`figure` is what makes it up, `found`, by the one rule (``hearth.amounts``): a household
-    figure is `found` to the cent, half to even, and written to the cent; any other is `found`
-    exactly. So a lead whose rows add up to 2491.995 holds under a figure written 2492.00 on a
-    statement, and under 2491.995 on an account's page, and under nothing else."""
+def judged(screen: str, figure: Figure, found: Decimal, *why: object, leaves: int = 1) -> None:
+    """`figure` is what makes it up, `found`, by the one rule (``hearth.amounts``).
+
+    Any figure but a household one is `found` exactly. A household figure is written to the
+    cent, and is the sum of its leaves as written, each one account's holding of a commodity
+    on a day or one account's money over one period (``amounts.written_sum``): of one leaf,
+    `found` to the cent, half to even; of `leaves` of them, as a lead to rows at another
+    grain than the statement's own counts them, within half a cent of `found` for each, as
+    writing each leaf moves it by at most that (``docs/reports.md``, "Rounding"). So a lead
+    whose rows add up to 2491.995 holds under 2492.00 on a statement and under 2491.995 on an
+    account's page, and under nothing else."""
     if rounded(screen, figure):
-        assert figure.value == amounts.money(found, "USD"), (screen, figure.at, found, *why)
         assert isinstance(figure.value, Decimal), (screen, figure.at)
         exponent = figure.value.as_tuple().exponent
         assert exponent == -amounts.places("USD"), (screen, figure.at, figure.value, *why)
+        if leaves <= 1:
+            assert figure.value == amounts.money(found, "USD"), (screen, figure.at, found, *why)
+        else:
+            bound = Decimal("0.005") * leaves
+            assert abs(figure.value - found) <= bound, (screen, figure.at, found, leaves, *why)
     else:
         assert figure.value == found, (screen, figure.at, figure.value, found, *why)
+
+
+def gained(screen: str, totals: dict[str, Any]) -> None:
+    """Holdings' gain is their value less their cost as each total is written, wherever every
+    holding has both: a gain made of exact gains, rounded, is a cent off it."""
+    if totals["gain"] is None or totals["value"] is None or totals["cost"] is None:
+        return
+    if totals["unpriced"] or totals["uncosted"] or totals["ungained"]:
+        return
+    found = Decimal(totals["value"]) - Decimal(totals["cost"])
+    assert Decimal(totals["gain"]) == found, (screen, totals)
+
+
+def foots(screen: str, answer: dict[str, Any]) -> None:
+    """Every total a statement writes is the sum of what it writes beneath it, exactly: an
+    income statement's total column of its columns, net income of income less expenses, and
+    a balance sheet's group of its rows (which its `of` leads also say); and an account valued
+    at prices is worth what its holdings are written as beside it."""
+    if screen == "account" and answer.get("held") is not None:
+        balance = answer["account"]["balance"]
+        held = answer["held"]["totals"]
+        if balance and balance["value"] is not None and not balance["is_floor"]:
+            assert held["value"] is not None, (screen, held)
+            assert Decimal(balance["value"]) == Decimal(held["value"]), (screen, balance, held)
+        gained(screen, held)
+    if screen == "holdings":
+        gained(screen, answer["totals"])
+        for account in answer["accounts"]:
+            gained(screen, account["totals"])
+    if screen == "accounts":
+        for group in answer["groups"]:
+            balances = {a["id"]: a["balance"] for a in group["accounts"]}
+
+            def beneath(node: dict[str, Any]) -> list[str]:
+                own = [node["account"]] if node.get("account") else []
+                return own + [a for child in node["children"] for a in beneath(child)]
+
+            def written(ids: list[str], balances: dict[str, Any] = balances) -> Decimal:
+                # Each account's balance a leaf, written to the cent, then summed as written.
+                return sum(
+                    (amounts.money(Decimal(balances[i]["value"]), "USD") for i in ids), Decimal(0)
+                )
+
+            if group["total"] is not None:
+                ids = list(balances)
+                assert Decimal(group["total"]["value"]) == written(ids), (screen, group["name"])
+
+            def walk_tree(node: dict[str, Any]) -> None:
+                if node["total"] is not None:
+                    total = Decimal(node["total"]["value"])
+                    assert total == written(beneath(node)), (screen, node["name"])
+                for child in node["children"]:
+                    walk_tree(child)
+
+            for node in group["tree"]:
+                walk_tree(node)
+    if screen == "income_statement":
+
+        def walk(node: dict[str, Any]) -> None:
+            cells = [Decimal(c) for c in node["cells"]]
+            assert sum(cells, Decimal(0)) == Decimal(node["total"]), (screen, node["name"])
+            for child in node["children"]:
+                walk(child)
+
+        walk(answer["income"])
+        walk(answer["expenses"])
+        net = answer["net"]
+        assert sum((Decimal(c) for c in net["cells"]), Decimal(0)) == Decimal(net["total"])
+        for row in answer.get("totals", []):
+            cells = [Decimal(c) for c in row["cells"]]
+            assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
 
 
 class Crawl:
@@ -198,6 +279,32 @@ class Crawl:
             for s in e["sides"]
             if s.get("category") is not None
         }
+
+    @staticmethod
+    def leaves(
+        screen: str,
+        answer: dict[str, Any],
+        lead: dict[str, Any],
+        given: dict[str, Any],
+        entries: list[dict[str, Any]],
+    ) -> int:
+        """How many leaves a household figure leading to rows is the written sum of: each
+        category of its rows it stands over, in each column of the statement its days hold
+        (an income statement's total column is its columns'). One, for any other figure."""
+        if screen not in HOUSEHOLD_FIGURES or not entries:
+            return 1
+        over = [n for n in [*given.get("categories", []), given.get("category")] if n]
+        if not over:
+            return 1
+        booked = {
+            name
+            for e in entries
+            for side in e.get("sides", [])
+            if (name := (side.get("category") or {}).get("name"))
+            and any(name == n or name.startswith(f"{n}:") for n in over)
+        }
+        columns = len(answer.get("columns", [])) if lead.get("days", "period") == "period" else 1
+        return max(1, len(booked)) * max(1, columns)
 
     def journal(self, given: dict[str, Any]) -> list[dict[str, Any]]:
         entries: list[dict[str, Any]] = []
@@ -262,7 +369,13 @@ class Crawl:
         if isinstance(figure.value, int):
             assert figure.value == first["total"], (screen, figure.at, figure.value, first["total"])
             return
-        judged(screen, figure, -total if lead.get("negated") else total, given)
+        judged(
+            screen,
+            figure,
+            -total if lead.get("negated") else total,
+            given,
+            leaves=self.leaves(screen, answer, lead, given, entries),
+        )
 
     def _parts(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -492,6 +605,7 @@ class Crawl:
         answer = ask(self.door, screen, given or {})
         if answer["state"] != "ready":
             return 0
+        foots(screen, answer)
         found = list(figures(answer))
         for figure in found:
             self.follow(screen, answer, figure)
@@ -616,6 +730,8 @@ def walk(door: Doorway, periods: list[dict[str, Any]] = PERIODS) -> Crawl:
     crawl = Crawl(door)
     counted = sum(crawl.crawl(screen, given) for screen, given in asked(door, periods))
     assert counted > 0
+    # Accounts' kinds and places add up their accounts' balances, each written to the cent.
+    foots("accounts", ask(door, "accounts"))
     return crawl
 
 
@@ -822,6 +938,125 @@ def _finer(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) ->
     return [door]
 
 
+LOTS_AND_INTEREST = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Broker
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Equity:Zq:Opening
+2026-01-01 open Income:Zq:Interest
+2026-01-02 * "Zq Opening" "One share it held"
+  Assets:Avery:Zq:Broker  1 ZQCT {10.005 USD}
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Another it held"
+  Assets:Avery:Zq:Broker  1 ZQCU {10.014 USD}
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Checking  100.00 USD
+  Equity:Zq:Opening
+2026-09-10 * "Zq Broker" "One more share"
+  Assets:Avery:Zq:Broker  1 ZQCT {20.005 USD}
+  Assets:Avery:Zq:Checking  -20.005 USD
+2026-09-15 * "Zq Bank" "Interest"
+  Assets:Avery:Zq:Checking  0.005 USD
+  Income:Zq:Interest
+2026-10-15 * "Zq Bank" "Interest"
+  Assets:Avery:Zq:Checking  0.005 USD
+  Income:Zq:Interest
+2026-10-01 price ZQCT 25.0025 USD
+2026-10-01 price ZQCU 10.014 USD
+"""
+"""A brokerage holding two securities whose lots cost fractions of a cent, the checking account
+that paid for one, and interest of half a cent in each of two months, so that every total made
+as the rounded exact sum is a cent off the sum of what is written under it. On 2026-10-15
+Checking holds 80.005, written 80.00. At cost the brokerage's lots are 30.010 and 10.014,
+written 30.01 and 10.01, so assets are 120.02 as written where 120.029 would round to 120.03.
+At market value its holdings are worth 50.005 and 10.014, written 50.00 and 10.01: the
+brokerage is 60.01 where 60.019 would round to 60.02, and net worth 140.01 where 140.024 would
+round to 140.02. The interest, 0.005 in each month, is 0.00 in each column and in its total,
+where 0.010 would round to 0.01."""
+
+
+def _half_cents(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    from hearth.accounts import claim
+
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(LOTS_AND_INTEREST)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name in ("Assets:Avery:Zq:Broker", "Assets:Avery:Zq:Checking"):
+            claim(
+                conn,
+                ledger_account=name,
+                name=f"Avery {name.rsplit(':', 1)[1]}",
+                owners=[fresh.member_ids["avery"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+OWING_HALF_CENTS = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Assets:Avery:Zq:Savings USD
+2026-01-01 open Liabilities:Avery:Zq:Loan USD
+2026-01-01 open Equity:Zq:Opening
+2026-01-01 open Expenses:Zq:Interest
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Checking  100.125 USD
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Savings"
+  Assets:Avery:Zq:Savings  50.125 USD
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "What the loan was"
+  Liabilities:Avery:Zq:Loan  -500.005 USD
+  Equity:Zq:Opening
+2026-09-15 * "Zq Lender" "Interest"
+  Liabilities:Avery:Zq:Loan  -0.015 USD
+  Expenses:Zq:Interest
+"""
+"""Half-even ties both ways and a debt finer than a cent. Checking's 100.125 and Savings'
+50.125 are each written down to the even cent, 100.12 and 50.12, so Cash is 150.24 as written
+where 150.250 would read 150.25; the interest of 0.015 is written up, 0.02; and the loan's
+-500.020 is a negative leaf, -500.02. Net worth as written is -349.78, where the exact
+-349.770 would read -349.77."""
+
+
+def _owing_half_cents(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    from hearth.accounts import claim
+
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(OWING_HALF_CENTS)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name in (
+            "Assets:Avery:Zq:Checking",
+            "Assets:Avery:Zq:Savings",
+            "Liabilities:Avery:Zq:Loan",
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=f"Avery {name.rsplit(':', 1)[1]}",
+                owners=[fresh.member_ids["avery"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
 TWO_CURRENCIES = """\
 option "operating_currency" "USD"
 2026-01-01 open Assets:Avery:Zq:Checking USD
@@ -965,6 +1200,21 @@ FOREIGN = {
   Assets:Avery:Zq:Pounds  -20.00 GBP
   Expenses:Zq:Food
 """,
+    "an expense at a total price and a lot at cost in euros": FOREIGN_HEAD
+    + """\
+2026-01-01 open Assets:Avery:Zq:Fund
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Bistro" "Dinner"
+  Expenses:Zq:Food  100.00 EUR @@ 112.00 USD
+  Assets:Avery:Zq:Checking  -112.00 USD
+2026-09-13 * "Zq Fund" "A fund bought in euros"
+  Assets:Avery:Zq:Fund  2 ZQE {50.00 EUR}
+  Assets:Avery:Zq:Euros  -100.00 EUR
+2026-10-01 price EUR 1.1125 USD
+""",
     "a loan in euros": FOREIGN_HEAD
     + """\
 2026-01-02 * "Zq Opening" "Euros"
@@ -993,7 +1243,11 @@ def foreign(text: str) -> Callable[[Path, FakeClock, pytest.FixtureRequest], lis
         fresh = two_currencies(tmp_path, clock, text)
         conn = fresh.connect()
         try:
-            for name in ("Assets:Avery:Zq:Pounds", "Liabilities:Avery:Zq:EuroLoan"):
+            for name in (
+                "Assets:Avery:Zq:Pounds",
+                "Liabilities:Avery:Zq:EuroLoan",
+                "Assets:Avery:Zq:Fund",
+            ):
                 claim(
                     conn,
                     ledger_account=name,
@@ -1037,6 +1291,90 @@ def test_an_account_in_another_currency_steps_by_its_own_rows(
             balance = (page["account"]["balance"] or {}).get("value")
             if run and balance is not None:
                 assert Decimal(run[0]["balance"]) == Decimal(balance), (name, page["account"])
+
+
+@pytest.mark.parametrize("way", ["defaults", "balances only", "transactions only", "everything"])
+def test_a_row_nothing_converts_is_told_only_as_its_account_is_shared(
+    tmp_path: Path, clock: FakeClock, way: str
+) -> None:
+    """Two households alike but for one hotel Avery paid in euros, which nothing prices: Blake,
+    who does not own the euros, is told them apart, the row in its own currency and what a sum
+    leaves out among it, only where Avery shares the account's transactions; shown its balance
+    alone, only that balance, as the pairs of ``test_balance_disagreements`` allow."""
+    from datetime import UTC, datetime
+
+    from hearth import sharing as hs
+    from tests.native.test_balance_disagreements import WAYS, answers, differences, shares_it
+
+    hotel = '2026-09-12 ! "Zq Hotel" "Two nights"\n  Assets:Avery:Zq:Euros  -180.00 EUR\n'
+    hotel += "  Expenses:Zq:Travel\n"
+    assert hotel in UNPRICED_EUROS
+    doors = []
+    for name, text in (("with", UNPRICED_EUROS), ("without", UNPRICED_EUROS.replace(hotel, ""))):
+        fresh = two_currencies(tmp_path / name, clock, text)
+        conn = fresh.connect()
+        try:
+            for facet in Facet:
+                hs.choose(
+                    conn,
+                    fresh.member_ids["avery"],
+                    facet,
+                    shared=facet in WAYS[way],
+                    now=datetime(2026, 10, 15, tzinfo=UTC),
+                )
+        finally:
+            conn.close()
+        fresh.bookkeeper.recompute(wait=True)
+        doors.append(Doorway(fresh.settings, fresh.bookkeeper, "blake"))
+    apart = [
+        (screen, path, f"{screen} {given} {path}")
+        for (screen, given, left), (_, _, right) in zip(
+            answers(doors[0]), answers(doors[1]), strict=True
+        )
+        for path in differences(left, right)
+    ]
+    if Facet.TRANSACTIONS in WAYS[way]:
+        # Shown the account's transactions, Blake is told the row: the pair is not vacuous.
+        assert any(screen == "transactions" for screen, _, _ in apart), apart
+    else:
+        told = [said for screen, path, said in apart if not shares_it(WAYS[way], screen, path)]
+        assert not told, told
+
+
+def test_no_act_on_a_wallet_in_euros_fails_a_recompute(tmp_path: Path, clock: FakeClock) -> None:
+    """Counts, entries by hand finer than the cent and before the account opens, a recount of
+    a day already counted, a count of nothing, and an undo, each asked of the doorway as the
+    app asks it: after every one the books recompute."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED, based_on
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    listed = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    euros = listed["Euros"]
+    groceries = "Expenses:Zq:Groceries"
+    for action, given in [
+        ("count", {"account": euros, "date": "2025-09-01", "balance": "90.00"}),
+        (
+            "enter",
+            {"account": euros, "date": "2025-09-02", "amount": "-12.34", "category": groceries},
+        ),
+        ("count", {"account": euros, "date": "2025-09-03", "balance": "70.00"}),
+        ("count", {"account": euros, "date": "2025-09-01", "balance": "95.00"}),
+        (
+            "enter",
+            {"account": euros, "date": "2025-09-04", "amount": "-1.005", "category": groceries},
+        ),
+        (
+            "enter",
+            {"account": euros, "date": "2024-01-01", "amount": "-5.00", "category": groceries},
+        ),
+        ("count", {"account": euros, "date": "2026-10-15", "balance": "0"}),
+        ("undo", {"ruling": 1}),
+    ]:
+        door.act(action, given)
+        fresh.bookkeeper.recompute(wait=True)
+        assert fresh.bookkeeper.status.failure is None, (action, given)
+    assert ask(door, "account", {"id": euros})["currency"] == "EUR"
 
 
 def test_an_account_in_another_currency_never_fails_a_recompute(
@@ -1184,6 +1522,8 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "a wallet counted twice": _wallet,
     "the sample": _sample,
     "a bank writing finer than the cent": _finer,
+    "a brokerage whose lots cost half cents": _half_cents,
+    "half-even ties both ways, and a debt finer than a cent": _owing_half_cents,
     "money in two currencies": _two_currencies,
     "money in a currency nothing prices": _unpriced_euros,
     "an account kept in euros, which nothing prices": _kept_in_euros,
@@ -1198,6 +1538,45 @@ SAMPLE_PERIODS: list[dict[str, Any]] = [
     {"from": "2026-01-01", "to": "2026-09-30"},
     {"from": "2025-12-31", "to": "2025-12-31"},
 ]
+
+
+@pytest.mark.parametrize("build", [_half_cents, _owing_half_cents], ids=["lots", "owing"])
+def test_accounts_kinds_add_up_to_the_balance_sheet_at_the_same_scope(
+    tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest, build: Any
+) -> None:
+    """Every account here is Avery's alone, so her Accounts and her balance sheet are of the
+    same accounts: what Accounts' kinds add up to, each the sum of its accounts' balances as
+    written, is the sheet's net worth today at market value, to the cent, as both sum the
+    same leaves."""
+    (door, _) = build(tmp_path, clock, request)
+    groups = ask(door, "accounts")["groups"]
+    assert all(g["total"] is not None for g in groups), groups
+    kinds = sum((Decimal(g["total"]["value"]) for g in groups), Decimal(0))
+    sheet = ask(door, "balance_sheet", {"valuation": "market"})
+    assert kinds == Decimal(sheet["net_worth"]["end"]["value"]), (kinds, sheet["net_worth"])
+
+
+@pytest.mark.parametrize("valuation", ["market", "cost"])
+def test_writing_leaves_moves_only_the_rounding_line_and_by_no_more_than_they_can(
+    tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest, valuation: str
+) -> None:
+    """In the brokerage of half cents, its leaves written to the cent leave something over
+    why net worth changed: it is in the rounding line, at most half a cent for each leaf the
+    figures are written of, and nothing is a difference, which says only what the exact
+    books leave unexplained (``docs/reports.md``, "Rounding")."""
+    (door, _) = _half_cents(tmp_path, clock, request)
+    period = {"from": "2026-01-01", "to": "2026-10-15", "valuation": valuation}
+    why = ask(door, "statement_summary", period)["why"]
+    assert Decimal(why["difference"]) == 0, why
+    rounding = next(
+        (Decimal(o["amount"]) for o in why["others"] if o["key"] == "rounding"), Decimal(0)
+    )
+    # Its leaves: three holdings at the start and three at the end, and each line's account.
+    leaves = 6 + len(why["others"]) + 3
+    assert abs(rounding) <= Decimal("0.005") * leaves, (rounding, why)
+    parts = [Decimal(why[k] or 0) for k in ("start", "first_valued", "saved", "investment_income")]
+    parts += [Decimal(why["market"] or 0), *(Decimal(o["amount"]) for o in why["others"])]
+    assert sum(parts, Decimal(0)) == Decimal(why["end"]), why
 
 
 @pytest.mark.parametrize("name", HOUSEHOLDS)

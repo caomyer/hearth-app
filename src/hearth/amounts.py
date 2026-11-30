@@ -7,9 +7,11 @@ Two kinds of amount, never confused:
   see listed (a running balance, an account's balance, an opening, a difference): written as
   it is, padded to at least its currency's standard places and never cut (`written`). 2000 is
   2000.00; a bank's 1.005 stays 1.005.
-- A household figure, a total over accounts or a statement's: rounded to its currency's
-  standard places, half to even, and never "-0" (`money`). This is the only rounding of money
-  anywhere.
+- A household figure, a total over accounts or a statement's: made of leaves, each one
+  account's holding of one commodity on one day or one account's money under one line over
+  one period, rounded once to its currency's standard places, half to even, never "-0"
+  (`leaf`), and summed as written, never rounded again (`written_sum`); so everything written
+  under a total adds up to it. This is the only rounding of money anywhere.
 
 A security's units, a price and a ratio are no money and are neither.
 
@@ -19,6 +21,7 @@ give an amount no more finely than those places (`typed`); the app database keep
 ledgers send to a hundred-millionth (`FINEST`).
 """
 
+from collections.abc import Iterable
 from decimal import ROUND_HALF_EVEN, Context, Decimal
 
 PLACES = {
@@ -80,6 +83,20 @@ def money(amount: Decimal, currency: str) -> Decimal:
     precise = Context(prec=max(28, amount.adjusted() + places(currency) + 3))
     found = amount.quantize(Decimal(1).scaleb(-places(currency)), ROUND_HALF_EVEN, precise)
     return found if found != 0 else abs(found)
+
+
+def leaf(amount: Decimal, currency: str) -> Decimal:
+    """A leaf of a household figure, written once and never again: one account's holding of
+    one commodity on one day, valued, or one account's money under one line over one period a
+    statement tells. It is `money`; every household figure above it is `written_sum` of such
+    leaves, so whatever groups them, the figures written under a total add up to it."""
+    return money(amount, currency)
+
+
+def written_sum(leaves: Iterable[Decimal], currency: str) -> Decimal:
+    """What leaves add up to as they are written: each to its currency's places, then summed,
+    exactly, and never rounded again. The one way a household figure is made of others."""
+    return sum((leaf(each, currency) for each in leaves), Decimal(0))
 
 
 def money_text(amount: Decimal, currency: str) -> str:

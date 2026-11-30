@@ -34,7 +34,7 @@ from hearth.reports.common import root
 from hearth.reports.coverage import AccountCoverage, Span
 from hearth.reports.flows import Flows
 from hearth.sharing import DESCRIPTIONS, Facet, FacetDescription
-from hearth.valuation.networth import Freshness, Valued
+from hearth.valuation.networth import Freshness, Valued, account_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,7 +385,7 @@ def _account_row(h: Household, account: Account, coverage: AccountCoverage | Non
         kind=_kind(account, positions, h.books),
         owners=tuple(h.ref(m) for m in h.members if m.id in account.owners),
         value=Worth(
-            sum((p.value for p in positions if p.value is not None), Decimal(0)),
+            account_value(positions, h.books.currency),
             tuple(p.holding.commodity for p in positions if p.freshness is Freshness.UNPRICED),
             1 if account.ledger_account in h.balance_unknown else 0,
             1 if unseen else 0,
