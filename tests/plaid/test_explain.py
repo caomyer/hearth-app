@@ -428,16 +428,19 @@ def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World)
     assert lines[span + 2] == "    cash: disagree 1", lines
     assert lines[span + 4] == "    where cash disagrees, steps it agrees in: none of these 1", lines
     # All the sale brought, as the fund's worth fell by it, while its units left as sold.
-    assert lines[span + 5] == (
-        "    where no reading agrees, what cash misses:"
-        " its sells' units left as the reports say 1;"
-        " missing by 100 to 1000 in money 1;"
-        " missing one row's amount: sell/sell on a security 1;"
-        " missing the change in one position's worth: a security 1;"
-        " missing the step's sells together 1;"
-        " missing with the sign of its sells 1;"
-        " missing, against the step's sells, all 1"
-    ), lines
+    told = lines[span + 5]
+    assert told.startswith("    where no reading agrees, what cash misses: "), lines
+    for said in (
+        "its sells' units left as the reports say 1",
+        "missing by 100 to 1000 in money 1",
+        "missing one row's amount: sell/sell on a security 1",
+        "missing the change in one position's worth: a security 1",
+        "missing the step's sells together 1",
+        "missing with the sign of its sells 1",
+        "missing, against the step's sells, all 1",
+        "the number of cash positions changed across it 1",
+    ):
+        assert said in told, (said, told)
 
 
 LATE = FakeInstitution(
@@ -535,3 +538,51 @@ def test_a_late_sale_and_a_buy_sent_twice_are_told_by_the_readings_that_explain_
     assert "joined with the next step 1" in lines[each + 4], text
     span = lines.index("  whole span: compared 1")
     assert lines[span + 2] == "    cash: agree 1", text
+
+
+TWO_CASH = FakeInstitution(
+    "ins_rowan",
+    "Rowan Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "9191",
+            "investment",
+            "brokerage",
+            Decimal("1000.00"),
+            holdings=(FakeHolding("ZQMM", "Zq Money Fund", Decimal(400), Decimal("1.00"), "cash"),),
+        ),
+    ),
+)
+"""A brokerage holding two cash positions, its money fund and its cash, whose money fund grows
+by what no row says."""
+
+
+def test_a_miss_in_one_of_two_cash_positions_is_told_by_which(world: World) -> None:
+    world.plaid.institutions[TWO_CASH.id] = TWO_CASH
+    item_id = link(world, "avery", TWO_CASH.id)
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id, "ind", (FakeActivity("dep", day + timedelta(days=1), "cash", "deposit"),)
+        )
+        world.clock.advance(timedelta(days=3))
+        world.plaid.report(item_id, "ind", Decimal("1050.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQMM", "Zq Money Fund", Decimal(450), Decimal("1.00"), "cash"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    told = next(line for line in lines[span:] if "what cash misses" in line)
+    assert "a report holds more than one cash position 1" in told, lines
+    assert "left out 1" in told, told
+    assert "alone as the cash 1" in told, told

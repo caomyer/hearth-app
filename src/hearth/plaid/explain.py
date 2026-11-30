@@ -17,7 +17,7 @@ short lowercase words Plaid's lists use; anything else reads ``other``.
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -355,6 +355,7 @@ def _steps(
                     misses.update(
                         _beside(account.activity, within, cash_like, lo, hi, before, after)
                     )
+                    misses.update(_by_position(within, cash_like, before, after, ordinals))
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -644,6 +645,64 @@ def _beside(
             if left == given
             else "its sells' units did not leave as the reports say"
         )
+    return found
+
+
+def _by_position(
+    within: Sequence[Activity],
+    cash_like: frozenset[str],
+    before: Report,
+    after: Report,
+    ordinals: Mapping[str, int],
+) -> set[str]:
+    """Where a step's cash holds more than one position, which of them its miss is about: does
+    cash agree with one position alone taken as the account's cash, or with one left out; is
+    the miss one position's whole worth in either report; do the step's rows on a cash
+    security name one of its cash positions; and did the number of cash positions change."""
+
+    def worth(report: Report) -> dict[str, Decimal]:
+        found: dict[str, Decimal] = defaultdict(Decimal)
+        for p in report.positions:
+            if p.cash and p.value is not None:
+                found[p.security_id] += p.value
+        return found
+
+    was, now = worth(before), worth(after)
+    if not was and not now:
+        return set()
+    moved = sum(
+        (-a.amount for a in within if a.amount is not None and a.security_id not in cash_like),
+        Decimal(0),
+    )
+    miss = sum(now.values(), Decimal(0)) - sum(was.values(), Decimal(0)) - moved
+    found: set[str] = set()
+    held = sorted(set(was) | set(now), key=lambda s: ordinals.get(s, 0))
+    for security in held:
+        name = f"cash position {_count(ordinals.get(security, 0))}"
+        alone = now.get(security, Decimal(0)) - was.get(security, Decimal(0))
+        if abs(alone - moved) <= CENT:
+            found.add(f"agrees with {name} alone as the cash")
+        rest = sum((v for k, v in now.items() if k != security), Decimal(0)) - sum(
+            (v for k, v in was.items() if k != security), Decimal(0)
+        )
+        if len(held) > 1 and abs(rest - moved) <= CENT:
+            found.add(f"agrees with {name} left out")
+        if len(held) > 1 and abs(abs(rest) - abs(miss)) <= CENT:
+            found.add(f"missing the change in all cash but {name}")
+        if any(
+            abs(abs(v) - abs(miss)) <= CENT for v in (was.get(security), now.get(security)) if v
+        ):
+            found.add(f"missing {name}'s whole worth")
+    on_cash = {a.security_id for a in within if a.security_id in cash_like}
+    if on_cash:
+        named = on_cash & set(held)
+        found.add(
+            "its rows on a cash security name one of its cash positions"
+            if named
+            else "its rows on a cash security name none of its cash positions"
+        )
+    if len(was) != len(now):
+        found.add("the number of cash positions changed across it")
     return found
 
 
