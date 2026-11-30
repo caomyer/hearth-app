@@ -7,17 +7,20 @@ for the morning. A recompute that fails is said to have failed, by the command a
 pages, and the previous books stay, labelled with their time. Everything here is invented.
 """
 
+import sqlite3
 import time
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from hearth import books
+from hearth import books, cli, db
 from hearth.books import Books
 from hearth.disclosure import may_learn, rulings_in
+from hearth.native.doorway import Doorway
+from hearth.native.worker import Worker
 from hearth.plaid import cli as plaid_cli
 from hearth.plaid import feed
 from hearth.plaid.fake import FakeTransaction
@@ -190,7 +193,12 @@ def counting(fresh: FirstDay) -> tuple[books.Bookkeeper, list[datetime]]:
         established.append(now)
         return establish(now)
 
-    keeper = books.Bookkeeper(counted, fresh.clock, standing=lambda: books.standing(fresh.settings))
+    keeper = books.Bookkeeper(
+        counted,
+        fresh.clock,
+        standing=lambda: books.standing(fresh.settings),
+        syncing=lambda now: books.syncing(fresh.settings, now),
+    )
     keeper.recompute(wait=True)
     return keeper, established
 
@@ -273,6 +281,138 @@ def test_a_sync_whose_process_has_gone_holds_nothing_back(mapped: FirstDay) -> N
 
     assert holding(keeper.status.books)
     assert len(established) == 2
+
+
+def test_a_run_whose_lease_has_lapsed_holds_nothing_back(mapped: FirstDay) -> None:
+    """A run this live process started two days ago and never finished, its thread hung: the
+    feed reads it as interrupted and lets the next sync take its Item (`Feed.start_run`), and
+    nothing else waits on it either."""
+    keeper, established = counting(mapped)
+    with Feed.open(mapped.settings.feed_database) as found:
+        # Of an Item no sync of this test touches, so nothing closes it as interrupted.
+        hung = found.start_run("item-zq-hung", now=mapped.clock() - timedelta(days=2))
+    assert hung is not None
+    assert not books.syncing(mapped.settings, mapped.clock())
+
+    post(mapped)
+    sync_by_hand(mapped)
+    looks(keeper)
+
+    assert holding(keeper.status.books)
+    assert len(established) == 2
+
+
+def test_a_sync_that_could_not_record_its_end_holds_nothing_back(
+    mapped: FirstDay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sync whose Item's last sync could not be written, the database busy say, is stopped
+    and its run closed as interrupted, so nothing waits on it; what it wrote before is taken up
+    as any change is."""
+    keeper, established = counting(mapped)
+
+    def busy(self: Registry, item_id: str, *, at: datetime, history: str | None) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(Registry, "synced", busy)
+    post(mapped)
+    assert sync_by_hand(mapped) != 0
+    monkeypatch.undo()
+
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        newest = found.runs(item_id, now=mapped.clock())[0]
+    assert newest.outcome is feed.Outcome.INTERRUPTED
+
+    assert not books.syncing(mapped.settings, mapped.clock())
+    assert books.standing(mapped.settings) == books.standing(mapped.settings)
+    looks(keeper)
+    assert len(established) == 2
+
+
+def test_a_removed_connections_run_holds_nothing_back(mapped: FirstDay) -> None:
+    """A run of a connection that has been removed, still holding its Item, says nothing of
+    the household's books."""
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        assert found.start_run(item_id, now=mapped.clock()) is not None
+    assert books.syncing(mapped.settings, mapped.clock())
+    conn = mapped.connect()
+    try:
+        conn.execute("UPDATE plaid_items SET state = 'removed' WHERE item_id = ?", (item_id,))
+    finally:
+        conn.close()
+
+    assert not books.syncing(mapped.settings, mapped.clock())
+
+
+def test_where_things_stand_is_the_same_while_a_sync_writes(mapped: FirstDay) -> None:
+    """While a sync holds its Item, where things stand is still a plain value, the same each
+    time it is asked while nothing is written, as the doorway's slow screens and matching key
+    their work on it; only the watcher asks whether a sync is writing."""
+    (item_id,) = mapped.plaid.items()
+    with Feed.open(mapped.settings.feed_database) as found:
+        assert found.start_run(item_id, now=mapped.clock()) is not None
+
+    assert books.syncing(mapped.settings, mapped.clock())
+    assert books.standing(mapped.settings) == books.standing(mapped.settings)
+
+
+@pytest.fixture
+def demo_household() -> Iterator[cli._DemoHousehold]:
+    with cli._demo_household(first_review=False, as_of=date(2026, 10, 15)) as found:
+        yield found
+
+
+def test_the_demo_settles(demo_household: cli._DemoHousehold) -> None:
+    """`hearth demo` keeps its ledger in its data folder, beside its databases, whose
+    connections come and go each moment: where things stand is the same while nothing that
+    a recompute reads changes, and no sync is writing."""
+    settings = demo_household.settings
+    books.from_household(settings, rulings=rulings_in, learns=may_learn)(demo_household.clock())
+    first = books.standing(settings)
+    conn = sqlite3.connect(settings.database)
+    conn.execute("SELECT count(*) FROM members").fetchone()
+    conn.close()
+
+    assert books.standing(settings) == first
+    assert not books.syncing(settings, demo_household.clock())
+
+
+def answered(door: Doorway, screen: str) -> dict[str, object]:
+    """A slow screen's answer once its worker has it, asked again as the app asks."""
+    for _ in range(3000):
+        answer = door.answer(screen, {})
+        if answer.get("state") != "loading":
+            return answer
+        time.sleep(0.01)
+    raise AssertionError(f"{screen} was never worked out")
+
+
+def test_the_matching_screen_answers_while_a_sync_writes_and_after(
+    demo_household: cli._DemoHousehold,
+) -> None:
+    """The matching screen is worked out off the wire and keyed on where things stand: it
+    answers while a sync holds an Item, and again once the sync has ended."""
+    settings = demo_household.settings
+    clock = FakeClock(demo_household.clock())
+    keeper = books.Bookkeeper(demo_household.establish, clock)
+    keeper.recompute(wait=True)
+    door = Doorway(settings, keeper, "avery", worker=Worker(), clock=clock)
+    conn = db.connect(settings.database)
+    try:
+        (item_id, *_) = [item.item_id for item in Registry(conn).all_items()]
+    finally:
+        conn.close()
+    with Feed.open(settings.feed_database) as found:
+        run = found.start_run(item_id, now=clock())
+        assert run is not None
+
+        during = answered(door, "matching")
+        found.finish(run, feed.Outcome.COMPLETE, now=clock())
+    after = answered(door, "matching")
+
+    assert during.get("state") == "ready"
+    assert after.get("state") == "ready"
 
 
 @pytest.fixture

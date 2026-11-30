@@ -111,6 +111,11 @@ def sync_item(
         registry.record_accounts(item.item_id, accounts)
         feed.record_balances(item.item_id, accounts, now=clock())
         _pages(item, client, access_token, feed, run, clock)
+        # Its last write is its end: the Item's last sync is recorded while the run still
+        # holds it, so a run that holds its Item no more is a sync wholly written
+        # (``books.syncing``), and one that cannot record it is closed as interrupted below.
+        ended = clock()
+        registry.synced(item.item_id, at=ended, history=feed.run(run.id).history)
     except PlaidRejectedError as error:
         if error.error_code == LOGIN_REQUIRED:
             registry.set_state(item.item_id, ItemState.LOGIN_REQUIRED, problem=error.error_code)
@@ -130,8 +135,7 @@ def sync_item(
         # is in progress that is not; the cursor already stored is where the next one resumes.
         feed.finish(run, Outcome.INTERRUPTED, now=clock(), problem="stopped on an unexpected error")
         raise
-    finished = feed.finish(run, Outcome.COMPLETE, now=clock())
-    registry.synced(item.item_id, at=finished.finished_at or clock(), history=finished.history)
+    finished = feed.finish(run, Outcome.COMPLETE, now=ended)
     return Synced(item.item_id, finished)
 
 

@@ -499,6 +499,7 @@ def test_a_serving_hearth_takes_up_an_import_made_beside_it(
         books.from_household(settings, rulings=rulings_in, learns=may_learn),
         lambda: NOW,
         standing=lambda: books.standing(settings),
+        syncing=lambda now: books.syncing(settings, now),
     )
     keeper.recompute()
     assert keeper.status.books is not None

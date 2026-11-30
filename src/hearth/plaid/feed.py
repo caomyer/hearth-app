@@ -25,7 +25,7 @@ when it came, as a day not kept can never be had again. The books take only the 
 """
 
 import sqlite3
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -371,29 +371,16 @@ class Feed:
         fetches = self._db.execute("SELECT max(id) FROM feed_activity_fetch").fetchone()
         return (*runs, *reports, *balances, *fetches)
 
-    def under_way(self, last_synced: Mapping[str, str | None]) -> bool:
-        """Whether a sync is under way in a process still running: a run not finished yet, or
-        the newest complete run of an Item whose end the Item does not record yet
-        (``Registry.synced``, given here as each Item's `last_synced`, as it stores it). A sync
-        writes in steps, its run, the accounts and balances, its pages, its end and the Item's
-        last sync, so what the databases hold meanwhile is half of it. A run whose owner has
-        gone is under way no more: nothing will finish it."""
+    def syncing(self, now: datetime) -> set[str]:
+        """Each Item a sync is writing to now: a run not finished that still holds its Item, by
+        the rule a sync is refused another by (`start_run`), its lease fresh and its owner alive.
+        A sync writes in steps, its run, the accounts and balances, its pages, the Item's last
+        sync and last its end, so while one holds its Item the databases hold half of it. A run
+        whose lease has lapsed, or whose owner has gone, holds nothing: nothing will finish it."""
         rows = self._db.execute(
-            "SELECT item_id, outcome, finished_at, owner FROM feed_run WHERE outcome = ?"
-            " OR id IN (SELECT max(id) FROM feed_run WHERE outcome = ? GROUP BY item_id)",
-            (Outcome.RUNNING.value, Outcome.COMPLETE.value),
+            "SELECT * FROM feed_run WHERE outcome = ?", (Outcome.RUNNING.value,)
         ).fetchall()
-        for row in rows:
-            unrecorded = (
-                row["outcome"] == Outcome.COMPLETE.value
-                and row["item_id"] in last_synced
-                and last_synced[row["item_id"]] != row["finished_at"]
-            )
-            if (row["outcome"] == Outcome.RUNNING.value or unrecorded) and owner.is_alive(
-                row["owner"]
-            ):
-                return True
-        return False
+        return {str(row["item_id"]) for row in rows if _holds(row, now)}
 
     def cursor(self, item_id: str) -> str | None:
         row = self._db.execute(
