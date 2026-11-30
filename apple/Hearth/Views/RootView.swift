@@ -211,6 +211,10 @@ struct RefusedHousehold: View {
 struct Unavailable: View {
     let title: String
     let detail: String
+    /// Under something else on the screen, as a journal with nothing to list is under its
+    /// account's head: it takes the room left, and asks for little, so a short window still
+    /// fits the head above it.
+    var compact = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -218,7 +222,7 @@ struct Unavailable: View {
             Text(detail).foregroundStyle(Palette.ink2)
         }
         .multilineTextAlignment(.center)
-        .padding(40)
+        .padding(compact ? 12 : 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("unavailable")

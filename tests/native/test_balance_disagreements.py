@@ -91,6 +91,12 @@ JAR = "Assets:Avery:Zq:Jar"
 def counted(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
     """Avery's jar, kept by hand: counted at 100.00 on Sep 30, 6.50 taken out by hand on
     Oct 1, and counted again on Oct 3 at what is left, or at 3.50 less."""
+    return jar(tmp_path, clock, "90.00" if differs else "93.50")
+
+
+def jar(tmp_path: Path, clock: FakeClock, recount: str | None) -> Built:
+    """Avery's jar, counted at 100.00 on Sep 30, 6.50 taken out by hand on Oct 1, and
+    counted again on Oct 3 at `recount`, or never again."""
     from tests.test_by_hand import count, enter
 
     fresh = first_day(tmp_path, clock)
@@ -112,7 +118,8 @@ def counted(tmp_path: Path, clock: FakeClock, differs: bool) -> Built:
     fresh.bookkeeper.recompute(wait=True)
     count(fresh, "avery", date(2026, 9, 30), "100.00", account=JAR)
     enter(fresh, "avery", date(2026, 10, 1), "-6.50", account=JAR)
-    count(fresh, "avery", date(2026, 10, 3), "90.00" if differs else "93.50", account=JAR)
+    if recount is not None:
+        count(fresh, "avery", date(2026, 10, 3), recount, account=JAR)
     fresh.bookkeeper.recompute(wait=True)
     assert fresh.bookkeeper.status.failure is None
     return Built(fresh.settings, fresh.bookkeeper, sharing(fresh))
@@ -328,6 +335,31 @@ def test_nobody_is_told_a_balances_difference_with_the_books_but_with_how_it_cam
     for (screen, given, left), (_, _, right) in zip(
         answers(Doorway(agreeing.settings, agreeing.bookkeeper, "blake")),
         answers(Doorway(differing.settings, differing.bookkeeper, "blake")),
+        strict=True,
+    ):
+        told += [
+            f"{screen} {given} {path}"
+            for path in differences(left, right)
+            if not shares_it(WAYS[way], screen, path)
+        ]
+    assert not told, told
+
+
+@pytest.mark.parametrize("way", list(WAYS))
+def test_a_recount_with_a_difference_is_told_only_with_the_balance_history(
+    tmp_path: Path, clock: FakeClock, way: str
+) -> None:
+    """The jar recounted with a difference waiting, beside the jar never recounted: Blake,
+    who does not own it, is told nothing of the recount beyond what the way shares of the
+    balance itself."""
+    without = jar(tmp_path / "without", clock, None)
+    recounted = jar(tmp_path / "recounted", clock, "90.00")
+    for built in (without, recounted):
+        built.share(WAYS[way])
+    told: list[str] = []
+    for (screen, given, left), (_, _, right) in zip(
+        answers(Doorway(without.settings, without.bookkeeper, "blake")),
+        answers(Doorway(recounted.settings, recounted.bookkeeper, "blake")),
         strict=True,
     ):
         told += [

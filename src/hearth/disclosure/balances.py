@@ -123,8 +123,8 @@ class AccountStanding:
     imported ledger with the bank that nobody has confirmed yet (``books.reconciling``): its
     balance is then not shown as matching its bank. Told with its balance."""
     counting: bool = False
-    """Whether what its latest count and the books disagree by waits in Review, placed or
-    confirmed by nobody yet (``Books.count_waits``): its balance is then not shown as checked.
+    """Whether a difference between one of its counts and the books waits in Review, placed
+    or confirmed by nobody yet (``Books.count_waits``): its balance is then not shown as checked.
     Told with its balance, as `reconciling` is."""
     unseen_between: Disclosed[tuple[date, date] | None] = None
     """For a carried account, the days from its cut-over that neither the imported ledger nor

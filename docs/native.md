@@ -294,7 +294,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `matching` | nothing | Each of the viewer's own connected accounts, and which of the imported ledger's accounts it is (`hearth.matching`). |
 | `ledger_owners` | nothing | To an admin alone, each of the imported ledger's accounts nobody owns yet, by name, and every member, to say whose each is. |
 | `entry` | `id`, or `account` | One entry on the viewer's own desk of entries to change, as the books hold it now and as it came, what of it may change, where its parts may go, and its history; or, asked with one of the viewer's accounts kept by hand, what a new entry on it may say (`Disclosure.entry_desk`). |
-| `kept` | nothing | The viewer's own accounts kept by hand, each with the currency it is kept in, who else owns it, and the day it was last counted; the entries made by hand and counts of theirs the books set aside, with why; and how they may name an account hearth does not see. |
+| `kept` | nothing | The viewer's own accounts kept by hand, each with the currency it is kept in, who else owns it, the day it was last counted and what that count and the books disagree by while it waits in Review; the entries made by hand and counts of theirs the books set aside, with why; and how they may name an account hearth does not see. |
 
 What an ask takes is read strictly in `hearth.native.doorway`, and anything else is answered `missing`, as a screen that is not there is:
 
@@ -324,12 +324,13 @@ No answer repeats the words or the category it was asked for, so an answer never
 - `choices.accounts` are exactly the viewer's accounts `amend` would move the entry onto (`set.account`), and `choices.parts` exactly those its booking or a part may go to besides a category, each from the desk's own check (`EntryDesk.moves`, `EntryDesk.new_parts`, `ReviewDesk.targets`), each with `shared_with`.
   So the app can say, before an entry with a `note` is moved onto an account others own, that they will see the note, and offers nothing the act would refuse.
   `shared_with` names only other owners of an account of the viewer's own, whom the viewer already knows: it is how the accounts list names a joint account's owners.
-- What a count and the books disagree by is a row of its account's journal (`from: "count"`, `fixed: "count"`), unreviewed while it waits, opening in Review and in the editor by its review id; a count's own check is a balance check row, `checked: "books"`. So every step of an account's running balance is a row.
+- What a count and the books disagree by is a row of its account's journal (`from: "count"`, `fixed: "count"`), unreviewed while it waits as `waiting: "difference"`, called "Difference with your count", opening in Review and in the editor by its review id; a count's own check is a balance check row, `checked: "count"`, apart from a check the books hold, `checked: "books"`, as it is a member's word, never a bank's or a statement's.
+  Who counted is not told. So every step of an account's running balance is a row.
 - `history` names who made each change, "you" for the viewer, as an entry's owners own it together; `undoable` is the viewer's own that still stands.
   A bank's row has one too, from the rulings on record (`ReviewDesk.history`), and `review_row` gives it as well, by the rule an entry's is told by (`docs/review.md`, "A row's history").
   `standing` is what the books hold: a change taken back, or one the books set aside, stands no more.
 - `transactions` gives each entry on the viewer's desk its `entry` id, and each bank's row on their review desk its review id there too, reviewed or not, beside `review`; null to everyone else.
-- `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency and the day it was last counted, or null.
+- `account` gives `kept`, for one of the viewer's accounts kept by hand, its currency, the day it was last counted, and `waiting`, the latest difference between a count and the books that still waits in Review, as Review holds it (so an earlier one is told once a later one is placed or confirmed), its `date` and the `amount` it moved the account by, below zero where the count found less (`EntryDesk.waiting_difference`), its `amount` leading to the one row of the journal that is that difference; or null.
 
 ### Accounts
 

@@ -176,6 +176,8 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
         case bank
         case brokerage
         case books
+        /// What a member counted an account kept by hand held: their word, not a bank's.
+        case count
     }
 
     /// Whether the entry moved money between two of the viewer's own accounts, shown once.

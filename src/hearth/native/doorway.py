@@ -87,6 +87,7 @@ from hearth.native.common import row_amount as _row
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.refresh import NOT_SYNCING, Syncing
+from hearth.review import hand
 from hearth.review.rulings import RulingStore
 
 __all__ = ["SCREENS", "Acted", "Answer", "Decided", "Done", "Doorway", "Given"]
@@ -474,10 +475,24 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         **_account_history(history, figures, found.currency or books.currency),
         # Whether the viewer keeps it by hand, so may make entries on it and count it, in
         # which currency, and when they last counted it.
-        "kept": editing.kept_of(view, asked, around),
+        "kept": _kept(editing.kept_of(view, asked, around), found.id, asks),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
     }
+
+
+def _kept(kept: Answer | None, account: str, asks: leads.Asks) -> Answer | None:
+    """An account kept by hand, its waiting difference leading to the one row of its journal
+    that is that difference: its account's row of that day, waiting, called so."""
+    told = None if kept is None else kept.get("waiting")
+    if kept is None or not isinstance(told, dict):
+        return kept
+    waiting: Answer = dict(told)
+    day = date.fromisoformat(str(waiting["date"]))
+    asked = {"account": account, "show": "unreviewed", "text": hand.DIFFERENCE_WORDS}
+    days = {"from": day.isoformat(), "to": day.isoformat()}
+    waiting["leads"] = {"amount": asks.rows(asked, days=days)}
+    return {**kept, "waiting": waiting}
 
 
 @dataclass(frozen=True, slots=True)
@@ -991,7 +1006,7 @@ def _account(found: AccountStanding) -> Answer:
         "unseen_kind": found.unseen_kind,
         # Its bank's balance meets the books only by a difference nobody has confirmed yet.
         "reconciling": found.reconciling,
-        # What its latest count and the books disagree by waits in Review, unconfirmed.
+        # A difference between one of its counts and the books waits in Review, unconfirmed.
         "counting": found.counting,
         # Its ledger's name, to its owners alone.
         "ledger": found.ledger_account,
