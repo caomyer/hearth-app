@@ -333,6 +333,9 @@ struct BooksView: View {
         .onChange(of: navigator.desk.decisions.notice) { _, notice in
             offerUndo(notice, decisions: navigator.desk.decisions)
         }
+        .onChange(of: navigator.place) {
+            offerUndo(navigator.desk.decisions.notice, decisions: navigator.desk.decisions)
+        }
         .onChange(of: navigator.desk.accounts.content?.groups) { _, groups in
             // A debug build asked to open on an account by name opens it once it is listed.
             guard !openedStart, let name = StartScreen.account,
@@ -344,14 +347,16 @@ struct BooksView: View {
     }
 
     /// Edit > Undo, and Command-Z: in Review, a step back through this sitting's own decisions,
-    /// newest first, each taking back exactly one; elsewhere, exactly the last decision while it
-    /// is the last, as the Undo beside it does. Never an Undo of an Undo.
+    /// newest first, each taking back exactly one, offered for as long as Review is on screen,
+    /// whatever the sitting knows yet: the step asks the engine, and says when there is nothing
+    /// to take back. Elsewhere, exactly the last decision while it is the last, as the Undo
+    /// beside it does. Never an Undo of an Undo.
     private func offerUndo(_ notice: Notice?, decisions: Decisions) {
         guard let undoManager else { return }
         undoManager.removeAllActions(withTarget: decisions)
         let review = navigator.desk.review
         let inReview = navigator.place == .review
-        guard notice?.ruling != nil || (inReview && review.sitting.canUndo) else { return }
+        guard notice?.ruling != nil || inReview else { return }
         undoManager.registerUndo(withTarget: decisions) { decisions in
             Task { @MainActor in
                 if inReview {
