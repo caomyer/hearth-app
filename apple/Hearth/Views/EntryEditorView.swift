@@ -531,6 +531,8 @@ private struct AccountMenu: View {
         .frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
+        .accessibilityLabel("Account")
+        .accessibilityValue(account?.name ?? "")
         .accessibilityIdentifier("editor.account")
     }
 }
