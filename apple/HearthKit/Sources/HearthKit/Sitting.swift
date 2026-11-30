@@ -31,6 +31,8 @@ public final class Sitting {
     /// What this sitting decided, newest first, as the engine said last.
     public private(set) var steps: [ReviewSitting.Step] = []
     private var marks: [Mark] = []
+    /// The ask of where the sitting begins, while it is with the engine.
+    private var beginning: Task<Bool, Never>?
 
     private let engine: any Acting
     private let decisions: Decisions
@@ -50,15 +52,30 @@ public final class Sitting {
     /// Whether Undo has anything of this sitting's to take back.
     public var canUndo: Bool { !marks.isEmpty || steps.contains(where: \.undoable) }
 
-    /// Asks where a sitting beginning now begins, once: the first time Review is open.
-    func begin() async {
-        guard starts == nil else { return }
-        guard let found = await ask(nil) else {
-            KeyRecord.shared.note("sitting: not begun, the engine had no answer yet")
-            return
+    /// Asks where a sitting beginning now begins, once it is answered: the first time Review
+    /// is open, and again before a decision for as long as the engine has not answered, as it
+    /// does not while it works out the books. A sitting begun after a decision would leave that
+    /// decision out, and Undo with nothing to take back.
+    ///
+    /// One ask at a time: a caller while one is with the engine waits for its answer, so a
+    /// decision made as the sitting begins waits for it. Whether the sitting has begun.
+    @discardableResult
+    func begin() async -> Bool {
+        if starts != nil { return true }
+        if let beginning { return await beginning.value }
+        let asking = Task { @MainActor () -> Bool in
+            guard let found = await self.ask(nil) else {
+                KeyRecord.shared.note("sitting: not begun, the engine had no answer yet")
+                return false
+            }
+            self.starts = found.starts
+            KeyRecord.shared.note("sitting: begun")
+            return true
         }
-        starts = found.starts
-        KeyRecord.shared.note("sitting: begun")
+        beginning = asking
+        let begun = await asking.value
+        beginning = nil
+        return begun
     }
 
     /// Asks again what this sitting decided.

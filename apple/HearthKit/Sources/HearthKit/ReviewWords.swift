@@ -16,6 +16,11 @@ public enum ReviewWords {
     public static let unresolved = "Equity:Review:Unresolved"
 
     /// A row a joint owner decided since it was shown: nothing of the person's was kept.
+    /// A decision asked for while Hearth cannot yet say where this sitting begins, as just
+    /// after it opens, while it works out the books: made in no sitting, Undo could not take
+    /// it back, so it is not made.
+    public static let notYet = "Hearth is still working out your books. Try that again in a moment."
+
     public static func changedUnder(by name: String?) -> String {
         guard let name, name != "you" else {
             return "This changed since Hearth showed it, so nothing of yours was saved. Here it is as it is now."

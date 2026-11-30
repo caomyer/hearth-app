@@ -134,6 +134,8 @@ public final class ReviewModel {
         query.order = order
         self.query = query
         sitting = Sitting(engine: engine, decisions: decisions, signedOut: signedOut)
+        // Every decision, wherever it is made, is made in this sitting, so Undo takes it back.
+        decisions.beforeDeciding = { [sitting] in await sitting.begin() }
         // After every decision, wherever it was made, the queue as the desk has it now.
         decisions.whenDecided { [weak self] in await self?.reload() }
     }
@@ -279,6 +281,10 @@ public final class ReviewModel {
     public func watch() async {
         await sitting.begin()
         while !Task.isCancelled, let wait = await reload() {
+            // The engine says nothing of a sitting while it works out the books, as it does
+            // just after Hearth opens: asked again as soon as the queue is in, so the sitting
+            // begins before anything the person decides, never after.
+            await sitting.begin()
             do {
                 try await pause(wait)
             } catch {
