@@ -26,6 +26,7 @@ public final class Desk {
     public let ledger: LedgerFlow
 
     private let engine: any Asking
+    private let acting: any Acting
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
 
@@ -37,6 +38,7 @@ public final class Desk {
         ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {}
     ) {
         self.engine = engine
+        self.acting = engine
         self.signedOut = signedOut
         overview = OverviewModel(engine: engine, pause: pause, signedOut: signedOut)
         accounts = ScreenModel(engine: engine, screen: "accounts", pause: pause, signedOut: signedOut)
@@ -73,6 +75,12 @@ public final class Desk {
     /// holding.
     public func priceHistory(_ symbol: String) -> ScreenModel<PriceHistory> {
         ScreenModel(engine: engine, screen: "price_history", given: ["symbol": .text(symbol)], signedOut: signedOut)
+    }
+
+    /// The editor of one row, by the id the journal gives it (`Entry.entry`), whatever kind
+    /// of row it is. What it saves is a decision as any other, with the one Undo.
+    public func editor(_ id: String) -> EntryEditor {
+        EntryEditor(id: id, engine: acting, decisions: decisions)
     }
 
     /// One row's detail, as Review and Transactions show it.
