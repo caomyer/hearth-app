@@ -11,7 +11,7 @@ Anything that does not exist and anything the viewer may not see raise the same
 
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -54,16 +54,29 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, Opening, journal, newest
+from hearth.disclosure.journal import (
+    ByRows,
+    Entry,
+    Filter,
+    Journal,
+    Opening,
+    Show,
+    Within,
+    held_by_rows,
+    journal,
+    newest,
+)
 from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
     Day,
+    OwnMonth,
     PersonView,
     account_rows,
     days,
     other_side,
+    own_month,
     person,
     person_of,
 )
@@ -296,6 +309,11 @@ class Disclosure:
     def you(self) -> PersonView:
         return person_of(self._household(), self._viewer)
 
+    def own_month(self) -> OwnMonth:
+        """The viewer's own month so far, and the categories their own accounts' rows book to
+        of each kind their page counts, so its figures lead to their rows."""
+        return own_month(self._household())
+
     def person(self, username: str) -> PersonView:
         return person(self._household(), username)
 
@@ -410,6 +428,19 @@ class Disclosure:
             raise Concealed
         return journal_opening(h, account)
 
+    def at_cost(self, account_id: str, day: date) -> ByRows | None:
+        """What one account held at cost at the end of `day`, told apart as its journal tells
+        it (`journal.held_by_rows`): what it opened with, which no row is, and what its rows
+        moved, money at itself and a lot at what it cost. None to a viewer who may not see the
+        account's transactions, to whom how its cost came to be is not theirs to know."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        if not self._gate.may(Facet.TRANSACTIONS, account.owners):
+            return None
+        return held_by_rows(h, account, None, day)
+
     def journal(
         self,
         narrowed: Filter,
@@ -429,7 +460,7 @@ class Disclosure:
             account = next((a for a in self._accounts if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
-        within = statements.within(h) if narrowed.statement else None
+        within = self._within(h, narrowed.within)
         changes: frozenset[str] = frozenset()
         if rulings is not None and h.books is not None:
             from hearth.review.desk import owners_of
@@ -450,6 +481,19 @@ class Disclosure:
             changes=changes,
         )
 
+    def _within(self, h: Household, within: Within | None) -> frozenset[str] | None:
+        """The accounts a journal narrowed to `within` reads every side of an entry in: the
+        viewer's statements', or the accounts the viewer is the one owner of. Either is decided
+        here from the accounts the viewer may see, so a row of anyone else's is never kept."""
+        match within:
+            case None:
+                return None
+            case Within.STATEMENTS | Within.ACROSS:
+                return statements.within(h)
+            case Within.YOURS:
+                me = frozenset({self._viewer.id})
+                return frozenset(a.ledger_account for a in self._accounts if a.owners == me)
+
     def newest(self, narrowed: Filter) -> Iterator[Entry]:
         """The journal's transactions `narrowed` leaves, newest first, read lazily, on the same
         terms as `journal`: an account the viewer may not see the transactions of is not there.
@@ -460,8 +504,8 @@ class Disclosure:
             account = next((a for a in self._accounts if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
-        if narrowed.statement:
-            raise ValueError("a statement's rows are read through `journal`")
+        if narrowed.within is not None:
+            raise ValueError("some accounts' rows alone are read through `journal`")
         return newest(h, self._accounts, narrowed, account=account)
 
     def statement_summary(
@@ -470,7 +514,21 @@ class Disclosure:
         """This period, this year so far unless told, against the same days a year before, over
         the parts the viewer may see in full (``hearth.disclosure.statements``)."""
         h = self._household()
-        return statements.summary(h, _period(h, start, end), market=market)
+        period = _period(h, start, end)
+        found = statements.summary(h, period, market=market)
+        # Of the openings' line of why net worth changed, the part that is the journal's
+        # rows.
+        narrowed = Filter(
+            start=period.start,
+            end=period.end,
+            within=Within.STATEMENTS,
+            show=Show.ADJUSTMENTS,
+        )
+        adjusted = self.journal(narrowed, offset=0, limit=1).sum
+        # And of its moves across the statement's edge, the part that is rows.
+        across = Filter(start=period.start, end=period.end, within=Within.ACROSS)
+        crossed = self.journal(across, offset=0, limit=1).sum
+        return replace(found, adjusted=adjusted, crossed=crossed)
 
     def income_statement(
         self, start: date | None, end: date | None, by: Columns

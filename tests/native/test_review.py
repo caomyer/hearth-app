@@ -31,6 +31,7 @@ from hearth.told import Numbered
 from tests import household
 from tests.conftest import FakeClock, World, password_of
 from tests.native import on_disk
+from tests.native.test_click_through import bare
 from tests.native.test_doorway import FIXTURES, differences
 from tests.test_review_web import KITES, add_rows
 
@@ -295,7 +296,7 @@ def test_where_it_went_is_asked_a_group_at_a_time(world: World) -> None:
 
 
 def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     # The row nothing was suggested for, and the one waiting to be told where its money went,
     # count at no category, so only the kites are spending. The first is in no total until
@@ -310,7 +311,7 @@ def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
         "unplaced_income": None,
         "not_spending": None,
     }
-    assert ready(bridge(kites, "avery").answer("overview"))["review"] == {
+    assert bare(ready(bridge(kites, "avery").answer("overview"))["review"]) == {
         "waiting": 0,
         "spending": None,
         "spending_with_tax": None,
@@ -335,7 +336,7 @@ def test_the_overview_says_of_this_months_totals_what_the_viewers_own_page_says(
     kites.choose("casey", frozenset(Facet))
     kites.recompute()
 
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     assert review["spending"] is None
     # Every kite this month, the one already reviewed among them, as the page counts it.
@@ -345,7 +346,7 @@ def test_the_overview_says_of_this_months_totals_what_the_viewers_own_page_says(
     assert "booked as not spending, such as a retirement contribution" in page
     assert "Leaves out" in page
     for other in ("avery", "blake"):
-        told = ready(bridge(kites, other).answer("overview"))["review"]
+        told = bare(ready(bridge(kites, other).answer("overview"))["review"])
         assert (told["not_spending"], told["unplaced_spending"]) == (None, None), other
 
 
@@ -364,7 +365,7 @@ def test_the_overview_says_tax_apart_from_spending_and_with_it_as_the_own_page_d
     kites.choose("casey", frozenset(Facet))
     kites.recompute()
 
-    review = ready(bridge(kites, "casey").answer("overview"))["review"]
+    review = bare(ready(bridge(kites, "casey").answer("overview"))["review"])
 
     assert review["spending"] is None
     assert review["spending_with_tax"] == "33.00"
@@ -373,7 +374,7 @@ def test_the_overview_says_tax_apart_from_spending_and_with_it_as_the_own_page_d
     page = kites.signed_in("casey").get("/you").text
     assert "of tax is not counted here" in page
     for other in ("avery", "blake"):
-        told = ready(bridge(kites, other).answer("overview"))["review"]
+        told = bare(ready(bridge(kites, other).answer("overview"))["review"])
         assert (told["tax"], told["tax_unreviewed"], told["spending_with_tax"]) == (None,) * 3
 
 

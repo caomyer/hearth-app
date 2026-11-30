@@ -22,7 +22,8 @@ from hearth import accounts
 from hearth import sharing as hs
 from hearth.books import Bookkeeper
 from hearth.config import Settings
-from hearth.native.doorway import Doorway
+from hearth.disclosure.journal import Show
+from hearth.native.doorway import _TRANSACTIONS, WITHIN, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
@@ -164,6 +165,44 @@ def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> Any:
     return door.answer(screen, given or {})
 
 
+def narrowings(door: Doorway, listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every way the doorway narrows a journal, each alone over the whole history and on every
+    account listed, derived from the keys it accepts (`doorway._TRANSACTIONS`): a key it comes
+    to accept that is not taught here fails, so no ask is ever left out of the comparison."""
+    whole = {"from": "2000-01-01", "to": "2026-12-31", "offset": 0, "limit": 200}
+    ids = [a["id"] for a in listed]
+    reviews = [
+        e["review"]
+        for e in ask(door, "transactions", {"from": "2000-01-01", "limit": 200})["entries"]
+        if e.get("review")
+    ]
+    symbols = sorted(
+        {"USD"}
+        | {h["symbol"] for a in ask(door, "holdings").get("accounts", []) for h in a["held"]}
+    )
+    per_key: dict[str, list[dict[str, Any]]] = {
+        "from": [{}],
+        "to": [{}],
+        "offset": [{}],
+        "limit": [{}],
+        "account": [{"account": i} for i in ids],
+        "category": [{"category": c} for c in ("Expenses", "Income")],
+        "categories": [{"categories": ["Expenses:Zq:Snacks"]}],
+        "text": [{"text": "Zq"}],
+        "show": [{"show": s.value} for s in Show],
+        "within": [{"within": w} for w in sorted(WITHIN)],
+        "security": [{"account": i, "security": s} for i in ids for s in symbols],
+        "cost": [{"account": i, "cost": True} for i in ids],
+        "merchant_of": [{"merchant_of": r} for r in reviews[:3]],
+    }
+    untaught = set(_TRANSACTIONS) - set(per_key)
+    assert not untaught, f"teach the comparison the doorway's new asks: {untaught}"
+    found = [{**whole, **given} for key in sorted(per_key) for given in per_key[key]]
+    # And every way of showing on each account, as an account's page asks.
+    found += [{**whole, "account": i, "show": s.value} for i in ids for s in Show]
+    return found
+
+
 def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
     """Every screen the viewer is given, of every account they are listed, with each id
     written as its account's name, so the same account in two households is the same."""
@@ -172,13 +211,9 @@ def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
     asks: list[tuple[str, dict[str, Any]]] = [
         (screen, {}) for screen in ("overview", "accounts", "holdings", "review", "banks", "kept")
     ]
-    whole = {"from": "2000-01-01", "limit": 200}
-    asks += [("transactions", given) for given in (whole, {**whole, "show": "unreviewed"})]
-    asks += [("transactions", {**whole, "within": "statements"}), ("transactions", {})]
-    asks += [("transactions", {**whole, "show": "balance_checks"})]
+    asks += [("transactions", given) for given in narrowings(door, listed)]
     for account in listed:
         asks += [("account", {"id": account["id"]})]
-        asks += [("transactions", {**whole, "account": account["id"]})]
     for period in ({}, {"from": "2026-08-01", "to": "2026-10-15"}):
         asks += [("statement_summary", period), ("balance_sheet", period)]
         asks += [("income_statement", {**period, "columns": "month"})]

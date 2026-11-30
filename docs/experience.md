@@ -356,7 +356,8 @@ The app adds nothing up, so the equality is the engine's to prove, and the place
 
 A lead, in plain words, is a note beside a figure saying where its rows are: which journal ask adds up to it, which accounts' balances make it, which balance sheet it is, which other figures on the same screen it is made of, or why it leads nowhere.
 The app opens what the note says and adds nothing up itself; the engine writes the note from what the screen already shows, so it never tells the viewer more than the figure did.
-The shapes are in `docs/native.md`, "What each figure leads to"; a figure whose rows the journal cannot yet pick out (why net worth changed by line, a holding's units and cost, money not placed, the overview's review figures, the year-by-year rows by kind) is named in the crawl with what will lead it, for the next engine pull request.
+The shapes are in `docs/native.md`, "What each figure leads to".
+Where a figure holds what openings brought in, which no row is, beside rows (a holding's units and cost, a brokerage's cost on the balance sheet, why net worth changed by its openings and by its moves across the statement's edge), it is told apart into the two, each leading on its own: what was opened with says so, and what the rows moved leads to them.
 
 `tests/native/test_click_through.py` is a new crawl beside `test_doorway.py`, over the same household and sharing scenarios.
 For every member, every screen, every narrowing `NARROWED` names and every figure in every answer, found by walking the JSON rather than by a list kept by hand, it:
@@ -364,6 +365,7 @@ For every member, every screen, every narrowing `NARROWED` names and every figur
 - asks `transactions` with the figure's `rows`, every window of it, and requires the count of entries and their summed amount or part to equal the figure exactly;
 - for `parts`, requires the parts' balances to add up to the figure, and each account's opening plus its entries through the day to equal its balance;
 - for `leads: null`, requires a `why`, and for `shared_total` requires that the figure includes a part whose transactions the viewer may not see (`access.may_see`), so no figure goes unlinked by mistake;
+- for what why net worth changed says openings brought in (`opened`), which is the rest of its line beside its rows and so adds up whatever the line says, requires it to equal what crossed the statement's edges as no row of its journal, worked out from the books' entries alone (`crossed_unseen`): every opening balance and position dated inside the period, those no account's page tells as its opening included, at cost or at its day's price;
 - fails if any figure carries none of the three, so a new figure is covered the moment it is sent.
 
 The crawl also mutates the books under it (a split row, a pending row, a transfer, an opening, an unreviewed row, a row in another currency) because those are where a sum and its rows drift apart.
@@ -532,7 +534,8 @@ Engine before app wherever an ask is needed.
    `Navigator` (`BooksView.swift`) is the one place navigation lives, over `HearthKit.History`: the sidebar, a click through a figure, a statement's tab, the Go menu and the toolbar's chevrons all move the window through it, so editing's views build on it rather than beside it.
    Command-1 to 6 open the places, Command-Option-1 to 4 Statements' tabs, Command-[ and ] go back and forward, and Help > Keyboard Shortcuts lists every key; a UI test goes places by key, clicks through a category and retraces it, and `HistoryTests` holds the history.
 3. **Engine: every figure leads, and the journal sums** (`rows`, `parts`, `leads`, `transactions.sum`, `account.opening` and running `balance`).
-   In two parts: 3a (built) leads every statement figure, the balance sheet, year by year's net worth and rates, an account's page and Holdings' values, Overview's net worth and history, and every unreviewed figure the journal can already pick out; 3b adds the journal narrowings the rest wait on, each named in the crawl's `NOT_YET` with what it adds.
+   In two parts: 3a (built) leads every statement figure, the balance sheet, year by year's net worth and rates, an account's page and Holdings' values, Overview's net worth and history, and every unreviewed figure the journal can already pick out; 3b (built) adds the journal narrowings the rest waited on: the viewer's own rows and desk, the rows not placed, a year's rows by kind, a holding's units and the lots of its cost, and why net worth changed by line, so every figure leads and the crawl names none that does not.
+   One figure leads, but not yet to what it is: a security moved in kind across a statement's edge, which no row in money is, is told in why net worth changed as part of `opened` rather than `moved` (`UNMET` in the crawl, excused only by the test pinning it, which fails once it is no longer needed); telling it apart needs the moves across valued by security, as the statement's own ledger values them.
    Tests: `tests/native/test_click_through.py` as above, the fixtures in `tests/native/fixtures` gaining the fields, mutants that drop a split's part, count a pending row and leave out an opening.
    Touches `hearth.native.doorway`, which editing's PR 7 changes too: sequence it before or after PR 7, never alongside.
 4. **App: click-through everywhere.**
