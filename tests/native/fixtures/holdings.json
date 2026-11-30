@@ -24,6 +24,38 @@
             "name": "Zq Total Market",
             "is_cash": false,
             "units": "15",
+            "opened": {
+              "leads": {
+                "units": {
+                  "why": "opening"
+                },
+                "cost": {
+                  "why": "opening"
+                }
+              },
+              "units": "15",
+              "cost": "17345.60"
+            },
+            "moved": {
+              "leads": {
+                "units": {
+                  "rows": 0,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                },
+                "cost": {
+                  "rows": 5,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                }
+              },
+              "units": "0",
+              "cost": "0"
+            },
             "freshness": "current",
             "price": {
               "value": "1234.56",
@@ -35,7 +67,21 @@
             "priced_in": null,
             "value": "18518.40",
             "cost": "17345.60",
-            "gain": "1172.80"
+            "gain": "1172.80",
+            "leads": {
+              "units": {
+                "of": [
+                  "0/opened/units",
+                  "0/moved/units"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/opened/cost",
+                  "0/moved/cost"
+                ]
+              }
+            }
           },
           {
             "symbol": "ZQCC",
@@ -43,6 +89,38 @@
             "name": "Zq Copper Miners",
             "is_cash": false,
             "units": "3",
+            "opened": {
+              "leads": {
+                "units": {
+                  "why": "opening"
+                },
+                "cost": {
+                  "why": "opening"
+                }
+              },
+              "units": "3",
+              "cost": "150.00"
+            },
+            "moved": {
+              "leads": {
+                "units": {
+                  "rows": 1,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                },
+                "cost": {
+                  "rows": 6,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                }
+              },
+              "units": "0",
+              "cost": "0"
+            },
             "freshness": "unpriced",
             "price": null,
             "priced_in": null,
@@ -59,6 +137,18 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened/units",
+                  "0/moved/units"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/opened/cost",
+                  "0/moved/cost"
+                ]
               }
             }
           },
@@ -68,6 +158,38 @@
             "name": "Zq Dune Index",
             "is_cash": false,
             "units": "4",
+            "opened": {
+              "leads": {
+                "units": {
+                  "why": "opening"
+                },
+                "cost": {
+                  "why": "opening"
+                }
+              },
+              "units": "4",
+              "cost": "80.00"
+            },
+            "moved": {
+              "leads": {
+                "units": {
+                  "rows": 2,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                },
+                "cost": {
+                  "rows": 7,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                }
+              },
+              "units": "0",
+              "cost": "0"
+            },
             "freshness": "stale",
             "price": {
               "value": "25.00",
@@ -88,6 +210,18 @@
             "leads": {
               "value": {
                 "why": "prices"
+              },
+              "units": {
+                "of": [
+                  "0/opened/units",
+                  "0/moved/units"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/opened/cost",
+                  "0/moved/cost"
+                ]
               }
             }
           },
@@ -97,6 +231,38 @@
             "name": null,
             "is_cash": false,
             "units": "2",
+            "opened": {
+              "leads": {
+                "units": {
+                  "why": "opening"
+                },
+                "cost": {
+                  "why": "opening"
+                }
+              },
+              "units": "2",
+              "cost": null
+            },
+            "moved": {
+              "leads": {
+                "units": {
+                  "rows": 3,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                },
+                "cost": {
+                  "rows": 8,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                }
+              },
+              "units": "0",
+              "cost": "0"
+            },
             "freshness": "current",
             "price": {
               "value": "7.50",
@@ -124,6 +290,18 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened/units",
+                  "0/moved/units"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/opened/cost",
+                  "0/moved/cost"
+                ]
               }
             }
           },
@@ -133,6 +311,38 @@
             "name": null,
             "is_cash": true,
             "units": "212.30",
+            "opened": {
+              "leads": {
+                "units": {
+                  "why": "opening"
+                },
+                "cost": {
+                  "why": "opening"
+                }
+              },
+              "units": "212.30",
+              "cost": "212.30"
+            },
+            "moved": {
+              "leads": {
+                "units": {
+                  "rows": 4,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                },
+                "cost": {
+                  "rows": 9,
+                  "days": {
+                    "from": "2026-01-02",
+                    "to": "2026-10-15"
+                  }
+                }
+              },
+              "units": "0",
+              "cost": "0"
+            },
             "freshness": "current",
             "price": null,
             "priced_in": null,
@@ -149,6 +359,17 @@
                   "0/cost"
                 ],
                 "by": "difference"
+              },
+              "units": {
+                "of": [
+                  "0/opened/units",
+                  "0/moved/units"
+                ]
+              },
+              "cost": {
+                "of": [
+                  "0/units"
+                ]
               }
             }
           }
@@ -173,6 +394,14 @@
               "of": [
                 "1/held/1/gain",
                 "1/held/3/gain"
+              ]
+            },
+            "cost": {
+              "of": [
+                "1/held/0/cost",
+                "1/held/1/cost",
+                "1/held/2/cost",
+                "1/held/4/cost"
               ]
             }
           }
@@ -209,6 +438,9 @@
                 "1/held/1/gain",
                 "1/held/3/gain"
               ]
+            },
+            "cost": {
+              "of": []
             }
           }
         }
@@ -232,6 +464,12 @@
           "of": [
             "1/accounts/0/totals/gain"
           ]
+        },
+        "cost": {
+          "of": [
+            "1/accounts/0/totals/cost",
+            "1/accounts/1/totals/cost"
+          ]
         }
       }
     },
@@ -252,6 +490,53 @@
         ],
         "joint": true,
         "in_total": false
+      }
+    ],
+    "asks": [
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQAA"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQCC"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQDD"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQEE"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "USD"
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQAA",
+        "cost": true
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQCC",
+        "cost": true
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQDD",
+        "cost": true
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "ZQEE",
+        "cost": true
+      },
+      {
+        "account": "fCeIYhUVFW5MJ1eC",
+        "security": "USD",
+        "cost": true
       }
     ]
   }

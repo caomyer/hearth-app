@@ -12,9 +12,11 @@ viewer, at the same moment:
 - `sheet`: the balance sheet's net worth, at its start, end or change, is the figure;
 - `of`: the figures named are in the same answer and make the figure up as `by` says;
 - `why`: a reason, and `shared_total` only where the figure holds a part of the household the
-  viewer may see no transactions of.
+  viewer may see no transactions of; what why net worth changed says openings brought in,
+  `opened`, is what crossed the statement's edges as no row, worked out from the books'
+  entries alone (`crossed_unseen`), but where `UNMET` excuses it.
 
-A figure with no lead fails, unless `NOT_YET` names it with what will lead it.
+A figure with no lead fails.
 """
 
 import importlib
@@ -28,11 +30,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from beancount.core.data import Posting, Transaction
+from beancount.core.position import Cost
 
-from hearth import amounts
-from hearth.disclosure import Filter
-from hearth.disclosure.journal import Entry, Opening, Show
+from hearth import amounts, db, members
+from hearth.accounts import claim
+from hearth.books import Books
+from hearth.disclosure import Disclosure, Filter, statements
+from hearth.disclosure.journal import Entry, Opening, Show, Within
 from hearth.native.doorway import Doorway
+from hearth.reports.common import is_balance_sheet
 from hearth.review.ids import says
 from hearth.review.rulings import Action, Part, RulingStore, Scope
 from hearth.sharing import DEFAULT_SHARED, Facet
@@ -59,76 +66,6 @@ accounts not known yet (`NOT_COUNTS`)."""
 
 NOT_COUNTS = re.compile(r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting")
 """Where `waiting` counts a brokerage's accounts not known yet, which no row makes up."""
-
-BRIDGE = (
-    "rows: the journal of exactly the entries in that line of why net worth changed, each by the "
-    "part of it the line counts (3b: a narrowing of the statement's rows by bridge line)"
-)
-UNPLACED = "rows: the rows nothing has placed yet, each way (3b: a `show` of them)"
-BY_KIND = (
-    "rows: the year's rows of the categories of that kind (3b: each year says its categories "
-    "of each kind, as a summary's lines do)"
-)
-LOTS = "rows: the lots that make up its cost, from the entries that bought them (3b)"
-UNITS = (
-    "rows: the journal of the account narrowed to the security, whose units add up to it "
-    "(3b: a `security` narrowing)"
-)
-
-NOT_YET: dict[tuple[str, str], str] = {
-    ("statement_summary", "/why/saved"): BRIDGE,
-    ("statement_summary", "/why/investment_income"): BRIDGE,
-    ("statement_summary", "/why/others/*/amount"): BRIDGE,
-    ("statement_summary", "/why/other"): "of: its `others`, once each leads (3b)",
-    ("statement_summary", "/why/difference"): (
-        "of: the end, less the start and every line above it, once each leads (3b)"
-    ),
-    **{
-        (screen, f"{at}/unreviewed/{key}"): UNPLACED
-        for screen, at in (
-            ("statement_summary", ""),
-            ("income_statement", ""),
-            ("income_statement", "/columns/*"),
-        )
-        for key in ("unplaced", "unplaced_out", "unplaced_in")
-    },
-    **{("year_by_year", f"/years/*/{key}"): BY_KIND for key in ("pay", "spending", "tax", "saved")},
-    **{
-        ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
-        for top in ("assets",)
-        for beneath in ("/children/*/children/*",)
-        for at in ("start", "end")
-        for key in ("cost", "value")
-    },
-    **{
-        (screen, f"{at}/held/*/{key}"): reason
-        for screen, at in (("holdings", "/accounts/*"), ("account", "/held"))
-        for key, reason in (("units", UNITS), ("cost", LOTS))
-    },
-    ("holdings", "/accounts/*/totals/cost"): "of: the holdings' costs, once each leads (3b)",
-    ("account", "/held/totals/cost"): "of: the holdings' costs, once each leads (3b)",
-    ("holdings", "/totals/cost"): "of: the accounts' costs, once each leads (3b)",
-    **{
-        ("overview", f"/review/{at}"): (
-            "rows: this month's rows on the viewer's own desk, as Review counts them (3b: the "
-            "journal narrowed to the viewer's own desk)"
-        )
-        for at in (
-            "waiting",
-            "spending",
-            "spending_with_tax",
-            "tax",
-            "tax_unreviewed",
-            "not_spending",
-            "unplaced_spending/rows",
-            "unplaced_spending/moved",
-            "unplaced_income/rows",
-            "unplaced_income/moved",
-        )
-    },
-}
-"""Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
-second engine PR of click-through empties this, and anything else without a lead fails."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,30 +137,6 @@ def resolve(answer: Any, pointer: str, above: tuple[Any, ...] = ()) -> Any:
     return found
 
 
-HELD_ONLY = frozenset(k for k, reason in NOT_YET.items() if reason == LOTS)
-"""Entries of `NOT_YET` only for what holds a security: money costs what it is, and leads."""
-
-
-def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, str] | None:
-    """The entry of `NOT_YET` a figure is on, if any: of `HELD_ONLY`, only what holds a
-    security, and of its values only at cost, which its lots make, as prices make it at
-    market value."""
-    for asked, pattern in NOT_YET:
-        shape = re.escape(pattern).replace(r"\*", r"[^/]+")
-        if asked != screen or not re.fullmatch(shape, figure.at):
-            continue
-        if figure.above[0].get("key") == "before_valued":
-            # Of why's other parts, the one that leads already.
-            continue
-        if (asked, pattern) in HELD_ONLY:
-            if figure.above[0].get("securities") is False:
-                continue
-            if pattern.endswith("/value") and answer.get("valuation") != "cost":
-                continue
-        return asked, pattern
-    return None
-
-
 HOUSEHOLD_FIGURES = frozenset(
     {
         "overview",
@@ -241,7 +154,10 @@ exactly (``amounts.written``)."""
 
 def rounded(screen: str, figure: Figure) -> bool:
     """Whether `figure` is a household figure: on a screen of `HOUSEHOLD_FIGURES`, or what an
-    account holds at prices on its own page."""
+    account holds at prices on its own page. Never units of a security, which are a quantity,
+    not money, written exactly wherever they are (`doorway._quantity`)."""
+    if figure.at.endswith("/units"):
+        return False
     if screen in HOUSEHOLD_FIGURES:
         return True
     return screen == "account" and (
@@ -264,12 +180,14 @@ def judged(screen: str, figure: Figure, found: Decimal, *why: object) -> None:
 
 
 class Crawl:
-    """One viewer's doorway, following leads."""
+    """One viewer's doorway, following leads. A figure `unmet` names is excused where it is not
+    what it says, and `excused` keeps each one that was, so a test can say it still is."""
 
-    def __init__(self, door: Doorway) -> None:
+    def __init__(self, door: Doorway, unmet: frozenset[tuple[str, str]] = frozenset()) -> None:
         self.door = door
-        self.met: set[tuple[str, str]] = set()
-        """The entries of `NOT_YET` a figure that leads nowhere was found on."""
+        self.unmet = unmet
+        self.excused: set[tuple[str, str]] = set()
+        self._crossed: dict[tuple[str, str, str], dict[str, Decimal]] = {}
         accounts = ask(door, "accounts")
         self.ids = {a["id"] for g in accounts["groups"] for a in g["accounts"]}
         whole = self.journal({"from": "1900-01-01"})
@@ -306,12 +224,7 @@ class Crawl:
     def follow(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
         lead = figure.lead
         where = (screen, figure.at)
-        on = pending(screen, answer, figure)
-        if lead is None:
-            assert on is not None, f"{where}: a figure that leads nowhere"
-            self.met.add(on)
-            return
-        assert on is None, f"{where}: on NOT_YET, but it leads somewhere"
+        assert lead is not None, f"{where}: a figure that leads nowhere"
         kinds = {"rows", "parts", "sheet", "of", "why"} & lead.keys()
         assert len(kinds) == 1, (where, lead)
         (kind,) = kinds
@@ -425,6 +338,71 @@ class Crawl:
             near = Decimal("0.0001") * max(Decimal(1), abs(found))
             assert abs(found - figure.value) <= near, (screen, figure.at, made, figure.value)
 
+    def _opened_cost(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
+        """What a holding opened with at cost is written as its cost less what its rows moved,
+        both as written, so the two always add up to the cost beside them (``amounts``). It is
+        judged, not by that subtraction, but against what it opened with worked out on its own
+        from the books (`journal.held_by_rows`), within one unit of the currency's last place:
+        a journal that took a row's units for what its lots cost moves the rows, not the cost,
+        and leaves the opening written further from that than a cent."""
+        held = figure.above[1]
+        account = next(a["id"] for a in figure.above[2:] if "id" in a)
+        exact = self._openings()[account, held["symbol"]]
+        unit = Decimal(1).scaleb(-amounts.places("USD"))
+        assert abs(Decimal(str(figure.value)) - exact) <= unit, (
+            screen,
+            figure.at,
+            figure.value,
+            exact,
+        )
+
+    def _disclosure(self) -> Disclosure:
+        """What the viewer may be told, read as the doorway reads it, apart from its answers."""
+        # The doorway itself, under a `Recording` that keeps what it answers.
+        door: Doorway = getattr(self.door, "door", self.door)
+        conn = db.connect(door.settings.database)
+        try:
+            member = members.find(conn, door.viewer)
+            assert member is not None
+            return Disclosure.load(conn, member, door.bookkeeper.status)
+        finally:
+            conn.close()
+
+    def _openings(self) -> dict[tuple[str, str], Decimal]:
+        """What each holding the viewer is told of opened with at cost, exactly."""
+        if not hasattr(self, "_opened"):
+            found = self._disclosure().holdings()
+            self._opened = {
+                (account.id, held.commodity): held.rows.opened_cost
+                for account in found.accounts
+                for held in account.held
+                if held.rows is not None
+            }
+        return self._opened
+
+    def _opened_across(self, screen: str, answer: dict[str, Any], figure: Figure) -> None:
+        """What the openings' line, or the moves across the statement's edge, brought in that no
+        row is (`opened`) is judged against what crossed the statement's edges as no row of its
+        journal, worked out on its own (`crossed_unseen`). A figure `unmet` names may differ,
+        and is then kept in `excused`."""
+        line = figure.above[0]["key"]
+        period, valuation = answer["period"], answer["valuation"]
+        key = (period["from"], period["to"], valuation)
+        if key not in self._crossed:
+            self._crossed[key] = crossed_unseen(
+                self._disclosure(),
+                date.fromisoformat(period["from"]),
+                date.fromisoformat(period["to"]),
+                market=valuation == "market",
+            )
+        named = (screen, f"/why/others/{line}/opened")
+        try:
+            judged(screen, figure, self._crossed[key][line], line, period, valuation)
+        except AssertionError:
+            if named not in self.unmet:
+                raise
+            self.excused.add(named)
+
     def _why(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
     ) -> None:
@@ -438,14 +416,33 @@ class Crawl:
                     or here.get("securities") is True
                     or at in {"/market", "/why/market"}
                     or (at.endswith("/gain") and answer.get("valuation") == "cost")
+                    # Of why net worth changed, what prices made: a gain its value already
+                    # held, lots no price values, a holding given up for more or less than it
+                    # cost.
+                    or (
+                        at.startswith("/why/others/")
+                        and here.get("key") in {"taken", "unpriced", "realised"}
+                    )
                     or (screen == "account" and answer.get("held") is not None)
                 )
             case "shared_total":
-                true = (screen == "account" and not answer["account"]["transactions"]) or (
-                    screen == "overview" and at.startswith(("/net_worth/", "/history/"))
+                true = (
+                    (screen == "account" and not answer["account"]["transactions"])
+                    or (screen == "overview" and at.startswith(("/net_worth/", "/history/")))
+                    or (screen == "holdings" and not self._transactions(figure.above[1]["id"]))
                 )
             case "opening":
-                true = screen == "account" and at == "/opening/value"
+                # What an account opened with, or what of a holding it opened with.
+                true = (
+                    (screen == "account" and at == "/opening/value")
+                    or (screen == "statement_summary" and at.endswith("/opened"))
+                    or (screen in {"account", "holdings"} and "/opened/" in at)
+                    or (screen == "balance_sheet" and at.endswith("/opened"))
+                )
+                if screen in {"account", "holdings"} and at.endswith("/opened/cost"):
+                    self._opened_cost(screen, answer, figure)
+                if screen == "statement_summary" and at.startswith("/why/others/"):
+                    self._opened_across(screen, answer, figure)
             case "difference":
                 true = (
                     screen == "account"
@@ -454,6 +451,8 @@ class Crawl:
                 )
             case "failed_check":
                 true = screen == "account" and at.startswith("/account/failed/")
+            case "rounding":
+                true = at.startswith("/why/others/") and here.get("key") == "rounding"
             case "first_valued":
                 before = here.get("key") == "before_valued"
                 true = (at == "/why/first_valued" or before) and bool(answer["late"])
@@ -462,6 +461,10 @@ class Crawl:
             case _:
                 true = False
         assert true, (screen, at, reason)
+
+    def _transactions(self, identity: str) -> bool:
+        """Whether the account's own page says its transactions are the viewer's to see."""
+        return bool(ask(self.door, "account", {"id": identity})["account"]["transactions"])
 
     def _before_cut_over(self, screen: str, answer: dict[str, Any], figure: Figure) -> bool:
         """Whether a balance is a carried account's before its cut-over: its imported ledger's
@@ -494,6 +497,66 @@ def _before(day: str) -> str:
 def _rows(row: dict[str, Any]) -> list[dict[str, Any]]:
     """A balance sheet row and every row beneath it."""
     return [row, *(r for child in row["children"] for r in _rows(child))]
+
+
+def crossed_unseen(
+    disclosure: Disclosure, start: date, end: date, *, market: bool
+) -> dict[str, Decimal]:
+    """What crossed the edges of the viewer's statement over `start` through `end` as no row
+    of its journal (`within: "statements"`), worked out from the books' entries alone, never
+    from what the statement read (``reports.statements.Ledger``): every entry dated inside
+    those days that the journal never shows, an opening balance or position, a brokerage's
+    report, by what it moved the statement's accounts, each posting at cost or at its day's
+    price as ``docs/reports.md`` ("What each account holds") values one. An account valued
+    only from a day of its own (`books.positioned`) is outside the statement through that day,
+    as its first valuation, not any opening, brings it in. Keyed by the line of why net worth
+    changed that tells it: the openings' (`opening`), where every account the entry moves is
+    inside, or the moves across the edge (`outside`)."""
+    h = disclosure._household()
+    books = h.books
+    within = statements.within(h)
+    found = {"opening": Decimal(0), "outside": Decimal(0)}
+    for place, entry in enumerate(books.entries):
+        if not isinstance(entry, Transaction) or not start <= entry.date <= end:
+            continue
+        inside = {a for a in within if books.positioned.get(a, date.min) < entry.date}
+        legs = [p for p in entry.postings if p.account in inside]
+        if not legs or journal._told(books, place, False):
+            continue
+        moves = {p.account for p in entry.postings if is_balance_sheet(p.account)}
+        line = "opening" if moves <= inside else "outside"
+        found[line] += sum((_worth(books, p, entry.date, market) for p in legs), Decimal(0))
+    return found
+
+
+def _worth(books: Books, posting: Posting, day: date, market: bool) -> Decimal:
+    """What a posting moved in the books' currency on `day`: money itself; at market value a
+    security at its latest price on or before `day`; otherwise what it weighs, its lot's cost,
+    the price it was booked at or its units, converted at that day's rate, or at the first
+    there is where nothing priced it yet."""
+    currency, prices = books.currency, books.prices
+    units = posting.units
+    assert units is not None, posting
+    assert units.number is not None, posting
+    held: Decimal = units.number
+    if units.currency == currency:
+        return held
+    price = prices.price(units.currency, day, currency)
+    if market and price is not None:
+        return held * price
+    cost, booked = posting.cost, posting.price
+    number, commodity = held, units.currency
+    if isinstance(cost, Cost) and cost.number is not None:
+        number, commodity = held * cost.number, cost.currency
+    elif booked is not None and booked.number is not None:
+        number, commodity = held * booked.number, booked.currency
+    if commodity == currency:
+        return number
+    rate = prices.price(commodity, day, currency)
+    if rate is None:
+        first = prices.first(commodity, currency)
+        rate = None if first is None else prices.price(commodity, first, currency)
+    return Decimal(0) if rate is None else number * rate
 
 
 def ask(door: Doorway, screen: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -579,6 +642,49 @@ def _siblings(tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest) 
         ledger.write(SIBLINGS)
     world.recompute()
     assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+    return [doorway(world, viewer) for viewer in household.USERNAMES]
+
+
+OWN_MONTH = """
+2026-01-01 open Expenses:Zq:Taxes
+2026-01-01 open Expenses:Zq:Retirement
+2026-10-06 ! "Payee Zq Levy" ""
+  Assets:Zq:AverySolo  -40.00 USD
+  Expenses:Zq:Taxes
+2026-10-07 * "Payee Zq Levy Refund" ""
+  Assets:Zq:AverySolo  4.00 USD
+  Expenses:Zq:Taxes
+2026-10-08 * "Payee Zq Nest Egg" ""
+  Assets:Zq:AverySolo  -25.00 USD
+  Expenses:Zq:Retirement
+2026-01-01 open Income:Zq:Gifts
+2026-10-09 ! "Payee Zq Windfall" ""
+  review-group: "Payee Zq Windfall"
+  Assets:Zq:AverySolo  60.00 USD
+  Income:Zq:Gifts  -10.00 USD
+  Equity:Review:Unresolved
+2026-10-10 ! "Payee Zq Joint Levy" ""
+  Assets:Zq:Joint  -7.00 USD
+  Expenses:Zq:Taxes
+"""
+"""Avery's own month: tax unreviewed and reviewed, money kept rather than spent, and money in
+that nothing has placed yet beside some that is, each of which Overview says on its own; and
+tax on the joint account, which is no part of Avery's own month."""
+
+
+def own_month(world: World) -> None:
+    with world.ledger.open("a") as ledger:
+        ledger.write(OWN_MONTH)
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+    review = ask(doorway(world, "avery"), "overview")["review"]
+    for key in ("tax", "tax_unreviewed", "not_spending", "unplaced_income"):
+        assert review[key] is not None, (key, review)
+
+
+def _own_month(tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest) -> list[Doorway]:
+    world: World = request.getfixturevalue("world")
+    own_month(world)
     return [doorway(world, viewer) for viewer in household.USERNAMES]
 
 
@@ -823,6 +929,7 @@ def test_spending_in_another_currency_leads_to_its_row_at_the_statements_rate(
 
 HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
     "siblings": _siblings,
+    "a month of one's own": _own_month,
     "carried": _carried("plain"),
     "carried, differing from its bank": _carried("differing"),
     "carried, its base far before its bank": _carried("early"),
@@ -850,37 +957,6 @@ def test_every_figure_leads_to_exactly_what_makes_it_up_in_every_household(
     periods = SAMPLE_PERIODS if name == "the sample" else PERIODS
     for door in HOUSEHOLDS[name](tmp_path / "household", clock, request):
         walk(door, periods)
-
-
-def test_not_yet_names_exactly_the_figures_that_lead_nowhere(
-    tmp_path: Path, clock: FakeClock, world: World, request: pytest.FixtureRequest
-) -> None:
-    """Every pattern on `NOT_YET` is met by a figure that leads nowhere, in some household;
-    and no figure that leads anywhere is on it (`Crawl.follow`)."""
-    met: set[tuple[str, str]] = set()
-    for scenario in ("defaults", "everyone shares everything"):
-        choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
-        choices.update(SCENARIOS[scenario])
-        for username, shared in choices.items():
-            world.choose(username, shared)
-        for viewer in household.USERNAMES:
-            met |= walk(doorway(world, viewer)).met
-    for door in _carried("differing")(tmp_path / "carried", clock, request):
-        met |= walk(door).met
-    for door in _sample(tmp_path / "sample", clock, request):
-        met |= walk(door, SAMPLE_PERIODS).met
-    unmet = set(NOT_YET) - met - UNMET
-    assert not unmet, "\n".join(map(str, sorted(unmet)))
-    assert not UNMET & met, "met now: take it off UNMET"
-
-
-UNMET = frozenset(
-    ("overview", f"/review/{at}")
-    for at in ("not_spending", "tax_unreviewed", "unplaced_income/rows", "unplaced_income/moved")
-)
-"""Entries of `NOT_YET` no household here meets: this month's rows on the viewer's own desk
-that are tax, not spending, or income nothing has placed. Part 3b leads them all, with a
-household that has such rows."""
 
 
 TOLD_APART = (
@@ -1222,6 +1298,329 @@ def test_the_rows_of_a_first_counts_day_run_from_what_it_found(
     assert (spent["amount"], spent["balance"]) == ("-6.50", "100.00")
 
 
+OVERVIEW: list[tuple[str, dict[str, Any]]] = [("overview", {})]
+
+
+def test_overview_leads_to_the_viewers_own_rows_alone(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Avery's own month leads to the rows of the accounts Avery alone owns: a journal that let
+    in the joint account's tax would not add up to Avery's."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+    within = Disclosure._within
+
+    def with_joint(self: Disclosure, h: Any, narrowed: Any) -> frozenset[str] | None:
+        if narrowed is not Within.YOURS:
+            return within(self, h, narrowed)
+        return frozenset(a.ledger_account for a in self._accounts if self._viewer.id in a.owners)
+
+    monkeypatch.setattr(Disclosure, "_within", with_joint)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_what_waits_leads_to_the_viewers_own_desk_alone(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How many rows wait on Avery's desk leads to those rows: a journal that took every row
+    nobody has reviewed, the ledger's own among them, which no desk holds, would not add up."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+    shows = journal._shows
+
+    def every_unreviewed(entry: Entry, show: Show) -> bool:
+        return entry.unreviewed if show is Show.REVIEW else shows(entry, show)
+
+    monkeypatch.setattr(journal, "_shows", every_unreviewed)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_money_not_placed_leads_to_the_part_not_placed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of a row partly placed, only what waits is money nothing has placed: a journal that
+    summed the whole row would not add up to it."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+
+    def whole(entry: Entry, show: Show) -> Decimal:
+        return entry.amount
+
+    monkeypatch.setattr(journal, "_not_placed", whole)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_rows_not_placed_are_not_transfers_waiting(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Casey's money out nothing has placed is the one row of a new merchant's, never the
+    transfer waiting to be told its other account, which no spending counts either way."""
+    assert not caught(world, "casey", OVERVIEW)
+    shows = journal._shows
+
+    def with_transfers(entry: Entry, show: Show) -> bool:
+        if show is Show.UNPLACED_SPENDING:
+            return entry.waits is not None and entry.waits[0] != 0
+        return bool(shows(entry, show))
+
+    monkeypatch.setattr(journal, "_shows", with_transfers)
+    assert caught(world, "casey", OVERVIEW)
+
+
+OCTOBER = {"from": "2026-10-01", "to": "2026-10-15"}
+STATEMENTS_OF_OCTOBER: list[tuple[str, dict[str, Any]]] = [
+    ("statement_summary", OCTOBER),
+    ("income_statement", OCTOBER),
+]
+
+
+def test_a_statements_money_not_placed_leads_to_the_part_not_placed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of Avery's windfall, partly placed as a gift, only what waits is money a statement says
+    nothing has placed: a journal that summed the whole row would not add up to it."""
+    own_month(world)
+    assert not caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+    def whole(entry: Entry, show: Show) -> Decimal:
+        return entry.amount
+
+    monkeypatch.setattr(journal, "_not_placed", whole)
+    assert caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+
+def test_a_statements_rows_not_placed_are_every_row_that_waits(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A statement counts as not placed every row that waits against Review's accounts, the
+    transfer waiting to be told its other account among them: a journal of only the rows no
+    category was proposed for would leave Casey's transfer out."""
+    assert not caught(world, "casey", STATEMENTS_OF_OCTOBER)
+    shows = journal._shows
+
+    def categories_alone(entry: Entry, show: Show) -> bool:
+        if show is Show.UNPLACED:
+            return entry.unresolved is not None
+        return bool(shows(entry, show))
+
+    monkeypatch.setattr(journal, "_shows", categories_alone)
+    assert caught(world, "casey", STATEMENTS_OF_OCTOBER)
+
+
+YEARS: list[tuple[str, dict[str, Any]]] = [("year_by_year", {})]
+
+
+def test_a_years_saved_from_work_leads_to_its_pay_tax_and_spending(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saved from work is pay less tax and spending: a year whose saved led to its pay and
+    spending alone would not add up where Avery paid tax that year."""
+    from hearth.categories import Kind
+    from hearth.native import statements
+
+    own_month(world)
+    assert not caught(world, "avery", YEARS)
+    kinds = {**statements.YEAR_KINDS, "saved": ((Kind.PAY, Kind.SPENDING), False)}
+    monkeypatch.setattr(statements, "YEAR_KINDS", kinds)
+    assert caught(world, "avery", YEARS)
+
+
+def holdings_caught(doors: list[Doorway]) -> bool:
+    """Whether the crawl finds a figure of Holdings, or of an account's page, its lead does
+    not add up to, for any of `doors`."""
+    for door in doors:
+        crawl = Crawl(door)
+        try:
+            crawl.crawl("holdings")
+            for identity in crawl.ids:
+                crawl.crawl("account", {"id": identity})
+        except AssertionError:
+            return True
+    return False
+
+
+def test_a_holdings_units_lead_to_the_units_its_rows_moved(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample's monthly purchases each move a few units of a fund: a journal that summed
+    what each row moved in money, rather than in units of the security, would not add up to
+    what the holding's rows moved."""
+    doors = _sample(tmp_path, clock, request)
+    assert not holdings_caught(doors)
+    moved_on = journal._Reader.moved_on
+
+    def in_money(self: Any, entry: Any, account: Any, commodity: Any, *, cost: bool) -> Any:
+        found = moved_on(self, entry, account, commodity, cost=cost)
+        return [replace(e, part=e.amount) for e in found]
+
+    monkeypatch.setattr(journal._Reader, "moved_on", in_money)
+    assert holdings_caught(doors)
+
+
+def test_how_a_holding_came_to_be_is_told_only_with_its_transactions(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where everyone shares balances but not transactions, a holding of someone else's says
+    what it holds and leads to a total shared without its rows: told how its units came to be,
+    the viewer would be led to rows that are not theirs to see."""
+    choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
+    choices.update(SCENARIOS["everyone shares balances but not transactions"])
+    for username, shared in choices.items():
+        world.choose(username, shared)
+    doors = [doorway(world, viewer) for viewer in household.USERNAMES]
+    assert not holdings_caught(doors)
+    holdings = importlib.import_module("hearth.disclosure.holdings")
+
+    real = holdings._held
+
+    def always(valued: Any, currency: str, names: Any, rows: Any = None) -> Any:
+        found = real(valued, currency, names, rows)
+        return (
+            found
+            if rows is not None
+            else replace(
+                found,
+                rows=journal.ByRows(found.units, Decimal(0), date(2026, 1, 1), date(2026, 10, 15)),
+            )
+        )
+
+    monkeypatch.setattr(holdings, "_held", always)
+    assert holdings_caught(doors)
+
+
+def test_a_cost_leads_to_what_its_rows_lots_cost(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample's monthly purchases each buy a lot at its own cost: a journal that took
+    each row's units for what its lots cost would not add up to a holding's cost, nor to a
+    brokerage's on the balance sheet."""
+    doors = _sample(tmp_path, clock, request)
+    sheets = [("balance_sheet", {"from": "2026-01-01", "to": "2026-09-30", "valuation": "cost"})]
+
+    def anywhere() -> bool:
+        if holdings_caught(doors):
+            return True
+        for door in doors:
+            try:
+                for screen, given in sheets:
+                    Crawl(door).crawl(screen, given)
+            except AssertionError:
+                return True
+        return False
+
+    assert not anywhere()
+    moved_of = journal._moved_of
+
+    def in_units(entry: Any, ledger_account: str, commodity: Any, at_cost: Any) -> Decimal:
+        found: Decimal = moved_of(entry, ledger_account, commodity, None)
+        return found
+
+    monkeypatch.setattr(journal, "_moved_of", in_units)
+    assert anywhere()
+
+
+def openings_apart(door: Doorway) -> dict[str, tuple[str, str]]:
+    """Of Avery's 2025 in the imported ledger, why net worth changed by its openings and by its
+    moves across the statement's edge, each told apart: what openings brought in, and what
+    the journal's rows moved."""
+    why = ask(door, "statement_summary", {"from": "2025-01-01", "to": "2025-12-31"})["why"]
+    return {
+        o["key"]: (o["opened"], o["moved"])
+        for o in why["others"]
+        if o["key"] in {"opening", "outside"}
+    }
+
+
+def test_why_net_worth_changed_tells_openings_from_rows(
+    tmp_path: Path,
+    clock: FakeClock,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the imported ledger, Avery's 2025 opens every account in one entry, which crosses
+    the statement's edge to Blake's cash and to the account nobody owns, and pads the wallet
+    later. The pad is a row of the openings' line, and the opening entry none; of the moves
+    across the edge, the opening entry is none of the rows, and the move to Blake and the seeds
+    shared with Blake are, each by what moved Avery's own accounts. What openings brought in
+    is the rest of each line, so only the rows' part is the journal's to add up: a journal of
+    adjustments that found none, or of moves across that counted both sides, says another
+    part, and is told apart from the openings wrongly."""
+    (avery, _) = _based(tmp_path, clock, request)
+    expected = {"opening": ("0.00", "37.00"), "outside": ("-400.00", "-60.00")}
+    assert openings_apart(avery) == expected
+    shows, across = journal._shows, journal._Reader.across
+
+    def no_adjustments(entry: Entry, show: Show) -> bool:
+        return show is not Show.ADJUSTMENTS and bool(shows(entry, show))
+
+    def both_sides(self: Any, entry: Any, within: frozenset[str]) -> list[Entry]:
+        found: list[Entry] = across(self, entry, frozenset(p.account for p in entry.postings))
+        return found
+
+    with monkeypatch.context() as patched:
+        patched.setattr(journal, "_shows", no_adjustments)
+        assert openings_apart(avery) != expected
+    with monkeypatch.context() as patched:
+        patched.setattr(journal._Reader, "across", both_sides)
+        assert openings_apart(avery) != expected
+
+
+def test_what_openings_brought_in_is_what_crossed_the_edge_as_no_row(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the openings' line brought in that no row is, `opened`, is the rest of its line
+    beside its rows, so it adds up whatever the line says: it is held instead to the openings
+    the books hold, Avery's investments' opening position among them, which no page tells as
+    an account's opening. A statement that told its openings as what entries leave over would
+    still add up to its end, and is caught."""
+    from hearth.reports import statements as reports
+    from hearth.reports.statements import Other
+
+    days = {"from": "2026-01-01", "to": "2026-12-31"}
+    year = [("statement_summary", {**days, "valuation": v}) for v in ("cost", "market")]
+    assert not caught(world, "avery", year)
+    flows = reports.Ledger.flows
+
+    def leftover(told: dict[Other, Decimal]) -> dict[Other, Decimal]:
+        opened = told.pop(Other.OPENING, Decimal(0))
+        return {**told, Other.ROUNDING: told.get(Other.ROUNDING, Decimal(0)) + opened}
+
+    def as_rounding(self: Any, *args: Any) -> Any:
+        found = flows(self, *args)
+        return replace(
+            found,
+            at_cost=leftover(dict(found.at_cost)),
+            at_market=leftover(dict(found.at_market)),
+        )
+
+    monkeypatch.setattr(reports.Ledger, "flows", as_rounding)
+    assert caught(world, "avery", year)
+
+
+def test_why_saved_from_work_leads_to_its_pay_tax_and_spending(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Why net worth changed says saved from work, which is pay less tax and spending: a lead
+    to its pay and spending alone would not add up where Avery paid tax that month."""
+    from hearth.native import statements
+
+    own_month(world)
+    assert not caught(world, "avery", STATEMENTS_OF_OCTOBER)
+    categories = statements._Bridge.categories
+
+    def without_tax(self: Any, *keys: str) -> Any:
+        return categories(self, *(k for k in keys if k != "tax"))
+
+    monkeypatch.setattr(statements._Bridge, "categories", without_tax)
+    assert caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+
 class Recording:
     """A doorway that keeps every answer it gives, as the crawl asks for them."""
 
@@ -1266,3 +1665,143 @@ def test_no_lead_ask_or_answer_a_crawl_follows_tells_a_number_of_a_sequence(
     assert '"leads"' in met, "the crawl met no lead"
     assert '"asks"' in met, "the crawl followed no ask"
     assert told_bare(world, recording.answers) == []
+
+
+UNMET = frozenset({("statement_summary", "/why/others/outside/opened")})
+"""Figures that lead, but not yet to what they are, each excused by the one test that pins it
+and nowhere else: why net worth changed tells what moved across the statement's edge as its
+rows (`moved`) and what crossed it as no row (`opened`), and a security moved in kind across
+the edge, which no row in money is, is in `opened` today. Telling it apart needs the moves
+across valued by security, as the statement's own ledger values them (docs/experience.md,
+plan item 3)."""
+
+
+IN_KIND = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Shares
+2026-01-01 open Assets:Blake:Zq:Shares
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Bought" "Ten shares"
+  Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+2026-09-01 price ZQKD 110.00 USD
+2026-10-01 * "Zq Gift" "Four shares to Blake"
+  Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
+  Assets:Blake:Zq:Shares   4 ZQKD {100.00 USD}
+2026-10-02 price ZQKD 120.00 USD
+"""
+
+
+def test_a_security_moved_in_kind_across_the_edge_is_told_as_an_opening_today(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Pins today's behaviour of `UNMET`: four shares Avery gives Blake, whose account is
+    outside Avery's statement, move nothing in money, so why net worth changed tells all of
+    what crossed its edge as `opened`, and nothing as `moved`, though nothing opened. The crawl
+    holds every other figure of the statement, at cost and at market value; without `UNMET`
+    it stops at this one, and with it, it must still need every figure `UNMET` names, so the
+    day the moves across are told by security, `UNMET` has to shrink."""
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(IN_KIND)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name, owner in (
+            ("Assets:Avery:Zq:Shares", "avery"),
+            ("Assets:Blake:Zq:Shares", "blake"),
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=f"{owner.title()} shares",
+                owners=[fresh.member_ids[owner]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    why = ask(door, "statement_summary", {"from": "2026-09-01", "to": "2026-10-15"})["why"]
+    (outside,) = [o for o in why["others"] if o["key"] == "outside"]
+    assert Decimal(outside["moved"]) == 0
+    assert Decimal(outside["opened"]) == Decimal(outside["amount"]) != 0
+    for valuation in ("cost", "market"):
+        given = {"from": "2026-09-01", "to": "2026-10-15", "valuation": valuation}
+        excusing = Crawl(door, UNMET)
+        excusing.crawl("statement_summary", given)
+        assert excusing.excused == UNMET, valuation
+        with pytest.raises(AssertionError, match="outside"):
+            Crawl(door).crawl("statement_summary", given)
+
+
+HALF_CENTS = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Broker
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "One share it held"
+  Assets:Avery:Zq:Broker  1 ZQCT {10.005 USD}
+  Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Cash"
+  Assets:Avery:Zq:Checking  100.00 USD
+  Equity:Zq:Opening
+2026-09-10 * "Zq Broker" "One more share"
+  Assets:Avery:Zq:Broker  1 ZQCT {20.005 USD}
+  Assets:Avery:Zq:Checking  -20.005 USD
+2026-10-01 price ZQCT 25.00 USD
+"""
+
+
+def half_cents(tmp_path: Path, clock: FakeClock) -> Doorway:
+    """Avery's brokerage, which opened with a share that cost 10.005 and bought another for
+    20.005: each part rounds down to the even cent, their whole up, so the parts as each is
+    rounded add to a cent less than the cost as written."""
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(HALF_CENTS)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name, called in (
+            ("Assets:Avery:Zq:Broker", "Broker"),
+            ("Assets:Avery:Zq:Checking", "Checking"),
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=called,
+                owners=[fresh.member_ids["avery"]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    return Doorway(fresh.settings, fresh.bookkeeper, "avery")
+
+
+def test_what_a_holding_opened_with_and_its_rows_add_up_to_its_cost_as_written(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its cost is 30.01, what its rows moved 20.00 (20.005 to the even cent), so what it opened
+    with is written 10.01: the two add up to the cost beside them, and the opening is within a
+    cent of the 10.005 it was. A journal that took a row's units for its lots' cost is caught."""
+    door = half_cents(tmp_path, clock)
+    (account,) = ask(door, "holdings")["accounts"]
+    (share,) = [h for h in account["held"] if h["symbol"] == "ZQCT"]
+    assert (share["cost"], share["opened"]["cost"], share["moved"]["cost"]) == (
+        "30.01",
+        "10.01",
+        "20.00",
+    )
+    assert not holdings_caught([door])
+    moved_of = journal._moved_of
+
+    def in_units(entry: Any, ledger_account: str, commodity: Any, at_cost: Any) -> Decimal:
+        found: Decimal = moved_of(entry, ledger_account, commodity, None)
+        return found
+
+    monkeypatch.setattr(journal, "_moved_of", in_units)
+    assert holdings_caught([door])

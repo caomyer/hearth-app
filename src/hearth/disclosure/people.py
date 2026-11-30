@@ -32,6 +32,7 @@ from hearth.members import Member
 from hearth.months import Month
 from hearth.reports.common import root
 from hearth.reports.coverage import AccountCoverage, Span
+from hearth.reports.flows import Flows
 from hearth.sharing import DESCRIPTIONS, Facet, FacetDescription
 from hearth.valuation.networth import Freshness, Valued
 
@@ -170,6 +171,37 @@ class PersonView:
         if not all(total.is_known for total in totals):
             return None
         return sum((total.value for total in totals), Decimal(0))
+
+
+@dataclass(frozen=True, slots=True)
+class OwnMonth:
+    """The viewer's own month so far, as their own page counts it (`Totals`): its days, and the
+    categories the rows of the accounts they alone own book to, of each kind that page says,
+    so each of its figures can name the rows that make it up. Only ever the viewer's own."""
+
+    start: date
+    end: date
+    spending: tuple[str, ...]
+    tax: tuple[str, ...]
+    not_spending: tuple[str, ...]
+
+
+def own_month(h: Household) -> OwnMonth:
+    """The viewer's own `OwnMonth`, from the same month's flows their page reads."""
+    books = h.books
+    this_month = figures.month_flows(books, h.ownership, books.month, to_day=books.as_of.day)
+    me = h.solo(h.viewer).owners
+
+    def booked(flows: Flows | None) -> tuple[str, ...]:
+        return tuple(sorted(flows.by_owners.get(me, {}))) if flows is not None else ()
+
+    return OwnMonth(
+        start=date(books.month.year, books.month.month, 1),
+        end=books.as_of,
+        spending=booked(this_month.spending),
+        tax=booked(this_month.taxed),
+        not_spending=booked(this_month.kept),
+    )
 
 
 def person(h: Household, username: str) -> PersonView:

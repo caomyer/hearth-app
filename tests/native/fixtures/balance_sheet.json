@@ -31,6 +31,8 @@
       "start": {
         "value": "0",
         "cost": "0",
+        "opened": null,
+        "moved": null,
         "gain": "0",
         "securities": false,
         "is_floor": false,
@@ -57,6 +59,8 @@
       "end": {
         "value": "158906.46",
         "cost": "158906.46",
+        "opened": null,
+        "moved": null,
         "gain": "0.00",
         "securities": true,
         "is_floor": false,
@@ -89,6 +93,8 @@
           "start": {
             "value": "0",
             "cost": "0",
+            "opened": null,
+            "moved": null,
             "gain": "0",
             "securities": false,
             "is_floor": false,
@@ -116,6 +122,8 @@
           "end": {
             "value": "73041.59",
             "cost": "73041.59",
+            "opened": null,
+            "moved": null,
             "gain": "0.00",
             "securities": false,
             "is_floor": false,
@@ -152,6 +160,8 @@
               "start": {
                 "value": "0",
                 "cost": "0",
+                "opened": null,
+                "moved": null,
                 "gain": "0",
                 "securities": false,
                 "is_floor": false,
@@ -176,6 +186,8 @@
               "end": {
                 "value": "20000.42",
                 "cost": "20000.42",
+                "opened": null,
+                "moved": null,
                 "gain": "0.00",
                 "securities": false,
                 "is_floor": false,
@@ -224,6 +236,8 @@
               "start": {
                 "value": "0",
                 "cost": "0",
+                "opened": null,
+                "moved": null,
                 "gain": "0",
                 "securities": false,
                 "is_floor": false,
@@ -253,6 +267,8 @@
               "end": {
                 "value": "53041.17",
                 "cost": "53041.17",
+                "opened": null,
+                "moved": null,
                 "gain": "0.00",
                 "securities": false,
                 "is_floor": false,
@@ -309,6 +325,8 @@
           "start": {
             "value": "0",
             "cost": "0",
+            "opened": null,
+            "moved": null,
             "gain": "0",
             "securities": false,
             "is_floor": false,
@@ -336,6 +354,8 @@
           "end": {
             "value": "85864.87",
             "cost": "85864.87",
+            "opened": null,
+            "moved": null,
             "gain": "0.00",
             "securities": true,
             "is_floor": false,
@@ -372,6 +392,8 @@
               "start": {
                 "value": "0",
                 "cost": "0",
+                "opened": null,
+                "moved": null,
                 "gain": "0",
                 "securities": false,
                 "is_floor": false,
@@ -401,6 +423,8 @@
               "end": {
                 "value": "73519.27",
                 "cost": "73519.27",
+                "opened": "73519.27",
+                "moved": "0",
                 "gain": "0.00",
                 "securities": true,
                 "is_floor": false,
@@ -415,7 +439,8 @@
                   },
                   "cost": {
                     "of": [
-                      "0/value"
+                      "0/opened",
+                      "0/moved"
                     ]
                   },
                   "gain": {
@@ -424,6 +449,16 @@
                       "0/cost"
                     ],
                     "by": "difference"
+                  },
+                  "opened": {
+                    "why": "opening"
+                  },
+                  "moved": {
+                    "rows": 0,
+                    "days": {
+                      "from": "2026-01-02",
+                      "to": "2026-10-15"
+                    }
                   }
                 }
               },
@@ -449,6 +484,8 @@
               "start": {
                 "value": "0",
                 "cost": "0",
+                "opened": null,
+                "moved": null,
                 "gain": "0",
                 "securities": false,
                 "is_floor": false,
@@ -478,6 +515,8 @@
               "end": {
                 "value": "12345.60",
                 "cost": "12345.60",
+                "opened": "12345.60",
+                "moved": "0",
                 "gain": "0.00",
                 "securities": true,
                 "is_floor": false,
@@ -492,7 +531,8 @@
                   },
                   "cost": {
                     "of": [
-                      "0/value"
+                      "0/opened",
+                      "0/moved"
                     ]
                   },
                   "gain": {
@@ -501,6 +541,16 @@
                       "0/cost"
                     ],
                     "by": "difference"
+                  },
+                  "opened": {
+                    "why": "opening"
+                  },
+                  "moved": {
+                    "rows": 1,
+                    "days": {
+                      "from": "2026-01-02",
+                      "to": "2026-10-15"
+                    }
                   }
                 }
               },
@@ -545,6 +595,8 @@
       "start": {
         "value": "0",
         "cost": "0",
+        "opened": null,
+        "moved": null,
         "gain": "0",
         "securities": false,
         "is_floor": false,
@@ -571,6 +623,8 @@
       "end": {
         "value": "0",
         "cost": "0",
+        "opened": null,
+        "moved": null,
         "gain": "0",
         "securities": false,
         "is_floor": false,
@@ -613,6 +667,8 @@
       "start": {
         "value": "0",
         "cost": "0",
+        "opened": null,
+        "moved": null,
         "gain": "0",
         "securities": false,
         "is_floor": false,
@@ -640,6 +696,8 @@
       "end": {
         "value": "158906.46",
         "cost": "158906.46",
+        "opened": null,
+        "moved": null,
         "gain": "0.00",
         "securities": true,
         "is_floor": false,
@@ -682,6 +740,16 @@
       "unvalued": [],
       "stale": 0,
       "later": 0
-    }
+    },
+    "asks": [
+      {
+        "account": "00ZoY0FEkb8_L-PJ",
+        "cost": true
+      },
+      {
+        "account": "kErgcl5Er8dPqDbm",
+        "cost": true
+      }
+    ]
   }
 }
