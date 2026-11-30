@@ -141,14 +141,17 @@ def price_holdings(
         answers.append(answer)
         reports.append((item.item_id, reported))
         asked.append(Asked(item.item_id, item.institution, len(answer["holdings"])))
-    with Feed.open(feed_path) as feed:
+    prices = institution.read_many(answers, fetched_at=fetched_at)
+    # Each brokerage's report, then their prices: steps a serving hearth takes up only together
+    # (``books.syncing``), however far apart they are written.
+    with Feed.open(feed_path) as feed, feed.writing("holdings", now=clock()):
         for item_id, reported in reports:
             feed.record_holdings(item_id, reported, now=fetched_at)
-    prices = institution.read_many(answers, fetched_at=fetched_at)
+        recorded = Counter(institution.record(PriceStore(conn), prices))
     return Priced(
         fetched_at=fetched_at,
         asked=tuple(asked),
-        recorded=Counter(institution.record(PriceStore(conn), prices)),
+        recorded=recorded,
         unpriceable=prices.unpriceable,
         symbols=tuple(quote.symbol for quote in prices.quotes),
     )

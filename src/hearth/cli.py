@@ -488,7 +488,10 @@ def _run(
     print(f"Hearth notes what it asks of Plaid in {log}", flush=True)
     try:
         bookkeeper = books.Bookkeeper(
-            establish, system_clock, standing=lambda: books.standing(settings)
+            establish,
+            system_clock,
+            standing=lambda: books.standing(settings),
+            syncing=lambda now: books.syncing(settings, now),
         )
         app = create_app(settings, bookkeeper, plaid=plaid)
         bookkeeper.recompute_daily()
@@ -871,7 +874,12 @@ def _answer_the_app(
     base.sweep_at_start(settings.data_dir, settings.ledger_base)
     approved = ", ".join(sorted(op.value for op in plaid.approval.operations)) or "none"
     print(f"Live Plaid calls approved for this run: {approved}.", file=sys.stderr, flush=True)
-    bookkeeper = books.Bookkeeper(establish, clock, standing=lambda: books.standing(settings))
+    bookkeeper = books.Bookkeeper(
+        establish,
+        clock,
+        standing=lambda: books.standing(settings),
+        syncing=lambda now: books.syncing(settings, now),
+    )
     bookkeeper.recompute_daily()
     watching = bookkeeper.recompute_on_change()
     refresher = Refresher(settings, plaid, bookkeeper, clock)
