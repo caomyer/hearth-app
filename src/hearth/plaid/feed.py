@@ -25,7 +25,7 @@ when it came, as a day not kept can never be had again. The books take only the 
 """
 
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -370,6 +370,30 @@ class Feed:
         balances = self._db.execute("SELECT max(recorded_at) FROM feed_balance").fetchone()
         fetches = self._db.execute("SELECT max(id) FROM feed_activity_fetch").fetchone()
         return (*runs, *reports, *balances, *fetches)
+
+    def under_way(self, last_synced: Mapping[str, str | None]) -> bool:
+        """Whether a sync is under way in a process still running: a run not finished yet, or
+        the newest complete run of an Item whose end the Item does not record yet
+        (``Registry.synced``, given here as each Item's `last_synced`, as it stores it). A sync
+        writes in steps, its run, the accounts and balances, its pages, its end and the Item's
+        last sync, so what the databases hold meanwhile is half of it. A run whose owner has
+        gone is under way no more: nothing will finish it."""
+        rows = self._db.execute(
+            "SELECT item_id, outcome, finished_at, owner FROM feed_run WHERE outcome = ?"
+            " OR id IN (SELECT max(id) FROM feed_run WHERE outcome = ? GROUP BY item_id)",
+            (Outcome.RUNNING.value, Outcome.COMPLETE.value),
+        ).fetchall()
+        for row in rows:
+            unrecorded = (
+                row["outcome"] == Outcome.COMPLETE.value
+                and row["item_id"] in last_synced
+                and last_synced[row["item_id"]] != row["finished_at"]
+            )
+            if (row["outcome"] == Outcome.RUNNING.value or unrecorded) and owner.is_alive(
+                row["owner"]
+            ):
+                return True
+        return False
 
     def cursor(self, item_id: str) -> str | None:
         row = self._db.execute(

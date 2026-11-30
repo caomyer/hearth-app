@@ -1160,6 +1160,20 @@ def month_ends(today: date, count: int) -> list[date]:
     return ends[::-1]
 
 
+_UNNOTED: Hashable = object()
+"""No recompute has started yet, so nothing is noted."""
+
+_UNKNOWN: Hashable = object()
+"""Where things stand could not be read; never equal to anything but itself."""
+
+
+class Unsettled:
+    """Where things stand while a sync is under way (`standing`): each one made is equal to
+    nothing but itself, so two looks never find things settled until the sync has ended."""
+
+    __slots__ = ()
+
+
 class Bookkeeper:
     """Holds the latest books and runs recomputes, one at a time.
 
@@ -1251,10 +1265,11 @@ class Bookkeeper:
         sync` run by hand brings it: that process cannot reach these books, only the databases
         both read. A change this process made is noted by the recompute it starts, so it is
         not recomputed twice; a recompute that failed is not retried until something changes.
-        A change is taken up only once it has settled, unchanged across two looks: a sync
-        writes in steps, its run, the balances, its end and the connection's last sync, and
-        books recomputed between them would hold half of it. Setting the event returned stops
-        it.
+        A change is taken up only once it has settled, unchanged across two looks (`look`): a
+        sync writes in steps, its run, the balances, its end and the connection's last sync, and
+        books recomputed between them would hold half of it, so while one is under way where
+        things stand is never settled (`standing`), however far apart its steps are. Setting
+        the event returned stops it.
         """
         if self._standing is None:
             raise ValueError("a bookkeeper told nothing to watch cannot watch it")
@@ -1264,15 +1279,24 @@ class Bookkeeper:
         def run() -> None:
             seen: Hashable = _UNNOTED
             while not stop.wait(every):
-                if self._noted is _UNNOTED:
-                    continue  # the first recompute has not started; it notes where things stand
-                where = self._where()
-                if where != self._noted and where == seen:
-                    self.recompute()
-                seen = where
+                seen = self.look(seen)
 
         threading.Thread(target=run, name="hearth-recompute-on-change", daemon=True).start()
         return stop
+
+    def look(self, seen: Hashable = _UNNOTED, *, wait: bool = False) -> Hashable:
+        """One look of `recompute_on_change`, given what the look before it saw: recompute when
+        where things stand has changed since the last recompute started and is what the look
+        before saw too. Returns what this look saw, for the next. With `wait`, a recompute it
+        starts is in place when it returns."""
+        if self._standing is None:
+            raise ValueError("a bookkeeper told nothing to watch cannot watch it")
+        if self._noted is _UNNOTED:
+            return seen  # the first recompute has not started; it notes where things stand
+        where = self._where()
+        if where != self._noted and where == seen:
+            self.recompute(wait=wait)
+        return where
 
     def _where(self) -> Hashable:
         if self._standing is None:
@@ -1333,12 +1357,6 @@ type Establish = Callable[[datetime], Books]
 
 type Standing = Callable[[], Hashable]
 """Where what the books are computed from stands now (`standing`)."""
-
-_UNNOTED: Hashable = object()
-"""No recompute has started yet, so nothing is noted."""
-
-_UNKNOWN: Hashable = object()
-"""Where things stand could not be read; never equal to anything but itself."""
 
 type Rulings = Callable[[sqlite3.Connection], Ruled]
 """How the rulings recorded in a database decide review rows and the entries members change
@@ -1437,11 +1455,21 @@ def standing(settings: Settings) -> Hashable:
     so is
     the digest of the base hearth imported, which changes when an import, in this process or
     another, replaces it (``hearth.base``).
+
+    While a sync is under way in a process still running, what the databases hold is half of
+    it (``Feed.under_way``), and where things stand is `Unsettled`, equal to nothing, not even
+    where they stood a moment before: no watcher ever takes it up as settled.
     """
-    with feed.Feed.open(settings.feed_database) as fed:
-        fed_at = fed.standing()
     conn = db.connect(settings.database)
     try:
+        # Read before the feed, so a sync that ends between the two is seen under way, never
+        # ended without its Item's last sync.
+        last_synced = {
+            str(row["item_id"]): row["last_synced_at"]
+            for row in conn.execute(
+                "SELECT item_id, last_synced_at FROM plaid_items WHERE state != 'removed'"
+            )
+        }
         app = tuple(
             tuple(tuple(row) for row in conn.execute(query).fetchall())
             for query in (
@@ -1459,6 +1487,10 @@ def standing(settings: Settings) -> Hashable:
         )
     finally:
         conn.close()
+    with feed.Feed.open(settings.feed_database) as fed:
+        if fed.under_way(last_synced):
+            return Unsettled()
+        fed_at = fed.standing()
     ledger: tuple[tuple[int, int] | None, ...] | None = None
     if settings.ledger is not None:
         opened = settings.ledger.absolute()
