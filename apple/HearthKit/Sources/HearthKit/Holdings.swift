@@ -45,6 +45,9 @@ public struct Holdings: Screen {
         public let freshness: Freshness
         /// Nil for cash, and for a holding with no price it can be valued at.
         public let price: Price?
+        /// The currency its only price is in, when it has no value because Hearth does not
+        /// convert that currency into the books' own; nil otherwise.
+        public let pricedIn: String?
         /// Nil when it has no price: never zero.
         public let value: Money?
         /// What it cost, from the books' lots; cash costs itself. Nil when the books do not hold

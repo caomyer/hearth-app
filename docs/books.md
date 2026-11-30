@@ -274,7 +274,7 @@ Its trades and dividends are a separate call, asked for only once the household 
 Do not read the one as the other: the value says what the account holds, never how it came to hold it.
 Nor is investment history a household once brought in from downloaded statements, which hearth's own books do not read.
 So books driven by Plaid alone hold no investment activity at all; the connect page and the account's own page say so rather than letting it read as empty.
-A position an inherited ledger holds is valued at the brokerage's price from the first day hearth asked for it.
+A position the household's own ledger holds is valued at the prices that ledger states, and at the brokerage's price from the first day hearth asked for it, whichever is newer (`docs/valuation.md`, "The ledger's own prices").
 
 ### What a brokerage holds
 

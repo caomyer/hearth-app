@@ -92,7 +92,6 @@ if TYPE_CHECKING:
     from hearth.review.hand import Made
     from hearth.review.pile import PileItem
     from hearth.review.rulings import RulingStore
-    from hearth.valuation.pricestore import PriceStore
 
 __all__ = [
     "COMPARE_FROM_DAY",
@@ -307,10 +306,10 @@ class Disclosure:
         holding cost and is worth, and whose positions are withheld from them."""
         return holdings(self._household())
 
-    def price_history(self, symbol: str, prices: PriceStore) -> PriceHistory:
+    def price_history(self, symbol: str) -> PriceHistory:
         """Where the price of a security comes from and every price hearth holds of it, for one
         the viewer may see a holding of; any other is concealed, whoever holds it."""
-        return price_history(self._household(), symbol, prices)
+        return price_history(self._household(), symbol)
 
     def account(
         self, account_id: str, month: Month, rulings: RulingStore | None = None

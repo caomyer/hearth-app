@@ -20,7 +20,6 @@ from hearth.disclosure import Disclosure
 from hearth.native.importer import Importer
 from hearth.refresh import Syncing
 from hearth.review.rulings import RulingStore
-from hearth.valuation.pricestore import PriceStore
 
 type Answer = dict[str, object]
 type Given = Mapping[str, object]
@@ -44,15 +43,13 @@ class Malformed(Exception):  # noqa: N818 - it names an outcome, not a fault
 class Around:
     """What a screen is written from beside the viewer's view: the connections hearth holds,
     every member's, which only disclosure narrows to the viewer's, where this engine's syncs
-    stand, the rulings the viewer's review desk is built over, the stored prices, which only
-    disclosure reads a security's history from, the household's settings, which say where its
-    ledger is kept, and where this engine's imports of a ledger stand."""
+    stand, the rulings the viewer's review desk is built over, the household's settings, which
+    say where its ledger is kept, and where this engine's imports of a ledger stand."""
 
     connections: Connections
     syncing: Syncing
     rulings: RulingStore
     clock: Clock
-    prices: PriceStore
     settings: Settings
     importer: Importer | None
     viewer: str
