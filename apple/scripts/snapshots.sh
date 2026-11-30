@@ -19,8 +19,10 @@
 # changed by both members, given as HEARTH_SNAPSHOT_HOUSEHOLD with its password as
 # HEARTH_SNAPSHOT_PASSWORD. One marked `-fixture` is drawn on the household
 # `tests.native.on_disk` writes, whose bank sent a transfer to an account nobody connected, given
-# as HEARTH_SNAPSHOT_FIXTURE with the same password. Without them those states are skipped, and
-# said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
+# as HEARTH_SNAPSHOT_FIXTURE with the same password. One marked `-unusual` is drawn on the
+# household `tests.native.unusual` writes, whose Review holds the rows the sample has none of,
+# given as HEARTH_SNAPSHOT_UNUSUAL, signed in as Avery with the password that module names.
+# Without them those states are skipped, and said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
 # whose database a newer hearth wrote, that is no database at all, or, `-refused no_key`, whose
 # household's key was taken out.
 set -euo pipefail
@@ -66,6 +68,11 @@ states=(
     review-end          "-startScreen review -reviewState decide:1,leave"
     review-where        "-fixture -startScreen review:where"
     review-choose       "-startScreen review:choose:Kibble_Co"
+    review-count        "-unusual -startScreen review:row:Difference_with_your_count"
+    review-carried      "-unusual -startScreen review:row:The_imported_ledger"
+    review-left-for     "-unusual -startScreen review:row:Zq_Hardware_Ibis"
+    review-changed      "-unusual -startScreen review -reviewState changed:Zq_Hardware_Heron"
+    review-learned      "-unusual -startScreen review:row:Payment_to_Zq_Pipit"
     refused-newer       "-refused newer"
     refused-folder      "-refused not_household"
     refused-key         "-refused no_key"
@@ -140,6 +147,15 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         fi
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
         env=(HEARTH_DATA_DIR=$folder HEARTH_SIGN_IN_PASSWORD=invented-passphrase)
+    elif (( ${args[(Ie)-unusual]} )); then
+        if [[ -z ${HEARTH_SNAPSHOT_UNUSUAL:-} ]]; then
+            print -u2 "$name: skipped, as HEARTH_SNAPSHOT_UNUSUAL is not set"
+            continue
+        fi
+        args=(${args:#-unusual})
+        books=(-openBooks own -signInAs avery -askAboutLedger NO)
+        # The invented password `tests.conftest.password_of` gives Avery.
+        env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_UNUSUAL HEARTH_SIGN_IN_PASSWORD=avery-invented-passphrase)
     elif (( ${args[(Ie)-fixture]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_FIXTURE:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_FIXTURE and HEARTH_SNAPSHOT_PASSWORD are not set"

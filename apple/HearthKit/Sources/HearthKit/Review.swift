@@ -222,7 +222,7 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
     /// Whether it may be excluded: not when its bank counts it in the balance it reports.
     public let excludable: Bool
     /// What it says, which binds a decision to the row as it was shown.
-    public let says: String
+    public private(set) var says: String
     /// Whether it waits to be told where its money went (the queue asked with `elsewhere`).
     public let elsewhere: Bool
     /// The leave it stands under: a joint owner left it for the viewer, or the viewer left it.
@@ -278,6 +278,15 @@ public struct ReviewRow: Decodable, Sendable, Equatable, Identifiable {
         elsewhere = try found.decodeIfPresent(Bool.self, forKey: .elsewhere) ?? false
         left = try found.decodeIfPresent(Left.self, forKey: .left)
         may = try found.decodeIfPresent(May.self, forKey: .may)
+    }
+
+    /// The row as a screen shown before showed it, saying `says`: a decision made from it is
+    /// one the engine answers as changed since it was shown, as when a joint owner decided the
+    /// row meanwhile. For a debug build to draw what that reads (`-reviewState changed`).
+    public func shown(saying says: String) -> ReviewRow {
+        var before = self
+        before.says = says
+        return before
     }
 
     /// What its amount is in, where that is not `books`, the currency the queue is in: said
