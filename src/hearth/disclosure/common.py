@@ -12,6 +12,7 @@ from hearth.disclosure.gate import Disclosed, Gate, Withheld
 from hearth.figures import Part, Unplaced
 from hearth.members import Member, MemberId
 from hearth.months import Month
+from hearth.reports.coverage import AccountCoverage
 from hearth.reports.flows import Owners, OwnersOf
 from hearth.sharing import Facet
 from hearth.valuation.networth import Freshness, NetWorth
@@ -406,6 +407,24 @@ class Household:
             return None
         named = len(shown) > 1 and self.gate.may(Facet.ACCOUNT_BALANCES, part.owners)
         return DataEnds(Month.of(day), day, self.part_ref(part) if named else None)
+
+    def coverage(self, account: Account) -> AccountCoverage | None:
+        """How much of the account's history the books hold, as the viewer is told it: of its
+        rows alone (`Books.told_coverage`) unless they may see how its balance came to be, so
+        no span tells of a count, a pad or a difference the journal does not show them."""
+        told = (
+            self.books.coverage
+            if self.gate.may_see_balance_history(account.owners)
+            else self.books.told_coverage
+        )
+        return next((c for c in told if c.account == account.ledger_account), None)
+
+    def updated(self, account: Account) -> date | None:
+        """The last day the account's data is known through (`figures.last_day`), as the
+        viewer is told it: by its rows alone unless they may see how its balance came to be."""
+        if self.gate.may_see_balance_history(account.owners):
+            return figures.last_day(self.books, [account])
+        return figures.last_day(self.books, [account], ends=self.books.row_ends)
 
     def _last_day(self, part: Part) -> date | None:
         return figures.last_day(self.books, part.accounts)

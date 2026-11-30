@@ -104,6 +104,26 @@ struct HoldingsTests {
         #expect(Holdings.source("hand") == "Entered by hand")
     }
 
+    @Test("a price the household's own ledger states is no close, and says it is the ledger's")
+    func ledgers() throws {
+        let json = Data(
+            #"{"value": "1.04", "day": "2026-10-05", "source": "ledger", "fetched_at": "2026-10-15T12:00:00Z", "age": 10}"#
+                .utf8)
+        let price = try replyDecoder().decode(Holdings.Price.self, from: json)
+        #expect(price.isLedgers)
+        #expect(price.close(locale: unitedStates) == "Oct 5 price")
+        #expect(price.sourceText == "Your own ledger")
+        #expect(HoldingsText.noNewerLedgerPrice(age: price.ageText).hasPrefix("Your ledger states no newer price"))
+    }
+
+    @Test("a holding priced only in another currency says which, and that it is left out")
+    func pricedIn() throws {
+        let held = try holdings().accounts[0].held
+        #expect(held.allSatisfy { $0.pricedIn == nil })
+        let said = HoldingsText.pricedIn("ZQEU", units: "3.000", account: "Wombat Shares")
+        #expect(said.hasPrefix("Its only price is in ZQEU, which Hearth does not convert"))
+    }
+
     @Test("every absence is said in words of its own")
     func absences() throws {
         let holdings = try holdings()

@@ -4,10 +4,20 @@
 # `-snapshot` (apple/README.md). Each state is its own launch of the app, which quits once it has
 # drawn its window, so a copy of the app someone is using is never touched.
 #
+# The app's own executable is run directly, never through `open` or its bundle id, either of
+# which can start another copy of Hearth that Launch Services knows by the same id; and the
+# process that ran is checked to be the very file given, or the script stops. The window opens
+# with its sidebar at its own width, whatever a last run remembered.
+#
 #   apple/scripts/snapshots.sh <out-dir> <path to a Debug Hearth.app> [state-name ...]
 #
 # Writes <out-dir>/<state>-<width>x<height>-<light|dark>.png, and beside it any window of its
 # own a state opens, such as Settings. With state names, draws only those.
+#
+# A state marked `-household` is drawn on an invented household on disk rather than the sample,
+# signed in as Avery: the one `tests.native.edited` writes, whose own ledger was brought in and
+# changed by both members, given as HEARTH_SNAPSHOT_HOUSEHOLD with its password as
+# HEARTH_SNAPSHOT_PASSWORD. Without them those states are skipped, and said so.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -17,6 +27,12 @@ fi
 out=${1:A}
 app=${2:A}
 shift 2
+binary=$app/Contents/MacOS/Hearth
+if [[ ! -x $binary ]]; then
+    print -u2 "no Hearth executable at $binary"
+    exit 2
+fi
+binary=${binary:A}
 repo=${0:A:h:h:h}
 if [[ $out == $repo || $out == $repo/* ]]; then
     print -u2 "snapshots go outside the repository, not into $out"
@@ -39,6 +55,12 @@ states=(
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
+    edit                "-startScreen edit:Greenleaf_Market"
+    edit-split          "-startScreen edit:Greenleaf_Market -editState split"
+    edit-warning        "-startScreen edit:Kibble_Co -editState warning"
+    edit-refused        "-startScreen edit:Greenleaf_Market -editState refused"
+    review-edit         "-startScreen review:edit:Greenleaf_Market"
+    edit-history        "-household -startScreen edit:Joint_dinner_Zq"
     transactions-find   "-startScreen transactions:find:market"
     holdings            "-startScreen holdings"
     holdings-cost       "-startScreen holdings -holdings.atCost YES"
@@ -70,23 +92,45 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
     # Underscores stand for the spaces of a payee or an account's name.
     args=(${=states[i+1]})
     args=(${args//_/ })
+    books=(-openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20)
+    env=()
+    if (( ${args[(Ie)-household]} )); then
+        if [[ -z ${HEARTH_SNAPSHOT_HOUSEHOLD:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
+            print -u2 "$name: skipped, as HEARTH_SNAPSHOT_HOUSEHOLD and HEARTH_SNAPSHOT_PASSWORD are not set"
+            continue
+        fi
+        args=(${args:#-household})
+        books=(-openBooks own -signInAs avery -askAboutLedger NO)
+        env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_HOUSEHOLD HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+    fi
     for size in 1200x760 1000x640; do
         for look in light dark; do
             file=$out/$name-$size-$look.png
             rm -f $file
-            # Launched as a new instance, in the background, so it never takes the front from
-            # whoever is at the Mac; a state that fails to draw within its time is said and
-            # skipped, never waited on.
-            open -n -g $app --args -ApplePersistenceIgnoreState YES -openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20 \
-                -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 "${args[@]}"
+            # Its own process, in the background (`env` becomes the executable, keeping its
+            # pid); a state that fails to draw within its time is said and stopped, never
+            # waited on.
+            env "${env[@]}" $binary -ApplePersistenceIgnoreState YES "${books[@]}" \
+                -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 \
+                "${args[@]}" >/dev/null 2>&1 &
+            pid=$!
+            # Past the fork, the process is the executable itself, not this shell.
+            sleep 1
+            ran=$(ps -o comm= -p $pid 2>/dev/null || true)
+            if [[ -n $ran && ${ran:A} != $binary ]]; then
+                kill $pid 2>/dev/null || true
+                print -u2 "ran $ran, not $binary"
+                exit 1
+            fi
             for _ in {1..60}; do
+                kill -0 $pid 2>/dev/null || break
                 sleep 0.5
-                pgrep -f -- "-snapshot $file" >/dev/null || break
             done
-            if pgrep -f -- "-snapshot $file" >/dev/null; then
-                pkill -f -- "-snapshot $file" || true
+            if kill -0 $pid 2>/dev/null; then
+                kill $pid 2>/dev/null || true
                 print -u2 "$name at $size, $look: did not finish"
             fi
+            wait $pid 2>/dev/null || true
             [[ -f $file ]] && print $file
         done
     done

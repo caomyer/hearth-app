@@ -196,7 +196,12 @@ def standing(
     feeding = next((c for c in connections if ledger in c.ledger_accounts), None)
     why = books.unknown.get(ledger) if gate.may_see_why_unknown(account.owners) else None
     failure = failed[1] if failed is not None and failed[0] == ledger and balances else None
-    updated = figures.last_day(books, [account]) if transactions and not unseen else None
+    updated = h.updated(account) if transactions and not unseen else None
+    history = gate.may_see_balance_history(account.owners)
+
+    def told(check: Balance) -> bool:
+        return history or (anchors(check) and not is_count(check))
+
     return AccountStanding(
         id=account.id,
         name=account.name,
@@ -213,13 +218,20 @@ def standing(
             counting=ledger in books.count_waits,
         ),
         why=why.value if why is not None and row is not None and not row.value.is_known else None,
-        checked=((check.date - timedelta(days=1) if check else None) if transactions else WITHHELD),
+        # A count, or a check of the household's own ledger, is a member's word of what the
+        # account held, never told without how its balance came to be: nothing says its day.
+        # A bank's says only that the bank was asked.
+        checked=(
+            (check.date - timedelta(days=1) if check and told(check) else None)
+            if transactions
+            else WITHHELD
+        ),
         failed=failure,
         updated=updated if transactions else WITHHELD,
         behind=(books.behind(updated) if updated else False) if transactions else WITHHELD,
         priced=row.priced if row and row.invested else None,
         transactions=transactions,
-        spans=gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: _spans(h, ledger)),
+        spans=gate.disclose(Facet.TRANSACTIONS, account.owners, lambda: _spans(h, account)),
         institution=(
             account.named.institution
             if unseen and account.named
@@ -291,8 +303,8 @@ def _latest_check(h: Household, ledger_account: str) -> Balance | None:
     return latest
 
 
-def _spans(h: Household, ledger_account: str) -> tuple[Span, ...]:
-    coverage = next((c for c in h.books.coverage if c.account == ledger_account), None)
+def _spans(h: Household, account: Account) -> tuple[Span, ...]:
+    coverage = h.coverage(account)
     return coverage.spans if coverage else ()
 
 

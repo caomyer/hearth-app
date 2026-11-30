@@ -74,7 +74,7 @@ from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, PileItem, read_pile
 from hearth.review.proof import Checks
 from hearth.review.rulings import Covered, RulingStore
-from hearth.valuation import institution, pricetable
+from hearth.valuation import institution, ledgerprices, pricetable
 from hearth.valuation.holdings import holdings_at
 from hearth.valuation.networth import NetWorth, PriceLookup, value_holdings
 from hearth.valuation.pricestore import PriceStore
@@ -169,6 +169,13 @@ class Books:
     """Each carried account with the days from its cut-over that neither the base nor its
     bank's history holds (``carrying.Carry.unseen``), the last capped at the books' own day:
     no month among them is whole (``figures.covers``)."""
+    told_coverage: tuple[AccountCoverage, ...] = ()
+    """`coverage` of the rows alone, for a viewer who may not see how an account's balance came
+    to be (``access.may_see_balance_history``): nothing that states a balance (`states_a_balance`,
+    an opening, a count or its check) is in it, so no span, day or count tells such a viewer of a
+    row the journal does not show them."""
+    row_ends: dict[str, date] = field(default_factory=dict)
+    """`account_ends` of the same rows alone, for the same viewer."""
     held_back: dict[str, tuple[date, date]] = field(default_factory=dict)
     """Each account of the base matched to a connection that is not carried on yet, as the
     base holds something on it dated after today: the last day the base knows of it today,
@@ -193,8 +200,9 @@ class Books:
     it shows (``hearth.reports.entries``); None only for books made by hand, which `indexed`
     indexes when asked."""
     price_sources: tuple[str, ...] = PRICE_SOURCES
-    """The sources the stored prices it was valued at were taken from (`stored_prices`), so
-    that a price's history is read from exactly those."""
+    """The sources the prices it was valued at were taken from: those stored prices were read
+    from (`stored_prices`), and ``ledger`` when the household's own ledger states prices
+    (``valuation.ledgerprices``)."""
     editable: Mapping[str, editing.Editable] = field(default_factory=dict, compare=False)
     """Every entry members may change, as the books held it before any change to it, by its
     id (``hearth.review.entries``): what a change is laid on, at the desk and here."""
@@ -327,6 +335,14 @@ def load_entries(ledger: Path | Base) -> tuple[Directive, ...]:
     return load_ledger(ledger).entries
 
 
+_read_files: dict[Path, tuple[Path, ...]] = {}
+"""Every file the last reading of each ledger outside the data directory read, by the file
+it is opened from (`load_ledger`): with the folders they are in, what `standing` watches for
+it. A file a ledger newly includes is seen when the file that includes it changes; one made
+where an include it already has would find it, a file of prices a pattern matches or a file
+it names that was missing, when the folder it is made in changes."""
+
+
 def load_ledger(ledger: Path | Base) -> Loaded:
     """The ledger at `ledger`, or the base hearth imported (``hearth.base``), refusing one
     beancount reports errors in. Every ledger hearth reads, a base, an inherited ledger or one
@@ -350,6 +366,10 @@ def load_ledger(ledger: Path | Base) -> Loaded:
     path = frozen.root_path if frozen is not None else ledger
     assert isinstance(path, Path)  # noqa: S101 - a Base gives its root, a Path is one
     entries, errors, options_map = _read(path)
+    files = tuple(Path(name) for name in options_map["include"])
+    if frozen is None:
+        # Noted before anything is refused, so mending an included file is seen too.
+        _read_files[path.absolute()] = files
     problems = [error for error in errors if not isinstance(error, BalanceError)]
     if problems:
         source = getattr(problems[0], "source", None) or {}
@@ -360,7 +380,6 @@ def load_ledger(ledger: Path | Base) -> Loaded:
         count = len(problems)
         summary = f"The ledger has {count} error{'s' if count > 1 else ''} hearth cannot read past"
         raise LedgerError(f"{summary}{f', the first at {where}' if where else ''}.")
-    files = tuple(Path(name) for name in options_map["include"])
     if frozen is not None and set(files) != {Path(os.path.normpath(p)) for p in frozen.paths()}:
         outside = sorted(str(f) for f in files if not f.is_relative_to(frozen.directory))
         raise LedgerError(
@@ -485,7 +504,9 @@ def compute(
     household holds that nothing opens; `carried`, each account of the base hearth carries on;
     `unproved`, each of those its bank's balance cannot prove yet, with why; `kinds`, each
     income or expense account a person said the kind of (``hearth.categories``); and
-    `price_sources`, the sources `lookup` reads stored prices from.
+    `price_sources`, the sources `lookup` reads stored prices from. Every price the ledger
+    states is laid beside them (``valuation.ledgerprices``), so a holding is unpriced only when
+    no source, the ledger included, has a price for it.
 
     `amend` decides how members changed each entry they may change (``hearth.review.entries``),
     laid after the rulings; `fed`, each account a confirmed connection feeds, with `carried`,
@@ -571,10 +592,29 @@ def compute(
     # account is whole, so its months are known from its first count to its newest entry or
     # its latest count, whichever is later (``review.hand``).
     history = tuple(e for e in entries if not opening.anchors(e) or by_hands.counts_history(e))
+    # The rows alone, as whoever may not see how a balance came to be is told them: no
+    # opening, no check and nothing that says what a balance and the books disagree by.
+    rows = tuple(
+        e
+        for e in entries
+        if not isinstance(e, Balance) and not opening.anchors(e) and not states_a_balance(e)
+    )
     fed = synced or {}
     held = {a: c.held_through for a, c in carried.items() if c.held_through is not None}
     vouches = vouched(history, fed, today, held)
     own = {account: fed[account][0] for account in vouches}
+
+    # A price the household's own ledger states is a price, beside every stored one.
+    stored = lookup
+    stated = ledgerprices.quotes(
+        entries,
+        CURRENCY,
+        now,
+        priced_elsewhere=lambda symbol: stored.first(symbol, CURRENCY) is not None,
+    )
+    if stated:
+        lookup = lookup.stating(stated)
+        price_sources = (*price_sources, ledgerprices.SOURCE)
 
     # An account a member named is valued from its first count on, as the books hold what
     # it held from then; until then it is not seen.
@@ -596,7 +636,9 @@ def compute(
         coverage=tuple(
             account_coverage(history, as_of=today, counted=by_hands.count_days(entries))
         ),
+        told_coverage=tuple(account_coverage(rows, as_of=today)),
         account_ends=account_ends(history, today, own),
+        row_ends=account_ends(rows, today, own),
         account_reaches=account_reaches(history, today, own),
         flowing=flowing(entries),
         synced=vouches,
@@ -717,6 +759,21 @@ def begun_in(settings: Settings, today: date | None = None) -> frozenset[str]:
     finally:
         conn.close()
     return begun(household.entries, household.carried, ruled)
+
+
+PADDED = "P"
+"""The flag beancount gives an entry a `pad` made."""
+
+
+def states_a_balance(entry: Directive) -> bool:
+    """Whether `entry` says what a balance and the books disagree by: a carried account's
+    difference with its bank, a count's difference, or what a pad adds to meet a check. Told
+    only to whoever may see how the account's balance came to be, as a row and in every span,
+    day and count (``disclosure.journal``, `told_coverage`)."""
+    if not isinstance(entry, Transaction):
+        return False
+    basis = (entry.meta or {}).get(by_hands.BASIS)
+    return opening.reconciling(entry) or basis == by_hands.COUNT_DIFFERENCE or entry.flag == PADDED
 
 
 def reconciling(entries: Sequence[Directive]) -> frozenset[str]:
@@ -1260,7 +1317,7 @@ def remembered_prices(
 ) -> PriceTable:
     """`stored_prices` for `symbols`, read once and held compactly in memory: the books keep
     it, so any day can be valued after the database is closed, by the same rule."""
-    return PriceTable.read(store, symbols, sources)
+    return PriceTable.read(store, symbols, sources, CURRENCY)
 
 
 def commodities(entries: Iterable[Directive]) -> frozenset[str]:
@@ -1382,7 +1439,9 @@ def standing(settings: Settings) -> Hashable:
     the stored prices, every connection and the account each of its accounts feeds, the
     household's accounts and their owners, each named account, each ruling, each uploaded
     statement and each kind of category a person set. An inherited ledger is the household's,
-    read on every recompute, so its size and modification time are part of it too; and so is
+    read on every recompute, so the size and modification time of every file it read last,
+    the prices it states among them, and of every folder they are in, are part of it too; and
+    so is
     the digest of the base hearth imported, which changes when an import, in this process or
     another, replaces it (``hearth.base``).
     """
@@ -1407,14 +1466,22 @@ def standing(settings: Settings) -> Hashable:
         )
     finally:
         conn.close()
-    ledger: tuple[int, int] | None = None
+    ledger: tuple[tuple[int, int] | None, ...] | None = None
     if settings.ledger is not None:
-        try:
-            stat = settings.ledger.stat()
-            ledger = (stat.st_size, stat.st_mtime_ns)
-        except OSError:
-            ledger = None
+        opened = settings.ledger.absolute()
+        read = (opened, *_read_files.get(opened, ()))
+        ledger = tuple(
+            _stat(found) for found in dict.fromkeys((*read, *(path.parent for path in read)))
+        )
     return (fed_at, app, ledger, base.standing(settings.ledger_base))
+
+
+def _stat(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_size, stat.st_mtime_ns)
 
 
 @dataclass(frozen=True, slots=True)

@@ -28,7 +28,6 @@ from hearth.figures import Part
 from hearth.sharing import Facet
 from hearth.valuation import institution
 from hearth.valuation.networth import Freshness, Valued
-from hearth.valuation.pricestore import PriceStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +61,9 @@ class Held:
     cost: Decimal | None
     """What it cost, from the books' lots; cash costs itself. None when the books do not hold
     its cost."""
+    priced_in: str | None = None
+    """The currency its only price is in, when it has no value because hearth does not
+    convert that currency into the books' own; None when it has a value or no price at all."""
 
     @property
     def gain(self) -> Decimal | None:
@@ -165,10 +167,11 @@ def holdings(h: Household) -> HoldingsView:
     )
 
 
-def price_history(h: Household, commodity: str, store: PriceStore) -> PriceHistory:
+def price_history(h: Household, commodity: str) -> PriceHistory:
     """Where the price of a security the viewer may see a holding of comes from, and every
-    price hearth holds of it. One the viewer holds nothing of that they may see is concealed,
-    whoever else holds it: that it is held at all is theirs."""
+    price hearth holds of it, its ledger's included. One the viewer holds nothing of that they
+    may see is concealed, whoever else holds it: that it is held at all is theirs, and a price
+    the ledger states of it is the household's word, not the market's."""
     found = next(
         (
             p
@@ -181,25 +184,18 @@ def price_history(h: Household, commodity: str, store: PriceStore) -> PriceHisto
     if found is None:
         raise Concealed
     books = h.books
-    closes: dict[date, tuple[datetime, Close]] = {}
-    for source in books.price_sources:
-        for quote in store.history(commodity, source):
-            if quote.as_of > books.as_of or quote.currency != books.currency:
-                continue
-            kept = closes.get(quote.as_of)
-            # As a valuation takes it: the newest day, then the one fetched last.
-            if kept is None or quote.fetched_at > kept[0]:
-                closes[quote.as_of] = (
-                    quote.fetched_at,
-                    Close(quote.as_of, quote.price, quote.source),
-                )
+    # As a valuation of each day takes it, from the prices the books were valued at.
+    closes = tuple(
+        Close(quote.as_of, quote.price, quote.source)
+        for quote in books.prices.closes(commodity, books.as_of, books.currency)
+    )
     return PriceHistory(
         commodity=commodity,
         ticker=found.ticker,
         name=found.name,
         freshness=found.freshness,
         price=found.price,
-        closes=tuple(closes[day][1] for day in sorted(closes)),
+        closes=closes,
     )
 
 
@@ -261,6 +257,11 @@ def _held(valued: Valued, currency: str, names: dict[str, str]) -> Held:
             else None
         ),
         value=valued.value,
+        priced_in=(
+            quote.currency
+            if quote is not None and valued.value is None and quote.currency != currency
+            else None
+        ),
         cost=(
             holding.units
             if is_cash

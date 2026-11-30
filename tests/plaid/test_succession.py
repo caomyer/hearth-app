@@ -210,31 +210,47 @@ def test_no_row_sent_again_inherits_from_a_row_the_bank_describes_otherwise(
         assert was.name == now.name
 
 
-def test_twenty_thousand_rows_a_side_are_told_apart_in_time_in_proportion_to_them() -> None:
-    """Succession runs on every recompute, so it must stay near-linear: 20,000 rows a side
-    took 37 s when every row was held against every other. Measured at about 0.15 s on an
-    Apple M4; the bound leaves room for slower machines."""
-    rng = random.Random(20)  # noqa: S311 - invented rows, not a secret
+def rows_a_side(n: int) -> tuple[list[Transaction], list[Transaction]]:
+    """`n` rows a bank sent before and about as many sent again, nine in ten of them alike."""
+    rng = random.Random(n)  # noqa: S311 - invented rows, not a secret
     gone = [
         row(
-            f"o{n}",
+            f"o{k}",
             f"{rng.randint(1, 30000) / 100:.2f}",
             DAY + timedelta(days=rng.randint(0, 730)),
             rng.choice(NAMES),
         )
-        for n in range(20_000)
+        for k in range(n)
     ]
-    sent = [row(f"n{n}", str(r.amount), r.day, r.name) for n, r in enumerate(gone) if n % 10] + [
-        row(f"x{n}", "12.00", DAY + timedelta(days=n % 700)) for n in range(2_000)
+    sent = [row(f"n{k}", str(r.amount), r.day, r.name) for k, r in enumerate(gone) if k % 10] + [
+        row(f"x{k}", "12.00", DAY + timedelta(days=k % 700)) for k in range(n // 10)
     ]
+    return gone, sent
 
-    started = time.perf_counter()
-    held, _, _ = booking._one_to_one(gone, sent)
-    took = time.perf_counter() - started
 
-    assert len(held) > 10_000
-    print(f"20,000 a side: {took:.3f}s")
-    assert took < 2.0, f"{took:.2f}s"
+def told_apart_in(n: int) -> float:
+    """The processor time `n` rows a side take to tell apart, the least of three tries: the
+    time this process spent, which a loaded machine's other work does not add to."""
+    gone, sent = rows_a_side(n)
+    took = []
+    for _ in range(3):
+        started = time.process_time()
+        held, _, _ = booking._one_to_one(gone, sent)
+        took.append(time.process_time() - started)
+        assert len(held) > n // 2
+    return min(took)
+
+
+def test_twenty_thousand_rows_a_side_are_told_apart_in_time_in_proportion_to_them() -> None:
+    """Succession runs on every recompute, so it must stay near-linear: 20,000 rows a side
+    took 37 s when every row was held against every other. Ten times the rows may take about
+    ten times as long, never the hundred times holding every row against every other takes:
+    a bound on growth, measured in this process's own time, so no machine's speed or load
+    decides it."""
+    small, large = told_apart_in(2_000), told_apart_in(20_000)
+
+    print(f"2,000 a side: {small:.3f}s, 20,000 a side: {large:.3f}s")
+    assert large < 40 * max(small, 0.001), f"{large / max(small, 0.001):.0f} times as long"
 
 
 @pytest.mark.parametrize("currency", ["USD", None])

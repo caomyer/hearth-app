@@ -36,25 +36,12 @@ enum Snapshot {
     @MainActor private static var settled: Date?
     @MainActor private static var ticker: Timer?
 
-    /// A snapshot draws the columns at the widths a first launch gives them, never at a width
-    /// the sidebar was dragged to in some earlier run: each remembered split is read as nothing
-    /// for this run alone, from the arguments' own domain, so nothing kept is changed.
-    private static func forgetRememberedWidths() {
-        let defaults = UserDefaults.standard
-        var given = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("NSSplitView Subview Frames") {
-            given[key] = [String]()
-        }
-        defaults.setVolatileDomain(given, forName: UserDefaults.argumentDomain)
-    }
-
     /// Called once at launch: draws the windows once nothing on screen has waited for three
     /// seconds, or the longest wait is over, and quits.
     @MainActor
     static func arrange() {
         #if DEBUG
             guard let path else { return }
-            forgetRememberedWidths()
             started = Date()
             ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
                 MainActor.assumeIsolated {

@@ -22,7 +22,7 @@ from hearth.months import Month
 from hearth.plaid.opening import anchors
 from hearth.reports.common import units
 from hearth.sharing import Facet
-from hearth.valuation import institution
+from hearth.valuation import institution, ledgerprices
 from hearth.valuation.networth import Freshness, NetWorth, Valued
 
 
@@ -286,6 +286,9 @@ def _provenance(h: Household, parts: Sequence[Part]) -> Provenance:
     ]
     return Provenance(
         sources=tuple(sorted({q.source for q in quotes})),
-        fetched_at=max((q.fetched_at for q in quotes), default=None),
+        # A price the household's ledger states was read with the books, never fetched.
+        fetched_at=max(
+            (q.fetched_at for q in quotes if q.source != ledgerprices.SOURCE), default=None
+        ),
         priced_on=max((q.as_of for q in quotes), default=None),
     )

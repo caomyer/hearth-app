@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 
@@ -477,6 +478,34 @@ def test_a_row_is_booked_against_a_category_or_an_account_of_the_viewers_own(
     assert set(rows_of(ready(casey.answer("review")))) == {"casey-kite-3", "casey-row-1"}
 
 
+def test_a_rows_detail_tells_its_reviewer_its_history_by_name(kites: World) -> None:
+    """``review_row`` tells the row's history as the desk does: each change, by whom, what it
+    set and whether it stands; a change taken back stands no more."""
+    casey = bridge(kites, "casey")
+    first = decided(
+        casey.act(
+            "book", {"row": "casey-kite-1", "says": said("-10.00"), "category": "Expenses:Bunting"}
+        )
+    )
+    assert ready(casey.answer("review_row", {"id": "casey-kite-1"}))["history"] == [
+        {
+            "ruling": first.ruling,
+            "by": "you",
+            "at": ANY,
+            "set": ["category"],
+            "standing": True,
+            "undoable": True,
+        }
+    ]
+    decided(casey.act("undo", {"ruling": first.ruling}))
+
+    history = ready(casey.answer("review_row", {"id": "casey-kite-1"}))["history"]
+    assert [(c["set"], c["standing"]) for c in history] == [
+        (["category"], False),
+        (["taken back"], False),
+    ]
+
+
 @pytest.mark.parametrize(
     ("target", "outcome"),
     [
@@ -729,6 +758,7 @@ def test_a_decision_crosses_the_wire_with_what_it_decided(kites: World) -> None:
         ("review", "review", {}),
         ("review_row", "review_row", {"id": "casey-kite-2"}),
         ("where", "where", {}),
+        ("review_sitting", "review_sitting", {"since": 0, "since_leave": 0}),
     ],
 )
 def test_the_review_screens_have_the_shape_the_app_decodes(

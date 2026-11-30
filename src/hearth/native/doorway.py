@@ -25,7 +25,7 @@ screen. Days are ISO dates, and moments are UTC to the second (``2026-10-15T12:0
 import json
 import sqlite3
 from collections.abc import Callable, Hashable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
 from hearth import db, members
@@ -73,7 +73,6 @@ from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.refresh import NOT_SYNCING, Syncing
 from hearth.review.rulings import RulingStore
-from hearth.valuation.pricestore import PriceStore
 
 __all__ = ["SCREENS", "Acted", "Answer", "Decided", "Done", "Doorway", "Given"]
 
@@ -185,7 +184,6 @@ class Doorway:
             self.syncing(),
             RulingStore(conn),
             self.clock,
-            PriceStore(conn),
             self.settings,
             self.importer,
             self.viewer,
@@ -572,6 +570,7 @@ _TRANSACTIONS = frozenset(
         "within",
         "offset",
         "limit",
+        "merchant_of",
     }
 )
 
@@ -589,6 +588,9 @@ class Window:
     narrowed: Filter
     offset: int
     limit: int
+    merchant_of: str | None = None
+    """A row on the viewer's review desk whose merchant alone to show, on the accounts its
+    suggestions learn from, as its merchant's history in Review counts them."""
 
 
 def window(given: Given) -> Window:
@@ -622,6 +624,7 @@ def window(given: Given) -> Window:
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),
+        merchant_of=text_in(given, "merchant_of", LONGEST_ID),
     )
 
 
@@ -657,8 +660,12 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
     words Review gives it (``review.reasons``): only those, which the journal marks with their
     review id, as a reason says what their owners decided before."""
     assert isinstance(asked, Window)  # noqa: S101 - read by `window`
+    narrowed = asked.narrowed
+    if asked.merchant_of is not None:
+        key, among = review.merchant_scope(view, around, asked.merchant_of)
+        narrowed = replace(narrowed, merchant=key, among=among)
     found = view.journal(
-        asked.narrowed,
+        narrowed,
         offset=asked.offset,
         limit=asked.limit,
         rulings=around.rulings,
@@ -739,7 +746,7 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
     """Where a security's price comes from and every price hearth holds of it, for a security
     the viewer may see a holding of."""
     assert isinstance(asked, str)  # noqa: S101 - read by `_symbol`
-    found = view.price_history(asked, around.prices)
+    found = view.price_history(asked)
     return {
         "symbol": found.commodity,
         "ticker": found.ticker,
@@ -762,6 +769,7 @@ SCREENS: Mapping[str, Screen] = {
     "review": Screen(review.read_queue, review.queue_screen),
     "review_row": Screen(_one, review.row_screen),
     "where": Screen(_nothing, review.where_screen),
+    "review_sitting": Screen(review.read_sitting, review.sitting_screen),
     "statement_summary": Screen(statements.read_valued, statements.summary_screen),
     "income_statement": Screen(statements.read_columns, statements.income_statement_screen),
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
@@ -880,6 +888,7 @@ def _held(held: Held) -> Answer:
         "units": _money(held.units),
         "freshness": held.freshness.value,
         "price": _price(held.price),
+        "priced_in": held.priced_in,
         # Not known is never zero: a value, a cost or a gain the books do not hold is null.
         "value": _money(held.value),
         "cost": _money(held.cost),

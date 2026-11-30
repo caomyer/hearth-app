@@ -234,6 +234,7 @@ An opening balance says what an account held before its history, and an assertio
 So coverage, how far an account reaches, which connection vouches for it, and the transactions a page lists all leave them out (`books.compute`, `figures`), and neither is ever money put in or taken out.
 A pad, or any entry against equity that comes after an account's rows, is neither: it moves the account from what its rows left it holding to what a check says, so it is a row of the journal, "Balance adjustment" for a pad, as a count's difference is, and every step of the running balance has a row (`EntryIndex.adjusts`).
 Like a count's difference and a carried account's difference with its bank, it says what a balance and the books disagree by, so it is told only to whoever may see how that balance came to be, and it is no person's entry to change.
+Nor does it leave a trace for anyone else: their spans, the day an account's data is known through and the day it was last checked are worked out from the rows they are told alone (`books.states_a_balance`, `Books.told_coverage`), with no count, no check of the household's own ledger and no difference in them; only a bank's check is told by its day, as it says only that the bank was asked.
 An account whose history has not arrived yet has its balance from the day it is filed, while its months still read as not known and spending is judged as though it might move (`books.awaiting`); its net worth line has today's point and no month end before it.
 An account whose complete history holds no transaction at all is the same: its balance is known, its months are not, as nothing yet says a quiet account was quiet rather than missing.
 
@@ -276,7 +277,7 @@ Its trades and dividends are a separate call, asked for only once the household 
 Do not read the one as the other: the value says what the account holds, never how it came to hold it.
 Nor is investment history a household once brought in from downloaded statements, which hearth's own books do not read.
 So books driven by Plaid alone hold no investment activity at all; the connect page and the account's own page say so rather than letting it read as empty.
-A position an inherited ledger holds is valued at the brokerage's price from the first day hearth asked for it.
+A position the household's own ledger holds is valued at the prices that ledger states, and at the brokerage's price from the first day hearth asked for it, whichever is newer (`docs/valuation.md`, "The ledger's own prices").
 
 ### What a brokerage holds
 

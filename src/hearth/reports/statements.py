@@ -184,7 +184,7 @@ class Prices(Protocol):
 
     def price(self, symbol: str, on_or_before: date, currency: str) -> Decimal | None: ...
 
-    def day(self, symbol: str, on_or_before: date) -> date | None: ...
+    def day(self, symbol: str, on_or_before: date, currency: str) -> date | None: ...
 
     def first(self, symbol: str, currency: str) -> date | None: ...
 
@@ -1029,7 +1029,7 @@ class Ledger:
             return Held(quantity * price, quantity * price, securities=True)
         if price is None:
             return Held(cost, ZERO, unpriced=frozenset({commodity}), securities=True)
-        priced = self.prices.day(commodity, day)
+        priced = self.prices.day(commodity, day, self.currency)
         stale = priced is not None and missed_sessions(priced, day) > STALE_AFTER_MISSED_SESSIONS
         return Held(cost, quantity * price, priced=priced, stale=int(stale), securities=True)
 

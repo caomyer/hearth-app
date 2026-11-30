@@ -157,12 +157,30 @@ enum DebugLaunch {
                 frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
             }
             window.setFrame(frame, display: true)
+            // The sidebar at its own width, never the one remembered from someone's last
+            // dragging of it, and remembered by no one after: a state looked at twice is drawn
+            // the same both times.
+            if let split = sidebarSplit(in: window.contentView) {
+                split.autosaveName = nil
+                split.setPosition(SidebarColumn.idealWidth, ofDividerAt: 0)
+            }
             // And held there, as a window on a screen too small for it to grow is: content that
             // asks for more than it is given then shows here as it would there, never hidden by
             // a window that quietly grew.
             window.maxSize = window.frame.size
             window.contentMaxSize = window.contentLayoutRect.size
         #endif
+    }
+
+    /// The split view between the sidebar and the screen beside it.
+    @MainActor
+    private static func sidebarSplit(in view: NSView?) -> NSSplitView? {
+        guard let view else { return nil }
+        if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 { return split }
+        for child in view.subviews {
+            if let found = sidebarSplit(in: child) { return found }
+        }
+        return nil
     }
 }
 
@@ -174,6 +192,7 @@ enum DebugLaunch {
 ///   chooser open;
 /// - `transaction:<payee>`, Transactions with that entry open, beside its review when it waits
 ///   for one;
+/// - `edit:<payee>`, Transactions with that entry open in its editor;
 /// - `transactions:find:<words>`, Transactions narrowed to those words;
 /// - `holding:<symbol>`, Holdings with that holding's price beside the list;
 /// - `statements`, and `statements:<tab>` on its `summary`, `income`, `balance` or `years` tab;
@@ -202,6 +221,7 @@ enum StartScreen {
         case "overview", "settings", "settings:ledger": .overview
         case let named? where named.hasPrefix("review"): .review
         case let named? where named.hasPrefix("transaction"): .transactions
+        case let named? where named.hasPrefix("edit:"): .transactions
         case let named? where named.hasPrefix("holding"): .holdings
         case let named? where named.hasPrefix("statements"): .statements
         case let named? where named.hasPrefix("account"): .accounts
@@ -222,11 +242,29 @@ enum StartScreen {
     static var reviewRow: (payee: String, choosing: Bool)? {
         if let payee = named("review:row:") { return (payee, false) }
         if let payee = named("review:choose:") { return (payee, true) }
+        if let payee = named("review:edit:") { return (payee, false) }
         return nil
     }
 
     /// The entry Transactions opens, by its payee.
     static var transaction: String? { named("transaction:") }
+
+    /// The entry Transactions opens in its editor, by its payee.
+    static var editing: String? { named("edit:") }
+
+    /// Whether Review opens its row in the editor, from `review:edit:<payee>`.
+    static var reviewEditing: Bool { named("review:edit:") != nil }
+
+    /// A state the editor opens in, so each can be looked at without typing:
+    /// `-editState split` with the row split in two, `warning` with a note on a row moved onto
+    /// an account another member owns, `refused` saying a refusal of the engine's.
+    static var editState: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "editState")
+        #else
+            nil
+        #endif
+    }
 
     /// The words Transactions is narrowed to.
     static var transactionWords: String? { named("transactions:find:") }

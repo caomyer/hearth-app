@@ -107,6 +107,10 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
     /// The review it waits on, when it is one of the viewer's own rows nobody has checked:
     /// decided from here as from Review.
     public let review: String?
+    /// The row as the editor opens it, when the viewer may change it: a bank's, an entry of
+    /// the ledger's, a card payment or one made by hand, by one id. Absent from an engine
+    /// older than the editor.
+    public var entry: String? = nil
     /// Narrowed to a statement's categories, the part of `amount` booked to them, in its sign:
     /// of a row split across categories, only what the line that opened it adds up.
     public var part: Money? = nil

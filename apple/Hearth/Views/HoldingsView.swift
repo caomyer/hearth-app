@@ -323,16 +323,25 @@ private struct Flag: View {
     }
 
     private var headline: String {
-        guard let price = held.price else { return "\(held.title) has no price at all." }
+        guard let price = held.price else {
+            if let other = held.pricedIn { return "\(held.title) is priced only in \(other)." }
+            return "\(held.title) has no price at all."
+        }
         return "\(held.title) has no price since \(Figures.weekday(price.day, asOf: price.day))."
     }
 
     private var detail: String {
         guard let price = held.price else {
-            return "Its \(Figures.units(held.units)) units are left out, so every total that includes \(account.name) is a floor, labelled \u{201C}at least\u{201D}.".unorphaned
+            let units = Figures.units(held.units)
+            if let other = held.pricedIn {
+                return HoldingsText.pricedIn(other, units: units, account: account.name)
+            }
+            return "Its \(units) units are left out, so every total that includes \(account.name) is a floor, labelled \u{201C}at least\u{201D}.".unorphaned
         }
         let close = Figures.cents(price.value, currency: currency)
-        return HoldingsText.stale(close: close, age: price.ageText)
+        return price.isLedgers
+            ? HoldingsText.staleLedger(price: close, age: price.ageText)
+            : HoldingsText.stale(close: close, age: price.ageText)
     }
 }
 
@@ -769,11 +778,19 @@ private struct PriceDetail: View {
                     .foregroundStyle(Palette.ink)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("price.used")
-                Fact(name: "For", value: "\(Figures.weekday(price.day, asOf: price.day)) close", identifier: "price.day")
+                Fact(name: "For", value: "\(Figures.weekday(price.day, asOf: price.day)) \(price.isLedgers ? "price" : "close")", identifier: "price.day")
                 Fact(name: "Source", value: price.sourceText.unorphaned, identifier: "price.source")
-                Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
+                // A price the ledger states is read with the books, never fetched.
+                if !price.isLedgers {
+                    Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
+                }
                 if held.freshness == .stale {
-                    Label(HoldingsText.noNewerClose(age: price.ageText), systemImage: "clock")
+                    Label(
+                        price.isLedgers
+                            ? HoldingsText.noNewerLedgerPrice(age: price.ageText)
+                            : HoldingsText.noNewerClose(age: price.ageText),
+                        systemImage: "clock"
+                    )
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.warning)
                         .fixedSize(horizontal: false, vertical: true)
@@ -781,7 +798,8 @@ private struct PriceDetail: View {
             }
         } else {
             Label(
-                "It has no price at all, so it is left out of every total, which is then a floor.",
+                held.pricedIn.map { "Its only price is in \($0), which Hearth does not convert, so it is left out of every total, which is then a floor." }
+                    ?? "It has no price at all, so it is left out of every total, which is then a floor.",
                 systemImage: "exclamationmark.triangle"
             )
             .foregroundStyle(Palette.warning)
