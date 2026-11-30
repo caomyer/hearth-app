@@ -13,6 +13,8 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
+from hearth import amounts
+from hearth.books import CURRENCY
 from hearth.clock import Clock
 from hearth.config import Settings
 from hearth.connections import Connections
@@ -20,6 +22,12 @@ from hearth.disclosure import Disclosure
 from hearth.native.importer import Importer
 from hearth.refresh import Syncing
 from hearth.review.rulings import RulingStore
+from hearth.told import Numbered as Numbered
+from hearth.told import Viewer as Viewer
+from hearth.told import is_token
+from hearth.told import matches as matches
+from hearth.told import resolve as resolve
+from hearth.told import told as told
 
 type Answer = dict[str, object]
 type Given = Mapping[str, object]
@@ -56,6 +64,8 @@ class Around:
     """The username of the member signed in."""
     conn: sqlite3.Connection
     """The household's database, as the viewer's view was loaded from it."""
+    teller: Viewer
+    """Who every number of a household-wide sequence is told to (``hearth.told``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +166,8 @@ class Decided:
     decided, and how many of those shown it left waiting because they changed."""
 
     outcome: Acted
-    ruling: int | None = None
+    ruling: str | None = None
+    """The ruling an Undo would take back, as the viewer is told it (``hearth.told``)."""
     rows: int = 0
     changed: int = 0
     entry: str | None = None
@@ -165,8 +176,8 @@ class Decided:
     """The account an act named, by its id."""
     refused: tuple[str, str] | None = None
     """Why it was not saved: the engine's word, and a sentence in the app's words."""
-    leave: int | None = None
-    """The leave an act made, by its id, which `undo_leave` takes back."""
+    leave: str | None = None
+    """The leave an act made, as the viewer is told it, which `undo_leave` takes back."""
 
     def wire(self) -> Answer:
         told: Answer = {
@@ -196,6 +207,18 @@ def text_in(given: Given, key: str, longest: int) -> str | None:
     value = given[key]
     if not isinstance(value, str) or not 0 < len(value) <= longest:
         raise Malformed
+    return value
+
+
+def token_in(given: Given, key: str) -> str:
+    """A token the viewer was told (``hearth.told``), which must be there and shaped as one;
+    whether it names anything is for the act to resolve, never to decode."""
+    if key not in given:
+        raise Malformed
+    value = given[key]
+    if not is_token(value):
+        raise Malformed
+    assert isinstance(value, str)  # noqa: S101 - `is_token` says so
     return value
 
 
@@ -243,7 +266,20 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 CATEGORY = re.compile(r"(Expenses|Income)(:[^\s:]+)*")
 
 
-def money(value: Decimal | None) -> str | None:
+def money(value: Decimal | None, currency: str = CURRENCY) -> str | None:
+    """A total or a balance, to its currency's places (``amounts.money``)."""
+    return None if value is None else amounts.money_text(value, currency)
+
+
+def row_amount(value: Decimal | None, currency: str = CURRENCY) -> str | None:
+    """A row's own amount, a share of it, or a sum of rows the viewer sees listed (a running
+    balance, a journal's or a review group's sum): as it is, padded to at least its
+    currency's places and never cut (``amounts.written``)."""
+    return None if value is None else format(amounts.written(value, currency), "f")
+
+
+def quantity(value: Decimal | None) -> str | None:
+    """A security's units, a price or a ratio: no money, written with every place it has."""
     return None if value is None else format(value, "f")
 
 

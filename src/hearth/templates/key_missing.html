@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}This household's key is missing{% endblock %}
+{% block content %}
+  <div class="alert alert-err" role="alert" style="margin-top: var(--s-8)">
+    <svg aria-hidden="true"><use href="#i-error"/></svg>
+    <div class="alert-body">
+      <p style="color: var(--ink); font-weight: 600">This household's key is missing.</p>
+      <p>Hearth cannot read back anything it told its members without it, so it opens nothing. Restore the household from a backup; nothing was changed.</p>
+    </div>
+  </div>
+{% endblock %}

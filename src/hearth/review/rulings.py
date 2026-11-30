@@ -23,6 +23,7 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import NamedTuple
 
+from hearth import amounts
 from hearth.db import storable, transaction
 from hearth.members import MemberId
 from hearth.review.leaves import LeaveStore
@@ -214,8 +215,7 @@ LARGEST = Decimal(10) ** DIGITS
 """Every amount a member gives, a split's share or an entry's amount, is less than this: a
 trillion, far beyond any household's, and well within what every sum hearth makes can carry."""
 
-CENT = Decimal("0.01")
-FINEST = -8
+FINEST = amounts.FINEST
 """The finest an amount a member gives is ever written: a hundred-millionth, as finely as any
 currency hearth meets is written."""
 
@@ -293,6 +293,23 @@ class RulingStore:
         """The rows left for their other owners, kept beside the rulings and never read by a
         recompute (``hearth.review.leaves``)."""
         return LeaveStore(self._db)
+
+    def ids_of(self, member_id: MemberId) -> list[tuple[int, datetime]]:
+        """The id of every ruling `member_id` recorded, newest first, with the moment each was
+        recorded: all an act of theirs may name (``hearth.told``)."""
+        return [
+            (int(row[0]), datetime.fromisoformat(row[1]))
+            for row in self._db.execute(
+                "SELECT id, at FROM review_rulings WHERE member_id = ? ORDER BY id DESC",
+                (member_id,),
+            )
+        ]
+
+    def at(self, found: int) -> datetime | None:
+        """When the ruling `found` was recorded, or None for none: what its token
+        binds beside its number (``hearth.told``)."""
+        row = self._db.execute("SELECT at FROM review_rulings WHERE id = ?", (found,)).fetchone()
+        return None if row is None else datetime.fromisoformat(row[0])
 
     def newest_of(self, member_id: MemberId) -> int:
         """The id of the newest ruling `member_id` made, or 0 for none."""

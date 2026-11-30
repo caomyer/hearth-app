@@ -31,9 +31,10 @@ def add_joint_row(world: World) -> None:
     world.recompute()
 
 
-def leave_it(world: World, by: str = "avery", door: Bridge | None = None) -> int:
+def leave_it(world: World, by: str = "avery", door: Bridge | None = None) -> str:
     """`by` leaves the joint row for the other owner, with `LEAVE_NOTE`, as the app asks:
-    through `door`, a bridge they signed in to already, or a new one."""
+    through `door`, a bridge they signed in to already, or a new one. The leave, as `by` is
+    told it."""
     if door is None:
         door = Bridge(world.settings, world.bookkeeper, world.clock)
         door.sign_in(by, password_of(by))

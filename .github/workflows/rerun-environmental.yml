@@ -1,0 +1,41 @@
+name: Re-run what the runner broke
+
+# When CI's apple job failed because the runner's window server stopped answering, which its
+# UI tests' watcher says by keeping an `apple-environmental` artifact (apple/scripts/ui-tests.sh),
+# that job alone is run once more, on a fresh runner. Never anything else, never a second time,
+# and never an app hang, which keeps no such artifact.
+#
+# It runs with a token that may re-run jobs, so it checks out nothing, runs nothing of the
+# pull request's, and reads nothing of the artifact but whether one of that name exists.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the apple job again when the runner, not the app, stopped answering
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          said=$(gh api "repos/$REPO/actions/runs/$RUN/artifacts" \
+            --jq '[.artifacts[] | select(.name == "apple-environmental")] | length')
+          if [[ $said != 1 ]]; then
+            echo "The apple job left no word that its runner broke: nothing to run again."
+            exit 0
+          fi
+          job=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
+            --jq '[.jobs[] | select(.name == "apple" and .conclusion == "failure") | .id] | if length == 1 then .[0] else "" end')
+          if [[ ! $job =~ ^[0-9]+$ ]]; then
+            echo "No one failed apple job in that run: nothing to run again."
+            exit 0
+          fi
+          gh run rerun "$RUN" -R "$REPO" --job "$job"

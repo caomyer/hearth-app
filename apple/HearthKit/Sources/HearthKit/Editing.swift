@@ -51,7 +51,9 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
     public let original: Original
     /// What an act on it is bound to: what it said, and the newest change on it, when shown.
     public let says: String
-    public let version: Int
+    /// The newest change on it, as the viewer is told it: an opaque token, sent back as it came;
+    /// nil for a row the viewer may not change now, which is told none.
+    public let version: String?
     /// Whether it is reviewed: saving one that is not also reviews it.
     public let reviewed: Bool
     public let may: May
@@ -115,13 +117,14 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
 
     /// One change recorded on it: who made it, by name, "you" for the viewer, and what it set.
     public struct Change: Decodable, Sendable, Equatable, Identifiable {
-        public let ruling: Int
+        /// The change, as the viewer is told it: an opaque token, never a count.
+        public let ruling: String
         public let by: String
         public let at: Date
         public let set: [String]
         public let standing: Bool
         public let undoable: Bool
-        public var id: Int { ruling }
+        public var id: String { ruling }
     }
 
     /// The viewer's own account it is on: the first account among its postings.
@@ -412,7 +415,7 @@ public struct EntryDraft: Sendable, Equatable {
     /// Whether Save does anything, and may: something changed, its day and amount are ones,
     /// and a split adds up.
     public var canSave: Bool {
-        !changes.isEmpty && !factsInvalid && (!splitting || splitReady)
+        entry.version != nil && !changes.isEmpty && !factsInvalid && (!splitting || splitReady)
     }
 
     /// What Save says: on a row nobody has reviewed, saving reviews it too.
@@ -422,7 +425,7 @@ public struct EntryDraft: Sendable, Equatable {
     public var given: Given {
         [
             "entry": .text(entry.id),
-            "version": .number(entry.version),
+            "version": .text(entry.version ?? ""),
             "says": .text(entry.says),
             "set": .object(changes),
         ]
@@ -524,7 +527,8 @@ public final class EntryEditor {
         isSaving = true
         defer { isSaving = false }
         refusal = nil
-        let given: Given = ["entry": .text(entry.id), "version": .number(entry.version), "says": .text(entry.says)]
+        guard let version = entry.version else { return }
+        let given: Given = ["entry": .text(entry.id), "version": .text(version), "says": .text(entry.says)]
         let result = await decisions.act("put_back", given) { EntryWords.notice(putBack: entry, $0) }
         await settle(result)
     }

@@ -24,10 +24,11 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
 
 from hearth.accounts import Account
+from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, finest, split, written
+from hearth.review.decision import NOT_OPEN, split
 from hearth.review.desk import (
     MOST_PARTS,
     Changed,
@@ -53,9 +54,8 @@ from hearth.review.entries import (
     OwnersOf,
     booked_as,
     fits,
-    held_amount,
+    held_currency,
     laid,
-    places_for,
     posted,
     resolve,
     timeline,
@@ -197,7 +197,6 @@ class EntryDesk:
         opens: Opens,
         names: Mapping[MemberId, str],
         clock: Clock,
-        precision: Mapping[str, int] | None = None,
         resolved: Mapping[str, Amended] | None = None,
         laid: Mapping[str, Amended] | None = None,
         by_hand: Mapping[str, str] | None = None,
@@ -217,7 +216,6 @@ class EntryDesk:
         self._rulings = rulings
         self._fixed = frozenset(fixed)
         self._opens = opens
-        self._precision = dict(precision or {})
         self._names = names
         self._clock = clock
         self._held = {a.ledger_account for a in accounts}
@@ -324,6 +322,11 @@ class EntryDesk:
             facts=free,
             amount=free and found.shaped,
         )
+
+    def own_rulings(self) -> list[tuple[int, datetime]]:
+        """Every ruling the member recorded, newest first: the only ones a token they send may
+        name (``hearth.told``)."""
+        return self._rulings.ids_of(self._member)
 
     def version(self, entry_id: str) -> int:
         """The newest ruling recorded on the entry, of any kind, an undo's included, or 0."""
@@ -469,7 +472,7 @@ class EntryDesk:
             self._booking(found, shaped, category, parts)
         elif shaped is not None and now.booking is not None:
             # The booking standing now must still hold on the entry as its new facts make it.
-            booked, _ = booked_as(found, shaped, now.booking, self._opens, self._precision)
+            booked, _ = booked_as(found, shaped, now.booking, self._opens)
             if booked is None:
                 raise TooMuch
         if category is None and parts is None and words is None and facts is None:
@@ -637,11 +640,10 @@ class EntryDesk:
             raise OtherCurrency
         if day > self._today:
             raise NotYet
-        found = bounded(number)
-        places = self._precision.get(currency)
-        if found is None or found == 0 or _finer_than(found, CENT, places):
-            raise NotAnAmount
-        found = written(found, places)
+        found = bounded(number, currency)
+        if found is None or found == 0 or not typed(found, currency):
+            raise NotAnAmount(currency)
+        found = written(found, currency)
         if (category is None) == (parts is None):
             raise ValueError("an entry made by hand goes to one category, or is split")
         if category is not None:
@@ -661,9 +663,9 @@ class EntryDesk:
             self._open(part.account, day, currency)
         if account not in self._named:
             self._open(account, day, currency)
-        if any(_finer_than(part.number, found, places) for part in parts):
-            raise NotAnAmount
-        if split(found, parts, currency, places) is None:
+        if any(p.number is not None and not typed(p.number, currency) for p in parts):
+            raise NotAnAmount(currency)
+        if split(found, parts, currency) is None:
             raise TooMuch
         words = _words(words)
         entry_id = hand_entry_id(self._taken)
@@ -715,12 +717,11 @@ class EntryDesk:
         currency = self.currency_of(account)
         if day > self._today:
             raise NotYet
-        places = self._precision.get(currency)
-        found = bounded(number)
-        if found is None or _finer_than(found, CENT, places):
-            raise NotAnAmount
+        found = bounded(number, currency)
+        if found is None or not typed(found, currency):
+            raise NotAnAmount(currency)
         # A count of nothing is of nothing, never of "-0".
-        found = written(abs(found) if found == 0 else found, places)
+        found = written(abs(found) if found == 0 else found, currency)
         count_id = count_review_id(account, day)
         facts = Facts(day, account, found, touches=(account,))
         self._stands(
@@ -755,8 +756,8 @@ class EntryDesk:
         stands now standing."""
         base = before_counts(self._entries)
         others = [c for c in self._counts if c.review_id != proposed.review_id]
-        before = counted(base, others, self._keeping, self._precision)
-        after = counted(base, [*others, proposed], self._keeping, self._precision)
+        before = counted(base, others, self._keeping)
+        after = counted(base, [*others, proposed], self._keeping)
         why = after.reasons.get(proposed.review_id)
         if why == NOT_OPEN_THEN:
             raise NotOpen
@@ -795,9 +796,8 @@ class EntryDesk:
 
     def _written(self, part: Part) -> Part:
         """`part` as it is recorded: within the bound, and written as its currency is."""
-        number = bounded(part.number)
-        places = self._precision.get(part.currency)
-        return replace(part, number=None if number is None else written(number, places))
+        number = bounded(part.number, part.currency)
+        return replace(part, number=None if number is None else written(number, part.currency))
 
     def _take_back_made(self, ruling: Ruling, covered: Sequence[str]) -> Ruling:
         """Take back one of the member's own entries made by hand, or counts, whether or not
@@ -858,20 +858,20 @@ class EntryDesk:
                 raise NotTheirs
             if facts.account in self._fixed:
                 raise Kept
-        number = bounded(facts.number)
-        places = places_for(found, self._precision)
-        facts = replace(facts, number=None if number is None else written(number, places))
+        currency = held_currency(found)
+        number = bounded(facts.number, currency)
+        facts = replace(
+            facts,
+            number=None if number is None or currency is None else written(number, currency),
+        )
         if (facts.account is not None or facts.number is not None) and not found.shaped:
             raise ValueError("only an entry of one amount on one account changes either")
-        # Written as finely as a share of the entry's own amount may be: to the cent, or as
-        # finely as its currency is written in the books, never finer (``decision.finest``).
         if facts.number is not None and (
-            facts.number == 0
-            or _finer_than(facts.number, held_amount(found), places_for(found, self._precision))
+            facts.number == 0 or currency is None or not typed(facts.number, currency)
         ):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         recorded = replace(facts, touches=found.held)
-        why = fits(found, recorded, self._fixed, self._opens, self._precision)
+        why = fits(found, recorded, self._fixed, self._opens)
         if why == NOT_OPEN:
             raise NotOpen
         if why is not None:
@@ -882,13 +882,10 @@ class EntryDesk:
         """The entry as its facts will be once this change is laid, or None for one left out;
         as the ledger has it when the change sets no facts and none stand."""
         if facts is not None:
-            return with_facts(found, facts, self._precision)
+            return with_facts(found, facts)
         standing = now.facts.facts if now.facts is not None else None
-        if (
-            standing is not None
-            and fits(found, standing, self._fixed, self._opens, self._precision) is None
-        ):
-            return with_facts(found, standing, self._precision)
+        if standing is not None and fits(found, standing, self._fixed, self._opens) is None:
+            return with_facts(found, standing)
         return found.entry
 
     def _booking(
@@ -923,10 +920,9 @@ class EntryDesk:
             if part.account.split(":")[0] not in CATEGORIES:
                 raise NotTheirs
             self._open(part.account, entry.date, currency)
-        places = self._precision.get(currency)
-        if any(_finer_than(part.number, amount, places) for part in parts):
-            raise NotAnAmount
-        if split(amount, parts, currency, self._precision.get(currency)) is None:
+        if any(p.number is not None and not typed(p.number, currency) for p in parts):
+            raise NotAnAmount(currency)
+        if split(amount, parts, currency) is None:
             raise TooMuch
 
     def _open(self, account: str, day: date, currency: str) -> None:
@@ -968,10 +964,7 @@ class EntryDesk:
             facts=change if facts is not None else now.facts,
         )
         standing = layered.facts.facts if layered.facts is not None else None
-        if (
-            standing is not None
-            and fits(found, standing, self._fixed, self._opens, self._precision) is not None
-        ):
+        if standing is not None and fits(found, standing, self._fixed, self._opens) is not None:
             # As the recompute lays it: facts that no longer fit decide nothing.
             layered = replace(layered, facts=None)
         # A category the books do not open yet opens with the ruling (``ownbooks._ruled``).
@@ -980,7 +973,7 @@ class EntryDesk:
             **{a: (date.min, None, None) for a in named if a not in self._opens},
             **self._opens,
         }
-        entry, _ = laid(found, layered, opens, self._precision)
+        entry, _ = laid(found, layered, opens)
         if not self._checks.keeps(self._now.get(found.entry_id), entry):
             raise Checked
 
@@ -1044,25 +1037,9 @@ def on_desk(
     return mine, standing
 
 
-CENT = Decimal("0.01")
-
-
-def _finer_than(number: Decimal | None, amount: Decimal, places: int | None) -> bool:
-    """Whether `number` is written more finely than an amount beside `amount` may be: as
-    finely as its currency is written in the books, where they say (`places`), or else as
-    a share of `amount` may be (``decision.finest``)."""
-    if number is None:
-        return False
-    exponent = number.as_tuple().exponent
-    return not isinstance(exponent, int) or exponent < finest(amount, places)
-
-
 def _proposed(member: MemberId, action: Action, at: datetime) -> Ruling:
     """A ruling as it would be recorded, to lay what it makes before recording it."""
     return Ruling(0, member, Scope.ROW, None, action, None, None, at)
-
-
-"""A cent: the finest an entry's amount is written by a member (``decision.finest``)."""
 
 
 def _says(found: Editable, field: str) -> bool:

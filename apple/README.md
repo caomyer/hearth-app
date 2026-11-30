@@ -186,6 +186,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
   `apple/scripts/snapshots.sh <out-dir> <Hearth.app>` draws every state `docs/experience.md` audits, at 1200x760 and 1000x640, light and dark, each a launch of its own executable run directly (never `open`, which can start another copy known by the same bundle id), with the sidebar at its own width, so a copy of the app someone is using is never touched; it refuses to write into the repository.
 
 A Mac must allow UI automation for that last one (`automationmodetool enable-automationmode-without-authentication`, which asks for an administrator's password); CI runs it on every push.
+There it is watched (`apple/scripts/ui-tests.sh`): a stall of 20 seconds is sampled once, beside a probe of the window server that is not Hearth (`window-server-probe.swift`); three minutes without progress stops it, failing either as the runner's window server, which `rerun-environmental.yml` runs once more on a fresh runner, or as an app hang, never run again; and what the machine was doing is kept as the `apple-evidence` artifact (`hang-evidence.sh`).
 
 If `xcodebuild` says it needs Xcode, point it at one: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 

@@ -99,6 +99,8 @@ public enum SignInOutcome: String, Decodable, Sendable, CaseIterable {
     case newer
     /// The data folder's database is no hearth household at all.
     case notHousehold = "not_household"
+    /// The household's key is missing, so the engine opens nothing.
+    case noKey = "no_key"
 }
 
 /// A running engine the app can sign in to, ask, and stop: the engine, or a stand-in for it.

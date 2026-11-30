@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from hearth.native import editing
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import Doorway
 from hearth.review import hand
@@ -296,6 +297,9 @@ def test_an_entry_by_hand_is_refused_in_words_the_app_shows(
     else:
         assert done.refused is not None
         assert done.refused[0] == why
+        if why == "not_an_amount":
+            # Said from the account's own currency, the dollar's two places.
+            assert done.refused[1] == editing.not_an_amount("USD")
 
 
 def test_an_account_hearth_does_not_see_is_named_and_then_kept_by_hand(
@@ -414,6 +418,49 @@ def test_a_banks_row_opens_in_the_same_editor_with_its_facts_fixed(world: Any) -
     )
     assert isinstance(back, Decided)
     assert back.outcome is Acted.PUT_BACK
+
+
+def test_a_banks_row_split_finer_than_its_currency_is_refused_as_an_amount(world: Any) -> None:
+    """Casey splits her bank's -23.45 with a share finer than a dollar is written: it is
+    refused as the amount it is, in words from the dollar's places, never as a category, and
+    nothing is saved."""
+    caseys = Doorway(world.settings, world.bookkeeper, "casey")
+    found: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
+    shown = {"entry": "casey-row-1", "version": found["version"], "says": found["says"]}
+    for finer in ("-1.005", "-0.00000001", "-0.000000001"):
+        parts = [
+            {"category": "Expenses:Zq:Aa", "amount": finer},
+            {"category": "Expenses:Zq:Bb", "rest": True},
+        ]
+        done = caseys.act("amend", {**shown, "set": {"parts": parts}})
+        assert isinstance(done, Decided)
+        assert done.refused == ("not_an_amount", editing.not_an_amount("USD")), finer
+    assert "2 decimal places" in editing.not_an_amount("USD")
+    now: dict[str, Any] = caseys.answer("entry", {"id": "casey-row-1"})["entry"]  # type: ignore[assignment]
+    assert now["version"] == found["version"]
+
+
+@pytest.mark.parametrize(
+    ("currency", "said"),
+    [
+        ("JPY", "Enter an amount other than nothing, in whole JPY: JPY has no smaller unit."),
+        (
+            "USD",
+            "Enter an amount other than nothing, to at most 2 decimal places, as USD is written.",
+        ),
+        (
+            "BHD",
+            "Enter an amount other than nothing, to at most 3 decimal places, as BHD is written.",
+        ),
+        (None, "Enter an amount other than nothing."),
+    ],
+)
+def test_an_amount_is_refused_in_words_from_its_currencys_places(
+    currency: str | None, said: str
+) -> None:
+    """Never "to the cent" for yen or dinars: the refusal says how finely its currency is
+    written."""
+    assert editing.not_an_amount(currency) == said
 
 
 def test_a_reviewed_banks_row_keeps_its_id_in_the_journal_for_its_reviewer(world: Any) -> None:

@@ -23,7 +23,7 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask` o
 -> {"id": 6, "ask": "banks"}
 <- {"id": 6, "answer": {"state": "ready", "asking": ["read"], "running": true, ...}}
 -> {"id": 7, "act": "accept_group", "with": {"group": "Food and drink: groceries", "rows": {"7a1c9e04b2": "Expenses:FoodAndDrink:Groceries"}}}
-<- {"id": 7, "outcome": "accepted", "ruling": 41, "rows": 1, "changed": 0}
+<- {"id": 7, "outcome": "accepted", "ruling": "K4WZQ7HD2MXVNA3B", "rows": 1, "changed": 0}
 -> {"id": 8, "sign_out": true}
 <- {"id": 8, "outcome": "signed_out"}
 ```
@@ -76,6 +76,23 @@ Its reply carries one `outcome` (`hearth.native.common.Acted`).
 A review decision's reply also carries `ruling`, the decision an Undo would take back (null when nothing was recorded), `rows`, how many rows it decided or took back, and `changed`, how many of the rows it was shown it left waiting because they changed since.
 Every outcome is in `tests/native/fixtures/acted.json`, and a decision's reply in `decided.json`, which both sides' tests read.
 
+### Numbers the app is never told
+
+Rulings, leaves and the newest ruling on a row or an entry (its `version`) are numbered in one sequence for the whole household.
+Told as they are, a member who makes a decision and reads its number could count how many decisions everyone else made in between, on accounts they cannot see included.
+So every such number, wherever the doorway or a page tells it, is told as a token (`hearth.told`): `ruling` in a reply and in a history, `leave`, a sitting's `starts` and its steps, and `version`.
+A token is the first 16 characters of base32(HMAC-SHA256(key, kind | member | number | moment)), the moment being when the ruling or leave was recorded.
+It reads differently to each member and for each kind, and says nothing of order or count.
+The key is 32 random bytes made once for the household by the migration that adds `household_key`, read only by `hearth.told`, and never in any answer, page, log, export or `books.beancount`.
+That migration is one a hearth from before it does not know, so such a hearth refuses the household (`db.Newer`).
+
+What the app sends back is never decoded.
+The engine resolves a token against only what the act could name, telling each candidate again and comparing in constant time: for `undo` and `undo_leave`, the viewer's own rulings or leaves; for `version`, the entry's version now, so a stale or forged one is `changed`; for a sitting, the viewer's own newest of each, a token that names none of them beginning an empty sitting.
+The moment is bound in because a household restored from an older backup keeps its key and gives what it records next the numbers it lost: a token held from before names nothing then, even once a new ruling has taken its number.
+A version is told only to a viewer who may change the row or entry now: one a joint owner moved wholly onto an account of their own is told none, as what that owner does to it then moves its version and the viewer's history rightly tells them nothing of it (`ReviewDesk.may_change`); the desk keeps such a viewer's version at the newest change their history tells them.
+The app holds every token as an opaque string, and sorts nothing by one: the engine sends lists in their order.
+A household whose key is missing is refused whole, never given a new one, which would read every token anyone holds as nothing: every command says so (`db.KeyMissing`), the bridge answers every request `no_key` with what to do, and a page says it in words.
+
 These two outcomes are any action's:
 
 | Outcome | Meaning |
@@ -114,9 +131,9 @@ A decision that recorded or took back a ruling starts a recompute in the backgro
 | `exclude` | `row`, `says` | Rules one row not a transaction (`ReviewDesk.reject_shown`). |
 | `move_group` | `title`, `rows`, and `category` or `account` | Answers one group of "Where did it go?": every row shown onto one of the viewer's own accounts hearth does not see, or a category (`ReviewDesk.move_group`). |
 | `move_row` | `row`, `says`, and `category` or `account` | Answers one such row on its own (`ReviewDesk.answer_shown`). |
-| `undo` | `ruling` | Takes back one of the viewer's own decisions, withdrawing exactly it (`ReviewDesk.undo`). |
+| `undo` | `ruling` | Takes back one of the viewer's own decisions, withdrawing exactly it (`ReviewDesk.undo`), named by the token the viewer was told of it. |
 | `leave` | `row`, `says`, and optionally `note` | Leaves one joint row for its other owners, with a note of the leave's own, deciding nothing (`ReviewDesk.leave`, `docs/review.md`, "Leaving a row for the other owner"); nothing is recomputed. |
-| `undo_leave` | `leave` | Takes back one of the viewer's own leaves (`ReviewDesk.undo_leave`). |
+| `undo_leave` | `leave` | Takes back one of the viewer's own leaves (`ReviewDesk.undo_leave`), named by the token the viewer was told of it. |
 
 `rows` is an object of review ids to what each showed, `ruling` a whole number, and everything else text.
 What a decision says:

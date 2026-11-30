@@ -8,8 +8,10 @@ read strictly here; whether the viewer may see what it reads is never decided he
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Context, Decimal
+from decimal import Decimal
 
+from hearth import amounts
+from hearth.books import CURRENCY
 from hearth.disclosure import Disclosure
 from hearth.disclosure.journal import Opening, Since
 from hearth.disclosure.statements import (
@@ -35,7 +37,7 @@ from hearth.disclosure.statements import (
 from hearth.native import leads
 from hearth.native.common import DAY, Answer, Around, Given, Malformed, only, text_in
 from hearth.native.common import day as _day
-from hearth.native.common import money as _ratio
+from hearth.native.common import quantity as _ratio
 
 VALUATIONS = {"market": True, "cost": False}
 """How holdings are valued: at the latest price on or before the day, or at what they cost."""
@@ -52,19 +54,11 @@ class Asked:
     by: Columns = Columns.MONTH
 
 
-CENT = Decimal("0.01")
-"""What every amount of money is said to: the books are kept in dollars (`books.CURRENCY`), and
-what prices make of a fraction of a share is finer than any amount is ever booked."""
-
-
 def _money(value: Decimal | None) -> str | None:
-    """An amount of money, to the cent, half a cent to the even cent, and never "-0.00"."""
-    if value is None:
-        return None
-    # Precise enough for any amount, however large, that a price typed by hand can make.
-    precise = Context(prec=max(28, value.adjusted() + 3))
-    found = value.quantize(CENT, rounding=ROUND_HALF_EVEN, context=precise)
-    return format(found if found != 0 else abs(found), "f")
+    """An amount of money in the books' currency, to its places, half to the even, never "-0"
+    (``amounts.money``): the books are kept in dollars (`books.CURRENCY`), and what prices make
+    of a fraction of a share is finer than any amount is ever booked."""
+    return None if value is None else amounts.money_text(value, CURRENCY)
 
 
 def _days(given: Given) -> tuple[date | None, date | None]:

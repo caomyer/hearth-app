@@ -534,6 +534,8 @@ private struct FilterField: View {
                     return .handled
                 }
                 .accessibilityIdentifier("accounts.filter")
+                // A name or a path is looked for as it is typed, nothing completed or corrected.
+                .plainTyping()
             if !text.isEmpty {
                 Button {
                     text = ""

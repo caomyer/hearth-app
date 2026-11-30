@@ -592,6 +592,7 @@ struct SearchBox: View {
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .accessibilityIdentifier(identifier)
+                .plainTyping()
             if !text.isEmpty {
                 Button {
                     text = ""

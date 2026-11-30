@@ -21,7 +21,7 @@ from enum import StrEnum
 
 from beancount.core.data import Balance, Transaction
 
-from hearth import figures
+from hearth import amounts, figures
 from hearth.accounts import Account
 from hearth.books import indexed
 from hearth.connections import Connection, State
@@ -531,10 +531,6 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     return tuple(points)
 
 
-CENT = Decimal("0.01")
-"""The books' currency's smallest unit: they are kept in dollars (`books.CURRENCY`)."""
-
-
 @dataclass(frozen=True, slots=True)
 class OnReview:
     """What of an account's balance rests on rows nobody has reviewed yet: how many of the rows
@@ -580,8 +576,9 @@ def on_review(h: Household, account: Account) -> OnReview | None:
         if mine:
             rows += 1
             moved += sum(mine, Decimal(0))
-    # To the cent of the books' one currency (`books.CURRENCY`), so none reads as "0".
-    return OnReview(rows, moved.quantize(CENT))
+    # What rows the viewer sees listed add up to, exactly, padded to the places of the books'
+    # one currency (`books.CURRENCY`), so none reads as "0" (``amounts.written``).
+    return OnReview(rows, amounts.written(moved, books.currency))
 
 
 @dataclass(frozen=True, slots=True)

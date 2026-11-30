@@ -320,6 +320,7 @@ private struct CategoryChooser: View {
                 .focused($focused)
                 .onSubmit(submit)
                 .accessibilityIdentifier("review.chooser.field")
+                .plainTyping()
             List {
                 if !categories.isEmpty {
                     Section("Categories") {

@@ -124,6 +124,54 @@ def test_an_account_can_be_a_parent_too_and_a_closed_one_says_so(world: World) -
     assert listed["Assets:Zq:AverySolo"]["closed"] is False
 
 
+def test_an_accounts_balance_is_exact_and_a_total_over_accounts_to_the_cent(
+    world: World,
+) -> None:
+    """By the one rule for money (``hearth.amounts``): an account's own balance is the sum of
+    its rows, exact and padded, so a ledger's tenth of a cent stays; what a place or a kind adds
+    up to is a household figure, to the cent, half to even."""
+    from hearth import amounts
+    from tests.test_amounts import FINER
+
+    world.ledger.write_text(household.ledger_text() + FINER + CLOSED)
+    conn = world.connect()
+    try:
+        conn.execute(
+            "INSERT INTO accounts (id, ledger_account, name) VALUES ('zq-old', ?, 'Old savings')",
+            ("Assets:Zq:AverySolo:Old",),
+        )
+        conn.execute(
+            "INSERT INTO account_owners (account_id, member_id) VALUES ('zq-old', ?)",
+            (world.member_ids["avery"],),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    world.recompute()
+
+    answer = ask(world, "avery", "accounts")
+    cash = group(answer, "Cash")
+    held = Decimal(household.BALANCE["avery_solo"].replace(",", "")) + Decimal("1.005")
+    listed = {a["ledger"]: a for g in answer["groups"] for a in g["accounts"]}
+    # The account itself: exactly what its rows add up to, a tenth of a cent and all.
+    assert listed["Assets:Zq:AverySolo"]["balance"]["value"] == format(held, "f")
+    # The place it heads, itself and the closed account beneath: to the cent.
+    solo = node(cash["tree"], "Zq", "AverySolo")
+    assert solo["total"]["value"] == amounts.money_text(held, "USD")
+    assert solo["total"]["value"] != format(held, "f")
+    # Every total of a place and of the kind: to the cent, never finer.
+    totals = [cash["total"]["value"]]
+
+    def walk(nodes: list[dict[str, Any]]) -> None:
+        for each in nodes:
+            if each["total"] is not None:
+                totals.append(each["total"]["value"])
+            walk(each["children"])
+
+    walk(cash["tree"])
+    assert all(len(t.split(".")[-1]) == 2 for t in totals), totals
+
+
 def test_a_group_over_a_balance_the_viewer_is_not_told_has_no_total(world: World) -> None:
     """Blake shares transactions and not balances: Avery sees Blake's account, without its
     balance, so the group is no sum of all it holds, and no total is given. Blake's ledger's

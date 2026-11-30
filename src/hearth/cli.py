@@ -317,16 +317,29 @@ def main(argv: list[str] | None = None) -> None:
                     sys.stdin, _write_reply, stdio.NOT_HOUSEHOLD, db.NOT_HOUSEHOLD_SAID
                 )
                 return
-        _command(parser, arguments)
-    except (db.Newer, db.NotHousehold) as refused:
+            except db.KeyMissing:
+                if arguments.command != "bridge":
+                    raise
+                stdio.serve_refused(sys.stdin, _write_reply, stdio.NO_KEY, db.NO_KEY_SAID)
+                return
+        try:
+            _command(parser, arguments)
+        except db.KeyMissing:
+            # Found as the household's database is opened; the bridge tells the app so.
+            if arguments.command != "bridge":
+                raise
+            stdio.serve_refused(sys.stdin, _write_reply, stdio.NO_KEY, db.NO_KEY_SAID)
+    except (db.Newer, db.NotHousehold, db.KeyMissing) as refused:
         sys.exit(str(refused))
 
 
 def _refuse_what_is_not_ours(data_dir: Path) -> None:
     """Refuse a household either of whose databases a newer hearth wrote, the app's or the
-    feed's, each by its own migrations, or one that is no database at all, reading only."""
+    feed's, each by its own migrations, one that is no database at all, or one whose key is
+    missing, reading only."""
     db.refuse_newer(data_dir / DATABASE_FILE)
     db.refuse_newer(data_dir / FEED_FILE, feed.MIGRATIONS)
+    db.refuse_keyless(data_dir / DATABASE_FILE)
 
 
 def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> None:

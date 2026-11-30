@@ -192,6 +192,7 @@ There is no JSON API, and `/docs` and `/openapi.json` are disabled.
 - `tests/test_tampering.py` attempts to change another member's sharing, to act as an admin, and to forge requests, and checks nothing changed.
 - `tests/plaid/test_connect_pages.py` attacks connections: another member's Item, forged mappings, a full allowance and unapproved calls.
 - `tests/native/test_doorway.py` signs in to the Mac app's bridge as every member under every scenario and asks every screen, every statement among them, every way it is narrowed.
+  With every ruling and leave numbered far beyond any count, it also fails if any answer or reply holds one of their numbers, or anything but a token where such a number is told (`tests/sequences.py`, `hearth.told`); `tests/test_privacy_boundary.py` does the same for every page, form and redirect, after each member has decided and undone on them.
 - `tests/test_disclosure.py` and `tests/test_dashboard_boundary.py` attack what the dashboards add: the default dashboard showing every total, a joint balance recovered by subtraction, failure details, connection names, hand-entered prices, other members' review rows and unpriced floors.
 
 These behavioural suites are the enforcement of the boundary.
