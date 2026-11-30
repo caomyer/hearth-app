@@ -16,6 +16,8 @@ import SwiftUI
 struct ListKey: NSViewRepresentable {
     static let space: UInt16 = 49
     static let returnKey: UInt16 = 36
+    static let left: UInt16 = 123
+    static let right: UInt16 = 124
 
     let keys: Set<UInt16>
     /// Whether the list has a chosen row for the keys to act on, as SwiftUI knows it; a table
@@ -26,15 +28,25 @@ struct ListKey: NSViewRepresentable {
     /// Chooses the list's first row, as moving the keyboard in from the sidebar does when no
     /// row is chosen.
     var first: () -> Void = {}
+    /// Whether Left is the list's own on its chosen row (`ScreenList.keepsLeft`): a table that
+    /// draws a tree of its own says so, and reads Left among its `keys`, which it is pressed
+    /// with only then.
+    var keepsLeft: () -> Bool = { false }
+    /// Whether the table is an outline, whose own Left and Right open and close its rows: Left
+    /// is then its own on a row that is open or beneath another.
+    var outline = false
     @Environment(Navigator.self) private var navigator: Navigator?
 
     init(
         keys: Set<UInt16>, active: Bool, first: @escaping () -> Void = {},
+        keepsLeft: @escaping () -> Bool = { false }, outline: Bool = false,
         press: @escaping (UInt16, Int?) -> Void
     ) {
         self.keys = keys
         self.active = active
         self.first = first
+        self.keepsLeft = keepsLeft
+        self.outline = outline
         self.press = press
     }
 
@@ -45,6 +57,8 @@ struct ListKey: NSViewRepresentable {
         view.active = active
         view.press = press
         view.first = first
+        view.keepsLeft = keepsLeft
+        view.outline = outline
         view.navigator = navigator
     }
 
@@ -53,6 +67,8 @@ struct ListKey: NSViewRepresentable {
         var active = false
         var press: (UInt16, Int?) -> Void = { _, _ in }
         var first: () -> Void = {}
+        var keepsLeft: () -> Bool = { false }
+        var outline = false
         weak var navigator: Navigator?
         private var monitors: [Any] = []
 
@@ -78,8 +94,20 @@ struct ListKey: NSViewRepresentable {
                     enter: { [weak self] in self?.enter() },
                     holds: { [weak self] responder in
                         (responder as? NSView).map { self?.isOurs($0) ?? false } ?? false
-                    }))
+                    },
+                    keepsLeft: { [weak self] in self?.keepsOwnLeft() ?? false }))
             if navigator?.keepsSidebar != true { takeKeyboard(byClick: false) }
+        }
+
+        /// Whether Left is the list's own on its chosen row: an outline's, on a row that is open
+        /// or beneath another, as NSOutlineView closes the one and goes up from the other; or
+        /// what the list says of a tree it draws itself.
+        private func keepsOwnLeft() -> Bool {
+            guard outline else { return keepsLeft() }
+            guard let outline = tableDrawnHere() as? NSOutlineView, outline.selectedRow >= 0,
+                let item = outline.item(atRow: outline.selectedRow)
+            else { return false }
+            return outline.isItemExpanded(item) || outline.parent(forItem: item) != nil
         }
 
         /// The keyboard moved in from the sidebar, onto the chosen row or the first.
@@ -140,6 +168,8 @@ struct ListKey: NSViewRepresentable {
         private func takes(_ event: NSEvent) -> Bool {
             guard active || (tableDrawnHere()?.selectedRow ?? -1) >= 0,
                 keys.contains(event.keyCode), let window, event.window === window,
+                // Left is the list's only where it keeps it; elsewhere it is the sidebar's.
+                event.keyCode != ListKey.left || keepsOwnLeft(),
                 window.attachedSheet == nil,
                 event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
             else { return false }

@@ -214,6 +214,7 @@ extension DebugLaunch {
 
     /// The width a debug launch draws the sidebar at: the one it opens at, or another it may
     /// be dragged to, its widest say, asked for with `-sidebarWidth`.
+    @MainActor
     static var sidebarWidth: CGFloat {
         let asked = UserDefaults.standard.double(forKey: "sidebarWidth")
         return asked > 0 ? min(max(asked, Sidebar.narrowest), Sidebar.widest) : Sidebar.width

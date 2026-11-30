@@ -3,7 +3,7 @@ import Testing
 
 @testable import HearthKit
 
-@Suite("The Accounts tree: what shows, what opens and closes, and where the keys go")
+@Suite("The Accounts tree: what shows, and what opens and closes")
 struct AccountTreeTests {
     private func accounts() throws -> Accounts {
         let reply = try replyDecoder().decode(Reply<Accounts>.self, from: fixture("accounts"))
@@ -112,22 +112,30 @@ struct AccountTreeTests {
         #expect(tree.sections.isEmpty)
     }
 
-    @Test("Right opens a parent, then goes into it; Left closes it, goes up, then to the sidebar")
-    func keys() throws {
+    @Test("the outline holds each group at its top, with every place beneath, open or not")
+    func outline() throws {
         var tree = AccountTree(accounts: try accounts())
         let bank = key("Cash", "Assets:Avery:Larkspur")
-        let checking = key("Cash", "Assets:Avery:Larkspur:Checking")
-        #expect(tree.step(1, from: nil) == bank)
-        #expect(tree.step(1, from: bank) == checking)
-        #expect(tree.step(-1, from: bank) == bank)
-        #expect(tree.right(from: bank) == .choose(checking))
-        #expect(tree.right(from: checking) == .nothing)
-        #expect(tree.left(from: checking) == .choose(bank))
-        #expect(tree.left(from: bank) == .close(bank))
-        tree.closed = [bank]
-        #expect(tree.right(from: bank) == .open(bank))
-        #expect(tree.left(from: bank) == .toSidebar)
-        #expect(tree.left(from: nil) == .toSidebar)
+        let lines = tree.outline
+        #expect(lines.map(\.id) == tree.sections.map { AccountTree.groupKey($0.group.name) })
+        let cash = try #require(lines.first)
+        guard case .group(let group) = cash.kind else {
+            Issue.record("a group at the top")
+            return
+        }
+        #expect(group.name == "Cash")
+        #expect(cash.children.map(\.id) == [bank])
+        #expect(cash.children[0].children.map { $0.row?.account?.name } == ["Everyday checking", "Savings"])
+        // Closed, it still holds what is beneath it, for the outline to open again.
+        tree.closed = [bank, AccountTree.groupKey("Credit")]
+        #expect(tree.outline.first?.children.first?.children.count == 2)
+        #expect(tree.outline.first?.children.first?.row?.isOpen == false)
+        #expect(!tree.isOpen(AccountTree.groupKey("Credit")))
+        #expect(tree.isOpen(AccountTree.groupKey("Cash")))
+        // Narrowed, everything on the way is open, whatever was closed.
+        tree.filter = "savings"
+        #expect(tree.isOpen(bank))
+        #expect(tree.keys == [AccountTree.groupKey("Cash"), key("Cash", "Assets:Avery:Larkspur:Savings")])
     }
 
     @Test("the bank column speaks only of a balance something checks, or one that differs")

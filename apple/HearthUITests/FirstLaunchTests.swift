@@ -679,8 +679,9 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             accounts.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
                 .waitForExistence(timeout: 60), "Accounts did not open")
-        // The first row is Everyday checking, all the sample's Avery holds in cash, which the
-        // tree folds into one row at the top.
+        // The first row is Cash, and beneath it Everyday checking, all the sample's Avery holds
+        // in cash, which the outline folds into one row.
+        accounts.typeKey(.downArrow, modifierFlags: [])
         accounts.typeKey(.downArrow, modifierFlags: [])
         accounts.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
@@ -879,69 +880,92 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// A chosen row of a statement's table.
+    @MainActor
     private func chosenRow(of table: XCUIElement) -> XCUIElement {
         table.descendants(matching: .outlineRow).matching(NSPredicate(format: "selected == true")).firstMatch
     }
 
-    /// Accounts is an outline on the Mac, a hundred accounts and more: Left closes the chosen
-    /// parent and, from a closed parent at the top, gives the keyboard to the sidebar; Right
-    /// opens it again; the filter narrows to what is typed, Down lands on the first match and
-    /// Return opens it; Back returns to the tree as it was left, scrolled to that account.
+    /// Accounts is an outline on the Mac, a hundred accounts and more, the system's own: its
+    /// rows are an outline's, chosen as the outline chooses them; Right opens a row and Left
+    /// closes it, then goes up to the row it is beneath, and from a closed row at the top
+    /// gives the keyboard to the sidebar; what is closed is remembered; the filter narrows to
+    /// what is typed, Down lands on the first match and Return opens it; Back returns to the
+    /// tree as it was left, scrolled to that account.
     @MainActor
     func testTheAccountsTreeIsAnOutlineOnTheMac() {
         let app = sample(
             startingOn: "accounts", size: "1200x760", extra: ["-sampleMany", "YES", "-accountsForget", "YES"])
+        let tree = app.descendants(matching: .any)["accounts.tree"].firstMatch
         let checking = app.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
         XCTAssertTrue(checking.waitForExistence(timeout: 90), "Accounts did not open on the large sample")
-        let avery = app.descendants(matching: .any)["accounts.parent.Assets:Avery"].firstMatch
-        XCTAssertTrue(avery.exists, "the sample's Avery is not a parent row")
-
-        // The tree has the keyboard once it is in: Down chooses Avery, Left closes it.
+        let avery = tree.outlineRows.containing(.any, identifier: "accounts.parent.Assets:Avery").firstMatch
+        let cash = tree.outlineRows.containing(.any, identifier: "accounts.group.Cash").firstMatch
+        XCTAssertTrue(avery.exists, "the sample's Avery is not a row of the outline")
+        XCTAssertTrue(cash.exists, "Cash is not a row of the outline")
         let chosen = NSPredicate(format: "selected == true")
+        let gone = NSPredicate(format: "exists == false")
+
+        // The outline has the keyboard once it is in: Down chooses its first row, Cash, and
+        // Down again Avery, beneath it. Left closes Avery; Right opens it again.
+        app.typeKey(.downArrow, modifierFlags: [])
+        wait(for: [expectation(for: chosen, evaluatedWith: cash)], timeout: 20)
         app.typeKey(.downArrow, modifierFlags: [])
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.leftArrow, modifierFlags: [])
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)
-        wait(for: [gone], timeout: 20)
-        // Right opens it again.
+        wait(for: [expectation(for: gone, evaluatedWith: checking)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent")
-        // Closed, and Left again: from the top of its group, back to the sidebar, whose Up
-        // then moves to the place above Accounts.
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
+        // Left closes it; Left again goes up to Cash; Left closes Cash; and from a closed row
+        // at the top, Left gives the keyboard to the sidebar, whose Up moves to Statements.
         app.typeKey(.leftArrow, modifierFlags: [])
-        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: checking)], timeout: 20)
+        wait(for: [expectation(for: gone, evaluatedWith: checking)], timeout: 20)
+        app.typeKey(.leftArrow, modifierFlags: [])
+        wait(for: [expectation(for: chosen, evaluatedWith: cash)], timeout: 20)
+        app.typeKey(.leftArrow, modifierFlags: [])
+        wait(for: [expectation(for: gone, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.leftArrow, modifierFlags: [])
         app.typeKey(.upArrow, modifierFlags: [])
         waitForPlace(app, "Statements")
-        // Accounts again, with Avery as it was left, closed and still chosen; Right opens it.
+
+        // Accounts again: Cash as it was left, closed and chosen. Right opens it, and Avery
+        // beneath it is still closed until Down and Right open it.
         app.typeKey("6", modifierFlags: .command)
         waitForPlace(app, "Accounts")
-        XCTAssertTrue(avery.waitForExistence(timeout: 30))
+        XCTAssertTrue(cash.waitForExistence(timeout: 30))
+        wait(for: [expectation(for: chosen, evaluatedWith: cash)], timeout: 20)
+        XCTAssertFalse(avery.exists, "Cash was not remembered closed")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        XCTAssertTrue(avery.waitForExistence(timeout: 20), "Right did not open Cash")
         XCTAssertFalse(checking.exists, "Avery was not remembered closed")
+        app.typeKey(.downArrow, modifierFlags: [])
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
-        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open the parent")
+        XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
 
         // The filter: typed, then Down onto the first match, then Return opens it.
         let filter = app.textFields["accounts.filter"]
         filter.click()
         filter.typeText("Lot8")
         let lot = app.descendants(matching: .any)["accounts.row.Avery Property Lot8"].firstMatch
+        let lotRow = tree.outlineRows.containing(.any, identifier: "accounts.row.Avery Property Lot8").firstMatch
         XCTAssertTrue(lot.waitForExistence(timeout: 20), "the filter did not find the account")
         XCTAssertFalse(checking.exists, "the filter left an account it does not match")
         filter.typeKey(.downArrow, modifierFlags: [])
+        wait(for: [expectation(for: chosen, evaluatedWith: lotRow)], timeout: 20)
         app.typeKey(.return, modifierFlags: [])
         let name = app.staticTexts["account.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 30), "Return did not open the account")
         waitFor(name, toSay: "Avery Property Lot8")
         XCTAssertEqual(text(of: app.staticTexts["account.ledger"]), "Assets:Avery:Property:Lot8")
 
-        // Back: the whole tree, Avery open, scrolled to the account it was left from, far down.
+        // Back: the whole tree, as it was left open, on the account it was left from, far
+        // down, brought into view.
         app.typeKey("[", modifierFlags: .command)
         waitForPlace(app, "Accounts")
         XCTAssertTrue(lot.waitForExistence(timeout: 30), "Back did not return to the account's row")
+        wait(for: [expectation(for: chosen, evaluatedWith: lotRow)], timeout: 20)
         XCTAssertTrue(checking.exists, "Back lost what was open")
-        XCTAssertTrue(lot.isHittable, "Back did not scroll to the account it was left from")
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: lot)], timeout: 20)
         app.terminate()
     }
 

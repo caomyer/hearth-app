@@ -218,16 +218,18 @@ The sidebar opens 200 points wide and may be dragged from 180 to 240, the width 
 
 Accounts is the one full list, judged against Fava's account tree:
 
+- It is an outline, the Mac's own (a table of disclosure rows, NSOutlineView beneath), so its selection, its keys, its colours active and inactive, and what VoiceOver and the UI tests read of it are the system's, never drawn by hand.
 - Its accounts are grouped by the app's kinds (Cash, Credit, Investments, those Hearth does not see, then others' by whose), and within each kind nested as the ledger nests them, the kind's own part of a path (`Assets`, `Liabilities`) being no level of its own.
-- A parent opens and closes, and says what everything beneath it adds up to, its own account's balance included; the engine sums it (`disclosure.balances.tree`), and gives none where any balance beneath it is not the viewer's to be told, or not known, rather than a sum of less than all of it.
+- Each kind is a row at the top that opens and closes like any parent, with what its accounts add up to; a parent opens and closes, and says what everything beneath it adds up to, its own account's balance included; the engine sums it (`disclosure.balances.tree`), and gives none where any balance beneath it is not the viewer's to be told, or not known, rather than a sum of less than all of it.
 - An account goes by the household's own name for it where it has one, else by the last part of where the ledger keeps it; its full ledger path is its line's help, and is under its name on its own page, selectable, to its owners alone.
 - A chain of places each holding one place, none of them an account, is one row ("Avery : Banks : Alder"), as a file tree folds a chain of folders; an account at the end of such a chain stands at the chain's top by its own name.
 - Colour and words are for exceptions: an account no bank reports, kept in a ledger or by hand, says the day of its last entry in the plain secondary colour and nothing in the bank column; "Data ends" in amber is only for an account a bank reports that has stopped arriving (`behind`, which the engine now says only of such an account), and the bank column speaks only of a balance a bank, a brokerage or a count checks, one that differs, or one that waits to be confirmed.
 - While the filter is on, parents' totals, which are of everything beneath them, are drawn in the secondary colour, and the page says once that they are.
 - Closed accounts and accounts holding exactly nothing are left out until "Show N closed and empty" is ticked; one whose balance is not told, or not known, is never left out, as nothing says it holds nothing.
 - The filter narrows the tree as it is typed, by name or ledger path, with every place on the way to what matches open; a parent that matches shows everything beneath it.
-- Which places are closed is remembered for each data directory, the sample's apart.
-- The column heads stay over the tree as it scrolls; each line is one line high, whatever it holds, and what does not fit beside the name, or a balance's full standing, is in the line's help.
+- Which kinds and places are closed is remembered for each data directory, the sample's apart.
+- The page's head and filter stay above the outline, and its column heads are the table's own; each line is one line high, whatever it holds, and what does not fit beside the name, or a balance's full standing, is in the line's help.
+- Back to Accounts, the row it was left on is chosen again and brought into view.
 - Reproduce: `-startScreen accounts -sampleMany YES` (`hearth demo --many-accounts`: 112 accounts more, five levels deep, 8 closed, 30 empty), with `-accountsCollapsed YES`, `-accountsFilter Birch` or `-accountsShowQuiet YES`.
 
 Flaws:
@@ -501,8 +503,8 @@ Review's keys stay as they are, and Help > Keyboard Shortcuts lists every key, a
 The row a person sees chosen in a screen's list is the row Return and Space act on, and where the keyboard is follows Mail, Finder and Notes:
 - Up and Down in the sidebar move through the places, and the sidebar keeps the keyboard, so Down three times lands three places down; no screen passed through takes it.
 - Right or Tab in the sidebar moves the keyboard into the screen's list, onto its first row when none is chosen.
-- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar, except in Accounts' tree, where Left first closes the chosen parent, then goes up to the place it is beneath, and only from the top of a group goes back to the sidebar.
-- In Accounts' tree, Right opens the chosen parent, then goes to its first line; Return opens the chosen account, or opens or closes a parent; Command-F goes to its filter, and from the filter Down goes back into the tree and Escape clears it.
+- Tab in a list moves the keyboard on to what is beside it, as Review's item; Left or Shift-Tab in a list moves it back to the sidebar, except in a tree (Accounts, and the income statement's and the balance sheet's accounts), where Left first closes the chosen row, then goes up to the row it is beneath, and only from a closed row at the top goes back to the sidebar (`ScreenList.keepsLeft`, `OutlineKeys`).
+- In a tree, Right opens the chosen row. In Accounts, Return opens the chosen account, or opens or closes a kind or a place; Command-F goes to its filter, and from the filter Down goes back into the outline, on its first account, and Escape clears it.
 - Arriving any other way, by a click in the sidebar, the Go menu, Command and a number, Back or Forward, gives the screen's list the keyboard.
 - A click anywhere in a list gives it the keyboard, a click on a row's own words as much as on its blank space.
 - None of these keys is read in a field or a sheet, and a screen with no list (Overview, Holdings) leaves the keyboard where it is.

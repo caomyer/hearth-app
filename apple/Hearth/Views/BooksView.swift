@@ -166,6 +166,11 @@ struct ScreenList {
     let owner: AnyHashable
     let enter: @MainActor () -> Void
     let holds: @MainActor (NSResponder?) -> Bool
+    /// Whether Left is the list's own on its chosen row, as an outline's is on a row that is
+    /// open or beneath another: it closes the row, or goes up to its parent. Left gives the
+    /// keyboard back to the sidebar only where the list does not keep it, from a closed row at
+    /// the top of an outline, or anywhere in a flat list (`SidebarKeys`).
+    var keepsLeft: @MainActor () -> Bool = { false }
 }
 
 /// What an account's page asks the engine: the account, and its own journal.

@@ -139,44 +139,58 @@ public struct AccountTree: Sendable, Equatable {
 }
 
 extension AccountTree {
-    /// What a key pressed on the chosen row does, by the Mac's rules for an outline: Right
-    /// opens a closed parent, then goes to its first child; Left closes an open parent, then
-    /// goes to its parent, and at the top of a group gives the keyboard back to the sidebar.
-    public enum Move: Equatable, Sendable {
-        case choose(String)
-        case open(String)
-        case close(String)
-        case toSidebar
-        case nothing
-    }
-
-    public func right(from chosen: String?) -> Move {
-        let rows = rows
-        guard let chosen, let at = rows.firstIndex(where: { $0.id == chosen }) else {
-            return rows.first.map { .choose($0.id) } ?? .nothing
+    /// One line of the tree as an outline draws it: a group at the top, with what it adds up
+    /// to, or a place in it, each with the lines beneath it whether or not it is open, so the
+    /// outline knows what may be opened. Which are open is the outline's to ask (`isOpen`).
+    public struct Line: Sendable, Equatable, Identifiable {
+        public enum Kind: Sendable, Equatable {
+            case group(Accounts.Group)
+            case place(Row)
         }
-        let row = rows[at]
-        guard row.hasChildren else { return .nothing }
-        if !row.isOpen { return .open(row.id) }
-        return at + 1 < rows.count ? .choose(rows[at + 1].id) : .nothing
-    }
 
-    public func left(from chosen: String?) -> Move {
-        let rows = rows
-        guard let chosen, let row = rows.first(where: { $0.id == chosen }) else { return .toSidebar }
-        if row.hasChildren, row.isOpen, words.isEmpty { return .close(row.id) }
-        if let parent = row.parent { return .choose(parent) }
-        return .toSidebar
-    }
+        public let id: String
+        public let kind: Kind
+        public let children: [Line]
 
-    /// The row `step` rows on from the chosen one, kept within the tree; the first or the
-    /// last when none is chosen.
-    public func step(_ step: Int, from chosen: String?) -> String? {
-        let ids = rows.map(\.id)
-        guard !ids.isEmpty else { return nil }
-        guard let chosen, let at = ids.firstIndex(of: chosen) else {
-            return step > 0 ? ids.first : ids.last
+        /// The row, for a place; nil for a group.
+        public var row: Row? {
+            if case .place(let row) = kind { return row }
+            return nil
         }
-        return ids[min(max(at + step, 0), ids.count - 1)]
+    }
+
+    /// A group's key, as a place's is (`key`), so it opens and closes, and is remembered, as
+    /// any parent is.
+    public static func groupKey(_ group: String) -> String { key(group: group, place: "") }
+
+    /// Every group with anything to show, each with its places as `rows` folds and narrows
+    /// them, open or not.
+    public var outline: [Line] {
+        var whole = self
+        whole.closed = []
+        return whole.sections.map { section in
+            Line(
+                id: Self.groupKey(section.group.name), kind: .group(section.group),
+                children: nest(section.rows, under: nil))
+        }
+    }
+
+    private func nest(_ rows: [Row], under parent: String?) -> [Line] {
+        rows.filter { $0.parent == parent }.map { row in
+            let shown = Row(
+                group: row.group, node: row.node, title: row.title, account: row.account, depth: row.depth,
+                parent: row.parent, hasChildren: row.hasChildren, isOpen: isOpen(row.id))
+            return Line(id: row.id, kind: .place(shown), children: nest(rows, under: row.id))
+        }
+    }
+
+    /// Whether the line of `key`, a group's or a place's, is open: every one is, until it is
+    /// closed, and every one is while the tree is narrowed.
+    public func isOpen(_ key: String) -> Bool { !words.isEmpty || !closed.contains(key) }
+
+    /// Every line's key, top to bottom, as an outline open everywhere lists them.
+    public var keys: [String] {
+        func all(_ lines: [Line]) -> [String] { lines.flatMap { [$0.id] + all($0.children) } }
+        return all(outline)
     }
 }

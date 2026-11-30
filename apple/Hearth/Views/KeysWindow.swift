@@ -31,18 +31,21 @@ struct KeysWindow: View {
                 keys: [
                     ("\u{2191} \u{2193}", "Choose the place, or the row, above or below"),
                     ("\u{2192}  \u{21E5}", "From the sidebar into the list, on its first row"),
-                    ("\u{2190}  \u{21E7}\u{21E5}", "From a list back to the sidebar"),
+                    ("\u{2190}  \u{21E7}\u{21E5}", "From a list back to the sidebar; in a tree, from a closed row at its top"),
                     ("\u{21E5}", "From a list to what is beside it"),
                     ("Return", "Open the chosen account, or a statement row's transactions"),
                     ("Space", "Show or hide the chosen transaction's sides"),
                 ]),
             Group(
+                title: "Trees: Accounts, and the statements' accounts",
+                keys: [
+                    ("\u{2192}", "Open the chosen row"),
+                    ("\u{2190}", "Close the chosen row, or go up to the row it is beneath"),
+                ]),
+            Group(
                 title: "Accounts",
                 keys: [
-                    ("\u{2191} \u{2193}", "Choose the account or the place above or below"),
-                    ("\u{2192}", "Open the chosen place, then go into it"),
-                    ("\u{2190}", "Close the chosen place, then go up to its own, then to the sidebar"),
-                    ("Return", "Open the chosen account, or open or close a place"),
+                    ("Return", "Open the chosen account, or open or close a group or a place"),
                     ("\u{2318}F", "Filter the accounts by name or ledger path"),
                     ("\u{2193} in the filter", "Into the accounts, on the first"),
                     ("Esc in the filter", "Clear it, back to the accounts"),
