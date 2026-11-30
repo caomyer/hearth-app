@@ -8,61 +8,74 @@ entries on every recompute and held in memory beside the stored prices, under so
 `SOURCE`; never written to the app database's `price` table, whose rows are what hearth
 fetched or was told.
 
-Each is taken in the currency the books are valued in, `currency`: a price of a commodity in
-it as stated, and a price of it in a commodity as its inverse, as beancount's own price map
-reads one. A commodity with no price in `currency` at all, directly or inversely, keeps the
-prices it has in other currencies, so it is valued as what it is, priced in a currency hearth
-does not convert, and says so (``networth``), rather than as a commodity with no price. Two
-hops, a commodity priced in a currency that is priced in `currency`, are never multiplied
-together: a price so made has no one day it is the price of.
+They are read exactly as beancount's own price map reads them (`prices.build_price_map`), so
+the ledger is valued at the prices beancount itself would value it at: a price of the
+currency in a commodity is that commodity's inverse, a direction with fewer prices is folded
+into the other, and of two prices one day the last stands. A price of nothing, which a
+worthless option or a fund wound up is written as, is a price of nothing, never passed over
+for an older one.
+
+Each is taken in the currency the books are valued in. A commodity nothing prices in that
+currency, the ledger or a stored price, keeps the prices the ledger gives it in others, so it
+is valued as what it is, priced in a currency hearth does not convert, and says so
+(``networth``), rather than as a commodity with no price. Two hops, a commodity priced in a
+currency that is priced in the books' own, are never multiplied together: a price so made
+has no one day it is the price of.
 """
 
-from collections.abc import Iterable
-from datetime import datetime
+from collections.abc import Callable, Iterable
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from beancount.core import prices
 from beancount.core.data import Directive, Price
 
-from hearth.valuation.quotes import Quote
+from hearth.valuation.quotes import STATED, Quote
 
-SOURCE = "ledger"
+SOURCE = STATED
 """What a price the ledger states is kept under, beside ``books.PRICE_SOURCES``."""
 
 
-def quotes(entries: Iterable[Directive], currency: str, read_at: datetime) -> tuple[Quote, ...]:
-    """Every price `entries` state of a commodity in `currency`, as quotes read at `read_at`.
-
-    Within a day, a price stated directly comes after one read as an inverse, and of two
-    stated alike the later line comes last, so a price table ordered stably by day takes the
-    direct one, and the last, as beancount does. Each quote's `source_ref` is the name of the
+def quotes(
+    entries: Iterable[Directive],
+    currency: str,
+    read_at: datetime,
+    *,
+    priced_elsewhere: Callable[[str], bool] = lambda _symbol: False,
+) -> tuple[Quote, ...]:
+    """Every price `entries` state, as quotes read at `read_at`: each commodity's in
+    `currency`, and, for one that neither they nor anything `priced_elsewhere` says prices in
+    `currency`, its prices in other currencies. Each quote's `source_ref` is the name of the
     file that states it."""
-    direct: list[Quote] = []
-    inverse: list[Quote] = []
-    other: dict[str, list[Quote]] = {}
-    for entry in entries:
-        if not isinstance(entry, Price):
+    stated = [entry for entry in entries if isinstance(entry, Price)]
+    files: dict[tuple[str, str, date], str] = {}
+    for entry in stated:
+        name = _file(entry)
+        files[(entry.currency, entry.amount.currency, entry.date)] = name
+        files.setdefault((entry.amount.currency, entry.currency, entry.date), name)
+    mapped: dict[tuple[str, str], list[tuple[date, Decimal]]] = prices.build_price_map(  # type: ignore[no-untyped-call]
+        stated
+    )
+    found: list[Quote] = []
+    other: list[Quote] = []
+    for (priced, unit), points in mapped.items():
+        if priced in (unit, currency):
             continue
-        number = entry.amount.number
-        if not isinstance(number, Decimal) or not number.is_finite() or number <= 0:
-            continue
-        priced, unit = entry.currency, entry.amount.currency
-        if priced == unit:
-            continue
-        ref = _file(entry)
-        if unit == currency:
-            direct.append(Quote(priced, entry.date, number, currency, SOURCE, ref, read_at))
-        elif priced == currency:
-            inverse.append(Quote(unit, entry.date, 1 / number, currency, SOURCE, ref, read_at))
-        else:
-            other.setdefault(priced, []).append(
-                Quote(priced, entry.date, number, unit, SOURCE, ref, read_at)
-            )
-    priced_in = {q.symbol for q in direct} | {q.symbol for q in inverse}
+        for day, number in points:
+            if not isinstance(number, Decimal) or not number.is_finite() or number < 0:
+                continue
+            ref = files.get((priced, unit, day), "")
+            quote = Quote(priced, day, number, unit, SOURCE, ref, read_at)
+            (found if unit == currency else other).append(quote)
+    priced_here = {quote.symbol for quote in found}
     return (
-        *inverse,
-        *direct,
-        *(q for symbol, found in other.items() if symbol not in priced_in for q in found),
+        *found,
+        *(
+            quote
+            for quote in other
+            if quote.symbol not in priced_here and not priced_elsewhere(quote.symbol)
+        ),
     )
 
 

@@ -111,11 +111,13 @@ def when(value: datetime, today: date) -> str:
     return f"{day(local.date())}, {clock_time(value)}"
 
 
-def close(price_day: date, today: date) -> str:
-    """Which close a price is: "Fri close" within the last week, "Oct 13 close" before."""
+def close(price_day: date, today: date, source: str = "") -> str:
+    """Which close a price is: "Fri close" within the last week, "Oct 13 close" before. A price
+    the household's own ledger states is no close: "Oct 13 price"."""
+    word = "price" if source == "ledger" else "close"
     if 0 <= (today - price_day).days < 7:
-        return f"{price_day:%a} close"
-    return f"{day(price_day)} close"
+        return f"{price_day:%a} {word}"
+    return f"{day(price_day)} {word}"
 
 
 def category(ledger_account: str | None) -> str:
@@ -153,6 +155,7 @@ PRICE_SOURCES = {
     "plaid": "each brokerage's own price, through Plaid",
     "eodhd": "EODHD",
     "hand": "entered by hand",
+    "ledger": "your own ledger",
     "demo": "invented for the demo",
 }
 """What a page calls each source a price is stored under (``books.PRICE_SOURCES``)."""

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from beancount import loader
+from beancount.core import prices
 
 from hearth import books
 from hearth.disclosure import may_learn, rulings_in
@@ -81,12 +82,64 @@ def test_a_price_of_the_currency_in_a_commodity_prices_the_commodity_by_its_inve
     assert worth(table, "ZQGB").value == Decimal("12.5")
 
 
-def test_of_a_direct_and_an_inverse_price_on_one_day_the_direct_one_stands() -> None:
-    table = stated(
+def test_direct_and_inverse_prices_are_read_as_beancount_reads_them() -> None:
+    """Beancount folds the direction with fewer prices into the other, and of two prices one
+    day the last stands: so the ledger is valued exactly as beancount values it."""
+    text = (
         "2026-01-01 commodity ZQGB\n2026-10-14 price ZQGB 1.30 USD\n2026-10-14 price USD 0.8 ZQGB\n"
     )
+    entries, errors, _ = loader.load_string(text)
+    assert not errors
+    mapped = prices.build_price_map(entries)  # type: ignore[no-untyped-call]
+    theirs = prices.get_price(mapped, ("ZQGB", "USD"), DAY)[1]  # type: ignore[no-untyped-call]
 
-    assert table.price("ZQGB", DAY, "USD") == Decimal("1.30")
+    assert stated(text).price("ZQGB", DAY, "USD") == theirs == Decimal("1.25")
+    # With more direct prices than inverse ones, the inverse is folded into the direct.
+    more = text + "2026-10-01 price ZQGB 1.20 USD\n"
+    assert stated(more).price("ZQGB", DAY, "USD") == Decimal("1.25")
+    assert stated(more).price("ZQGB", date(2026, 10, 2), "USD") == Decimal("1.20")
+
+
+def test_a_price_of_nothing_is_a_price_of_nothing() -> None:
+    """A worthless option is written at 0: it is worth nothing, never an older price."""
+    table = stated(
+        "2026-01-01 commodity ZQOP\n2026-01-02 price ZQOP 5.00 USD\n2026-10-14 price ZQOP 0 USD\n"
+    )
+
+    valued = worth(table, "ZQOP", "100")
+    assert valued.value == 0
+    assert valued.freshness is Freshness.CURRENT
+    assert worth(table, "ZQOP").quote.as_of == date(2026, 10, 14)
+
+
+def test_a_stored_price_in_the_books_currency_keeps_a_ledger_price_in_another_out() -> None:
+    """Only a commodity nothing prices in the books' currency keeps another currency's price:
+    a stored close is never hidden behind a newer ledger price it cannot be converted from."""
+    entries, _, _ = loader.load_string(
+        "2026-01-01 commodity ZQAA\n2026-10-14 price ZQAA 9.50 ZQEU\n"
+    )
+    fetched = READ_AT - timedelta(days=1)
+    stored = PriceTable.of(
+        [Quote("ZQAA", date(2026, 10, 13), Decimal("10.25"), "USD", "eodhd", "ZQAA", fetched)]
+    )
+    stating = ledgerprices.quotes(
+        entries, "USD", READ_AT, priced_elsewhere=lambda s: stored.first(s, "USD") is not None
+    )
+    table = stored.stating(stating)
+
+    assert table.price("ZQAA", DAY, "USD") == Decimal("10.25")
+    assert worth(table, "ZQAA").freshness is Freshness.CURRENT
+
+
+def test_a_ledger_of_many_currencies_never_stops_a_recompute() -> None:
+    text = "".join(f"2026-10-14 price ZQC{i} 1 ZQU{i}\n" for i in range(300))
+
+    table = stated(text)
+
+    assert (
+        worth(table, "ZQC299").reason
+        == "priced in ZQU299, and currency conversion is not supported"
+    )
 
 
 def test_a_commodity_priced_only_in_another_currency_says_so() -> None:
@@ -280,6 +333,20 @@ def test_a_change_to_the_prices_an_inherited_ledger_includes_is_seen(world: Worl
     prices.write_text(f"{household.PRICED} price ZQAA 1310.00 USD\n")
     stat = prices.stat()
     os.utime(prices, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    assert books.standing(world.settings) != before
+
+
+def test_a_file_of_prices_made_where_an_include_finds_it_is_seen(world: World) -> None:
+    """An include of a pattern finds files that were not there when the ledger was read."""
+    folder = world.ledger.parent / "prices"
+    folder.mkdir()
+    (folder / "a.beancount").write_text(f"{household.PRICED} price ZQAA 1300.00 USD\n")
+    world.ledger.write_text(household.ledger_text() + '\ninclude "prices/*.beancount"\n')
+    world.recompute()
+    before = books.standing(world.settings)
+
+    (folder / "b.beancount").write_text(f"{household.PRICED} price ZQBB 701.00 USD\n")
 
     assert books.standing(world.settings) != before
 

@@ -57,14 +57,20 @@ When a source sends a different price for a day it already priced, the newer row
 
 A `price` directive in the ledger hearth reads, the base it imported or one inherited at `HEARTH_LEDGER`, is the household's own word for what a commodity was worth on a day, so it is a price.
 A holding is unpriced only when no source has any price for it, the ledger included.
-Each recompute takes them from the books' entries (`ledgerprices.quotes`) and lays them beside the stored prices in the table the books are valued at (`PriceTable.stating`), under source `ledger`, with the name of the file that states each as its `source_ref` and the recompute's moment as `fetched_at`.
+Each recompute takes them from the books' entries (`ledgerprices.quotes`) and lays them beside the stored prices in the table the books are valued at (`PriceTable.stating`), under source `ledger`, with the name of the file that states each as its `source_ref` and the recompute's moment as `fetched_at`, which no page calls a fetch.
 They are never written to the `price` table: the base is an input, read afresh each time, and the `price` table holds only what hearth fetched or was told.
 The import's own check values the ledger with exactly the same function, so the figure it prints is the figure the books give.
 
+They are read exactly as beancount's own price map reads them (`beancount.core.prices.build_price_map`), so hearth values the ledger at the prices beancount itself would:
+
 - A price of a commodity in the books' currency is taken as stated.
-- A price of the books' currency in a commodity (`price USD 0.92 ZQEU`) is taken as its inverse, exactly, as beancount's own price map reads it; of a direct and an inverse price on one day, the direct one stands.
-- Of two prices the ledger states on one day, the later line stands, as in beancount.
-- A commodity with no price in the books' currency, directly or inversely, keeps the prices it has in other currencies, so it is unpriced for what it is, priced in a currency hearth does not convert, and says so (`priced_in` on the doorway's holding), never as though nothing priced it.
+- A price of the books' currency in a commodity (`price USD 0.92 ZQEU`) is taken as its inverse, exactly.
+  Where a ledger prices one pair both ways, the direction with fewer prices is folded into the other, as beancount folds it.
+- Of two prices the ledger states on one day, the last stands.
+- A price of nothing (`price ZQOP 0 USD`), as a worthless option is written, values the holding at nothing from that day; it is never passed over for an older price.
+  It is the one price of nothing hearth keeps: no source it fetches from quotes one.
+- A commodity nothing prices in the books' currency, neither the ledger nor a stored price, keeps the prices the ledger gives it in other currencies, so it is unpriced for what it is, priced in a currency hearth does not convert, and says so (`priced_in` on the doorway's holding), never as though nothing priced it.
+  A price the ledger gives in another currency never hides one in the books' own, the ledger's or a stored one.
   Two hops, a fund priced in a currency that is itself priced in the books' currency, are never multiplied into a price: a product of two prices has no one day it is the price of, so its age could not be told honestly.
 
 Against a stored price, the newest day wins, as between any two sources.

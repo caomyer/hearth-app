@@ -35,7 +35,7 @@ class _Series:
     """Each price's day, as an ordinal, ascending; within a day, the last fetched last."""
     mantissas: array[int] = field(default_factory=lambda: array("q"))
     exponents: array[int] = field(default_factory=lambda: array("b"))
-    currencies: array[int] = field(default_factory=lambda: array("B"))
+    currencies: array[int] = field(default_factory=lambda: array("H"))
     sources: array[int] = field(default_factory=lambda: array("B"))
     refs: array[int] = field(default_factory=lambda: array("H"))
     fetched: array[int] = field(default_factory=lambda: array("q"))
@@ -205,11 +205,6 @@ class PriceTable:
             found.append(self._quote(symbol, series, i))
         return tuple(found)
 
-    def sources(self) -> tuple[str, ...]:
-        """Every source a price in the table is from."""
-        used = {s for series in self._series.values() for s in series.sources}
-        return tuple(name for n, name in enumerate(self._sources) if n in used)
-
     def day(self, symbol: str, on_or_before: date) -> date | None:
         """The day of the price `price` would give."""
         found = self._at(symbol, on_or_before)
@@ -223,7 +218,7 @@ class PriceTable:
             series = self._series.get(symbol)
             wanted = self._currencies.index(currency) if currency in self._currencies else None
             days = series.days if series is not None else array("l")
-            currencies = series.currencies if series is not None else array("B")
+            currencies = series.currencies if series is not None else array("H")
             self._firsts[key] = next(
                 (date.fromordinal(d) for d, c in zip(days, currencies, strict=True) if c == wanted),
                 None,

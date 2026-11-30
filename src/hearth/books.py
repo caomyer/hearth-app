@@ -330,8 +330,10 @@ def load_entries(ledger: Path | Base) -> tuple[Directive, ...]:
 
 _read_files: dict[Path, tuple[Path, ...]] = {}
 """Every file the last reading of each ledger outside the data directory read, by the file
-it is opened from (`load_ledger`): the files `standing` watches for it. A file it newly
-includes is seen when the file that includes it changes, so this is always enough."""
+it is opened from (`load_ledger`): with the folders they are in, what `standing` watches for
+it. A file a ledger newly includes is seen when the file that includes it changes; one made
+where an include it already has would find it, a file of prices a pattern matches or a file
+it names that was missing, when the folder it is made in changes."""
 
 
 def load_ledger(ledger: Path | Base) -> Loaded:
@@ -589,7 +591,13 @@ def compute(
     own = {account: fed[account][0] for account in vouches}
 
     # A price the household's own ledger states is a price, beside every stored one.
-    stated = ledgerprices.quotes(entries, CURRENCY, now)
+    stored = lookup
+    stated = ledgerprices.quotes(
+        entries,
+        CURRENCY,
+        now,
+        priced_elsewhere=lambda symbol: stored.first(symbol, CURRENCY) is not None,
+    )
     if stated:
         lookup = lookup.stating(stated)
         price_sources = (*price_sources, ledgerprices.SOURCE)
@@ -1401,7 +1409,8 @@ def standing(settings: Settings) -> Hashable:
     household's accounts and their owners, each named account, each ruling, each uploaded
     statement and each kind of category a person set. An inherited ledger is the household's,
     read on every recompute, so the size and modification time of every file it read last,
-    the prices it states among them, are part of it too; and so is
+    the prices it states among them, and of every folder they are in, are part of it too; and
+    so is
     the digest of the base hearth imported, which changes when an import, in this process or
     another, replaces it (``hearth.base``).
     """
@@ -1429,8 +1438,9 @@ def standing(settings: Settings) -> Hashable:
     ledger: tuple[tuple[int, int] | None, ...] | None = None
     if settings.ledger is not None:
         opened = settings.ledger.absolute()
+        read = (opened, *_read_files.get(opened, ()))
         ledger = tuple(
-            _stat(found) for found in dict.fromkeys((opened, *_read_files.get(opened, ())))
+            _stat(found) for found in dict.fromkeys((*read, *(path.parent for path in read)))
         )
     return (fed_at, app, ledger, base.standing(settings.ledger_base))
 
