@@ -83,7 +83,10 @@ struct JournalView: View {
                 if let id = editing {
                     EntryEditorView(
                         editor: navigator.desk.editor(id), categories: categories,
-                        currency: model.header?.currency ?? "USD", decisions: navigator.desk.decisions
+                        // An entry in a currency not the journal's is edited in its own.
+                        currency: model.entries.first { $0.entry == id }?.currency
+                            ?? model.header?.currency ?? "USD",
+                        decisions: navigator.desk.decisions
                     ) {
                         editing = nil
                         if review == nil { selected = nil }
@@ -266,6 +269,9 @@ private struct EntryList: View {
     /// Whether the journal tells a running balance: an account's own, to whoever may see it.
     private var runs: Bool { model.entries.contains { $0.balance != nil } }
 
+    /// The amount column, wide enough for every entry listed (`JournalFit.amount(for:)`).
+    private var amountWidth: CGFloat { JournalFit.amount(for: model.entries) }
+
     var body: some View {
         List(selection: $selected) {
             switch JournalLayout.chosen {
@@ -311,8 +317,12 @@ private struct EntryList: View {
             })
         .background(ScrollerShown(shown: $scrolls))
         .onChange(of: selected) { _, _ in closed = nil }
-        .environment(\.journalFit, JournalFit(width: width, pinned: model.pinned != nil, runs: runs))
+        .environment(
+            \.journalFit,
+            JournalFit(width: width, pinned: model.pinned != nil, runs: runs, amount: amountWidth)
+        )
         .environment(\.journalRuns, runs)
+        .environment(\.journalAmount, amountWidth)
         // The width the window gives the list, never what the list would like to be.
         .frame(minWidth: 0, idealWidth: JournalFit.narrowest, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -414,9 +424,22 @@ enum JournalFit {
     /// The narrowest the list is drawn: a date, a payee beside its amount.
     static let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
 
-    init(width: CGFloat, pinned: Bool, runs: Bool = false) {
-        // A running balance keeps its column, as the amount does, and the others give way.
-        let width = width - (runs ? Self.spacing + Self.balance : 0)
+    /// The amount column for `entries`: `amount`, or wider where an entry in a currency not
+    /// the journal's says that currency after its figure ("\u{2212}12,345.67 EUR"), so the
+    /// widest of them is drawn whole, never cut.
+    @MainActor static func amount(for entries: [Entry]) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+        let widest = entries.filter { $0.currency != nil }.map { entry in
+            let text = Figures.amount(entry.part ?? entry.amount, in: entry.currency)
+            return (text as NSString).size(withAttributes: [.font: font]).width
+        }.max() ?? 0
+        return max(amount, (widest + 4).rounded(.up))
+    }
+
+    init(width: CGFloat, pinned: Bool, runs: Bool = false, amount: CGFloat = Self.amount) {
+        // A running balance keeps its column, as the amount does, and the others give way; so
+        // does an amount column widened for a currency not the journal's.
+        let width = width - (runs ? Self.spacing + Self.balance : 0) - (amount - Self.amount)
         let category = Self.narrowest + Self.spacing + Self.category
         let accounts = pinned ? 0 : Self.spacing + Self.accounts(pinned: false)
         if width >= category + accounts {
@@ -437,6 +460,8 @@ extension EnvironmentValues {
     @Entry var journalFit = JournalFit.wide
     /// Whether the journal's list has a running balance column.
     @Entry var journalRuns = false
+    /// How wide the journal's amount column is (`JournalFit.amount(for:)`).
+    @Entry var journalAmount = JournalFit.amount
 }
 
 /// The heads of the two figure columns over an account's journal that tells its running
@@ -555,8 +580,9 @@ private struct JournalHead: View {
         }
         if let rows = model.filter.statement {
             // Opened from a figure: the figure made up again, its rows' count and their sum.
-            return LeadWords.rows(
+            let made = LeadWords.rows(
                 of: rows.label, from: header.from, to: header.to, total: model.total, sum: model.sum)
+            return Journal.LeftOut.words(model.leftOut).map { "\(made), \($0)" } ?? made
         }
         let count = model.total == 1 ? "1 entry" : "\(model.total.formatted()) entries"
         let span = Figures.span(from: header.from, to: header.to)
@@ -564,7 +590,8 @@ private struct JournalHead: View {
         guard let sum = model.sum else { return "\(count) · \(span) · \(whose)" }
         // Narrowed to a category, the sum is of what was booked to it, never the accounts' net.
         let what = model.filter.category.map { "in \($0.label)" } ?? "net"
-        return "\(count) · \(Figures.amount(sum)) \(what) · \(span) · \(whose)"
+        let net = Journal.LeftOut.words(model.leftOut).map { "\(what), \($0)" } ?? what
+        return "\(count) · \(Figures.amount(sum)) \(net) · \(span) · \(whose)"
     }
 
     private func label(_ token: JournalFilter.Token) -> String {
@@ -682,6 +709,7 @@ private struct EntryRow: View {
     let choose: () -> Void
     @Environment(\.journalFit) private var fit
     @Environment(\.journalRuns) private var runs
+    @Environment(\.journalAmount) private var amountWidth
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -689,7 +717,9 @@ private struct EntryRow: View {
             if open, !entry.sides.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(entry.sides.enumerated()), id: \.offset) { _, side in
-                        SideLine(side: side, confirming: entry.waiting == .difference)
+                        SideLine(
+                            side: side, confirming: entry.waiting == .difference,
+                            currency: entry.currency)
                     }
                 }
                 .padding(.leading, (dated ? JournalFit.date + JournalFit.spacing : 0) + 20)
@@ -762,7 +792,7 @@ private struct EntryRow: View {
             Text(amount)
                 .monospacedDigit()
                 .foregroundStyle(amountColour)
-                .frame(width: JournalFit.amount, alignment: .trailing)
+                .frame(width: amountWidth, alignment: .trailing)
                 .accessibilityIdentifier("journal.amount")
             if runs {
                 // Blank on a day nobody holds, or before a carried account's running balance
@@ -816,13 +846,14 @@ private struct EntryRow: View {
         // On an account's own page, a transfer between two of the viewer's accounts is money
         // out of this one or into it, as its running balance steps.
         if let pinned, entry.isOwnTransfer, let moved = entry.moved(on: pinned) {
-            return Figures.amount(moved)
+            return Figures.amount(moved, in: entry.currency)
         }
         return switch entry.kind {
-        case .balance: Figures.amount(entry.amount, signed: false)
-        case .transfer where entry.isOwnTransfer: Figures.amount(entry.amount, signed: false)
+        case .balance: Figures.amount(entry.amount, in: entry.currency, signed: false)
+        case .transfer where entry.isOwnTransfer:
+            Figures.amount(entry.amount, in: entry.currency, signed: false)
         // Opened from a statement's line, the part of a split row that line adds up.
-        default: Figures.amount(entry.part ?? entry.amount)
+        default: Figures.amount(entry.part ?? entry.amount, in: entry.currency)
         }
     }
 
@@ -923,7 +954,10 @@ private struct SideLine: View {
     /// Whether the entry is what a balance and the books disagree by, whose waiting side is
     /// confirmed in Review rather than placed in a category.
     var confirming = false
+    /// Its entry's own currency, where that is not the journal's (`Entry.currency`).
+    var currency: String? = nil
     @Environment(\.journalRuns) private var runs
+    @Environment(\.journalAmount) private var amountWidth
 
     var body: some View {
         HStack(spacing: 8) {
@@ -944,10 +978,13 @@ private struct SideLine: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(SideWording.chosen == .direction ? Figures.amount(side.moved, signed: false) : Figures.amount(side.amount))
+            Text(
+                SideWording.chosen == .direction
+                    ? Figures.amount(side.moved, in: currency, signed: false)
+                    : Figures.amount(side.amount, in: currency))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink2)
-                .frame(width: JournalFit.amount, alignment: .trailing)
+                .frame(width: amountWidth, alignment: .trailing)
         }
         .font(.system(size: 12))
         // Its amount under the entry's, never under the running balance beside it.

@@ -46,9 +46,10 @@ class Account:
     """Each entry's day, as the books date it: a balance check's is the day it checks the
     start of."""
     held: tuple[Decimal, ...]
-    """What the account held after each entry, in the books' currency: every posting on it in
-    that currency added up in the books' order, which puts a day's balance check before the
-    day's transactions, so a check's is the balance it checks. On the day of its `restart`,
+    """What the account held after each entry, in its own currency (the books', or the one it
+    is kept in, ``books.kept_in``): every posting on it in that currency added up in the
+    books' order, which puts a day's balance check before the day's transactions, so a check's
+    is the balance it checks. On the day of its `restart`,
     as if the restart came first that day, as it says what the account held at the day's end
     whatever order the day's entries are in."""
     starts: int = 0
@@ -85,7 +86,15 @@ class EntryIndex:
     or what a brokerage reported, which says what was held, nor a restart."""
 
     @classmethod
-    def of(cls, entries: Sequence[Directive], currency: str) -> EntryIndex:
+    def of(
+        cls,
+        entries: Sequence[Directive],
+        currency: str,
+        kept_in: Mapping[str, str] | None = None,
+    ) -> EntryIndex:
+        """The index of `entries`, each account's running balance in `currency`, or in the one
+        `kept_in` names for it, the currency its own figures are in (``books.kept_in``)."""
+        own_currency = kept_in or {}
         places: dict[str, list[int]] = {}
         held: dict[str, list[Decimal]] = {}
         totals: dict[str, Decimal] = {}
@@ -101,7 +110,8 @@ class EntryIndex:
                 for posting in entry.postings:
                     named.setdefault(posting.account, Decimal(0))
                     units = posting.units
-                    if units is None or units.currency != currency or units.number is None:
+                    wanted = own_currency.get(posting.account, currency)
+                    if units is None or units.currency != wanted or units.number is None:
                         continue
                     named[posting.account] += units.number
                     totals[posting.account] = totals.get(posting.account, Decimal(0)) + units.number

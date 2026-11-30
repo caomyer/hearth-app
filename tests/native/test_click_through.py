@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -355,7 +356,14 @@ class Crawl:
         entries = self.journal(given)
         assert len(entries) == first["total"], (screen, figure.at)
         total = Decimal(first["sum"])
-        parts = [e["part"] for e in entries]
+        # A row in a currency nothing converts is in no sum (`left_out`), nor in any figure.
+        parts = [e["part"] for e in entries if e["currency"] is None]
+        left: dict[str, int] = {}
+        for e in entries:
+            if e["currency"] is not None:
+                left[e["currency"]] = left.get(e["currency"], 0) + 1
+        found = {o["currency"]: o["rows"] for o in first["left_out"]}
+        assert found == left or len(entries) < first["total"], (screen, figure.at, found, left)
         if all(p is not None for p in parts):
             assert sum((Decimal(p) for p in parts), Decimal(0)) == total, (screen, figure.at)
         if isinstance(figure.value, int):
@@ -1092,8 +1100,8 @@ option "operating_currency" "USD"
   Expenses:Zq:Travel
 """
 """Avery's dollars and euros, which nothing prices: a hotel paid in euros and a coffee in
-dollars, neither reviewed. The hotel is in no figure in dollars, so in no row one leads to,
-and no count of unreviewed rows counts it."""
+dollars, neither reviewed. The hotel is in no figure in dollars: the journal tells it in euros,
+counted among the rows nobody has reviewed and left out of every sum, which says so."""
 
 
 AT_A_PRICE = """\
@@ -1153,6 +1161,265 @@ def _two_currencies(
     return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
 
 
+FOREIGN_HEAD = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Assets:Avery:Zq:Euros EUR
+2026-01-01 open Assets:Avery:Zq:Pounds GBP
+2026-01-01 open Liabilities:Avery:Zq:EuroLoan EUR
+2026-01-01 open Expenses:Zq:Travel
+2026-01-01 open Expenses:Zq:Food
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+"""
+
+FOREIGN = {
+    "euros bought at a price, then spent": FOREIGN_HEAD
+    + """\
+2026-03-01 price EUR 1.0850 USD
+2026-09-01 * "Zq Exchange" "Dollars for euros"
+  Assets:Avery:Zq:Checking  -110.00 USD
+  Assets:Avery:Zq:Euros  100.00 EUR @ 1.10 USD
+2026-09-12 * "Zq Hotel" "One night"
+  Assets:Avery:Zq:Euros  -60.00 EUR
+  Expenses:Zq:Travel
+""",
+    "euros into pounds, a rate partway": FOREIGN_HEAD
+    + """\
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-01 * "Zq Exchange" "Euros for pounds"
+  Assets:Avery:Zq:Euros  -100.00 EUR
+  Assets:Avery:Zq:Pounds  85.00 GBP @@ 100.00 EUR
+2026-09-20 price GBP 1.27 USD
+2026-10-01 * "Zq Pub" "Pounds spent"
+  Assets:Avery:Zq:Pounds  -20.00 GBP
+  Expenses:Zq:Food
+""",
+    "an expense at a total price and a lot at cost in euros": FOREIGN_HEAD
+    + """\
+2026-01-01 open Assets:Avery:Zq:Fund
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Bistro" "Dinner"
+  Expenses:Zq:Food  100.00 EUR @@ 112.00 USD
+  Assets:Avery:Zq:Checking  -112.00 USD
+2026-09-13 * "Zq Fund" "A fund bought in euros"
+  Assets:Avery:Zq:Fund  2 ZQE {50.00 EUR}
+  Assets:Avery:Zq:Euros  -100.00 EUR
+2026-10-01 price EUR 1.1125 USD
+""",
+    "a loan in euros": FOREIGN_HEAD
+    + """\
+2026-01-02 * "Zq Opening" "Euros"
+  Assets:Avery:Zq:Euros  500.00 EUR
+  Equity:Zq:Opening
+2026-01-03 * "Zq Loan" "Borrowed"
+  Liabilities:Avery:Zq:EuroLoan  -300.00 EUR
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Loan" "Paid down"
+  Assets:Avery:Zq:Euros  -100.00 EUR
+  Liabilities:Avery:Zq:EuroLoan  100.00 EUR
+""",
+}
+"""Accounts kept in euros and pounds beside dollars: euros bought at a price and spent, euros
+changed into pounds at a price in all before anything prices pounds, and a loan in euros paid
+down from euros."""
+
+
+def foreign(text: str) -> Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]:
+    def build_it(
+        tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+    ) -> list[Doorway]:
+        from hearth.accounts import claim
+
+        fresh = two_currencies(tmp_path, clock, text)
+        conn = fresh.connect()
+        try:
+            for name in (
+                "Assets:Avery:Zq:Pounds",
+                "Liabilities:Avery:Zq:EuroLoan",
+                "Assets:Avery:Zq:Fund",
+            ):
+                claim(
+                    conn,
+                    ledger_account=name,
+                    name=name.rsplit(":", 1)[1],
+                    owners=[fresh.member_ids["avery"]],
+                    now=clock(),
+                )
+        finally:
+            conn.close()
+        fresh.bookkeeper.recompute(wait=True)
+        assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+        return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+    return build_it
+
+
+@pytest.mark.parametrize("name", FOREIGN)
+def test_an_account_in_another_currency_steps_by_its_own_rows(
+    tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest, name: str
+) -> None:
+    """Each account's own journal runs in its own currency: every step of its running balance
+    is what its row moved it by, and its newest is the balance its page says, in the same
+    currency as the page."""
+    for door in foreign(FOREIGN[name])(tmp_path / "household", clock, request):
+        for identity in Crawl(door).ids:
+            page = ask(door, "account", {"id": identity})
+            given = {"account": identity, "from": "2000-01-01", "limit": 200}
+            rows = ask(door, "transactions", given)
+            assert rows["currency"] == page["currency"], (name, identity)
+            run = [e for e in rows["entries"] if e["balance"] is not None]
+            for newer, older in pairwise(run):
+                moved = sum(
+                    (
+                        Decimal(side["amount"])
+                        for side in newer["sides"]
+                        if side["account"] and side["account"]["id"] == identity
+                    ),
+                    Decimal(0),
+                )
+                assert Decimal(newer["balance"]) - Decimal(older["balance"]) == moved, newer
+            balance = (page["account"]["balance"] or {}).get("value")
+            if run and balance is not None:
+                assert Decimal(run[0]["balance"]) == Decimal(balance), (name, page["account"])
+
+
+@pytest.mark.parametrize("way", ["defaults", "balances only", "transactions only", "everything"])
+def test_a_row_nothing_converts_is_told_only_as_its_account_is_shared(
+    tmp_path: Path, clock: FakeClock, way: str
+) -> None:
+    """Two households alike but for one hotel Avery paid in euros, which nothing prices: Blake,
+    who does not own the euros, is told them apart, the row in its own currency and what a sum
+    leaves out among it, only where Avery shares the account's transactions; shown its balance
+    alone, only that balance, as the pairs of ``test_balance_disagreements`` allow."""
+    from datetime import UTC, datetime
+
+    from hearth import sharing as hs
+    from tests.native.test_balance_disagreements import WAYS, answers, differences, shares_it
+
+    hotel = '2026-09-12 ! "Zq Hotel" "Two nights"\n  Assets:Avery:Zq:Euros  -180.00 EUR\n'
+    hotel += "  Expenses:Zq:Travel\n"
+    assert hotel in UNPRICED_EUROS
+    doors = []
+    for name, text in (("with", UNPRICED_EUROS), ("without", UNPRICED_EUROS.replace(hotel, ""))):
+        fresh = two_currencies(tmp_path / name, clock, text)
+        conn = fresh.connect()
+        try:
+            for facet in Facet:
+                hs.choose(
+                    conn,
+                    fresh.member_ids["avery"],
+                    facet,
+                    shared=facet in WAYS[way],
+                    now=datetime(2026, 10, 15, tzinfo=UTC),
+                )
+        finally:
+            conn.close()
+        fresh.bookkeeper.recompute(wait=True)
+        doors.append(Doorway(fresh.settings, fresh.bookkeeper, "blake"))
+    apart = [
+        (screen, path, f"{screen} {given} {path}")
+        for (screen, given, left), (_, _, right) in zip(
+            answers(doors[0]), answers(doors[1]), strict=True
+        )
+        for path in differences(left, right)
+    ]
+    if Facet.TRANSACTIONS in WAYS[way]:
+        # Shown the account's transactions, Blake is told the row: the pair is not vacuous.
+        assert any(screen == "transactions" for screen, _, _ in apart), apart
+    else:
+        told = [said for screen, path, said in apart if not shares_it(WAYS[way], screen, path)]
+        assert not told, told
+
+
+def test_no_act_on_a_wallet_in_euros_fails_a_recompute(tmp_path: Path, clock: FakeClock) -> None:
+    """Counts, entries by hand finer than the cent and before the account opens, a recount of
+    a day already counted, a count of nothing, and an undo, each asked of the doorway as the
+    app asks it: after every one the books recompute."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED, based_on
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    listed = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    euros = listed["Euros"]
+    groceries = "Expenses:Zq:Groceries"
+    for action, given in [
+        ("count", {"account": euros, "date": "2025-09-01", "balance": "90.00"}),
+        (
+            "enter",
+            {"account": euros, "date": "2025-09-02", "amount": "-12.34", "category": groceries},
+        ),
+        ("count", {"account": euros, "date": "2025-09-03", "balance": "70.00"}),
+        ("count", {"account": euros, "date": "2025-09-01", "balance": "95.00"}),
+        (
+            "enter",
+            {"account": euros, "date": "2025-09-04", "amount": "-1.005", "category": groceries},
+        ),
+        (
+            "enter",
+            {"account": euros, "date": "2024-01-01", "amount": "-5.00", "category": groceries},
+        ),
+        ("count", {"account": euros, "date": "2026-10-15", "balance": "0"}),
+        ("undo", {"ruling": 1}),
+    ]:
+        door.act(action, given)
+        fresh.bookkeeper.recompute(wait=True)
+        assert fresh.bookkeeper.status.failure is None, (action, given)
+    assert ask(door, "account", {"id": euros})["currency"] == "EUR"
+
+
+def test_an_account_in_another_currency_never_fails_a_recompute(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A wallet kept in euros, entered on by hand in euros and counted again, and an account
+    named beside it: each recompute holds, as no sequence of actions hearth allows may make
+    one fail, and the wallet's page says what its rows and counts leave it holding, in euros."""
+    from hearth import accounts
+    from tests.test_by_hand import EUROS
+
+    fresh = kept_in_euros(tmp_path, clock)
+    with Desk(fresh, "avery") as desk:
+        desk.enter(
+            EUROS,
+            day=date(2025, 9, 2),
+            number=Decimal("-12.50"),
+            currency="EUR",
+            category="Expenses:Zq:Groceries",
+        )
+    count(fresh, "avery", date(2025, 9, 3), "70.00", account=EUROS)
+    conn = fresh.connect()
+    try:
+        accounts.name_account(
+            conn,
+            ledger_account="Assets:Zq:Abroad",
+            name="Abroad",
+            kind=accounts.Kind.CASH,
+            institution=None,
+            mask=None,
+            owners=[fresh.member_ids["avery"]],
+            by=fresh.member_ids["avery"],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    listed = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    page = ask(door, "account", {"id": listed["Euros"]})
+    assert (page["currency"], page["account"]["balance"]["value"]) == ("EUR", "70.00"), page
+    walk(door)
+
+
 def _at_a_price(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
     fresh = two_currencies(tmp_path, clock, AT_A_PRICE)
     door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
@@ -1169,8 +1436,60 @@ def _unpriced_euros(
     door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
     september = {"from": "2026-09-01", "to": "2026-09-30"}
     unreviewed = ask(door, "statement_summary", september)["unreviewed"]
-    assert unreviewed["rows"] == 1, unreviewed
+    assert unreviewed["rows"] == 2, unreviewed
+    asked = {**september, "within": "statements", "show": "unreviewed", "limit": 200}
+    rows = ask(door, "transactions", asked)
+    assert rows["left_out"] == [{"currency": "EUR", "rows": 1}], rows
+    (hotel,) = [e for e in rows["entries"] if e["currency"] == "EUR"]
+    assert (hotel["payee"], hotel["amount"], rows["sum"]) == ("Zq Hotel", "-180.00", "-5.00")
     return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
+
+
+def kept_in_euros(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    """Avery's wallet kept in euros, which nothing prices, opened at 100.00 and counted at
+    90.00, so what the count and the books disagree by waits in Review; beside an account
+    kept in euros and dollars at once, which is kept in neither."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED, based_on
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    count(fresh, "avery", date(2025, 9, 1), "90.00", account=EUROS)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return fresh
+
+
+def _kept_in_euros(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    fresh = kept_in_euros(tmp_path, clock)
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def test_an_account_kept_in_euros_tells_its_own_figures_in_euros(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Its page and its own journal are the account's own figures, so they are in euros,
+    exact, whether or not anything converts euros: its balance, its opening, each row, its
+    running balance and its sum, the count's difference among its rows. It is cash, not an
+    investment, and holds no security. An account in two currencies is in the books'."""
+    fresh = kept_in_euros(tmp_path, clock)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    euros, mixed = ids["Euros"], ids["Mixed"]
+    page = ask(door, "account", {"id": euros})
+    assert (page["currency"], page["account"]["kind"]) == ("EUR", "Cash"), page["account"]
+    assert page["account"]["balance"]["value"] == "90.00", page["account"]["balance"]
+    assert not page["account"]["balance"]["is_floor"]
+    assert page["held"] is None
+    assert (page["opening"]["value"], page["opening"]["since"]) == ("100.00", None)
+    rows = ask(door, "transactions", {"account": euros, "from": "2025-01-01"})
+    assert (rows["currency"], rows["sum"]) == ("EUR", "-10.00"), rows
+    (difference,) = [e for e in rows["entries"] if e["kind"] == "transaction"]
+    assert (difference["amount"], difference["balance"]) == ("-10.00", "90.00"), difference
+    # Nothing prices euros, so the household's journal, in dollars, has none of them to tell.
+    assert ask(door, "transactions", {"from": "2025-01-01"})["currency"] == "USD"
+    assert ask(door, "account", {"id": mixed})["currency"] == "USD"
+    Crawl(door).crawl("account", {"id": euros})
 
 
 def test_spending_in_another_currency_leads_to_its_row_at_the_statements_rate(
@@ -1207,7 +1526,9 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "half-even ties both ways, and a debt finer than a cent": _owing_half_cents,
     "money in two currencies": _two_currencies,
     "money in a currency nothing prices": _unpriced_euros,
+    "an account kept in euros, which nothing prices": _kept_in_euros,
     "an expense booked in euros at a price": _at_a_price,
+    **{name: foreign(text) for name, text in FOREIGN.items()},
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 

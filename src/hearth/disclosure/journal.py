@@ -20,6 +20,7 @@ past day is the one less what moved since. Every check the books hold passed, as
 fail one are not books (``books.compute``).
 """
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -30,7 +31,15 @@ from beancount.core.data import Balance, Posting, Transaction
 from beancount.core.position import Cost
 
 from hearth.accounts import Account
-from hearth.books import PADDED, REVIEW_EQUITY, Books, indexed, states_a_balance, uncategorised
+from hearth.books import (
+    PADDED,
+    REVIEW_EQUITY,
+    Books,
+    indexed,
+    kept_in,
+    states_a_balance,
+    uncategorised,
+)
 from hearth.connections import PLAID
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
@@ -246,6 +255,9 @@ class Entry:
     adjusts: Decimal | None = None
     """What it booked against equity outside Review's waiting accounts (`Show.ADJUSTMENTS`),
     in the ledger's signs; None where it booked nothing there."""
+    currency: str | None = None
+    """What its amounts are in, where that is not the journal's (`Journal.currency`): money in
+    a currency nothing converts into the journal's, told as it is, and in no `Journal.sum`."""
 
     @property
     def suggested(self) -> bool:
@@ -307,6 +319,9 @@ class Counts:
 class Journal:
     start: date
     end: date
+    currency: str
+    """What every amount of it is in: the books' currency, or, for one account's own journal,
+    the account's (``books.kept_in``)."""
     counts: Counts
     total: int
     """How many entries the whole filter leaves; `window` is the part of them asked for."""
@@ -316,7 +331,11 @@ class Journal:
     """What every entry the filter leaves moved in and out of the viewer's accounts, net, or of
     the one account it is narrowed to; narrowed to categories, what their parts add up to. A
     balance check moves nothing, and a move between two of the viewer's accounts nets to
-    nothing unless the journal is narrowed to one of them."""
+    nothing unless the journal is narrowed to one of them. Never an entry in another currency
+    (`Entry.currency`), which `left_out` counts."""
+    left_out: tuple[tuple[str, int], ...] = ()
+    """How many of the entries the filter leaves `sum` leaves out, by the currency each is in:
+    money nothing converts into the journal's currency, so never a silent omission."""
 
 
 def journal(
@@ -337,9 +356,11 @@ def journal(
     books = h.books
     start = narrowed.start or date(books.as_of.year, 1, 1)
     end = narrowed.end or books.as_of
-    reader = _Reader(h, accounts, changes)
-    found: list[tuple[tuple[date, int, int], Entry]] = []
     one = account is not None and within is None
+    # One account's own journal is in its own currency; any other, the books'.
+    shown_in = kept_in(books, account.ledger_account) if one and account else books.currency
+    reader = _Reader(h, accounts, changes, None if shown_in == books.currency else shown_in)
+    found: list[tuple[tuple[date, int, int], Entry]] = []
     for index in _places(books, account if one else None, start, end + timedelta(days=1)):
         entry = books.entries[index]
         if (
@@ -379,6 +400,7 @@ def journal(
     return Journal(
         start=start,
         end=end,
+        currency=shown_in,
         counts=counts,
         total=len(shown),
         offset=offset,
@@ -386,6 +408,9 @@ def journal(
             e if balance is None else _ran(e, balance(key[0], key[2])) for key, e in window
         ),
         sum=sum((_moved_by(e, narrowed) for _, e in shown), Decimal(0)),
+        left_out=tuple(
+            sorted(Counter(e.currency for _, e in shown if e.currency is not None).items())
+        ),
     )
 
 
@@ -412,7 +437,7 @@ def _places(books: Books, account: Account | None, start: date, end: date) -> Se
 
 def _moved_by(entry: Entry, narrowed: Filter) -> Decimal:
     """What `entry` moved in and out of the viewer's accounts, as `Journal.sum` adds it up."""
-    if entry.kind is Kind.BALANCE:
+    if entry.kind is Kind.BALANCE or entry.currency is not None:
         return Decimal(0)
     if _by_part(narrowed):
         return entry.part or Decimal(0)
@@ -453,16 +478,15 @@ def runs(h: Household, account: Account) -> bool:
     came to be (`access.may_see_balance_history`), of an account whose balance is money the
     books hold whole. Never of one hearth does not see or whose balance is not known
     (`books.unseen`, `Household.balance_unknown`), nor of a brokerage, whose balance is what it
-    holds, not a sum of rows."""
+    holds, not a sum of rows. Its balance is in its own currency (``books.kept_in``)."""
     books, ledger = h.books, account.ledger_account
     if not h.gate.may_see_balance_history(account.owners):
         return False
     if ledger in books.unseen | h.balance_unknown | books.invested:
         return False
+    own = kept_in(books, ledger)
     return all(
-        p.holding.commodity == books.currency
-        for p in books.today.positions
-        if p.holding.account == ledger
+        p.holding.commodity == own for p in books.today.positions if p.holding.account == ledger
     )
 
 
@@ -782,11 +806,18 @@ class _Reader:
     """Reads the books' entries as the viewer may see them."""
 
     def __init__(
-        self, h: Household, accounts: Sequence[Account], changes: Collection[str] = ()
+        self,
+        h: Household,
+        accounts: Sequence[Account],
+        changes: Collection[str] = (),
+        own: str | None = None,
     ) -> None:
         gate = h.gate
         self._changes = frozenset(changes)
         self._currency = h.books.currency
+        self._own = own
+        """For one account's own journal kept in another currency than the books', that
+        currency (``books.kept_in``): every amount is in it, never converted."""
         self._prices = h.books.prices
         self._unseen = h.books.unseen
         self._reconciling = h.books.reconciling
@@ -811,11 +842,17 @@ class _Reader:
         the price it was booked at), converted at that currency's rate on the entry's day as a
         statement converts it (`statements.converted`), and kept exact, as a row finer than the
         cent is. Keyed by the posting's identity; a lot held at its cost, or money with no rate
-        at all, is in no figure in money and not in it."""
+        at all, is in no figure in money and not in it. In one account's own journal kept in
+        another currency (`_own`), what each posting in that currency moved, and nothing else."""
         found: dict[int, Decimal] = {}
         for p in entry.postings:
             held = units(p, entry)
             if held.number is None:
+                continue
+            if self._own is not None:
+                # An account's own journal in its own currency: what is in it, at its units.
+                if held.currency == self._own:
+                    found[id(p)] = held.number
                 continue
             if held.currency == self._currency:
                 found[id(p)] = held.number
@@ -832,9 +869,36 @@ class _Reader:
                 found[id(p)] = (weighs.number * rate).normalize()
         return found
 
+    def _unconverted(self, entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
+        """For an entry no balance-sheet posting of which is money the journal's currency
+        holds, the one other currency its money is in, which nothing converts, and what each
+        posting in it moved, at its units: told as it is (`Entry.currency`), never converted
+        and never summed. None for one in no such currency, or in more than one."""
+        found: dict[str, dict[int, Decimal]] = {}
+        for p in entry.postings:
+            held = units(p, entry)
+            if held.number is None or weight(p, entry).currency != held.currency:
+                continue
+            found.setdefault(held.currency, {})[id(p)] = held.number
+        moving = {
+            currency
+            for currency, moved in found.items()
+            if any(is_balance_sheet(p.account) and id(p) in moved for p in entry.postings)
+        }
+        if len(moving) != 1:
+            return None
+        (currency,) = moving
+        return currency, found[currency]
+
     def entries(self, entry: Transaction) -> list[Entry]:
         money = self._money(entry)
         legs = [p for p in entry.postings if is_balance_sheet(p.account) and id(p) in money]
+        currency = None
+        if not legs and self._own is None:
+            other = self._unconverted(entry)
+            if other is not None:
+                currency, money = other
+                legs = [p for p in entry.postings if is_balance_sheet(p.account) and id(p) in money]
         mine = [p for p in legs if p.account in self._sees]
         if states_a_balance(entry):
             # What a balance and the books disagree by is a statement about the balance: told
@@ -850,13 +914,14 @@ class _Reader:
             and not (seen and all(o.account in self._owns for o in legs if o is not p))
         ]
         named = [p for p in mine if not any(p is q for q in apart)]
-        found = [self._entry(entry, legs, named, money)] if named else []
+        found = [self._entry(entry, legs, named, money, currency)] if named else []
         if entry.flag == PADDED:
             found = [replace(e, payee=ADJUSTED, narration="", entry=None) for e in found]
         if reconciling(entry):
             # Its words name the bank, which is never said; it is confirmed in Review alone.
             found = [replace(e, payee=DIFFERENCE, narration="", entry=None) for e in found]
-        return found + [self._moved(entry, p, money[id(p)]) for p in apart]
+        moved = [replace(self._moved(entry, p, money[id(p)]), currency=currency) for p in apart]
+        return found + moved
 
     def across(self, entry: Transaction, within: frozenset[str]) -> list[Entry]:
         """The entry, as the journal shows it, by what it moved the accounts in `within`, in
@@ -934,6 +999,7 @@ class _Reader:
         legs: list[Posting],
         named: list[Posting],
         money: Mapping[int, Decimal],
+        currency: str | None = None,
     ) -> Entry:
         rest = [p for p in entry.postings if not is_balance_sheet(p.account)]
         sides = [Side(money[id(p)], account=self._ref(p.account)) for p in named]
@@ -952,6 +1018,11 @@ class _Reader:
         if others:
             moved = sum((money[id(p)] for p in others), Decimal(0))
             sides.append(Side(moved, elsewhere=True))
+        rest_of = sum((side.amount for side in sides), Decimal(0))
+        if (self._own is not None or currency is not None) and rest_of != 0:
+            # What balances it in other currencies, which this journal does not convert: one
+            # side, worth what the account's side moved, so no rate is made up.
+            sides.append(Side(-rest_of, elsewhere=True))
         categories = [p.account for p in rest if root(p.account) in CATEGORY_ROOTS]
         mine = sorted(named, key=lambda p: money[id(p)])
         transfer = not rest
@@ -1005,6 +1076,7 @@ class _Reader:
             ),
             unresolved=unresolved,
             adjusts=sum(adjusted, Decimal(0)) if adjusted else None,
+            currency=currency,
         )
 
     def _entry_id(self, entry: Transaction) -> str | None:
@@ -1049,7 +1121,7 @@ class _Reader:
         account = entry.account
         if account not in self._sees or account not in self._balances:
             return None
-        if entry.amount.currency != self._currency or entry.amount.number is None:
+        if entry.amount.currency != (self._own or self._currency) or entry.amount.number is None:
             return None
         # A count's check is a member's word of what it held, never a bank's: the books' own.
         checked = Checked.BOOKS
