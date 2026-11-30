@@ -562,6 +562,12 @@ def counts_history(entry: Directive) -> bool:
     return (entry.meta or {}).get(BASIS) in (COUNT, COUNT_DIFFERENCE)
 
 
+def opens_count(entry: Directive) -> bool:
+    """Whether `entry` is the opening a first count gives an account a member named: what it
+    held at the end of that day, whatever its rows from nothing came to before."""
+    return isinstance(entry, Transaction) and (entry.meta or {}).get(BASIS) == COUNT
+
+
 def is_count(entry: Directive) -> bool:
     """Whether `entry` is the check a count makes: a member's word of what an account held,
     never a bank's."""

@@ -134,6 +134,8 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
         case category
         /// The other side of a card payment, not found yet.
         case transfer
+        /// A carried account's difference with its bank, which its member confirms in Review.
+        case difference
     }
 
     /// What a balance check checked the books against.

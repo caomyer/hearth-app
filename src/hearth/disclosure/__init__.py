@@ -54,7 +54,8 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, journal, newest
+from hearth.disclosure.journal import Entry, Filter, Journal, Opening, journal, newest
+from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
@@ -326,7 +327,7 @@ class Disclosure:
         row = self._gate.disclose(
             Facet.ACCOUNT_BALANCES, account.owners, lambda: account_rows(h, [account])[0]
         )
-        coverage = next((c for c in h.books.coverage if c.account == account.ledger_account), None)
+        coverage = h.coverage(account)
         # Judged with its part, as `covers` asks, so a quiet month is not read as a gap; but
         # another account with no history yet says nothing of whether this one is whole.
         part = next(p for p in h.parts if p.owners == account.owners)
@@ -398,6 +399,16 @@ class Disclosure:
         if account is None or not _visible(h, account):
             raise Concealed
         return history(h, account, holdings(h))
+
+    def opening(self, account_id: str) -> Opening | None:
+        """What one account the viewer may see held before the first entry its running balance
+        runs through (`journal.opening`), as its page says it: None wherever its running
+        balance is not told. The same as `history`'s, without its balances over time."""
+        h = self._household()
+        account = next((a for a in self._accounts if a.id == account_id), None)
+        if account is None or not _visible(h, account):
+            raise Concealed
+        return journal_opening(h, account)
 
     def journal(
         self,
@@ -475,6 +486,13 @@ class Disclosure:
 
     def years(self, *, market: bool) -> statements.Years:
         return statements.years(self._household(), market=market)
+
+    def statement_parts(self) -> frozenset[str]:
+        """The names of the parts of the household the viewer's statements read in full
+        (``statements.scope``), which a household figure leads to the balance sheet of only
+        when it adds up those and no others."""
+        h = self._household()
+        return frozenset(part.name for part in statements.scope(h).refs)
 
     def statements_taxed(self) -> bool:
         """Whether the books the viewer's statements read hold any tax

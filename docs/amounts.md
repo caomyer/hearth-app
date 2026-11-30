@@ -31,8 +31,10 @@ These are:
 - an account's running balance, and its journal's `sum`;
 - its balance on its page and in the Accounts list, and the points of its balance over time;
 - what rests on review, and in Review a group's total, what its rows move, and what the queue's rows move;
-- an opening, a carried account's difference with its bank, and a count's difference.
+- an opening, a carried account's difference with its bank, and a count's difference;
+- what a failed balance check asserted and what the books worked out instead.
 
+Where a figure leads to what makes it up (`hearth.native.leads`), a household figure is what its rows or parts add up to, rounded, and any other figure is exactly what they add up to: rows adding up to 2491.995 make 2492.00 on a statement and 2491.995 on the account's own page (`tests/native/test_click_through.py`).
 So every step of a running balance is its row's amount to the last digit, the rows add up to `sum`, and the check against a bank's balance holds exactly whatever the rows carry.
 An account valued at prices is the exception: its value is a price times units, and it is written as a total.
 

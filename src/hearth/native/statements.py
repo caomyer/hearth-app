@@ -5,6 +5,7 @@ parts the viewer may see in full (``hearth.disclosure.statements``). What an ask
 read strictly here; whether the viewer may see what it reads is never decided here.
 """
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -12,6 +13,7 @@ from decimal import Decimal
 from hearth import amounts
 from hearth.books import CURRENCY
 from hearth.disclosure import Disclosure
+from hearth.disclosure.journal import Opening, Since
 from hearth.disclosure.statements import (
     LABELS,
     BalanceSheet,
@@ -32,6 +34,7 @@ from hearth.disclosure.statements import (
     Years,
     share,
 )
+from hearth.native import leads
 from hearth.native.common import DAY, Answer, Around, Given, Malformed, only, text_in
 from hearth.native.common import day as _day
 from hearth.native.common import quantity as _ratio
@@ -122,7 +125,17 @@ def income_statement_screen(view: Disclosure, asked: object, _around: Around) ->
 
 def balance_sheet_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
     assert isinstance(asked, Asked)  # noqa: S101 - read by `read_valued`
-    return _sheet(view.balance_sheet(asked.start, asked.end, market=asked.market))
+    found = view.balance_sheet(asked.start, asked.end, market=asked.market)
+    return _sheet(found, {a: view.opening(a) for a in _accounts(found.assets, found.liabilities)})
+
+
+def _accounts(*rows: SheetRow) -> list[str]:
+    """The id of every account the rows hold, beneath them."""
+    return [
+        found
+        for row in rows
+        for found in ([row.account.id] if row.account is not None else _accounts(*row.children))
+    ]
 
 
 def years_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
@@ -156,8 +169,53 @@ def _valuing(valuing: Valuing) -> Answer:
     }
 
 
-def _unreviewed(found: Unreviewed) -> Answer:
+@dataclass(frozen=True, slots=True)
+class _UnreviewedRows:
+    """What a statement's unreviewed figures lead to: the rows nobody has reviewed of its days,
+    by the categories each figure counts."""
+
+    asks: leads.Asks
+    days: leads.Days
+    spending: tuple[str, ...]
+    tax: tuple[str, ...]
+    not_spending: tuple[str, ...]
+
+    @classmethod
+    def of(cls, asks: leads.Asks, lines: Sequence[Line], days: leads.Days) -> _UnreviewedRows:
+        kinds = {line.key: line.categories for line in lines}
+        return cls(
+            asks,
+            days,
+            kinds.get("spending", ()),
+            kinds.get("tax", ()),
+            kinds.get("not_spending", ()),
+        )
+
+    def lead(self, negated: bool, **narrowed: object) -> Answer:
+        asked: Answer = {"within": leads.STATEMENTS, "show": "unreviewed", **narrowed}
+        return self.asks.rows(asked, days=self.days, negated=negated)
+
+    def kind(self, categories: tuple[str, ...]) -> Answer:
+        if not categories:
+            return leads.of()
+        return self.lead(True, categories=list(categories))
+
+    def figures(self) -> Answer:
+        return {
+            "rows": self.lead(False),
+            "income": self.lead(False, category="Income"),
+            "expenses": self.lead(True, category="Expenses"),
+            "spending": self.kind(self.spending),
+            "tax": self.kind(self.tax),
+            "spending_with_tax": self.kind(tuple(sorted({*self.spending, *self.tax}))),
+            "not_spending": self.kind(self.not_spending),
+        }
+
+
+def _unreviewed(found: Unreviewed, figures: _UnreviewedRows | None = None) -> Answer:
+    told: Answer = {} if figures is None else leads.told(figures.figures())
     return {
+        **told,
         "rows": found.rows,
         "income": _money(found.income),
         "expenses": _money(found.expenses),
@@ -173,24 +231,121 @@ def _unreviewed(found: Unreviewed) -> Answer:
     }
 
 
-def _line(line: Line) -> Answer:
+def _line(line: Line, figures: Answer | None = None) -> Answer:
+    """A line, with what each of its figures is made of (`leads`), where `figures` says."""
     # A savings rate is a ratio, never money.
     write = _ratio if line.key == "savings_rate" else _money
-    return {
+    found: Answer = {
         "key": line.key,
         "label": line.label,
         "now": write(line.now),
         "before": write(line.before),
-        "change": write(line.change),
+        # Of money, the change as its two figures are written, so it is their difference.
+        "change": (
+            _ratio(line.change)
+            if write is _ratio or line.now is None or line.before is None
+            else _money(_cents(line.now) - _cents(line.before))
+        ),
         "share": _ratio(share(line.now, line.before)),
         "tone": line.tone.value,
         "categories": list(line.categories),
         "total": line.total,
         "depth": line.depth,
     }
+    if figures is not None:
+        found["leads"] = figures
+    return found
 
 
-def _why(found: Bridge | None) -> Answer | None:
+EXPENSE_LINES = frozenset({"tax", "spending", "not_spending"})
+"""The lines that count money spent, which the journal says as money out."""
+
+
+def _spent(key: str) -> bool:
+    return key in EXPENSE_LINES or key.startswith("spending:")
+
+
+@dataclass(frozen=True, slots=True)
+class _Lines:
+    """What a summary's lines lead to: their days, and the lines a line is made of."""
+
+    asks: leads.Asks
+    here: tuple[str | int, ...]
+    lines: tuple[Line, ...]
+
+    def at(self, index: int, field: str) -> str:
+        return leads.pointer(*self.here, index, field)
+
+    def categories(self, line: Line) -> tuple[str, ...]:
+        """The categories whose rows a line adds up: its own, or saved from work's, which is
+        pay less tax and spending."""
+        if line.key != "saved":
+            return line.categories
+        made = {
+            c
+            for other in self.lines
+            if other.key in {"pay", "tax", "spending"}
+            for c in other.categories
+        }
+        return tuple(sorted(made))
+
+    def of(self, key: str, field: str) -> str | None:
+        found = next((i for i, other in enumerate(self.lines) if other.key == key), None)
+        return None if found is None else self.at(found, field)
+
+    def figures(self, index: int) -> Answer:
+        line = self.lines[index]
+        found: Answer = {}
+        for field, days in (("now", leads.PERIOD), ("before", leads.AGAINST)):
+            if (line.now if field == "now" else line.before) is None:
+                continue
+            found[field] = self._lead(line, field, days)
+        if line.change is not None:
+            found["change"] = leads.of(
+                self.at(index, "now"), self.at(index, "before"), by="difference"
+            )
+        if share(line.now, line.before) is not None:
+            found["share"] = leads.of(
+                self.at(index, "change"), self.at(index, "before"), by="ratio"
+            )
+        return found
+
+    def _lead(self, line: Line, field: str, days: str) -> Answer:
+        if line.key == "savings_rate":
+            # Saved over pay less tax; with tax counted as spending, over pay.
+            over = ("saved", "pay") if "with_tax" in self.here else ("saved", "pay", "tax")
+            made = [self.of(key, field) for key in over]
+            return leads.of(*(m for m in made if m is not None), by="ratio")
+        categories = self.categories(line)
+        if not categories:
+            # Nothing booked to it either period: it is the sum of nothing.
+            return leads.of()
+        asked = {"within": leads.STATEMENTS, "categories": list(categories)}
+        return self.asks.rows(asked, days=days, negated=_spent(line.key))
+
+
+def _lines_of(lines: Sequence[Line], asks: leads.Asks, *here: str) -> list[Answer]:
+    told = _Lines(asks, here, tuple(lines))
+    return [_line(line, told.figures(i)) for i, line in enumerate(lines)]
+
+
+def _net_worth(line: Line, period: Period, market: bool) -> Answer:
+    """Net worth at the end of the period against its start: the balance sheet of the period."""
+    figures: Answer = {}
+    if line.now is not None:
+        figures["now"] = leads.sheet(period.start, period.end, market=market, at="end")
+    if line.before is not None:
+        figures["before"] = leads.sheet(period.start, period.end, market=market, at="start")
+    if line.change is not None:
+        figures["change"] = leads.of("/net_worth/now", "/net_worth/before", by="difference")
+    if share(line.now, line.before) is not None:
+        figures["share"] = leads.of("/net_worth/change", "/net_worth/before", by="ratio")
+    return _line(line, figures)
+
+
+def _why(
+    found: Bridge | None, period: Period, market: bool, late: Sequence[str] = ()
+) -> Answer | None:
     if found is None:
         return None
     # Each figure to the cent, and the lines add up to the end as written: what is left of
@@ -206,7 +361,15 @@ def _why(found: Bridge | None) -> Answer | None:
     else:
         rest = sum((v for k, v in others.items() if k is not Other.ROUNDING), Decimal(0))
         others[Other.ROUNDING] = end - difference - sum(lines, Decimal(0)) - rest
+    figures: Answer = {
+        "start": leads.sheet(period.start, period.end, market=market, at="start", without=late),
+        "end": leads.sheet(period.start, period.end, market=market, at="end"),
+        "first_valued": leads.why(leads.Why.FIRST_VALUED) if late else leads.of(),
+    }
+    if found.movement is not None:
+        figures["market"] = leads.why(leads.Why.PRICES)
     return {
+        **leads.told(figures),
         "start": _money(found.start),
         # What the accounts first valued inside the period held the day each was, which no
         # start claims: the summary's `late` names them.
@@ -216,7 +379,18 @@ def _why(found: Bridge | None) -> Answer | None:
         "market": _money(movement),
         "other": _money(sum(others.values(), Decimal(0))),
         "others": [
-            {"key": key.value, "label": LABELS[key], "amount": _money(amount)}
+            {
+                "key": key.value,
+                "label": LABELS[key],
+                "amount": _money(amount),
+                # What rows before a first valuation moved in the lines, which what the
+                # account was first valued at holds.
+                **(
+                    {"leads": {"amount": leads.why(leads.Why.FIRST_VALUED) if late else leads.of()}}
+                    if key is Other.BEFORE_VALUED
+                    else {}
+                ),
+            }
             for key, amount in others.items()
         ],
         "end": _money(end),
@@ -230,33 +404,60 @@ def _cents(value: Decimal) -> Decimal:
     return Decimal(written)
 
 
-def _summary(found: Summary, market: bool) -> Answer:
+def _figures(line: Line) -> dict[str, Decimal | None]:
     return {
-        "period": _period(found.period),
-        "against": _period(found.against),
+        "now": line.now,
+        "before": line.before,
+        "change": line.change,
+        "share": share(line.now, line.before),
+    }
+
+
+def _headline(line: Line, lines: Sequence[Line], *here: str) -> Answer:
+    """A headline line, which is the same figure as the line of its key below it."""
+    index = next(i for i, other in enumerate(lines) if other.key == line.key)
+    figures: Answer = {
+        field: leads.of(leads.pointer(*here, index, field))
+        for field, value in _figures(line).items()
+        if value is not None
+    }
+    return _line(line, figures)
+
+
+def _summary(found: Summary, market: bool) -> Answer:
+    period, against = found.period, found.against
+    with_tax = found.with_tax
+    asks = leads.Asks()
+    return {
+        "period": _period(period),
+        "against": _period(against),
         "valuation": "market" if market else "cost",
         "covered": found.covered,
         "against_covered": found.against_covered,
         "scope": _scope(found.scope, found.taxed),
-        "net_worth": _line(found.net_worth),
-        "savings_rate": _line(found.savings_rate),
-        "spending": _line(found.spending),
+        "net_worth": _net_worth(found.net_worth, period, market),
+        "savings_rate": _headline(found.savings_rate, found.lines, "lines"),
+        "spending": _headline(found.spending, found.lines, "lines"),
         "market": _money(found.market),
-        "lines": [_line(line) for line in found.lines],
+        "lines": _lines_of(found.lines, asks, "lines"),
         # The same three with tax counted as spending, each worked out by the engine; null
         # when the scope holds no tax, as they would be the same.
         "with_tax": (
             {
-                "spending": _line(found.with_tax.spending),
-                "savings_rate": _line(found.with_tax.savings_rate),
-                "lines": [_line(line) for line in found.with_tax.lines],
+                "spending": _headline(with_tax.spending, with_tax.lines, "with_tax", "lines"),
+                "savings_rate": _headline(
+                    with_tax.savings_rate, with_tax.lines, "with_tax", "lines"
+                ),
+                "lines": _lines_of(with_tax.lines, asks, "with_tax", "lines"),
             }
-            if found.with_tax is not None
+            if with_tax is not None
             else None
         ),
-        "why": _why(found.bridge),
+        "why": _why(found.bridge, period, market, [a.id for a in found.late]),
         "valuing": _valuing(found.valuing),
-        "unreviewed": _unreviewed(found.unreviewed),
+        "unreviewed": _unreviewed(
+            found.unreviewed, _UnreviewedRows.of(asks, found.lines, leads.PERIOD)
+        ),
         # Net worth at least this much: it leaves out holdings with no price.
         "is_floor": found.floor,
         # Accounts whose holdings are known only from inside the period, which net worth's
@@ -267,33 +468,74 @@ def _summary(found: Summary, market: bool) -> Answer:
             {"account": account.name, "day": _day(day)}
             for account, day in zip(found.late, found.valued_from, strict=True)
         ],
+        **leads.told({"market": leads.why(leads.Why.PRICES)} if found.market is not None else {}),
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
-def _node(node: Node) -> Answer:
+def _node(node: Node, asks: leads.Asks) -> Answer:
+    """A row of the tree: each cell the rows booked to it or beneath it over its column's days,
+    its total over the period's."""
+    asked = {"category": node.name, "within": leads.STATEMENTS}
+    spent = node.name.split(":")[0] == "Expenses"
     return {
         "name": node.name,
         "label": node.label,
         "kind": node.kind.value if node.kind is not None else None,
         "cells": [_money(cell) for cell in node.cells],
         "total": _money(node.total),
-        "children": [_node(child) for child in node.children],
+        "children": [_node(child, asks) for child in node.children],
+        "leads": {
+            "cells": asks.rows(asked, days=leads.COLUMN, negated=spent),
+            "total": asks.rows(asked, days=leads.PERIOD, negated=spent),
+        },
     }
 
 
-def _total(found: Total) -> Answer:
+def _total(found: Total, asks: leads.Asks) -> Answer:
+    """A figure by kind, each cell the rows of its categories over its column's days."""
+    asked = {"categories": list(found.categories), "within": leads.STATEMENTS}
+    figures = (
+        {
+            "cells": asks.rows(asked, days=leads.COLUMN, negated=True),
+            "total": asks.rows(asked, days=leads.PERIOD, negated=True),
+        }
+        if found.categories
+        else {"cells": leads.of(), "total": leads.of()}
+    )
     return {
         "key": found.key,
         "label": found.label,
         "cells": [_money(cell) for cell in found.cells],
         "total": _money(found.total),
         "categories": list(found.categories),
+        **leads.told(figures),
     }
 
 
+def _of_kind(node: Node, kind: str) -> tuple[str, ...]:
+    """Every category of the tree of `kind`."""
+    mine = (node.name,) if node.kind is not None and node.kind.value == kind else ()
+    return mine + tuple(c for child in node.children for c in _of_kind(child, kind))
+
+
+def _income_rows(asks: leads.Asks, found: IncomeStatement, days: leads.Days) -> _UnreviewedRows:
+    by = {total.key: total.categories for total in found.totals}
+    return _UnreviewedRows(
+        asks,
+        days,
+        by.get("spending", ()),
+        by.get("tax", ()),
+        _of_kind(found.expenses, "not-spending"),
+    )
+
+
 def _income(found: IncomeStatement) -> Answer:
+    period = found.period
+    asks = leads.Asks()
     return {
-        "period": _period(found.period),
+        "period": _period(period),
         "columns_by": found.by.value,
         "covered": found.covered,
         "scope": _scope(found.scope, found.taxed),
@@ -301,63 +543,162 @@ def _income(found: IncomeStatement) -> Answer:
             {
                 **_period(column.period),
                 "partial": column.partial,
-                "unreviewed": _unreviewed(column.unreviewed),
+                "unreviewed": _unreviewed(
+                    column.unreviewed, _income_rows(asks, found, leads.COLUMN)
+                ),
             }
             for column in found.columns
         ],
-        "income": _node(found.income),
-        "expenses": _node(found.expenses),
-        "net": {"cells": [_money(n) for n in found.net], "total": _money(found.net_total)},
+        "income": _node(found.income, asks),
+        "expenses": _node(found.expenses, asks),
+        "net": {
+            "cells": [_money(n) for n in found.net],
+            "total": _money(found.net_total),
+            "leads": {
+                "cells": leads.of("/income/cells", "/expenses/cells", by="difference"),
+                "total": leads.of("/income/total", "/expenses/total", by="difference"),
+            },
+        },
         # Spending without tax, tax, and spending with tax, by column: by kind, not by the tree.
-        "totals": [_total(each) for each in found.totals],
-        "unreviewed": _unreviewed(found.unreviewed),
+        "totals": [_total(each, asks) for each in found.totals],
+        "unreviewed": _unreviewed(found.unreviewed, _income_rows(asks, found, leads.PERIOD)),
         "later": found.later,
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
-def _held(held: Held | None, paid: Decimal | None, market: bool) -> Answer | None:
+@dataclass(frozen=True, slots=True)
+class _Held:
+    """What a balance sheet row's figures on one day lead to, every pointer relative to the
+    object they are in, so a row reads the same wherever it is."""
+
+    on: date
+    market: bool
+    account: str | None
+    children: tuple[str, ...]
+    """Where the figures it adds up are, for a group or a total."""
+    since: date | None = None
+    """The day an account's history begins, when that is inside the period."""
+    opening: Opening | None = None
+    """An account's opening, as its page says it (`Disclosure.opening`)."""
+
+    def figures(self, held: Held, paid: Decimal | None) -> Answer:
+        value = self._value(held)
+        found: Answer = {"value": value} if value is not None else {}
+        if paid is not None:
+            if not held.securities:
+                # Money costs what it is.
+                found["cost"] = leads.of(leads.relative(0, "value"))
+            elif self.account is None:
+                found["cost"] = leads.of(*(f"{c}/cost" for c in self.children))
+            if not held.unpriced and self.market:
+                at = (leads.relative(0, "value"), leads.relative(0, "cost"))
+                found["gain"] = leads.of(*at, by="difference")
+            elif not held.unpriced:
+                # At cost, its value is its cost: the gain is what prices make of it over that.
+                found["gain"] = leads.why(leads.Why.PRICES)
+        return found
+
+    def _value(self, held: Held) -> Answer | None:
+        if self.account is None:
+            return leads.of(*(f"{c}/value" for c in self.children))
+        if held.securities:
+            # What a brokerage holds is worth what prices say, or cost what its lots did.
+            return leads.why(leads.Why.PRICES) if self.market else None
+        if self.since is not None and self.on < self.since:
+            # Before its history began it held nothing the books know of.
+            return leads.of()
+        opening = self.opening
+        if opening is not None and self.on >= opening.day:
+            return leads.parts([self.account], self.on)
+        if opening is not None and opening.since is Since.DIFFERENCE:
+            # Before a carried account's cut-over: its imported ledger's own figure.
+            return leads.why(leads.Why.LEDGER)
+        if opening is not None and opening.since is None:
+            # Before its opening the books hold nothing of it.
+            return leads.of()
+        return leads.why(leads.Why.NOT_KNOWN)
+
+
+def _held(
+    held: Held | None, paid: Decimal | None, market: bool, figures: _Held | None = None
+) -> Answer | None:
     """What a row held: its value as asked, and what it cost by its lots with the gain not
     yet realised over that, as Holdings says them; null where nothing says what it cost."""
     if held is None:
         return None
     return {
+        **leads.told({} if figures is None else figures.figures(held, paid)),
         "value": _money(held.value(market)),
         "cost": _money(paid),
         # A holding with no price has no gain to tell, only its cost, as Holdings says.
-        "gain": _money(held.market - paid) if paid is not None and not held.unpriced else None,
+        "gain": (
+            _money(_cents(held.market) - _cents(paid))
+            if paid is not None and not held.unpriced
+            else None
+        ),
         "securities": held.securities,
         # A value without something it holds, as asked, is at least what it says.
         "is_floor": held.is_floor(market),
     }
 
 
-def _row(row: SheetRow, market: bool) -> Answer:
+def _row(
+    row: SheetRow,
+    period: Period,
+    market: bool,
+    openings: Mapping[str, Opening | None],
+    made: tuple[str, ...] = (),
+) -> Answer:
+    """A row of the balance sheet: an account's balances lead to its rows, a group's to the
+    rows beneath it, and net worth to the rows `made` names in the answer, assets and
+    liabilities."""
+    # The change as its two figures are written, so it is their difference to the cent.
     change = (
-        row.end.value(market) - row.start.value(market)
+        _cents(row.end.value(market)) - _cents(row.start.value(market))
         if row.start is not None and row.end is not None
         else None
     )
+    account = row.account.id if row.account is not None else None
+
+    def told(at: str, on: date) -> _Held:
+        # From a start or an end, its row is one object up and the answer two.
+        beneath = (
+            tuple(f"2/{m}/{at}" for m in made)
+            if made
+            else tuple(leads.relative(1, "children", i, at) for i in range(len(row.children)))
+        )
+        opening = openings.get(account) if account is not None else None
+        return _Held(on, market, account, beneath, row.since, opening)
+
+    figures: Answer = {}
+    if change is not None:
+        moved = (leads.relative(0, "end", "value"), leads.relative(0, "start", "value"))
+        figures["change"] = leads.of(*moved, by="difference")
     return {
         "label": row.label,
         "account": (
             {"id": row.account.id, "name": row.account.name} if row.account is not None else None
         ),
         "since": _day(row.since),
-        "start": _held(row.start, row.paid[0], market),
-        "end": _held(row.end, row.paid[1], market),
+        "start": _held(row.start, row.paid[0], market, told("start", period.before)),
+        "end": _held(row.end, row.paid[1], market, told("end", period.end)),
         "change": _money(change),
-        "children": [_row(child, market) for child in row.children],
+        "children": [_row(child, period, market, openings) for child in row.children],
+        **leads.told(figures),
     }
 
 
-def _sheet(found: BalanceSheet) -> Answer:
+def _sheet(found: BalanceSheet, openings: Mapping[str, Opening | None]) -> Answer:
+    period, market = found.period, found.market
     return {
-        "period": _period(found.period),
-        "valuation": "market" if found.market else "cost",
+        "period": _period(period),
+        "valuation": "market" if market else "cost",
         "scope": _scope(found.scope, found.taxed),
-        "assets": _row(found.assets, found.market),
-        "liabilities": _row(found.liabilities, found.market),
-        "net_worth": _row(found.net_worth, found.market),
+        "assets": _row(found.assets, period, market, openings),
+        "liabilities": _row(found.liabilities, period, market, openings),
+        "net_worth": _row(found.net_worth, period, market, openings, ("assets", "liabilities")),
         "valuing": _valuing(found.valuing),
     }
 
@@ -370,6 +711,7 @@ def _years(found: Years) -> Answer:
         "pay_label": found.pay_label,
         "years": [
             {
+                **leads.told(_year(found, i)),
                 "year": year.year,
                 "partial": year.partial,
                 "sparse": year.sparse,
@@ -382,6 +724,26 @@ def _years(found: Years) -> Answer:
                 "savings_rate": _ratio(year.savings_rate),
                 "savings_rate_with_tax": _ratio(year.savings_rate_with_tax),
             }
-            for year in found.years
+            for i, year in enumerate(found.years)
         ],
     }
+
+
+def _year(found: Years, index: int) -> Answer:
+    """What a year's figures lead to: its net worth, the balance sheet at its end; its rates,
+    the figures they divide."""
+    year = found.years[index]
+    figures: Answer = {}
+    if year.net_worth is not None:
+        figures["net_worth"] = leads.sheet(
+            date(year.year, 1, 1), date(year.year, 12, 31), market=found.market, at="end"
+        )
+    made = [leads.pointer("years", index, f) for f in ("saved", "pay", "tax")]
+    if year.savings_rate is not None:
+        figures["savings_rate"] = leads.of(*made, by="ratio")
+    if year.savings_rate_with_tax is not None:
+        figures["savings_rate_with_tax"] = leads.of(*made[:2], by="ratio")
+    if year.spending_with_tax is not None:
+        at = (leads.pointer("years", index, "spending"), leads.pointer("years", index, "tax"))
+        figures["spending_with_tax"] = leads.of(*at)
+    return figures

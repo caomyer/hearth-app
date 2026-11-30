@@ -230,6 +230,15 @@ def money_fields(found: object, path: tuple[str, ...] = ()) -> list[tuple[str, s
     return []
 
 
+def _paths(found: object, path: str = "") -> list[str]:
+    """Every key's place in an answer."""
+    if isinstance(found, dict):
+        return [p for k, v in found.items() for p in [f"{path}/{k}", *_paths(v, f"{path}/{k}")]]
+    if isinstance(found, list):
+        return [p for v in found for p in _paths(v, path)]
+    return []
+
+
 def test_every_figure_of_money_on_every_screen_follows_the_one_rule(
     tmp_path: Path, clock: FakeClock
 ) -> None:
@@ -276,6 +285,14 @@ def test_every_figure_of_money_on_every_screen_follows_the_one_rule(
     assert [b["amount"] for b in history["before"]["rows"]] == ["1.005"]
     assert [e["amount"] for e in history["earlier"]] == ["1.005"]
     assert "2.0025 USD" in history["entry"]
+    # An account's opening is the bank's balance less its rows, exactly, and what it leads to,
+    # walked with every other figure, says nothing the rule does not hold.
+    page: Any = found[-2]
+    assert page["opening"]["value"] == "1037.0025", page["opening"]
+    assert page["opening"]["leads"] == {"value": {"why": "opening"}}
+    walked = {where for where, _ in fields}
+    assert "opening/value" in walked
+    assert any("leads" in where for answer in found for where in _paths(answer)), "no leads"
     overview: Any = found[list(asks.SCREENS).index("overview")]
     assert re.fullmatch(r"-?\d+\.\d{2}", overview["net_worth"]["value"])
 

@@ -170,6 +170,13 @@ class Books:
     """Each carried account with the days from its cut-over that neither the base nor its
     bank's history holds (``carrying.Carry.unseen``), the last capped at the books' own day:
     no month among them is whole (``figures.covers``)."""
+    told_coverage: tuple[AccountCoverage, ...] = ()
+    """`coverage` of the rows alone, for a viewer who may not see how an account's balance came
+    to be (``access.may_see_balance_history``): nothing that states a balance (`states_a_balance`,
+    an opening, a count or its check) is in it, so no span, day or count tells such a viewer of a
+    row the journal does not show them."""
+    row_ends: dict[str, date] = field(default_factory=dict)
+    """`account_ends` of the same rows alone, for the same viewer."""
     held_back: dict[str, tuple[date, date]] = field(default_factory=dict)
     """Each account of the base matched to a connection that is not carried on yet, as the
     base holds something on it dated after today: the last day the base knows of it today,
@@ -579,6 +586,13 @@ def compute(
     # account is whole, so its months are known from its first count to its newest entry or
     # its latest count, whichever is later (``review.hand``).
     history = tuple(e for e in entries if not opening.anchors(e) or by_hands.counts_history(e))
+    # The rows alone, as whoever may not see how a balance came to be is told them: no
+    # opening, no check and nothing that says what a balance and the books disagree by.
+    rows = tuple(
+        e
+        for e in entries
+        if not isinstance(e, Balance) and not opening.anchors(e) and not states_a_balance(e)
+    )
     fed = synced or {}
     held = {a: c.held_through for a, c in carried.items() if c.held_through is not None}
     vouches = vouched(history, fed, today, held)
@@ -616,7 +630,9 @@ def compute(
         coverage=tuple(
             account_coverage(history, as_of=today, counted=by_hands.count_days(entries))
         ),
+        told_coverage=tuple(account_coverage(rows, as_of=today)),
         account_ends=account_ends(history, today, own),
+        row_ends=account_ends(rows, today, own),
         account_reaches=account_reaches(history, today, own),
         flowing=flowing(entries),
         synced=vouches,
@@ -736,6 +752,21 @@ def begun_in(settings: Settings, today: date | None = None) -> frozenset[str]:
     finally:
         conn.close()
     return begun(household.entries, household.carried, ruled)
+
+
+PADDED = "P"
+"""The flag beancount gives an entry a `pad` made."""
+
+
+def states_a_balance(entry: Directive) -> bool:
+    """Whether `entry` says what a balance and the books disagree by: a carried account's
+    difference with its bank, a count's difference, or what a pad adds to meet a check. Told
+    only to whoever may see how the account's balance came to be, as a row and in every span,
+    day and count (``disclosure.journal``, `told_coverage`)."""
+    if not isinstance(entry, Transaction):
+        return False
+    basis = (entry.meta or {}).get(by_hands.BASIS)
+    return opening.reconciling(entry) or basis == by_hands.COUNT_DIFFERENCE or entry.flag == PADDED
 
 
 def reconciling(entries: Sequence[Directive]) -> frozenset[str]:

@@ -169,6 +169,17 @@ def test_only_the_bridge_opens_the_native_doorway() -> None:
     assert importers_of("hearth.native.doorway") == {"hearth.native.bridge"}
 
 
+def test_what_a_figure_leads_to_is_made_of_what_its_answer_says() -> None:
+    """A lead is built from the answer's own days, categories and accounts' ids, never from
+    the books: `hearth.native.leads` imports nothing of hearth but the doorway's own common
+    shapes, so it cannot reach past what disclosure told the answer it is written into."""
+    (tree,) = [tree for name, tree in modules() if name == "hearth.native.leads"]
+    found = {m for m in imported_by(tree) if _imports(m, "hearth")}
+    assert found <= {"hearth.native.common", "hearth.native.common.Answer"} | {
+        "hearth.native.common.day"
+    }, found
+
+
 def test_only_the_review_desk_reads_a_leave() -> None:
     """A leave decides nothing, and its note is the row's reviewers' alone: only the desk,
     which tells it to its author and those it is for, asks the rulings for the leaves; no
