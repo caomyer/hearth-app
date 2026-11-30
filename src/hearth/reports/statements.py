@@ -64,7 +64,7 @@ from beancount.core.position import Cost
 from hearth.amounts import leaf
 from hearth.categories import Kind
 from hearth.categories import words as category_words
-from hearth.reports.common import is_balance_sheet, root, units
+from hearth.reports.common import is_balance_sheet, moves_a_security, root, units
 from hearth.review.pile import WAITING
 from hearth.valuation.networth import STALE_AFTER_MISSED_SESSIONS, missed_sessions
 
@@ -673,10 +673,15 @@ class _Event:
     """Whether it is the entry's first part, which counts the entry once."""
     later: int = 0
     """How many of its postings were converted at a later day's first price."""
+    moves: bool = False
+    """Whether its entry moves a security between two accounts (``common.moves_a_security``):
+    a move, its equity leg an adjustment, never an opening."""
 
     @property
     def opens(self) -> bool:
-        return any(root(a) == "Equity" and a not in WAITING for a, _ in self.others)
+        return not self.moves and any(
+            root(a) == "Equity" and a not in WAITING for a, _ in self.others
+        )
 
     @property
     def earns(self) -> bool:
@@ -925,6 +930,7 @@ class Ledger:
             entry.flag or "*",
             first,
             later,
+            moves_a_security(entry),
         )
         if legs:
             self._file(event)

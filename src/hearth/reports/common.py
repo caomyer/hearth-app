@@ -19,6 +19,25 @@ def is_balance_sheet(account: str) -> bool:
     return root(account) in BALANCE_SHEET_ROOTS
 
 
+def moves_a_security(entry: Transaction) -> bool:
+    """Whether `entry` moves a security from one balance-sheet account to another: a lot of
+    one commodity out of an account and a lot of it into another."""
+    out: dict[str, set[str]] = {}
+    into: dict[str, set[str]] = {}
+    for p in entry.postings:
+        if p.cost is None or p.units is None or p.units.number is None:
+            continue
+        if not is_balance_sheet(p.account):
+            continue
+        side = out if p.units.number < 0 else into
+        side.setdefault(p.units.currency, set()).add(p.account)
+    return any(
+        bool(into.get(commodity, set()) - accounts) or bool(accounts - into.get(commodity, set()))
+        for commodity, accounts in out.items()
+        if into.get(commodity)
+    )
+
+
 def transactions(entries: Iterable[Directive], start: date, end: date) -> Iterator[Transaction]:
     """Transactions dated from `start` to `end`, inclusive."""
     if start > end:

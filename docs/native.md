@@ -511,6 +511,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).
+  An opening is an entry against equity outside Review (`reports.entries.opens`), but a security moved from one account to another, its cost on arrival against equity as a basis stepped up, is a move: a row, its equity leg the row's adjustment (`common.moves_a_security`).
 - A `balance` is a check the books hold, on the last day it covers, for whoever may see both the account's balance and its transactions; every check in the books passed.
 - `unreviewed` marks a row nobody has checked; `suggested` says its category is hearth's suggestion, and `waiting` what one with no category waits to be told.
 - `reason` says, in words, why an unreviewed row is suggested as it is, or why nothing is: "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant" (`docs/review.md`, "Suggestions, and why").
@@ -525,6 +526,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 At cost a holding is what its units cost, a lot at its own and one with no lot at the average its account gave up; at market value, its units at the day's price, and at cost where nothing prices it.
 So a security moved in kind across the edge is a row of what moved, never an opening: one with no side in money is told as the viewer's own account alone, its own words its only ones, and nothing of the other side's, its other holdings, its cost or its name, rides along.
 `valuation` is of `within: "across"` alone; any other journal asked with it, or any other word, is missing.
+An across ask saved before `valuation` was, as a lead an older answer gave the app, carries none and is answered at market value, as a statement is unless told: under a statement valued at cost, such an ask can add up to other than its line until the app asks again.
 A statement's figure opens onto exactly its rows by asking for both, with its period.
 Narrowed to `categories`, each entry also says its `part`: the part of its `amount` that is booked to them, in its sign, so the entries of a split row add up to the line that opened them; it is null on any other journal.
 
