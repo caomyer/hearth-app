@@ -353,15 +353,10 @@ final class FirstLaunchTests: XCTestCase {
         let app = sample(startingOn: "review")
 
         XCTAssertTrue(progress(in: app).waitForExistence(timeout: 60), "Review did not open")
-        // The queue, which folds away in a narrow window, comes back with the toolbar's Up next.
-        let row = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'review.row.' AND label CONTAINS 'Greenleaf Market'")
-        ).firstMatch
-        if !row.waitForExistence(timeout: 10) {
-            app.buttons["review.upNext"].click()
-        }
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "the sample's guess is not in the queue")
-        row.click()
+        // The sample's guess, found by its merchant, is in front.
+        app.typeKey("f", modifierFlags: .command)
+        XCTAssertTrue(app.textFields["review.find"].waitForExistence(timeout: 10), "Command-F found no field")
+        app.typeText("Greenleaf")
         waitFor(app.staticTexts["review.payee"], toSay: "Greenleaf Market")
         app.buttons["review.typer"].click()
         let search = app.textFields["review.search"]

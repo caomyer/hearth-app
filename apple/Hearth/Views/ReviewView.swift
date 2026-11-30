@@ -90,7 +90,15 @@ struct ReviewView: View {
                     // The row has the keyboard once Review is in, unless the person is arrowing
                     // through the sidebar, which keeps it (`Navigator.keepsSidebar`).
                     if !navigator.keepsSidebar { focus = .flow }
+                    // Again once the click that brought Review in is done with the keyboard.
+                    DispatchQueue.main.async {
+                        if !navigator.keepsSidebar, focus == nil { focus = .flow }
+                    }
                     openStart()
+                }
+                .onChange(of: review.selection) {
+                    // A new row in front keeps the keyboard on the row, whatever held it went.
+                    if focus == nil, ui.open == nil, !navigator.keepsSidebar { focus = .flow }
                 }
                 .onChange(of: ui.findAsked) {
                     // Once the queue, which holds the field, is drawn.
@@ -128,7 +136,10 @@ struct ReviewView: View {
     /// The Review menu's commands, while the row or the queue has the keyboard: never while a
     /// field does, the search's among them, so a letter typed there is only ever a letter.
     private var commands: ReviewCommands? {
-        guard focus == .flow || focus == .rail, review.state == .ready, !desk.decisions.isDeciding else {
+        // Review's keys are live unless a field of its own is being typed in, or the person is
+        // arrowing through the sidebar, which keeps the keyboard (`Navigator.keepsSidebar`).
+        let typing = focus != nil && focus != .flow && focus != .rail
+        guard !typing, focus != nil || !navigator.keepsSidebar, review.state == .ready, !desk.decisions.isDeciding else {
             return nil
         }
         let row = review.selectedRow
