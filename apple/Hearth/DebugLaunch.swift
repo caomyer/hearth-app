@@ -5,10 +5,11 @@ import os
 
 /// Ways to open a debug build straight onto a screen and a state, so each can be looked at
 /// without a click: `-openBooks sample|own`, `-startScreen <screen>` (see `StartScreen`),
-/// `-showSync YES`, `-signInProblem <problem>`, `-windowSize <width>x<height>`,
+/// `-showSync YES`, `-signInProblem <problem>`, `-windowSize <width>x<height>` (with the sidebar at
+/// the width it opens at, or `-sidebarWidth <points>`),
 /// `-appearance light|dark`, `-firstReview YES` for a sample none of whose two years is
 /// reviewed yet, `-sampleAsOf YYYY-MM-DD` for the sample as it stood that day, `-sampleAs <username>` to see
-/// it as another of its members, and, for a
+/// it as another of its members, `-sampleMany YES` for a sample of a hundred accounts more, and, for a
 /// household's own books, `-signInAs <username>` with the password in the environment's
 /// `HEARTH_SIGN_IN_PASSWORD`; `-ledgerSheet <step>` with `-ledgerFile <path>` (see
 /// `LedgerLaunch`); `-askAboutLedger NO`. A Release build reads none of them.
@@ -52,6 +53,17 @@ enum DebugLaunch {
             UserDefaults.standard.string(forKey: "sampleAsOf").flatMap(Day.init)
         #else
             nil
+        #endif
+    }
+
+    /// Whether the sample holds a hundred and more accounts more, nested several levels deep,
+    /// some closed and some empty (`hearth demo --many-accounts`), to look at Accounts the size
+    /// of a long-kept ledger.
+    static var sampleMany: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "sampleMany")
+        #else
+            false
         #endif
     }
 
@@ -162,7 +174,7 @@ enum DebugLaunch {
             // the same both times.
             if let split = sidebarSplit(in: window.contentView) {
                 split.autosaveName = nil
-                split.setPosition(SidebarColumn.idealWidth, ofDividerAt: 0)
+                split.setPosition(sidebarWidth, ofDividerAt: 0)
             }
             // And held there, as a window on a screen too small for it to grow is: content that
             // asks for more than it is given then shows here as it would there, never hidden by
@@ -181,6 +193,83 @@ enum DebugLaunch {
             if let found = sidebarSplit(in: child) { return found }
         }
         return nil
+    }
+}
+
+extension DebugLaunch {
+    /// With a size asked for, the books' sidebar at the width it opens at, never one a person
+    /// dragged it to in an earlier launch, and not kept for the next, so every snapshot draws
+    /// alike (`apple/scripts/snapshots.sh`).
+    @MainActor
+    static func applySidebarWidth() {
+        #if DEBUG
+            guard windowSize != nil,
+                let window = NSApplication.shared.windows.first(where: { $0.styleMask.contains(.resizable) && $0.isVisible }),
+                let split = window.contentView.flatMap(splitView)
+            else { return }
+            split.autosaveName = nil
+            split.setPosition(sidebarWidth, ofDividerAt: 0)
+        #endif
+    }
+
+    /// The width a debug launch draws the sidebar at: the one it opens at, or another it may
+    /// be dragged to, its widest say, asked for with `-sidebarWidth`.
+    @MainActor
+    static var sidebarWidth: CGFloat {
+        let asked = UserDefaults.standard.double(forKey: "sidebarWidth")
+        return asked > 0 ? min(max(asked, Sidebar.narrowest), Sidebar.widest) : Sidebar.width
+    }
+
+    /// The split view the books are drawn in, the sidebar its first pane.
+    @MainActor
+    private static func splitView(in view: NSView) -> NSSplitView? {
+        if let split = view as? NSSplitView, split.isVertical { return split }
+        for subview in view.subviews {
+            if let found = splitView(in: subview) { return found }
+        }
+        return nil
+    }
+}
+
+/// How Accounts opens in a debug build, so each of its states can be drawn without a click:
+/// `-accountsFilter <words>` narrowed to those words, `-accountsShowQuiet YES` with closed and
+/// empty accounts shown, `-accountsCollapsed YES` with every parent closed. None of them is
+/// remembered. `-accountsForget YES` forgets what was.
+enum AccountsLaunch {
+    static var filter: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "accountsFilter")
+        #else
+            nil
+        #endif
+    }
+
+    static var showsQuiet: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "accountsShowQuiet")
+        #else
+            false
+        #endif
+    }
+
+    static var collapsed: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "accountsCollapsed")
+        #else
+            false
+        #endif
+    }
+
+    /// `-accountsForget YES`: which places were closed, for every household, forgotten before
+    /// the books open, so a test starts from a tree with everything open.
+    static func forget() {
+        #if DEBUG
+            let defaults = UserDefaults.standard
+            guard defaults.bool(forKey: "accountsForget") else { return }
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("accounts closed ") {
+                defaults.removeObject(forKey: key)
+            }
+        #endif
     }
 }
 

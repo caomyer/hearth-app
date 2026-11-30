@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// The screens of the books while they are open to someone, each asking the one engine: the
-/// Overview, the accounts the sidebar and the Accounts list show, Review, the journal, Holdings,
-/// Statements, and each account's own page as it is opened.
+/// Overview, the accounts the Accounts tree shows and the sidebar marks, Review, the
+/// journal, Holdings, Statements, and each account's own page as it is opened.
 @MainActor
 @Observable
 public final class Desk {
@@ -25,8 +25,18 @@ public final class Desk {
     /// Bringing the household's ledger in, and matching accounts to it.
     public let ledger: LedgerFlow
 
+    /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
+    /// this household as they change.
+    public var closedPlaces: Set<String> {
+        didSet { rememberClosedPlaces(closedPlaces.sorted()) }
+    }
+
+    /// The row of the Accounts tree last chosen, so Back returns to it, scrolled to.
+    @ObservationIgnored public var accountsChosen: String?
+
     private let engine: any Asking
     private let acting: any Acting
+    @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
 
@@ -35,10 +45,13 @@ public final class Desk {
     public init(
         engine: any Acting, signedOut: @escaping @MainActor () -> Void = {},
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {}
+        ledgerAsked: @escaping () -> Bool = { true }, rememberLedgerAsked: @escaping () -> Void = {},
+        closedPlaces: [String] = [], rememberClosedPlaces: @escaping ([String]) -> Void = { _ in }
     ) {
         self.engine = engine
         self.acting = engine
+        self.closedPlaces = Set(closedPlaces)
+        self.rememberClosedPlaces = rememberClosedPlaces
         self.signedOut = signedOut
         overview = OverviewModel(engine: engine, pause: pause, signedOut: signedOut)
         accounts = ScreenModel(engine: engine, screen: "accounts", pause: pause, signedOut: signedOut)

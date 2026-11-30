@@ -256,11 +256,16 @@ public final class Session {
         let mine = generation
         let defaults = defaults
         let asked = "ledger asked \(setup.key)"
+        // Which places of the Accounts tree are closed, kept for each household apart: the
+        // sample's apart from the household's own.
+        let closed = "accounts closed \(books == .sample ? "sample" : setup.key)"
         desk = Desk(
             engine: engine, signedOut: { [weak self] in self?.endedElsewhere(mine) },
             // The sample is invented, and asked nothing of.
             ledgerAsked: { books == .sample || defaults.bool(forKey: asked) },
-            rememberLedgerAsked: { defaults.set(true, forKey: asked) })
+            rememberLedgerAsked: { defaults.set(true, forKey: asked) },
+            closedPlaces: defaults.stringArray(forKey: closed) ?? [],
+            rememberClosedPlaces: { defaults.set($0, forKey: closed) })
         screen = .open(books)
     }
 
