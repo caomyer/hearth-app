@@ -904,7 +904,8 @@ private struct CategoryCell: View {
 
     private var split: String {
         let parts = entry.sides.filter { $0.category != nil }.count
-        return "Split across \(parts)"
+        // An entry with no category at all, as a pad's balance adjustment is, splits nothing.
+        return parts == 0 ? "Adjustment" : "Split across \(parts)"
     }
 
     private var words: String {
