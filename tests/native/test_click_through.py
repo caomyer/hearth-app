@@ -791,6 +791,27 @@ STATEMENTS_ASKED = [
 ]
 
 
+def test_a_journal_narrowed_both_ways_keeps_and_sums_by_one_rule(world: World) -> None:
+    """Narrowed to categories and to a category at once, an entry is kept, and its part
+    summed, only for a side that is in both: of Casey's row split between tapestries and
+    cormorants, asked for both with the branch of tapestries, the tapestries alone; asked
+    for tapestries with the branch of cormorants, nothing."""
+    split_across_two_categories(world)
+    door = doorway(world, "casey")
+    both = [household.AMENDED_PART, "Expenses:Cormorants"]
+    days = {"from": "2026-10-01", "to": "2026-10-15"}
+    asked = {**days, "categories": both, "category": household.AMENDED_PART}
+    one = ask(door, "transactions", asked)
+    assert (one["total"], one["sum"]) == (1, "-20.00")
+    assert [e["part"] for e in one["entries"]] == ["-20.00"]
+    none = ask(
+        door,
+        "transactions",
+        {**days, "categories": [household.AMENDED_PART], "category": "Expenses:Cormorants"},
+    )
+    assert (none["total"], none["sum"]) == (0, "0")
+
+
 def test_the_crawl_holds_a_split_to_both_its_parts(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

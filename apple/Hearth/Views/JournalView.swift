@@ -830,6 +830,7 @@ private struct CategoryCell: View {
         case (.balance, _): "Balance check"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
+        case (_, .difference): "To confirm in Review"
         case (.transfer, nil): "Transfer"
         case (.transaction, nil): split
         }

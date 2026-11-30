@@ -20,9 +20,7 @@ figure's own key, and is one of:
   their `sum` (when it says no `by`), the `difference` of the first and the rest, or a `ratio`
   of them. A pointer that
   starts with a number is relative to the object the lead is in (`relative`).
-- `why`: none of these, and why: `prices` (a value prices make, not rows), `ratio`,
-  `shared_total` (a total shared without its transactions), `not_known`, or `opening` (what an
-  account opened with, which no row is).
+- `why`: none of these, and why, the one reason true of the figure (`Why`).
 
 Every lead is built from what the answer already says (its days, its categories, its accounts'
 ids), from `Disclosure`'s views alone, so following it tells the viewer nothing the answer did
@@ -47,7 +45,6 @@ class Why(StrEnum):
 
     PRICES = "prices"
     """A value prices make: what was held, at what it was worth, never a sum of rows."""
-    RATIO = "ratio"
     SHARED_TOTAL = "shared_total"
     """A total another part of the household shares without its transactions."""
     NOT_KNOWN = "not_known"

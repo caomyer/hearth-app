@@ -157,12 +157,7 @@
                 "is_floor": false,
                 "leads": {
                   "value": {
-                    "parts": {
-                      "accounts": [
-                        "4LvVNt_1ZdbkXuyz"
-                      ],
-                      "on": "2025-12-31"
-                    }
+                    "of": []
                   },
                   "cost": {
                     "of": [
