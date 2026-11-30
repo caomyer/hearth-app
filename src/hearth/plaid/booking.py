@@ -145,6 +145,10 @@ class Booked:
     succession: Succession = field(default_factory=lambda: Succession())
     """Which of the rows a bank connected again sent are the rows an older connection of it
     sent before, whose decisions they keep (`succession`)."""
+    stray: Mapping[str, tuple[Transaction, ...]] = field(default_factory=dict)
+    """Each ledger account a bank sent rows for that the books cannot book on it (`strays`):
+    in no currency, or in another than the account's. Counted, never booked: the account's
+    balance is then not known (``opening.Unknown.UNBOOKED``), never a failed recompute."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -391,8 +395,9 @@ def book(
     days each account of the ledger hearth reads opens and closes, and the currencies it takes,
     which a suggestion must keep to.
     """
-    carried = _carried(conn, opened, base, today)
-    feeds, rows = taken_once(conn, feed, opened=set(opened) - carried)
+    carried = _carried(conn, feed, opened, base, today)
+    feeds, taken_rows = taken_once(conn, feed, opened=set(opened) - carried)
+    rows, unbooked = strays(feeds, taken_rows, base)
     registry = Registry(conn)
     succeeded = succession(registry, feed, feeds, _gives_way(registry, feed))
     plans = _plans(Registry(conn), base, carried, feeds, rows)
@@ -465,9 +470,17 @@ def book(
         account: Carried(fed.pop(account), plan, taken.pop(account))
         for account, plan in plans.items()
     }
-    later = carrying.postponed(base, feeding(conn, opened), today) if base is not None else {}
+    later = (
+        carrying.postponed(base, feeding(conn, opened), today, banked(conn, feed, opened))
+        if base is not None
+        else {}
+    )
+    stray: dict[str, tuple[Transaction, ...]] = {feeds[r.account_id][1]: () for r in unbooked}
+    for row in unbooked:
+        ledger_account = feeds[row.account_id][1]
+        stray[ledger_account] = (*stray[ledger_account], row)
     entries = [_succeeding(entry, succeeded) for entry in entries]
-    return Booked(tuple(entries), frozenset(accounts), fed, taken, kept, later, succeeded)
+    return Booked(tuple(entries), frozenset(accounts), fed, taken, kept, later, succeeded, stray)
 
 
 def _succeeding(entry: Entry, succeeded: Succession) -> Entry:
@@ -626,14 +639,59 @@ def _legs(other: Status, carried: bool, other_carried: bool) -> _Legs:
 
 
 def _carried(
-    conn: sqlite3.Connection, opened: Collection[str], base: Held | None, today: date
+    conn: sqlite3.Connection,
+    feed: Feed,
+    opened: Collection[str],
+    base: Held | None,
+    today: date,
 ) -> set[str]:
     """The accounts of `base` hearth carries on (``carrying.carried``): those a confirmed
-    connected account feeds, all of kinds carried. None without a base: a ledger inherited at
-    ``HEARTH_LEDGER`` may still be growing, so hearth leaves its accounts to it wholly."""
+    connected account feeds, all of kinds carried, that the base keeps in the currency their
+    bank reports them in. None without a base: a ledger inherited at ``HEARTH_LEDGER`` may
+    still be growing, so hearth leaves its accounts to it wholly."""
     if base is None:
         return set()
-    return set(carrying.carried(base, feeding(conn, opened), today))
+    return set(carrying.carried(base, feeding(conn, opened), today, banked(conn, feed, opened)))
+
+
+def banked(
+    conn: sqlite3.Connection, feed: Feed, opened: Collection[str]
+) -> dict[str, frozenset[str]]:
+    """Each account of `opened` a confirmed connected account feeds, with the currency its
+    bank's balance is in: the account's currency, whatever any one row is in, so one row in
+    another currency never changes whether an account is carried (`strays`)."""
+    named = {account.id: account.ledger_account for account in all_accounts(conn)}
+    found: dict[str, set[str]] = {}
+    for linked in Registry(conn).confirmed():
+        ledger_account = named.get(linked.hearth_account or "")
+        if ledger_account is None or ledger_account not in opened:
+            continue
+        currencies = found.setdefault(ledger_account, set())
+        balance = feed.balance(linked.account_id)
+        if balance is not None and balance.currency:
+            currencies.add(balance.currency)
+    return {account: frozenset(currencies) for account, currencies in found.items()}
+
+
+def strays(
+    feeds: Mapping[str, tuple[LinkedAccount, str]],
+    rows: Collection[Transaction],
+    base: Held | None,
+) -> tuple[list[Transaction], list[Transaction]]:
+    """`rows` the books can book on their accounts, and those they cannot: a row in no
+    currency, or, on an account of the base whose `open` names the currencies it takes, in
+    another (``carrying.Held.currencies``). No row the books cannot hold is booked, so nothing a
+    bank sends ever fails a recompute; any other row is booked whatever its currency, and one
+    in another than its bank's balance leaves that balance not known (``opening.Unknown``)."""
+    kept, strays = [], []
+    for row in rows:
+        ledger_account = feeds[row.account_id][1]
+        allowed = base.currencies.get(ledger_account) if base is not None else None
+        if not row.currency or (allowed and row.currency not in allowed):
+            strays.append(row)
+        else:
+            kept.append(row)
+    return kept, strays
 
 
 def feeding(conn: sqlite3.Connection, opened: Collection[str]) -> dict[str, list[str]]:
@@ -679,9 +737,9 @@ def carried_plans(
 ) -> dict[str, Carry]:
     """What carrying makes of the bank's rows on each account of `base` hearth carries on,
     exactly as `book` books them. Raises `Refused` while any account is connected twice."""
-    carried = _carried(conn, base.opened, base, today)
+    carried = _carried(conn, feed, base.opened, base, today)
     feeds, rows = taken_once(conn, feed, opened=set(base.opened) - carried)
-    return _plans(Registry(conn), base, carried, feeds, rows)
+    return _plans(Registry(conn), base, carried, feeds, strays(feeds, rows, base)[0])
 
 
 def taken_once(
