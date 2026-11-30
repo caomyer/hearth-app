@@ -271,10 +271,34 @@ def test_earlier_rows_from_the_same_merchant_say_how_they_were_booked(world: Wor
         {
             "date": "2026-09-02",
             "amount": "-4.00",
+            "currency": "USD",
             "decision": "reviewed",
             "category": {"name": category, "label": "Cartography"},
         }
     ]
+
+
+def test_a_row_in_another_currency_says_its_amount_in_it(world: World) -> None:
+    """A row booked in euros reads in euros wherever Review shows it, the queue and the row's
+    own detail, its amount exact and never converted into the books' dollars."""
+    text = world.ledger.read_text()
+    text += (
+        '\n2026-10-04 ! "Payee Shrike casey-euro-1" ""\n  review-id: "casey-euro-1"\n'
+        '  review-group: "Kites"\n  model-confidence: 0.5\n'
+        "  Assets:Zq:CaseyChecking  -12.5 EUR\n  Expenses:Kites\n"
+    )
+    world.ledger.write_text(text)
+    world.recompute()
+    casey = bridge(world, "casey")
+
+    listed = ready(casey.answer("review", {}))
+    row = next(r for r in listed["rows"] if r["id"] == "casey-euro-1")
+    detail = ready(casey.answer("review_row", {"id": "casey-euro-1"}))["row"]
+
+    assert listed["currency"] == "USD"
+    assert (row["amount"], row["currency"]) == ("-12.50", "EUR")
+    assert (detail["amount"], detail["currency"]) == ("-12.50", "EUR")
+    assert all(r["currency"] == "USD" for r in listed["rows"] if r["id"] != "casey-euro-1")
 
 
 def test_a_row_that_is_not_the_viewers_has_no_detail(kites: World) -> None:

@@ -91,6 +91,14 @@ public enum Decision: Sendable, Equatable {
         }
     }
 
+    /// The one row it is about, or nil for a decision of a group.
+    public var row: ReviewRow? {
+        switch self {
+        case .accept(let row), .book(let row, _), .exclude(let row), .moveRow(let row, _): row
+        case .acceptGroup, .moveGroup: nil
+        }
+    }
+
     /// How many rows the person decided about.
     var count: Int {
         switch self {
@@ -191,6 +199,35 @@ public final class Decisions {
             }
             return ReviewWords.undone(result)
         }
+    }
+
+    /// Takes back one decision of this sitting's, by the token the engine told of it: Undo
+    /// stepping back through the sitting (`Sitting`).
+    @discardableResult
+    public func undo(ruling: String, rows: Int) async -> ActResult? {
+        guard !isDeciding else { return nil }
+        return await send("undo", ["ruling": .text(ruling)]) { ReviewWords.undone($0) }
+    }
+
+    /// Leaves a joint row for its other owners, named in `for`, with a note of the leave's own.
+    @discardableResult
+    public func leave(_ row: ReviewRow, note: String?, for names: [String] = []) async -> ActResult? {
+        guard !isDeciding else { return nil }
+        var given: Given = ["row": .text(row.id), "says": .text(row.says)]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { given["note"] = .text(note) }
+        return await send("leave", given) { ReviewWords.left($0, row: row, for: names) }
+    }
+
+    /// Takes back one of the viewer's own leaves, by the token the engine told of it.
+    @discardableResult
+    public func undoLeave(_ leave: String) async -> ActResult? {
+        guard !isDeciding else { return nil }
+        return await send("undo_leave", ["leave": .text(leave)]) { ReviewWords.leaveUndone($0) }
+    }
+
+    /// Says something of the sitting that is the app's own, such as a skip taken back.
+    public func say(_ notice: Notice) {
+        self.notice = notice
     }
 
     /// Does one of the acts on an entry (`hearth.native.editing`), said in `words`, its Undo

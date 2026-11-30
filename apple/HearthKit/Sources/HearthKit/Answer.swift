@@ -65,6 +65,8 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public let entry: String?
     /// The account an act named, by its id.
     public let account: String?
+    /// The leave an act made, as the viewer is told it: an opaque token `undo_leave` takes.
+    public let leave: String?
     /// Why it was not saved: the engine's word, and a sentence for the person.
     public let refused: Refusal?
 
@@ -80,7 +82,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
 
     public init(
         outcome: ActOutcome, ruling: String? = nil, rows: Int = 0, changed: Int = 0,
-        entry: String? = nil, account: String? = nil, refused: Refusal? = nil
+        entry: String? = nil, account: String? = nil, leave: String? = nil, refused: Refusal? = nil
     ) {
         self.outcome = outcome
         self.ruling = ruling
@@ -88,11 +90,12 @@ public struct ActResult: Decodable, Sendable, Equatable {
         self.changed = changed
         self.entry = entry
         self.account = account
+        self.leave = leave
         self.refused = refused
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outcome, ruling, rows, changed, entry, account, refused
+        case outcome, ruling, rows, changed, entry, account, leave, refused
     }
 
     public init(from decoder: any Decoder) throws {
@@ -103,6 +106,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
         changed = try container.decodeIfPresent(Int.self, forKey: .changed) ?? 0
         entry = try container.decodeIfPresent(String.self, forKey: .entry)
         account = try container.decodeIfPresent(String.self, forKey: .account)
+        leave = try container.decodeIfPresent(String.self, forKey: .leave)
         refused = try container.decodeIfPresent(Refusal.self, forKey: .refused)
     }
 }

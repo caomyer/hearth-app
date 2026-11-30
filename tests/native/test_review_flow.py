@@ -104,7 +104,8 @@ def test_a_merchants_history_is_what_its_journal_ask_lists(world: World) -> None
     assert before["rows"][0]["by"] in {"you", "waiting"}
     assert any(r["by"] == "you" and r["booked"] == "Kites" for r in before["rows"])
     assert "casey-kite-2" not in json.dumps(before["rows"])
-    assert before["said"] == "Kites every time, 1 row"
+    # Counting only the one decided, beside the rows still waiting.
+    assert before["said"] == "Decided once, as Kites"
     assert before["ways"] == [{"name": KITES, "label": "Kites"}]
     listed = ready(casey.answer("transactions", before["all"]))
     assert listed["total"] == before["count"]

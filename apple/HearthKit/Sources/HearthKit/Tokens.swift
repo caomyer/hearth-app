@@ -30,6 +30,16 @@ public enum Tokens {
     public static let warningBackground = Pair(light: 0xFCF1DA, dark: 0x33280F)
     public static let chartLine = Pair(light: 0x1B1B19, dark: 0xECECE8)
     public static let chartGrid = Pair(light: 0xEBEBE6, dark: 0x2C2C29)
+    /// The ground of a bar of the window's own, as the legend under Review is: a shade off the
+    /// surface, as the toolbar's is.
+    public static let bar = Pair(light: 0xF4F4F1, dark: 0x161615)
+    /// The track a progress bar runs in, strong enough to see in either appearance.
+    public static let track = Pair(light: 0xD6D6CF, dark: 0x4A4A43)
+    /// The chosen option of a menu-like list a person types into, as the system's selection is.
+    public static let selection = Pair(light: 0x2851C4, dark: 0x3459C9)
+    /// The two marks that stand for a joint account's owners, side by side.
+    public static let who1 = Pair(light: 0x2A78D6, dark: 0x3987E5)
+    public static let who2 = Pair(light: 0xEB6834, dark: 0xD95926)
 
     /// Every colour words are drawn in inside a list's row.
     public static let rowText: [Pair] = [ink, ink2, ink3, accent, favourable, unfavourable, warning]

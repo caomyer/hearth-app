@@ -324,7 +324,7 @@ enum StartScreen {
     /// Whether the Settings window opens on its Ledger pane.
     static var settingsLedger: Bool { given == "settings:ledger" }
 
-    /// Whether Review opens on "Where did it go?".
+    /// Whether Review opens on the first row "Where did it go?" asks.
     static var elsewhere: Bool { given == "review:where" }
 
     /// The row Review opens on, by its payee, and whether its category chooser opens with it.
@@ -364,13 +364,121 @@ enum StartScreen {
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }
 
-    /// Whether Review opens one by one rather than by group, from `-reviewView oneByOne`.
-    static var reviewOneByOne: Bool {
+    /// What Review opens with over its row, so each state can be looked at without typing:
+    /// `-reviewState` `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `history`,
+    /// `help`, `list`, `entry`, `refusal:<category>` (that category chosen, as a person would),
+    /// `end` (every row skipped, so the end shows what was left), or `hidden` (the queue folded
+    /// away); and `-reviewNotice <words>` says a notice as a decision would.
+    static var reviewState: String? {
         #if DEBUG
-            UserDefaults.standard.string(forKey: "reviewView") == "oneByOne"
+            UserDefaults.standard.string(forKey: "reviewState")
         #else
-            false
+            nil
         #endif
+    }
+
+    static var reviewNotice: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "reviewNotice")
+        #else
+            nil
+        #endif
+    }
+
+    /// Opens Review as a debug build was asked: on a row by its payee, and in a state.
+    @MainActor
+    static func openReview(review: ReviewModel, ui: ReviewUI, desk: Desk) {
+        Task { @MainActor in
+            // Once the queue is in.
+            for _ in 0..<100 where review.queue == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let queue = review.queue else { return }
+            if let (payee, choose) = reviewRow {
+                // The row of that payee's own group first, as a person would come to it.
+                let found =
+                    queue.rows.first(where: { $0.title == payee && $0.groupTitle == payee })
+                    ?? queue.rows.first(where: { $0.title == payee || $0.title.hasPrefix(payee) })
+                if let row = found {
+                    review.selection = .row(row.id)
+                    if choose { ui.openSearch(.categories) }
+                    if reviewEditing { ui.open = .edit }
+                }
+            } else if elsewhere, let row = queue.rows.first(where: \.elsewhere) {
+                review.selection = .row(row.id)
+            }
+            guard let state = reviewState else {
+                if let notice = reviewNotice { desk.decisions.say(Notice(text: notice, tone: .done)) }
+                return
+            }
+            // Each step in turn: `decide:3,history` accepts the first three rows, then opens
+            // what this sitting decided.
+            for step in state.split(separator: ",").map(String.init) {
+                await reviewStep(step, review: review, ui: ui, desk: desk, queue: queue)
+            }
+            if let notice = reviewNotice { desk.decisions.say(Notice(text: notice, tone: .done)) }
+        }
+    }
+
+    @MainActor
+    private static func reviewStep(_ state: String, review: ReviewModel, ui: ReviewUI, desk: Desk, queue: ReviewQueue) async {
+        // The row's own detail and editor, which most states draw from.
+        if let id = review.selectedRow?.id {
+            await ui.front(id, desk: desk).load()
+        }
+        let (name, words) = state.split(separator: ":", maxSplits: 1).map(String.init).splitPair
+        switch name {
+        case "search":
+            ui.openSearch(.categories)
+            ui.typed = words ?? ""
+        case "accounts": ui.openSearch(.accounts)
+        case "sheet": ui.open = .sheet
+        case "split": ReviewActions(desk: desk, ui: ui).run(.split)
+        case "note":
+            ReviewActions(desk: desk, ui: ui).run(.note)
+            ui.note = words ?? ""
+        case "history":
+            ui.history = true
+            await review.sitting.refresh()
+        case "help": ui.open = .help
+        case "leaving": ReviewActions(desk: desk, ui: ui).run(.leave)
+        case "list": ui.listing = true
+        case "entry": ui.entryShown = true
+        case "hidden": ui.railChosen = false
+        case "rail": ReviewActions(desk: desk, ui: ui).run(.rail)
+        case "find":
+            ReviewActions(desk: desk, ui: ui).run(.find)
+            ui.find = words ?? ""
+        case "decide":
+            // The rows in front accepted as suggested, one after another, as Return would.
+            for _ in 0..<(Int(words ?? "1") ?? 1) {
+                guard let row = review.selectedRow, row.suggested != nil else { break }
+                await review.accept(row)
+            }
+        case "group":
+            if let group = review.offer { await review.accept(group) }
+        case "leave":
+            if let row = review.selectedRow {
+                let names = ui.front(row.id, desk: desk).editor.draft?.entry.account?.sharedWith ?? []
+                await review.leave(row, note: words, for: names)
+            }
+        case "skip": review.skip()
+        case "refusal":
+            // A category by its name as a person would choose it, or words typed that name none,
+            // which the engine refuses as it would a person's.
+            guard let row = review.selectedRow, let words else { break }
+            if let category = ui.front(row.id, desk: desk).detail.content?.categories.first(where: { $0.label == words }) {
+                if category.open {
+                    await review.book(row, to: .category(category.ref))
+                } else {
+                    review.say(refusal: ReviewWords.closedCategory(category.label, on: Figures.day(row.date, asOf: queue.asOf)))
+                }
+            } else {
+                await review.book(row, to: .typed(words))
+            }
+        default:
+            FileHandle.standardError.write(Data("-reviewState \(state) is no state of Review\n".utf8))
+        }
     }
 
     /// What Statements is first asked for besides its tab: `-statementsPeriod <year>`,
@@ -507,5 +615,12 @@ enum LedgerLaunch {
         if case .assigning = flow.step {
             await flow.assign()
         }
+    }
+}
+
+extension Array where Element == String {
+    /// The first of two, and the second if there is one.
+    fileprivate var splitPair: (String, String?) {
+        (first ?? "", count > 1 ? self[1] : nil)
     }
 }
