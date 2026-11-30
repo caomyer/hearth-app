@@ -10,6 +10,7 @@
     "to": "2026-10-15",
     "total": 412,
     "sum": "-1204.33",
+    "left_out": [{"currency": "EUR", "rows": 1}],
     "offset": 0,
     "counts": {"everything": 412, "unreviewed": 4, "transfers": 23, "balance_checks": 3},
     "entries": [
@@ -26,6 +27,7 @@
         "waiting": null,
         "checked": null,
         "reason": "Books twice before",
+        "currency": null,
         "amount": "-41.90",
         "sides": [
           {"amount": "-41.90", "way": "from", "moved": "41.90", "account": {"id": "eDUVDA9IScyfzS3o", "name": "Rewards card"}, "category": null, "waiting": false, "elsewhere": false},

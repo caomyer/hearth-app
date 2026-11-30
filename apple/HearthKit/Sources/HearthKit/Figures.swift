@@ -40,6 +40,16 @@ public enum Figures {
         return signed ? "+" + text : text
     }
 
+    /// A row's amount as `amount` writes it, and, for one in a currency not the journal's,
+    /// that currency after it: "\u{2212}180.00 EUR".
+    public static func amount(
+        _ money: Money, in currency: String?, signed: Bool = true, locale: Locale = .current
+    ) -> String {
+        let text = amount(money, signed: signed, locale: locale)
+        guard let currency else { return text }
+        return "\(text) \(currency)"
+    }
+
     /// A day as a heading of the journal: "Saturday, Oct 3", with its year when it is not
     /// the year of `asOf`: "Saturday, Oct 3, 2025".
     public static func heading(_ day: Day, asOf: Day, locale: Locale = .current) -> String {

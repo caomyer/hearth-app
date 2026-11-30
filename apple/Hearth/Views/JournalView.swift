@@ -555,8 +555,9 @@ private struct JournalHead: View {
         }
         if let rows = model.filter.statement {
             // Opened from a figure: the figure made up again, its rows' count and their sum.
-            return LeadWords.rows(
+            let made = LeadWords.rows(
                 of: rows.label, from: header.from, to: header.to, total: model.total, sum: model.sum)
+            return Journal.LeftOut.words(model.leftOut).map { "\(made), \($0)" } ?? made
         }
         let count = model.total == 1 ? "1 entry" : "\(model.total.formatted()) entries"
         let span = Figures.span(from: header.from, to: header.to)
@@ -564,7 +565,8 @@ private struct JournalHead: View {
         guard let sum = model.sum else { return "\(count) · \(span) · \(whose)" }
         // Narrowed to a category, the sum is of what was booked to it, never the accounts' net.
         let what = model.filter.category.map { "in \($0.label)" } ?? "net"
-        return "\(count) · \(Figures.amount(sum)) \(what) · \(span) · \(whose)"
+        let net = Journal.LeftOut.words(model.leftOut).map { "\(what), \($0)" } ?? what
+        return "\(count) · \(Figures.amount(sum)) \(net) · \(span) · \(whose)"
     }
 
     private func label(_ token: JournalFilter.Token) -> String {
@@ -689,7 +691,9 @@ private struct EntryRow: View {
             if open, !entry.sides.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(entry.sides.enumerated()), id: \.offset) { _, side in
-                        SideLine(side: side, confirming: entry.waiting == .difference)
+                        SideLine(
+                            side: side, confirming: entry.waiting == .difference,
+                            currency: entry.currency)
                     }
                 }
                 .padding(.leading, (dated ? JournalFit.date + JournalFit.spacing : 0) + 20)
@@ -816,13 +820,14 @@ private struct EntryRow: View {
         // On an account's own page, a transfer between two of the viewer's accounts is money
         // out of this one or into it, as its running balance steps.
         if let pinned, entry.isOwnTransfer, let moved = entry.moved(on: pinned) {
-            return Figures.amount(moved)
+            return Figures.amount(moved, in: entry.currency)
         }
         return switch entry.kind {
-        case .balance: Figures.amount(entry.amount, signed: false)
-        case .transfer where entry.isOwnTransfer: Figures.amount(entry.amount, signed: false)
+        case .balance: Figures.amount(entry.amount, in: entry.currency, signed: false)
+        case .transfer where entry.isOwnTransfer:
+            Figures.amount(entry.amount, in: entry.currency, signed: false)
         // Opened from a statement's line, the part of a split row that line adds up.
-        default: Figures.amount(entry.part ?? entry.amount)
+        default: Figures.amount(entry.part ?? entry.amount, in: entry.currency)
         }
     }
 
@@ -923,6 +928,8 @@ private struct SideLine: View {
     /// Whether the entry is what a balance and the books disagree by, whose waiting side is
     /// confirmed in Review rather than placed in a category.
     var confirming = false
+    /// Its entry's own currency, where that is not the journal's (`Entry.currency`).
+    var currency: String? = nil
     @Environment(\.journalRuns) private var runs
 
     var body: some View {
@@ -944,7 +951,10 @@ private struct SideLine: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(SideWording.chosen == .direction ? Figures.amount(side.moved, signed: false) : Figures.amount(side.amount))
+            Text(
+                SideWording.chosen == .direction
+                    ? Figures.amount(side.moved, in: currency, signed: false)
+                    : Figures.amount(side.amount, in: currency))
                 .monospacedDigit()
                 .foregroundStyle(Palette.ink2)
                 .frame(width: JournalFit.amount, alignment: .trailing)

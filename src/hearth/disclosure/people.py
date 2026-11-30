@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from hearth import figures
 from hearth.accounts import Account
-from hearth.books import Books
+from hearth.books import Books, kept_in
 from hearth.disclosure.common import (
     DataEnds,
     Household,
@@ -413,8 +413,10 @@ def _kind(account: Account, positions: Sequence[Valued], books: Books) -> str:
     if root(account.ledger_account) == "Liabilities":
         return "Credit"
     # A brokerage account is one whatever it holds: its holdings may not be in yet, or be cash.
+    # Money in the currency an account is kept in is cash, whatever the books' (`kept_in`).
+    cash = {books.currency, kept_in(books, account.ledger_account)}
     if account.ledger_account in books.invested or any(
-        p.holding.commodity != books.currency for p in positions
+        p.holding.commodity not in cash for p in positions
     ):
         return "Investments"
     return "Cash"

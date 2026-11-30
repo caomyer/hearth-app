@@ -248,7 +248,14 @@ class Crawl:
         entries = self.journal(given)
         assert len(entries) == first["total"], (screen, figure.at)
         total = Decimal(first["sum"])
-        parts = [e["part"] for e in entries]
+        # A row in a currency nothing converts is in no sum (`left_out`), nor in any figure.
+        parts = [e["part"] for e in entries if e["currency"] is None]
+        left: dict[str, int] = {}
+        for e in entries:
+            if e["currency"] is not None:
+                left[e["currency"]] = left.get(e["currency"], 0) + 1
+        found = {o["currency"]: o["rows"] for o in first["left_out"]}
+        assert found == left or len(entries) < first["total"], (screen, figure.at, found, left)
         if all(p is not None for p in parts):
             assert sum((Decimal(p) for p in parts), Decimal(0)) == total, (screen, figure.at)
         if isinstance(figure.value, int):
@@ -857,8 +864,8 @@ option "operating_currency" "USD"
   Expenses:Zq:Travel
 """
 """Avery's dollars and euros, which nothing prices: a hotel paid in euros and a coffee in
-dollars, neither reviewed. The hotel is in no figure in dollars, so in no row one leads to,
-and no count of unreviewed rows counts it."""
+dollars, neither reviewed. The hotel is in no figure in dollars: the journal tells it in euros,
+counted among the rows nobody has reviewed and left out of every sum, which says so."""
 
 
 def two_currencies(tmp_path: Path, clock: FakeClock, text: str = TWO_CURRENCIES) -> FirstDay:
@@ -903,8 +910,60 @@ def _unpriced_euros(
     door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
     september = {"from": "2026-09-01", "to": "2026-09-30"}
     unreviewed = ask(door, "statement_summary", september)["unreviewed"]
-    assert unreviewed["rows"] == 1, unreviewed
+    assert unreviewed["rows"] == 2, unreviewed
+    asked = {**september, "within": "statements", "show": "unreviewed", "limit": 200}
+    rows = ask(door, "transactions", asked)
+    assert rows["left_out"] == [{"currency": "EUR", "rows": 1}], rows
+    (hotel,) = [e for e in rows["entries"] if e["currency"] == "EUR"]
+    assert (hotel["payee"], hotel["amount"], rows["sum"]) == ("Zq Hotel", "-180.00", "-5.00")
     return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
+
+
+def kept_in_euros(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    """Avery's wallet kept in euros, which nothing prices, opened at 100.00 and counted at
+    90.00, so what the count and the books disagree by waits in Review; beside an account
+    kept in euros and dollars at once, which is kept in neither."""
+    from tests.test_by_hand import CURRENCIES, EUROS, MIXED, based_on
+
+    fresh = based_on(tmp_path, clock, CURRENCIES, {EUROS: ("avery",), MIXED: ("avery",)})
+    count(fresh, "avery", date(2025, 9, 1), "90.00", account=EUROS)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return fresh
+
+
+def _kept_in_euros(
+    tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
+) -> list[Doorway]:
+    fresh = kept_in_euros(tmp_path, clock)
+    return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def test_an_account_kept_in_euros_tells_its_own_figures_in_euros(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Its page and its own journal are the account's own figures, so they are in euros,
+    exact, whether or not anything converts euros: its balance, its opening, each row, its
+    running balance and its sum, the count's difference among its rows. It is cash, not an
+    investment, and holds no security. An account in two currencies is in the books'."""
+    fresh = kept_in_euros(tmp_path, clock)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    ids = {a["name"]: a["id"] for g in ask(door, "accounts")["groups"] for a in g["accounts"]}
+    euros, mixed = ids["Euros"], ids["Mixed"]
+    page = ask(door, "account", {"id": euros})
+    assert (page["currency"], page["account"]["kind"]) == ("EUR", "Cash"), page["account"]
+    assert page["account"]["balance"]["value"] == "90.00", page["account"]["balance"]
+    assert not page["account"]["balance"]["is_floor"]
+    assert page["held"] is None
+    assert (page["opening"]["value"], page["opening"]["since"]) == ("100.00", None)
+    rows = ask(door, "transactions", {"account": euros, "from": "2025-01-01"})
+    assert (rows["currency"], rows["sum"]) == ("EUR", "-10.00"), rows
+    (difference,) = [e for e in rows["entries"] if e["kind"] == "transaction"]
+    assert (difference["amount"], difference["balance"]) == ("-10.00", "90.00"), difference
+    # Nothing prices euros, so the household's journal, in dollars, has none of them to tell.
+    assert ask(door, "transactions", {"from": "2025-01-01"})["currency"] == "USD"
+    assert ask(door, "account", {"id": mixed})["currency"] == "USD"
+    Crawl(door).crawl("account", {"id": euros})
 
 
 def test_spending_in_another_currency_leads_to_its_row_at_the_statements_rate(
@@ -939,6 +998,7 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "a bank writing finer than the cent": _finer,
     "money in two currencies": _two_currencies,
     "money in a currency nothing prices": _unpriced_euros,
+    "an account kept in euros, which nothing prices": _kept_in_euros,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 

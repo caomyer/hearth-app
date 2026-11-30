@@ -225,6 +225,11 @@ Flaws:
   Reproduce: `-startScreen "account:Everyday checking"`.
 - The page's period menu sits in the toolbar while its chips sit under the balance, so one list's filters live in two places.
 
+Known gap, after the trial:
+
+- An account kept in another currency reads in that currency on its own page and in its own journal, but its row in Accounts, and in the sidebar, is still converted into the books' currency, or "unpriced" where nothing prices it, as the list carries one `currency` for every row.
+  An account's row is its own figure, so it should read in its own currency, with only the totals converted and saying what they leave out: that needs a `currency` on each row of `accounts` and the Swift change to format each row by it (`AccountWords`, `AccountsView`, `BooksView`).
+
 ### Settings
 
 Fava has no settings page; its options live in the ledger.

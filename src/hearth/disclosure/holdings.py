@@ -21,6 +21,7 @@ from decimal import Decimal
 
 from hearth import figures
 from hearth.accounts import Account
+from hearth.books import kept_in
 from hearth.disclosure.common import Household, MemberRef, PartRef
 from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import ByRows, held_by_rows
@@ -208,9 +209,10 @@ def _account(
     h: Household, part: Part, account: Account, names: dict[str, str]
 ) -> HeldAccount | None:
     """One of the part's accounts, when it is an investment account: a brokerage's, or one
-    that holds anything but cash. Hearth does not see one it holds by name alone."""
+    that holds anything but cash. Hearth does not see one it holds by name alone, and one kept
+    in another currency than the books' holds money in it, which is cash (``books.kept_in``)."""
     ledger = account.ledger_account
-    if ledger in h.books.unseen:
+    if ledger in h.books.unseen or kept_in(h.books, ledger) != h.books.currency:
         return None
     rows = h.gate.may(Facet.TRANSACTIONS, account.owners)
     held = tuple(

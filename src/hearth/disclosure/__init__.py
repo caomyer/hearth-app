@@ -401,12 +401,13 @@ class Disclosure:
         return standings(self._household(), self._accounts, self.connections(known), self._failed())
 
     def standing(self, account_id: str, known: Connections) -> AccountStanding:
-        """One account the viewer may see, and what its balance rests on."""
+        """One account the viewer may see, and what its balance rests on, as its own page tells
+        it: in its own currency (``books.kept_in``)."""
         h = self._household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
-        return standing(h, account, self.connections(known), self._failed())
+        return standing(h, account, self.connections(known), self._failed(), own=True)
 
     def history(self, account_id: str) -> AccountHistory:
         """What one account the viewer may see held over time, what it holds now when that is

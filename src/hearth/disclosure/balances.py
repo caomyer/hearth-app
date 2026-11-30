@@ -23,7 +23,7 @@ from beancount.core.data import Balance, Transaction
 
 from hearth import amounts, figures
 from hearth.accounts import Account
-from hearth.books import indexed
+from hearth.books import indexed, kept_in
 from hearth.connections import Connection, State
 from hearth.disclosure.common import Household, MemberRef, PartRef, Worth
 from hearth.disclosure.gate import WITHHELD, Disclosed
@@ -123,6 +123,9 @@ class AccountStanding:
     """For a matched account not carried on yet, the last day its imported ledger knows of it
     today and the day ahead its ledger holds an entry on (``books.held_back``), which go with
     its transactions."""
+    currency: str | None = None
+    """What `balance` is in, on the account's own page: the currency it is kept in, where that
+    is not the books' (``books.kept_in``); None where it is the books', as in every list."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,8 +187,12 @@ def standing(
     account: Account,
     connections: Sequence[Connection],
     failed: tuple[str, Failed] | None,
+    *,
+    own: bool = False,
 ) -> AccountStanding:
-    """One account the viewer may see (`visible`), and what its balance rests on."""
+    """One account the viewer may see (`visible`), and what its balance rests on. With `own`,
+    as its own page tells it: its balance in its own currency (``books.kept_in``), never
+    converted, where that is not the books'. Every list converts it, as a household figure."""
     gate, books = h.gate, h.books
     balances = gate.may(Facet.ACCOUNT_BALANCES, account.owners)
     transactions = gate.may(Facet.TRANSACTIONS, account.owners)
@@ -198,6 +205,10 @@ def standing(
     failure = failed[1] if failed is not None and failed[0] == ledger and balances else None
     updated = h.updated(account) if transactions and not unseen else None
     history = gate.may_see_balance_history(account.owners)
+    kept = kept_in(books, ledger) if own else books.currency
+    balance: Disclosed[Worth] = row.value if row else WITHHELD
+    if row is not None and kept != books.currency:
+        balance = replace(row.value, value=held_in(books.today, ledger, kept), unpriced=())
 
     def told(check: Balance) -> bool:
         return history or (anchors(check) and not is_count(check))
@@ -208,7 +219,7 @@ def standing(
         owners=tuple(h.ref(m) for m in h.members if m.id in account.owners),
         part=h.part_ref(next(p for p in h.parts if p.owners == account.owners)),
         kind=row.kind if row else WITHHELD,
-        balance=row.value if row else WITHHELD,
+        balance=balance,
         standing=_standing(
             row,
             unseen,
@@ -250,6 +261,19 @@ def standing(
         held_back=gate.disclose(
             Facet.TRANSACTIONS, account.owners, lambda: books.held_back.get(ledger)
         ),
+        currency=None if kept == books.currency else kept,
+    )
+
+
+def held_in(valuation: NetWorth, ledger_account: str, currency: str) -> Decimal:
+    """What `ledger_account` held of `currency` in `valuation`, in its own units, exactly."""
+    return sum(
+        (
+            p.holding.units
+            for p in valuation.positions
+            if p.holding.account == ledger_account and p.holding.commodity == currency
+        ),
+        Decimal(0),
     )
 
 
@@ -384,9 +408,14 @@ def balance_points(h: Household, account: Account) -> tuple[BalancePoint, ...]:
     cut_over = books.carried.get(ledger)
     unconfirmed = ledger in books.reconciling
 
+    kept = kept_in(books, ledger)
+
     def point(valuation: NetWorth, day: date) -> BalancePoint:
         held = [p for p in valuation.positions if p.holding.account == ledger]
         before = cut_over is not None and day < cut_over
+        if kept != books.currency:
+            # In its own currency, as its page's balance is: its units, never converted.
+            return BalancePoint(day=day, value=held_in(valuation, ledger, kept), is_floor=False)
         return BalancePoint(
             day=day,
             value=sum((p.value for p in held if p.value is not None), Decimal(0)),
@@ -448,7 +477,7 @@ def on_review(h: Household, account: Account) -> OnReview | None:
             for p in entry.postings
             if p.account == ledger
             and p.units is not None
-            and p.units.currency == books.currency
+            and p.units.currency == kept_in(books, ledger)
             and p.units.number is not None
         ]
         if mine:
@@ -456,7 +485,7 @@ def on_review(h: Household, account: Account) -> OnReview | None:
             moved += sum(mine, Decimal(0))
     # What rows the viewer sees listed add up to, exactly, padded to the places of the books'
     # one currency (`books.CURRENCY`), so none reads as "0" (``amounts.written``).
-    return OnReview(rows, amounts.written(moved, books.currency))
+    return OnReview(rows, amounts.written(moved, kept_in(books, ledger)))
 
 
 @dataclass(frozen=True, slots=True)
