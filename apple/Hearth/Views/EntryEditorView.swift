@@ -77,6 +77,15 @@ struct EntryEditorView: View {
             ScrollView {
                 fields(draft)
             }
+            // Room below the last field once scrolled to the end, and the form fading out
+            // above the pinned bar rather than cut through by its edge.
+            .contentMargins(.bottom, 12, for: .scrollContent)
+            .mask(
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 20)
+                })
             Divider().overlay(Palette.line)
             // Always in view, whatever the window's height: the fields scroll under it.
             actions(draft)
