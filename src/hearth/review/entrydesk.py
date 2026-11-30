@@ -635,9 +635,9 @@ class EntryDesk:
             raise OtherCurrency
         if day > self._today:
             raise NotYet
-        found = bounded(number)
+        found = bounded(number, currency)
         if found is None or found == 0 or not typed(found, currency):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         found = written(found, currency)
         if (category is None) == (parts is None):
             raise ValueError("an entry made by hand goes to one category, or is split")
@@ -659,7 +659,7 @@ class EntryDesk:
         if account not in self._named:
             self._open(account, day, currency)
         if any(p.number is not None and not typed(p.number, currency) for p in parts):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         if split(found, parts, currency) is None:
             raise TooMuch
         words = _words(words)
@@ -712,9 +712,9 @@ class EntryDesk:
         currency = self.currency_of(account)
         if day > self._today:
             raise NotYet
-        found = bounded(number)
+        found = bounded(number, currency)
         if found is None or not typed(found, currency):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         # A count of nothing is of nothing, never of "-0".
         found = written(abs(found) if found == 0 else found, currency)
         count_id = count_review_id(account, day)
@@ -791,7 +791,7 @@ class EntryDesk:
 
     def _written(self, part: Part) -> Part:
         """`part` as it is recorded: within the bound, and written as its currency is."""
-        number = bounded(part.number)
+        number = bounded(part.number, part.currency)
         return replace(part, number=None if number is None else written(number, part.currency))
 
     def _take_back_made(self, ruling: Ruling, covered: Sequence[str]) -> Ruling:
@@ -853,8 +853,8 @@ class EntryDesk:
                 raise NotTheirs
             if facts.account in self._fixed:
                 raise Kept
-        number = bounded(facts.number)
         currency = held_currency(found)
+        number = bounded(facts.number, currency)
         facts = replace(
             facts,
             number=None if number is None or currency is None else written(number, currency),
@@ -864,7 +864,7 @@ class EntryDesk:
         if facts.number is not None and (
             facts.number == 0 or currency is None or not typed(facts.number, currency)
         ):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         recorded = replace(facts, touches=found.held)
         why = fits(found, recorded, self._fixed, self._opens)
         if why == NOT_OPEN:
@@ -916,7 +916,7 @@ class EntryDesk:
                 raise NotTheirs
             self._open(part.account, entry.date, currency)
         if any(p.number is not None and not typed(p.number, currency) for p in parts):
-            raise NotAnAmount
+            raise NotAnAmount(currency)
         if split(amount, parts, currency) is None:
             raise TooMuch
 

@@ -6,17 +6,20 @@ Each folder of `HOUSEHOLDS` under `FIXTURES` holds a household with rulings of e
 databases and any ledger it inherits as the code before left them, and `capture.json`, what
 every row, entry and ruling of it was bound to then and what its books said, amounts written as
 their values: all made by this module run on that code (``python -m tests.test_upgrade_amounts
-<fixtures folder>`` with that code first on the path). The test recomputes each household on
-the code as it is and asks the same: nothing that identifies or binds may differ, and the books
-only by how their amounts are written.
+<fixtures folder>`` with that code first on the path, in the zone `MADE_IN`). The test
+recomputes each household on the code as it is, in that zone and at the moment it was made, so
+its day is the one its stored moments were taken on, and asks the same: nothing that identifies
+or binds may differ, and the books only by how their amounts are written.
 """
 
 import json
+import os
 import re
 import shutil
 import sqlite3
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -34,7 +37,6 @@ from hearth.members import all_members, find
 from hearth.plaid.export import export
 from hearth.plaid.fake import FakeTransaction
 from hearth.plaid.feed import Feed
-from hearth.review.decision import NOT_SPLIT
 from hearth.review.desk import BanksRow
 from hearth.review.pile import LEDGER_BANK
 from hearth.review.rulings import Part, RulingStore
@@ -137,7 +139,7 @@ def build_bank(folder: Path, clock: FakeClock) -> tuple[Settings, Bookkeeper]:
 FINER_SPLIT = "a split given finer than its currency's places"
 """What only the carried household's 1.005 interest is ruled as: shares of 0.505 and the rest,
 which the code before took, as it took a share as finely as its row was written; the code after
-takes no share a member gives finer than the cent, and sets this one aside, saying why."""
+takes no new share finer than the cent at the desk, and lays this one on record as given."""
 
 
 def _desks(settings: Settings, status: Status, clock: FakeClock, username: str) -> Any:
@@ -278,6 +280,15 @@ def _values(text: str) -> str:
     return re.sub(r" +", " ", valued)
 
 
+def _undated(exported: dict[str, Any]) -> dict[str, Any]:
+    """Each member's export without when it was made, which is the clock's, the household's
+    noon wherever the suite runs, and binds nothing."""
+    return {
+        member: {k: v for k, v in made.items() if k != "generated_at"}
+        for member, made in exported.items()
+    }
+
+
 def capture(settings: Settings, books: Books) -> dict[str, Any]:
     """What every row, entry and ruling is bound to, and what the books say."""
     conn = db.connect(settings.database)
@@ -327,14 +338,29 @@ def capture(settings: Settings, books: Books) -> dict[str, Any]:
         "rulings": rulings,
         "rows": rows,
         "entries": sorted(entries),
-        "export": json.loads(json.dumps(exported, default=str)),
+        "export": _undated(json.loads(json.dumps(exported, default=str))),
         "books": _values(settings.books_file.read_text()),
     }
 
 
+MADE_IN = "America/Los_Angeles"
+"""Where the households were made: their stored moments are that zone's noon of the
+household's day, which is another day at UTC+14, where CI also runs the suite."""
+
+
+@pytest.fixture
+def made_in(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeClock]:
+    """The clock as it read when the households were made, in the zone they were made in."""
+    monkeypatch.setenv("TZ", MADE_IN)
+    time.tzset()
+    yield FakeClock(household.noon(household.TODAY))
+    monkeypatch.undo()
+    time.tzset()
+
+
 @pytest.mark.parametrize("name", HOUSEHOLDS)
 def test_every_ruling_binds_after_the_upgrade_as_before(
-    tmp_path: Path, clock: FakeClock, name: str
+    tmp_path: Path, made_in: FakeClock, name: str
 ) -> None:
     """The household as the code before left it, recomputed on the code as it is."""
     kept = FIXTURES / name
@@ -345,36 +371,30 @@ def test_every_ruling_binds_after_the_upgrade_as_before(
         ledger = tmp_path / LEDGER
         shutil.copyfile(kept / LEDGER, ledger)
     settings = Settings.in_directory(data, ledger=ledger)
-    books = keeper_of(settings, clock).status.books
+    books = keeper_of(settings, made_in).status.books
     assert books is not None
     before = json.loads((kept / "capture.json").read_text())
+    before["export"] = _undated(before["export"])
     after = capture(settings, books)
 
     finer = list(before.get("finer", []))
 
-    def ids(entries: list[list[str]]) -> list[list[str]]:
-        # A row whose split is set aside is unreviewed again, so flagged: its ids stand.
-        return [e[:4] if e[1] in finer else e for e in entries]
-
     # Nothing that identifies or binds moved: every ruling and the rows it names, every
-    # entry's ids and source, every reason a change does or does not hold, and the export
-    # another program reads, value for value.
-    for key in ("rulings", "rows", "amended", "by_hand", "export"):
+    # entry's ids, flag and source, every reason a change does or does not hold, every row's
+    # words and decision, and the export another program reads, value for value. A split on
+    # record with a share finer than its currency's places is among them: it stands as it was
+    # given, as a bank's finer amount does; only new typing is held to the places.
+    for key in ("rulings", "rows", "entries", "pile", "amended", "by_hand", "export"):
         assert after[key] == before[key], key
-    assert ids(after["entries"]) == ids(before["entries"])
-    # Every row says what it said, and is decided as it was, but for a split given finer than
-    # its currency's places, which is set aside, saying why, and never fails the recompute.
-    assert [p for p in after["pile"] if p[0] not in finer] == [
-        p for p in before["pile"] if p[0] not in finer
-    ]
     for review_id in finer:
         decision = books.decisions[review_id]
-        assert str(decision.state) == "unreviewed"
-        assert decision.reason == NOT_SPLIT
+        assert str(decision.state) == "reviewed"
+        assert decision.reason is None
+        assert decision.parts is not None
+        assert Decimal("0.505") in {share for _, share in decision.parts}
     # The books say the same, amounts written as their values: only how they are written may
-    # differ, padded to their currency's places; but for the split set aside.
-    if not finer:
-        assert after["books"] == before["books"]
+    # differ, padded to their currency's places.
+    assert after["books"] == before["books"]
     actions = {row[4] for row in after["rulings"]}
     assert {"account", "split"} <= actions or name == "upgrade_reconnect"
     if name == "upgrade_household":
@@ -431,5 +451,7 @@ def made(out: Path, name: str) -> None:
 
 
 if __name__ == "__main__":
+    if os.environ.get("TZ") != MADE_IN:
+        sys.exit(f"Make the households in the zone they are recomputed in: TZ={MADE_IN}.")
     for each in sys.argv[2:] or HOUSEHOLDS:
         made(Path(sys.argv[1]), each)

@@ -45,7 +45,7 @@ from beancount.core.data import (
     new_metadata,
 )
 
-from hearth.amounts import typed, written
+from hearth.amounts import kept, written
 from hearth.review.decision import split
 from hearth.review.entries import (
     CATEGORIES,
@@ -186,8 +186,8 @@ def made_entry(covered: Covered) -> Transaction | None:
     if len(currencies) != 1:
         return None
     (currency,) = currencies
-    # What a member types is no finer than its currency's places (``amounts.typed``).
-    if not typed(facts.number, currency):
+    # On record as it was given: only new typing is held to its currency's places, at the desk.
+    if not kept(facts.number):
         return None
     number = written(facts.number, currency)
     found = split(number, covered.parts, currency)
@@ -419,7 +419,7 @@ def counted(
         if currency is None:
             reasons[covered.review_id] = keeping.why_not.get(facts.account, NOT_KEPT_BY_HAND)
             continue
-        if not typed(facts.number, currency):
+        if not kept(facts.number):
             reasons[covered.review_id] = UNREADABLE
             continue
         named = facts.account in keeping.named

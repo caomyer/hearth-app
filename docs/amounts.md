@@ -6,8 +6,12 @@
 
 What a member types may be no finer than its currency's standard places (`amounts.typed`).
 That covers an entry's amount, a count, a split's share and a changed fact.
-The desk refuses a finer amount, telling the member why in words, and the recompute sets aside such an amount already on record with a reason, never failing.
+The desk refuses a finer amount as `NotAnAmount`, the same refusal on every surface, in words from the currency's places: whole yen, dollars to at most two places, a Bahraini dinar to three (`native.editing.not_an_amount`).
 This rests on the currency alone, never on anything another member did.
+
+The rule is for new typing only.
+What is already on record, a split's share or an entry's amount given before this rule, is laid as it was given, to the hundred-millionth the app database keeps (`amounts.kept`), as a bank's finer amount is.
+It adds up exactly and is shown exactly, so no household loses a decision to an upgrade.
 
 The places come from ISO 4217's minor units (`amounts.PLACES`).
 JPY and KRW take none, BHD and KWD take three, and every other currency takes two, including a commodity a ledger uses as money that ISO does not name.

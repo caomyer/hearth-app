@@ -290,13 +290,16 @@ class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed doe
 
 class NotAnAmount(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     """An amount of nothing where an entry's must be something, one that is no finite amount,
-    or one written more finely than the app database ever reads one (``rulings.FINEST``)."""
+    one finer than its `currency` is written (``amounts.typed``), or one written more finely
+    than the app database ever reads one (``rulings.FINEST``). `currency` is the amount's,
+    where it is known, so the refusal can say how finely it is written."""
 
-    def __init__(self) -> None:
+    def __init__(self, currency: str | None = None) -> None:
         super().__init__("an amount other than zero, written as its currency is")
+        self.currency = currency
 
 
-def bounded(number: Decimal | None) -> Decimal | None:
+def bounded(number: Decimal | None, currency: str | None = None) -> Decimal | None:
     """`number` as it is recorded, written out in full; raises `TooLarge` for an amount of a
     trillion or more, and a plain refusal for one that is no finite amount or is written
     more finely than the app database ever reads one (``rulings.FINEST``), one bound shared
@@ -304,13 +307,13 @@ def bounded(number: Decimal | None) -> Decimal | None:
     if number is None:
         return None
     if not number.is_finite():
-        raise NotAnAmount
+        raise NotAnAmount(currency)
     found = amount_of(number)
     if found is None:
         raise TooLarge
     exponent = found.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < FINEST:
-        raise NotAnAmount
+        raise NotAnAmount(currency)
     return found
 
 
@@ -1043,8 +1046,9 @@ class ReviewDesk:
         shown. Every account is checked as `set_account` checks one; a part is in the row's
         own sign, and exactly one part takes the rest (`decision.split`). Raises `Concealed`
         for a row not on the desk or one the member may not change, `Changed` for one that
-        changed since it was shown, and the refusals `set_account` raises, `TooMuch` and
-        `TooManyParts`."""
+        changed since it was shown, the refusals `set_account` raises, `TooMuch`,
+        `TooManyParts`, and `NotAnAmount` for a share finer than the row's currency is
+        written."""
         item = self._row(review_id)
         if item.reconciling:
             raise Fixed
@@ -1066,13 +1070,13 @@ class ReviewDesk:
                 replace(
                     part,
                     number=None
-                    if (number := bounded(part.number)) is None
+                    if (number := bounded(part.number, part.currency)) is None
                     else written(number, part.currency),
                 )
                 for part in parts
             ]
             if any(p.number is not None and not typed(p.number, p.currency) for p in parts):
-                raise ValueError("a share is written to more decimal places than its currency")
+                raise NotAnAmount(item.currency)
             if split(item.amount, parts, item.currency) is None:
                 raise TooMuch
             return self._record(

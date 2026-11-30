@@ -68,6 +68,31 @@ def test_a_total_is_to_its_currencys_places_half_to_even_and_never_minus_zero(
     assert amounts.money_text(Decimal(number), currency) == shown
 
 
+@pytest.mark.parametrize(
+    ("number", "currency", "given"),
+    [
+        ("1.50", "USD", True),
+        ("1.500", "USD", True),
+        ("1E+3", "USD", True),
+        ("1.505", "USD", False),
+        ("0.001", "USD", False),
+        ("650", "JPY", True),
+        ("650.0", "JPY", True),
+        ("650.5", "JPY", False),
+        ("1.005", "BHD", True),
+        ("1.0050", "BHD", True),
+        ("1.0005", "BHD", False),
+        ("NaN", "USD", False),
+        ("Infinity", "USD", False),
+    ],
+)
+def test_what_a_member_types_is_its_currencys_places_by_value_not_by_how_it_is_written(
+    number: str, currency: str, given: bool
+) -> None:
+    """1.500 dollars is 1.50, and taken; 1.505 is not, nor is half a yen."""
+    assert amounts.typed(Decimal(number), currency) is given
+
+
 def test_an_amount_is_kept_to_a_hundred_millionth_and_no_finer() -> None:
     assert amounts.kept(Decimal("0.00000001"))
     assert not amounts.kept(Decimal("0.000000001"))
@@ -231,6 +256,14 @@ def test_a_bank_or_ledgers_finer_amount_is_told_exactly_and_totals_to_the_cent(
     assert interest["amount"] == "1.005"
     # Its running balance steps by it exactly: to the tenth of a cent, never rounded.
     assert re.fullmatch(r"-?\d+\.\d\d5", interest["balance"]), interest["balance"]
+    # What the rows listed add up to is their sum to the last digit, never rounded again; of a
+    # journal narrowed to a category too, what its parts add up to.
+    assert re.fullmatch(r"-?\d+\.\d\d5", journal["sum"]), journal["sum"]
+    parts: Any = door.answer(
+        "transactions", {"categories": ["Income:Zq:Interest"], "from": "2000-01-01", "limit": 50}
+    )
+    assert [e["part"] for e in parts["entries"]] == ["1.005"]
+    assert parts["sum"] == "1.005"
     overview: Any = door.answer("overview", {})
     value = overview["net_worth"]["value"]
     assert re.fullmatch(r"-?\d+\.\d{2}", value), value
