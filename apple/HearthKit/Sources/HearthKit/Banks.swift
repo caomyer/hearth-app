@@ -123,6 +123,10 @@ public enum ActOutcome: String, Sendable, CaseIterable {
     case counted
     /// The account hearth does not see is named.
     case named
+    /// The row is left for its other owners, waiting for them all; it decided nothing.
+    case left
+    /// Nobody else reviews the row, so there is nobody to leave it for.
+    case notShared = "not_shared"
     /// It stopped on an error the engine did not expect, which it does not say.
     case failed
     /// An outcome this app does not know yet, from a newer engine: nothing is assumed of it.
