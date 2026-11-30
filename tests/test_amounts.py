@@ -209,9 +209,9 @@ QUANTITIES = frozenset({"units", "price", "prices", "ratio", "rate", "savings_ra
 """Where a figure is no money (``native.common.quantity``): written with every place it has."""
 
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
-NAMES = frozenset({"id", "key", "mask", "says", "version", "entry", "rows"})
+NAMES = frozenset({"id", "key", "mask", "says", "version", "entry", "rows", "merchant_of"})
 """What is written in digits but names something: no figure at all. A group's `rows` are its
-rows' ids, whose digest is now and then all digits."""
+rows' ids and `merchant_of` a merchant's, whose digest is now and then all digits."""
 
 
 def money_fields(found: object, path: tuple[str, ...] = ()) -> list[tuple[str, str]]:
