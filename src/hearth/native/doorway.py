@@ -68,6 +68,8 @@ from hearth.native.common import (
 from hearth.native.common import day as _day
 from hearth.native.common import moment as _moment
 from hearth.native.common import money as _money
+from hearth.native.common import quantity as _quantity
+from hearth.native.common import row_amount as _row
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.refresh import NOT_SYNCING, Syncing
@@ -598,7 +600,7 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
         "freshness": found.freshness.value,
         "price": _price(found.price),
         "closes": [
-            {"day": _day(close.day), "price": _money(close.price), "source": close.source}
+            {"day": _day(close.day), "price": _quantity(close.price), "source": close.source}
             for close in found.closes
         ],
     }
@@ -709,7 +711,7 @@ def _held(held: Held) -> Answer:
         "ticker": held.ticker,
         "name": held.name,
         "is_cash": held.is_cash,
-        "units": _money(held.units),
+        "units": _quantity(held.units),
         "freshness": held.freshness.value,
         "price": _price(held.price),
         "priced_in": held.priced_in,
@@ -724,7 +726,7 @@ def _price(price: Price | None) -> Answer | None:
     if price is None:
         return None
     return {
-        "value": _money(price.value),
+        "value": _quantity(price.value),
         "day": _day(price.day),
         "source": price.source,
         "fetched_at": _moment(price.fetched_at),
@@ -769,13 +771,13 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         "waiting": entry.waiting.value if entry.waiting else None,
         "checked": entry.checked.value if entry.checked else None,
         "reason": reason,
-        "amount": _money(entry.amount),
+        "amount": _row(entry.amount),
         "sides": [_side(side) for side in entry.sides],
         "review": entry.review,
         # An entry on the viewer's own desk of entries to change, which changes it from here.
         "entry": entry.entry,
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
-        "part": _money(entry.part),
+        "part": _row(entry.part),
         # Narrowed to an account whose running balance may be told, what it held after this.
         "balance": _money(entry.balance),
     }
@@ -783,11 +785,11 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
 
 def _side(side: Side) -> Answer:
     return {
-        "amount": _money(side.amount),
+        "amount": _row(side.amount),
         # Which way the money went, and how much, so a side reads "From Salary 7,200.00"
         # rather than in the ledger's signs (`docs/experience.md`, "Decisions").
         "way": "from" if side.amount < 0 else "to",
-        "moved": _money(abs(side.amount)),
+        "moved": _row(abs(side.amount)),
         "account": {"id": side.account.id, "name": side.account.name} if side.account else None,
         "category": _category(side.category),
         "waiting": side.waiting,

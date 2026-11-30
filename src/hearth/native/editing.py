@@ -41,8 +41,8 @@ from hearth.native.common import (
     count_in,
     day,
     moment,
-    money,
     only,
+    row_amount,
     text_in,
 )
 from hearth.review import hand
@@ -157,7 +157,11 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
     decision = row.decision
     words = decision.words or {}
     account = _account(desk, row.account) if row.account is not None else None
-    side: Answer = {"account": account, "category": None, "amount": money(item.amount)}
+    side: Answer = {
+        "account": account,
+        "category": None,
+        "amount": row_amount(item.amount, item.currency),
+    }
     side["currency"] = item.currency
     booked: list[tuple[str, Decimal]]
     if decision.parts:
@@ -166,14 +170,18 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
         target = decision.account or item.proposed
         booked = [(target, item.amount)] if target is not None else []
     postings = [side] + [
-        {**_target(desk, reviewing, name), "amount": money(-share), "currency": item.currency}
+        {
+            **_target(desk, reviewing, name),
+            "amount": row_amount(-share, item.currency),
+            "currency": item.currency,
+        }
         for name, share in booked
     ]
     proposed = (
         [
             {
                 **_target(desk, reviewing, item.proposed),
-                "amount": money(-item.amount),
+                "amount": row_amount(-item.amount, item.currency),
                 "currency": item.currency,
             }
         ]
@@ -373,7 +381,8 @@ def _posting(desk: EntryDesk, posting: Posting) -> Answer:
         }
     else:
         side = {"account": None, "category": _category(posting.account)}
-    return {**side, "amount": money(amount), "currency": currency}
+    shown = row_amount(amount, currency) if currency is not None else row_amount(amount)
+    return {**side, "amount": shown, "currency": currency}
 
 
 def _category(name: str) -> Answer:

@@ -54,6 +54,7 @@ from beancount.core.data import Transaction as Entry
 
 from hearth import carrying
 from hearth.accounts import all_accounts
+from hearth.amounts import written
 from hearth.carrying import Carry, Held, Status
 from hearth.connections import plaid_source
 from hearth.members import MemberId
@@ -955,7 +956,8 @@ def _units(row: Transaction) -> Amount:
         raise TypeError(f"row {row.transaction_id} has a {type(row.amount).__name__} amount")
     if not row.currency:
         raise Refused("A bank sent a transaction without a currency, so hearth cannot book it.")
-    return Amount(-row.amount, row.currency)
+    # Written as the bank sent it, padded to its currency's places and never cut.
+    return Amount(written(-row.amount, row.currency), row.currency)
 
 
 def _payee(row: Transaction) -> str | None:

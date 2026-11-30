@@ -37,7 +37,6 @@ from enum import StrEnum
 
 from beancount.core.amount import Amount
 from beancount.core.data import (
-    Balance,
     Close,
     Directive,
     Open,
@@ -46,13 +45,14 @@ from beancount.core.data import (
     entry_sortkey,
 )
 
+from hearth.amounts import kept, written
 from hearth.members import MemberId
-from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, finest, split, written
+from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, split
 from hearth.review.ids import ID_LENGTH
 from hearth.review.overlay import AMENDED, REVIEWED_FLAG, lay_words
 from hearth.review.proof import Checks
 from hearth.review.proof import standing as proved_standing
-from hearth.review.rulings import FINEST, Action, Covered, Facts, Ruling, RulingStore, Words
+from hearth.review.rulings import Action, Covered, Facts, Ruling, RulingStore, Words
 
 ENTRY_ID = "entry-id"
 """The metadata an editable entry carries its id in (`Editable`)."""
@@ -413,9 +413,7 @@ def _currency(posting: Posting) -> str | None:
     return units.currency if isinstance(units, Amount) else None
 
 
-def with_facts(
-    found: Editable, facts: Facts, precision: Precision | None = None
-) -> Transaction | None:
+def with_facts(found: Editable, facts: Facts) -> Transaction | None:
     """`found` as `facts` set it, the ledger's own kept beside what changed; None for one
     left out of the books. Facts are checked to fit first (`fits`)."""
     if facts.removed:
@@ -432,11 +430,7 @@ def with_facts(
         (category,) = (p for p in postings if _root(p.account) in CATEGORIES)
         was, currency = _number(held), str(_currency(held))
         account = facts.account or held.account
-        number = (
-            written(facts.number, (precision or {}).get(currency))
-            if facts.number is not None
-            else was
-        )
+        number = written(facts.number, currency) if facts.number is not None else was
         if account != held.account:
             meta[WAS_ACCOUNT] = held.account
         if number != was:
@@ -447,49 +441,11 @@ def with_facts(
     return entry._replace(meta=meta, date=day, postings=postings)
 
 
-def held_amount(found: Editable) -> Decimal:
-    """The amount of an entry's one balance-sheet posting as the ledger writes it, which a new
-    amount for it is written no more finely than; a cent for an entry without one."""
+def held_currency(found: Editable) -> str | None:
+    """The currency of an entry's balance-sheet posting, which a new amount for it is in."""
     for posting in found.entry.postings:
-        if _root(posting.account) in HELD and _plain(posting):
-            return _number(posting)
-    return Decimal("0.01")
-
-
-type Precision = Mapping[str, int]
-"""How many places each currency is written to in the books, as finely as any amount of it
-is (`places_of`): what an amount a member gives in it is written no more finely than."""
-
-
-def places_of(entries: Iterable[Directive]) -> dict[str, int]:
-    """How many places each currency is written to in `entries`: the most any amount of it
-    has, a currency written in whole numbers having none, and never more than eight."""
-    found: dict[str, int] = {}
-    for entry in entries:
-        amounts: list[object] = []
-        if isinstance(entry, Transaction):
-            amounts = [p.units for p in entry.postings]
-        elif isinstance(entry, Balance):
-            amounts = [entry.amount]
-        for units in amounts:
-            if not isinstance(units, Amount) or not isinstance(units.number, Decimal):
-                continue
-            exponent = units.number.as_tuple().exponent
-            if isinstance(exponent, int):
-                currency = str(units.currency)
-                found[currency] = max(found.get(currency, 0), -exponent)
-    # Never finer than the app database reads an amount (``rulings.FINEST``): one bound.
-    return {currency: min(places, -FINEST) for currency, places in found.items()}
-
-
-def places_for(found: Editable, precision: Precision | None) -> int | None:
-    """The places an entry's own currency is written to in the books, or None where unknown."""
-    if precision is None:
-        return None
-    for posting in found.entry.postings:
-        units = posting.units
-        if _root(posting.account) in HELD and isinstance(units, Amount):
-            return precision.get(str(units.currency))
+        if _root(posting.account) in HELD:
+            return _currency(posting)
     return None
 
 
@@ -498,7 +454,6 @@ def fits(
     facts: Facts,
     fixed: Collection[str],
     opens: Opens,
-    precision: Precision | None = None,
 ) -> str | None:
     """Why `facts` cannot be laid on `found`, or None when they can: a base entry no bank
     reports any account of, the new account no bank's either, an amount or account only on an
@@ -510,14 +465,8 @@ def fits(
         return KEPT
     if (facts.account is not None or facts.number is not None) and not found.shaped:
         return UNSHAPED
-    if facts.number is not None:
-        exponent = facts.number.as_tuple().exponent
-        if (
-            facts.number == 0
-            or not isinstance(exponent, int)
-            or exponent < finest(held_amount(found), places_for(found, precision))
-        ):
-            return UNREADABLE
+    if facts.number is not None and (facts.number == 0 or not kept(facts.number)):
+        return UNREADABLE
     if facts.removed:
         return None
     day = facts.day or found.entry.date
@@ -553,7 +502,6 @@ def lay(
     decided: Mapping[str, Amended],
     fixed: Collection[str],
     opens: Opens,
-    precision: Precision | None = None,
 ) -> Laid:
     """`entries` with every editable entry as its layers make it.
 
@@ -575,10 +523,10 @@ def lay(
         if covered is not None:
             why = UNREADABLE if covered.facts is None else None
             if covered.facts is not None:
-                why = fits(editable_entry, covered.facts, fixed, opens, precision)
+                why = fits(editable_entry, covered.facts, fixed, opens)
             if why is not None:
                 layered = layered.without("facts", why)
-        made[entry_id], amended[entry_id] = laid(editable_entry, layered, opens, precision)
+        made[entry_id], amended[entry_id] = laid(editable_entry, layered, opens)
     # Every change stands when together they keep every check; otherwise each in the order
     # its latest ruling was made, while every check holds with it and those before it.
     order = sorted(made, key=lambda i: (_latest(amended[i]), i))
@@ -593,10 +541,10 @@ def lay(
         entry = made[entry_id]
         if layered.booking is not None:
             layered = layered.without("booking", CHECKED)
-            entry, layered = laid(editable_entry, layered, opens, precision)
+            entry, layered = laid(editable_entry, layered, opens)
         if not checks.keeps(editable_entry.entry, entry) and layered.facts is not None:
             layered = layered.without("facts", CHECKED)
-            entry, layered = laid(editable_entry, layered, opens, precision)
+            entry, layered = laid(editable_entry, layered, opens)
         made[entry_id], amended[entry_id] = entry, layered
     changed: dict[str, Transaction | None] = {}
     for entry_id, entry in made.items():
@@ -612,16 +560,14 @@ def _latest(amended: Amended) -> int:
     return max((r.id for r in amended.rulings), default=0)
 
 
-def laid(
-    found: Editable, layered: Amended, opens: Opens, precision: Precision | None = None
-) -> tuple[Transaction | None, Amended]:
+def laid(found: Editable, layered: Amended, opens: Opens) -> tuple[Transaction | None, Amended]:
     """`found` as its layers make it, its facts, then its booking, then its words; None for
     one left out of the books. Facts are checked to fit before (`fits`)."""
     facts = layered.facts.facts if layered.facts is not None else None
-    entry = found.entry if facts is None or facts.original else with_facts(found, facts, precision)
+    entry = found.entry if facts is None or facts.original else with_facts(found, facts)
     if entry is None:
         return None, layered
-    entry, layered = _booked(found, entry, layered, opens, precision)
+    entry, layered = _booked(found, entry, layered, opens)
     return _worded(found, entry, layered), layered
 
 
@@ -648,7 +594,6 @@ def booked_as(
     entry: Transaction,
     covered: Covered,
     opens: Opens,
-    precision: Precision | None = None,
 ) -> tuple[Transaction | None, str | None]:
     """`entry` with its categories booked as `covered` says, or None and why it cannot be:
     a category or a split's parts, each a category open on its day, the parts adding up to
@@ -671,11 +616,10 @@ def booked_as(
             return None, NOT_SPLIT
         if not all(_root(p.account) in CATEGORIES for p in covered.parts):
             return None, NOT_BOOKABLE
-        found_shares = split(amount, covered.parts, currency, (precision or {}).get(currency))
+        found_shares = split(amount, covered.parts, currency)
         if found_shares is None:
             return None, NOT_SPLIT
-        places = (precision or {}).get(currency)
-        shares = tuple((account, written(share, places)) for account, share in found_shares)
+        shares = tuple((account, written(share, currency)) for account, share in found_shares)
     if not all(_open(opens, account, entry.date, currency) for account, _ in shares):
         return None, NOT_OPEN
     first = now.categories[0]
@@ -691,12 +635,11 @@ def _booked(
     entry: Transaction,
     layered: Amended,
     opens: Opens,
-    precision: Precision | None = None,
 ) -> tuple[Transaction, Amended]:
     covered = layered.booking
     if covered is None:
         return entry, layered
-    booked, why = booked_as(found, entry, covered, opens, precision)
+    booked, why = booked_as(found, entry, covered, opens)
     if booked is None:
         return entry, layered.without("booking", why or NOT_BOOKABLE)
     return booked, layered

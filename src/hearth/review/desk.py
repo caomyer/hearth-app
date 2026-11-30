@@ -56,6 +56,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
 
 from hearth.accounts import Account
+from hearth.amounts import written
 from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
@@ -68,11 +69,9 @@ from hearth.review.decision import (
     Decision,
     State,
     decide,
-    finest,
     guarded,
     postable,
     split,
-    written,
 )
 from hearth.review.hand import DIFFERENCE
 from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
@@ -291,8 +290,7 @@ class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed doe
 
 class NotAnAmount(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     """An amount of nothing where an entry's must be something, one that is no finite amount,
-    or one written more finely than its currency is, than its entry's amount, or than the app
-    database ever reads one (``rulings.FINEST``)."""
+    or one written more finely than the app database ever reads one (``rulings.FINEST``)."""
 
     def __init__(self) -> None:
         super().__init__("an amount other than zero, written as its currency is")
@@ -644,12 +642,10 @@ class ReviewDesk:
         may_amend: MayAmend,
         entries: Sequence[Directive] = (),
         decided: Mapping[str, Decision] | None = None,
-        precision: Mapping[str, int] | None = None,
         names: Mapping[MemberId, str] | None = None,
     ) -> None:
         self._member = member
         self._names = dict(names or {})
-        self._precision = dict(precision or {})
         self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
         # before it is recorded, as the recompute proves it again (``books._proved``).
@@ -1071,12 +1067,10 @@ class ReviewDesk:
                     part,
                     number=None
                     if (number := bounded(part.number)) is None
-                    else written(number, self._precision.get(part.currency)),
+                    else written(number, part.currency),
                 )
                 for part in parts
             ]
-            if any(_finer(part.number, item.amount) for part in parts):
-                raise ValueError("a share is written to more decimal places than its row")
             if split(item.amount, parts, item.currency) is None:
                 raise TooMuch
             return self._record(
@@ -1403,12 +1397,3 @@ def _words(words: Words | None) -> Words | None:
             raise ValueError(f"a {field} is text UTF-8 can hold")
         kept[field] = text or None
     return kept
-
-
-def _finer(number: Decimal | None, amount: Decimal) -> bool:
-    """Whether `number` is written more finely than a share of `amount` may be
-    (`decision.finest`), or is no number."""
-    if number is None:
-        return False
-    exponent = number.as_tuple().exponent
-    return not isinstance(exponent, int) or exponent < finest(amount)

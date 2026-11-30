@@ -271,7 +271,8 @@ def test_a_count_that_would_move_a_check_is_refused_as_a_counts_own(
     ("given", "why"),
     [
         ({"amount": "0"}, "not_an_amount"),
-        ({"amount": "-0.001"}, "not_an_amount"),
+        # Finer than the app database keeps any amount (``amounts.FINEST``).
+        ({"amount": "-0.000000001"}, "not_an_amount"),
         ({"amount": "-1000000000000"}, "too_large"),
         ({"date": "2020-01-01"}, None),
     ],

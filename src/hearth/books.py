@@ -48,6 +48,7 @@ from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
 from hearth import base, carrying, categories, db, ownbooks
+from hearth.amounts import written
 from hearth.base import Base, BaseError
 from hearth.carrying import Carry
 from hearth.categories import Kind
@@ -67,7 +68,7 @@ from hearth.reports.statements import Ledger
 from hearth.review import entries as editing
 from hearth.review import hand as by_hands
 from hearth.review import proof
-from hearth.review.decision import Decision, State, guarded, postable, written
+from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.entries import opens_of as opens_of
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
@@ -209,9 +210,6 @@ class Books:
     amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
     """What the changes members recorded came to on each entry they changed, and why any of
     them decides nothing (``review.entries.lay``)."""
-    precision: Mapping[str, int] = field(default_factory=dict)
-    """How many places each currency is written to in the books (``entries.places_of``): an
-    amount a member gives an entry is written no more finely."""
     fixed: frozenset[str] = frozenset()
     """Every account whose balance a bank reports: connected, matched, carried on, postponed,
     or a brokerage's. No entry on one has its facts changed (``review.entries``)."""
@@ -520,15 +518,14 @@ def compute(
         for item in pile
         if item.review_id in decisions
     }
-    # A split's shares written as the books write their currency, whatever the app
-    # database holds (``decision.written``).
-    places = editing.places_of(ledger)
+    # A split's shares written as a row's amount is, padded to their currency's places and
+    # never cut (``amounts.written``).
     by_id = {item.review_id: item for item in pile}
     decided = {
         review_id: replace(
             decision,
             parts=tuple(
-                (account, written(share, places.get(by_id[review_id].currency)))
+                (account, written(share, by_id[review_id].currency))
                 for account, share in decision.parts
             ),
         )
@@ -546,19 +543,16 @@ def compute(
     # Nothing made by hand, and no count, is dated after the household's own day.
     made = by_hands.until(hand(), now.astimezone().date())
     keeping = by_hands.keeping(entries, named, fixed, CURRENCY)
-    by_hand, hand_reasons = by_hands.lay_made(
-        entries, made, keeping, opens_of(entries), editing.places_of(entries)
-    )
+    by_hand, hand_reasons = by_hands.lay_made(entries, made, keeping, opens_of(entries))
     if by_hand:
         entries = tuple(sorted((*entries, *by_hand), key=entry_sortkey))
     found = editing.editable(entries)
-    precision = editing.places_of(entries)
     resolved = dict(amend(found)) if found else {}
-    laid = editing.lay(entries, found, resolved, fixed, opens, precision)
+    laid = editing.lay(entries, found, resolved, fixed, opens)
     entries = laid.entries
     # Then each count, its opening, difference and check derived from the books as laid, the
     # differences waiting in Review as any row does.
-    counts = by_hands.counted(entries, made.counts, keeping, precision)
+    counts = by_hands.counted(entries, made.counts, keeping)
     count_pile: tuple[PileItem, ...] = ()
     if counts.entries:
         derived = (*counts.entries, *by_hands.opens_for(entries, counts.entries))
@@ -656,7 +650,6 @@ def compute(
         resolved=resolved,
         decisions=dict(decided),
         fixed=fixed,
-        precision=precision,
         counted=dict(counts.first),
         count_waits=by_hands.unsettled(entries),
         by_hand={**hand_reasons, **counts.reasons},

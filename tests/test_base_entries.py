@@ -1888,8 +1888,9 @@ def test_a_check_counts_its_own_currency_and_every_cent(tmp_path: Path, clock: F
 def test_an_amount_is_written_as_finely_as_its_currency_is(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """A currency written to three places takes an amount written so; one finer still is
-    refused."""
+    """An amount is taken as finely as it is given, up to what the app database keeps
+    (``amounts.FINEST``), whatever the currency's places or the ledger's: a three-place
+    amount, and one finer still; one finer than any amount is kept is refused."""
     fresh = first_day(tmp_path, clock)
     import_base(
         fresh,
@@ -1910,8 +1911,14 @@ def test_an_amount_is_written_as_finely_as_its_currency_is(
     recompute(fresh)
     entry = in_books(fresh, id_of(fresh, "Dinar shop Zq"))
     assert postings(entry)[0] == (WALLET, Decimal("-1.375"))
+    amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.3755")))
+    recompute(fresh)
+    assert postings(in_books(fresh, id_of(fresh, "Dinar shop Zq")))[0] == (
+        WALLET,
+        Decimal("-1.3755"),
+    )
     with pytest.raises(ValueError, match="written as its currency is"):
-        amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.3755")))
+        amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.000000001")))
 
 
 def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owned_it(
@@ -2128,11 +2135,12 @@ def test_a_row_of_an_act_its_bank_revised_leaves_the_rest_of_that_act_proved_wit
     desks_agree_with_the_books(fresh)
 
 
-def test_a_currency_written_in_whole_numbers_takes_no_fraction(
+def test_a_currency_written_in_whole_numbers_takes_what_is_given(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """Yen are written in whole numbers in the books: a whole amount is taken, half a yen is
-    refused, as a split's share of it is."""
+    """Yen are written in whole numbers: a whole amount is written whole, and a fraction a
+    member gives is kept as given, never cut, as a split's share of it is; only one finer than
+    any amount is kept is refused."""
     fresh = first_day(tmp_path, clock)
     import_base(
         fresh,
@@ -2150,23 +2158,16 @@ def test_a_currency_written_in_whole_numbers_takes_no_fraction(
     )
     claim_all(fresh, {WALLET: ("avery",)})
     recompute(fresh)
+    amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
+    recompute(fresh)
+    assert postings(in_books(fresh, id_of(fresh, "Yen shop Zq")))[0] == (WALLET, Decimal("-600.5"))
     with pytest.raises(ValueError, match="written as its currency is"):
-        amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
-    with pytest.raises(ValueError, match="written as its currency is"):
-        amend(
-            fresh,
-            "avery",
-            "Yen shop Zq",
-            parts=[
-                Part("Expenses:Zq:Books", Decimal("-100.5"), "JPY"),
-                Part("Expenses:Zq:Groceries", None, "JPY"),
-            ],
-        )
+        amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.000000001")))
     amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-650")))
-    entry = in_books(fresh, id_of(fresh, "Yen shop Zq"))
     recompute(fresh)
     entry = in_books(fresh, id_of(fresh, "Yen shop Zq"))
     assert postings(entry)[0] == (WALLET, Decimal("-650"))
+    assert str(postings(entry)[0][1]) == "-650"
 
 
 def test_an_act_is_proved_whole_beside_one_that_breaks_the_same_check(
@@ -2275,7 +2276,8 @@ def test_every_amount_a_member_gives_is_written_as_its_currency_is(
 ) -> None:
     """An amount or a share typed more coarsely than its currency is written in the books is
     written to the currency's own places, at the desk, in the books and in the books file:
-    -1.1 dollars is -1.10, -1E+1 is -10.00, yen stay whole, three-place dinars take three; and
+    -1.1 dollars is -1.10, -1E+1 is -10.00, yen stay whole, a currency ISO does not name takes
+    two, whatever the ledger writes it to; and
     the recompute writes one the app database holds coarsely the same way."""
     fresh = first_day(tmp_path, clock)
     import_base(fresh, tmp_path / "kept", PLACES)
@@ -2298,11 +2300,12 @@ def test_every_amount_a_member_gives_is_written_as_its_currency_is(
     dollars = in_books(fresh, id_of(fresh, "Dollar shop Zq"))
     assert [str(p.units.number) for p in dollars.postings] == ["-1.10", "0.10", "1.00"]  # type: ignore[union-attr]
     assert str(postings(in_books(fresh, id_of(fresh, "Yen shop Zq")))[0][1]) == "-650"
-    assert str(postings(in_books(fresh, id_of(fresh, "Dinar shop Zq")))[0][1]) == "-1.500"
+    # A currency ISO does not name is written to two places, whatever a ledger writes it to.
+    assert str(postings(in_books(fresh, id_of(fresh, "Dinar shop Zq")))[0][1]) == "-1.50"
     text = fresh.settings.books_file.read_text()
-    for written in ("-1.10 USD", "0.10 USD", "-650 JPY", "-1.500 ZQD"):
+    for written in ("-1.10 USD", "0.10 USD", "-650 JPY", "-1.50 ZQD"):
         assert written in text, written
-    assert found.precision == {"USD": 2, "JPY": 0, "ZQD": 3}
+    assert found.amended
 
     # Written round the desk, as typed: the recompute writes it the same way.
     conn = fresh.connect()

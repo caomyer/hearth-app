@@ -8,7 +8,7 @@ on hero figures.
 import functools
 import hashlib
 from datetime import date, datetime
-from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +17,13 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from markupsafe import Markup, escape
 
+from hearth import amounts
+from hearth.books import CURRENCY
 from hearth.connections import PLAID
 from hearth.disclosure import Withheld, left_out
 from hearth.months import Month
 from hearth.names import readable
 
-_CENT = Decimal("0.01")
 _DOLLAR = Decimal(1)
 MINUS = "\N{MINUS SIGN}"
 
@@ -33,7 +34,7 @@ def _sign(amount: Decimal) -> str:
 
 def money(amount: Decimal) -> str:
     """Dollars to the cent, negatives with a true minus: "$820.45"."""
-    rounded = amount.quantize(_CENT, rounding=ROUND_HALF_EVEN)
+    rounded = amounts.money(amount, CURRENCY)
     return f"{_sign(rounded)}${abs(rounded):,.2f}"
 
 
@@ -51,7 +52,7 @@ def hero(amount: Decimal) -> Markup:
 
 def amount(value: Decimal) -> str:
     """A transaction's amount, signed, without the currency: "+3,299.60"."""
-    rounded = value.quantize(_CENT, rounding=ROUND_HALF_EVEN)
+    rounded = amounts.money(value, CURRENCY)
     sign = MINUS if rounded < 0 else "+" if rounded > 0 else ""
     return f"{sign}{abs(rounded):,.2f}"
 

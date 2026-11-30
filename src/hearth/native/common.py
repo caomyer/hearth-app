@@ -13,6 +13,8 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
+from hearth import amounts
+from hearth.books import CURRENCY
 from hearth.clock import Clock
 from hearth.config import Settings
 from hearth.connections import Connections
@@ -234,7 +236,19 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 CATEGORY = re.compile(r"(Expenses|Income)(:[^\s:]+)*")
 
 
-def money(value: Decimal | None) -> str | None:
+def money(value: Decimal | None, currency: str = CURRENCY) -> str | None:
+    """A total or a balance, to its currency's places (``amounts.money``)."""
+    return None if value is None else amounts.money_text(value, currency)
+
+
+def row_amount(value: Decimal | None, currency: str = CURRENCY) -> str | None:
+    """A row's own amount, or a share of it: as it is, padded to at least its currency's
+    places and never cut (``amounts.written``)."""
+    return None if value is None else format(amounts.written(value, currency), "f")
+
+
+def quantity(value: Decimal | None) -> str | None:
+    """A security's units, a price or a ratio: no money, written with every place it has."""
     return None if value is None else format(value, "f")
 
 

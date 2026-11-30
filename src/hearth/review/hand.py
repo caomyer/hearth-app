@@ -45,7 +45,8 @@ from beancount.core.data import (
     new_metadata,
 )
 
-from hearth.review.decision import split, written
+from hearth.amounts import written
+from hearth.review.decision import split
 from hearth.review.entries import (
     CATEGORIES,
     ENTRY_ID,
@@ -171,7 +172,7 @@ def until(made: Made, today: date) -> Made:
     )
 
 
-def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> Transaction | None:
+def made_entry(covered: Covered) -> Transaction | None:
     """The entry an `Action.ENTER` ruling makes, or None for one the app database holds that
     cannot be an entry: no readable facts, parts that do not add up to its amount, or one in
     another currency than its parts'."""
@@ -185,13 +186,12 @@ def made_entry(covered: Covered, precision: Mapping[str, int] | None = None) -> 
     if len(currencies) != 1:
         return None
     (currency,) = currencies
-    places = (precision or {}).get(currency)
-    number = written(facts.number, places)
-    found = split(number, covered.parts, currency, places)
+    number = written(facts.number, currency)
+    found = split(number, covered.parts, currency)
     if found is None:
         return None
     # Written as the books write the currency, whatever the app database holds.
-    shares = tuple((account, written(share, places)) for account, share in found)
+    shares = tuple((account, written(share, currency)) for account, share in found)
     meta = new_metadata(ORIGIN, 0)
     meta[ENTRY_ID] = covered.review_id
     meta[ENTRY_KIND] = Kind.HAND.value
@@ -327,7 +327,6 @@ def lay_made(
     made: Made,
     keeping: Keeping,
     opens: Opens,
-    precision: Mapping[str, int] | None = None,
 ) -> tuple[list[Transaction], dict[str, str]]:
     """The entries made by hand that hold: on accounts kept by hand, in their currency, each
     open on its day, and keeping every check the books hold (``review.proof``); with why each
@@ -336,7 +335,7 @@ def lay_made(
     laid: list[Transaction] = []
     reasons = dict(made.reasons)
     for covered in made.entries:
-        entry = made_entry(covered, precision)
+        entry = made_entry(covered)
         if entry is None:
             reasons[covered.review_id] = UNREADABLE
             continue
@@ -385,7 +384,6 @@ def counted(
     entries: Sequence[Directive],
     counts: Sequence[Covered],
     keeping: Keeping,
-    precision: Mapping[str, int] | None = None,
 ) -> Counted:
     """Each count's opening, difference and check, derived from the counts and `entries`, the
     books with every other decision laid and nothing a count derives (`before_counts`): on an
@@ -429,7 +427,7 @@ def counted(
             replaced = on_day[facts.day][1]
             if replaced.review_id != covered.review_id:
                 reasons[replaced.review_id] = REPLACED
-        on_day[facts.day] = (written(facts.number, (precision or {}).get(currency)), covered)
+        on_day[facts.day] = (written(facts.number, currency), covered)
     derived: list[Directive] = []
     first: dict[str, date] = {}
     for account, found in by_account.items():

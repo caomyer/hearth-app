@@ -279,7 +279,8 @@ def test_what_a_brokerage_reported_has_no_cost_the_books_hold(
     assert growth["name"] == "Fernhill Growth"
     assert growth["price"]["source"] == "plaid"
     assert growth["price"]["value"] == "212.48"
-    assert growth["value"] == "7875.040000"
+    # 37.0625 units at 212.48 is 7875.04, to the cent: a value is money, its units and price not.
+    assert growth["value"] == "7875.04"
     assert (growth["cost"], growth["gain"]) == (None, None)
     assert by_symbol[TRUST]["ticker"] is None
     assert by_symbol["USD"]["value"] == "244.46"

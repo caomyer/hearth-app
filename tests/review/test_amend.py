@@ -541,14 +541,19 @@ def test_words_no_file_can_hold_are_refused_and_nothing_is_recorded(
     assert desk_for(ALEX).version("p2p0000001") == version
 
 
-def test_a_share_is_written_to_the_cent_however_the_bank_wrote_its_row() -> None:
-    """A bank sends 40 for 40.00: a share of it is to the cent all the same, and never finer
-    than the row could be written, so no share's digits run past what a row may hold."""
+def test_a_share_is_taken_as_finely_as_any_amount_is_kept_however_the_bank_wrote_its_row() -> None:
+    """A bank sends 40 for 40.00: a share of it is taken as it is given, to the cent or finer,
+    as finely as the app database keeps any amount (``amounts.FINEST``) and no finer, whatever
+    any other row of the household is written to; the shares still add up to the row exactly."""
     assert split(Decimal("-40"), parts((GIFTS, "-15.50"), (SHOPPING, None)), "USD") == (
         (GIFTS, Decimal("-15.50")),
         (SHOPPING, Decimal("-24.50")),
     )
-    assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") is None
+    assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") == (
+        (GIFTS, Decimal("-15.505")),
+        (SHOPPING, Decimal("-24.495")),
+    )
+    assert split(Decimal("-40"), parts((GIFTS, "-1E-9"), (SHOPPING, None)), "USD") is None
     assert split(Decimal("-0.003"), parts((GIFTS, "-0.001"), (SHOPPING, None)), "USD") is not None
 
 

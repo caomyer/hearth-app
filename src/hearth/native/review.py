@@ -36,6 +36,7 @@ from hearth.native.common import (
     day,
     money,
     only,
+    row_amount,
     table_in,
     text_in,
 )
@@ -262,7 +263,7 @@ def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[An
             continue
         answer: Answer = {
             "date": day(entry.date),
-            "amount": money(entry.amount),
+            "amount": row_amount(entry.amount),
             "decision": "waiting" if entry.unreviewed else "reviewed",
             "category": _category(entry.category),
         }
@@ -590,7 +591,7 @@ def _row(view: ItemView) -> Answer:
         "payee": item.payee or None,
         "narration": item.narration,
         "account": {"id": view.account.id, "name": view.account.name} if view.account else None,
-        "amount": money(item.amount),
+        "amount": row_amount(item.amount, item.currency),
         "suggested": _category(item.proposed),
         "reason": explain(view),
         # A row its bank counts in the balance it reports cannot be left out (`BanksRow`).
@@ -620,7 +621,7 @@ def _earlier(view: ItemView) -> Answer:
     booked = view.decision.account if view.decision.state is State.REVIEWED else None
     return {
         "date": day(view.item.date),
-        "amount": money(view.item.amount),
+        "amount": row_amount(view.item.amount, view.item.currency),
         "decision": _standing(view),
         "category": _category(booked or (view.item.proposed if view.unreviewed else None)),
     }
