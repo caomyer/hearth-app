@@ -11,7 +11,6 @@ import json
 import re
 from collections.abc import Sequence
 
-from hearth.told import is_token
 from tests import household
 from tests.conftest import World
 
@@ -60,8 +59,8 @@ def bare(world: World, text: str) -> list[str]:
 
 def told_bare(world: World, answers: Sequence[object]) -> list[str]:
     """Where `answers` tell a number of a household-wide sequence: any ruling's or leave's
-    number from `FIRST_RULING` on, anywhere, and any number at all, or anything but a token,
-    under a key such a number is told under (a date, as a group's `since` is, aside)."""
+    number from `FIRST_RULING` on, anywhere, and any number at all, or a number written out,
+    under a key such a number is told under (a token, a day or a word are no number)."""
     found: list[str] = []
 
     def walk(value: object, at: str) -> None:
@@ -79,12 +78,13 @@ def told_bare(world: World, answers: Sequence[object]) -> list[str]:
     return found + bare(world, json.dumps(answers))
 
 
-DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+NUMBER = re.compile(r"[+-]?\d+")
 
 
 def _not_told(value: object) -> bool:
     if value is None or isinstance(value, bool | dict):
         return False
     if isinstance(value, str):
-        return not (is_token(value) or DAY.fullmatch(value))
+        # A token, a day, or a word such as an opening's "count"; never a number written out.
+        return NUMBER.fullmatch(value.strip()) is not None
     return True
