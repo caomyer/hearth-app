@@ -278,7 +278,7 @@ private struct SummaryTab: View {
             if valued.day > summary.period.to {
                 lines.append("\(valued.account) was first valued on \(day), after this period, so net worth at its end is not known.")
             } else if earlier {
-                lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period; what it moved before then is in the lines above and taken back out under Before it was first valued.")
+                lines.append("\(valued.account) comes in on \(day), when it was first valued; what it moved before then is counted below and taken back out under Before it was first valued.")
             } else {
                 lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period.")
             }
