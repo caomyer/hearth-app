@@ -253,6 +253,11 @@ def main(argv: list[str] | None = None) -> None:
         help="two years of history, none of it reviewed yet, as on the day of a first import",
     )
     try_it.add_argument(
+        "--many-accounts",
+        action="store_true",
+        help="a hundred and more accounts more, nested as a long-kept ledger nests them",
+    )
+    try_it.add_argument(
         "--from-zero",
         action="store_true",
         help="a household on its first day: members only, no ledger, banks to connect",
@@ -389,6 +394,7 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                 _demo_bridge(
                     approval,
                     first_review=arguments.first_review,
+                    many=arguments.many_accounts,
                     as_of=arguments.as_of,
                     viewer=arguments.viewer,
                 )
@@ -397,6 +403,7 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                     arguments.host,
                     arguments.port,
                     first_review=arguments.first_review,
+                    many=arguments.many_accounts,
                     as_of=arguments.as_of,
                 )
         case "bridge":
@@ -782,7 +789,9 @@ class _DemoHousehold:
 
 
 @contextmanager
-def _demo_household(*, first_review: bool, as_of: date | None) -> Iterator[_DemoHousehold]:
+def _demo_household(
+    *, first_review: bool, as_of: date | None, many: bool = False
+) -> Iterator[_DemoHousehold]:
     """An invented household in a throwaway directory, gone when the block ends: as it stands
     today, or as it stood on `as_of`, its history and its banks both ending that day."""
     with tempfile.TemporaryDirectory(prefix="hearth-demo-") as directory:
@@ -794,7 +803,7 @@ def _demo_household(*, first_review: bool, as_of: date | None) -> Iterator[_Demo
             now = (
                 system_clock() if as_of is None else datetime.combine(as_of, time(12)).astimezone()
             )
-            passwords = demo.seed(conn, ledger, now=now, first_review=first_review)
+            passwords = demo.seed(conn, ledger, now=now, first_review=first_review, many=many)
         finally:
             conn.close()
         setup = demo.plaid(lambda: as_of or system_clock().astimezone().date(), ledger)
@@ -808,8 +817,15 @@ def _demo_household(*, first_review: bool, as_of: date | None) -> Iterator[_Demo
         )
 
 
-def _demo(host: str, port: int, *, first_review: bool = False, as_of: date | None = None) -> None:
-    with _demo_household(first_review=first_review, as_of=as_of) as household:
+def _demo(
+    host: str,
+    port: int,
+    *,
+    first_review: bool = False,
+    as_of: date | None = None,
+    many: bool = False,
+) -> None:
+    with _demo_household(first_review=first_review, as_of=as_of, many=many) as household:
         print("An invented household. Sign in as any of them:")
         for username, password in household.passwords.items():
             print(f"  {username:<8} {password}", flush=True)
@@ -822,11 +838,12 @@ def _demo_bridge(
     first_review: bool = False,
     as_of: date | None = None,
     viewer: str | None = None,
+    many: bool = False,
 ) -> None:
     """The demo's bridge, signed in as its first member or as `viewer`. Its connections are all
     to hearth's stand-in for Plaid, which reaches no bank; `approval` decides only whether the
     app's syncs ask it, as it would for a real household's banks."""
-    with _demo_household(first_review=first_review, as_of=as_of) as household:
+    with _demo_household(first_review=first_review, as_of=as_of, many=many) as household:
         if viewer is not None and viewer not in household.passwords:
             sys.exit(f"hearth: the invented household has no member {viewer}.")
         username = viewer or next(iter(household.passwords))

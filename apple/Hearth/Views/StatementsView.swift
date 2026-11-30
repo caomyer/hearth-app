@@ -690,11 +690,18 @@ private struct IncomeTab: View {
             .quietTableSelection()
             // Return on the chosen row: the row the table itself has chosen, as a click on a
             // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
+            // Left and Right open and close its rows as an outline's (`OutlineKeys`).
             .background(ListKey(
-                keys: [ListKey.returnKey], active: chosen != nil, first: { chosen = rows.first?.id }
-            ) { _, row in
+                keys: [ListKey.returnKey, ListKey.left, ListKey.right], active: chosen != nil,
+                first: { chosen = rows.first?.id },
+                keepsLeft: { OutlineKeys.left(lines, chosen: chosen) != .none }
+            ) { key, row in
                 if let row, rows.indices.contains(row) { chosen = rows[row].id }
-                _ = openChosen()
+                switch key {
+                case ListKey.left: move(OutlineKeys.left(lines, chosen: chosen))
+                case ListKey.right: move(OutlineKeys.right(lines, chosen: chosen))
+                default: _ = openChosen()
+                }
             })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading lines up with the page's margin.
@@ -759,6 +766,20 @@ private struct IncomeTab: View {
 
     private func toggle(_ name: String) {
         if closed.contains(name) { closed.remove(name) } else { closed.insert(name) }
+    }
+
+    /// Its rows as Left and Right read them (`OutlineKeys`).
+    private var lines: [OutlineKeys.Line<String>] {
+        rows.map { .init(id: $0.id, depth: $0.depth, branch: $0.branch, open: !closed.contains($0.node.name)) }
+    }
+
+    private func move(_ move: OutlineKeys.Move<String>) {
+        switch move {
+        case .open(let name): closed.remove(name)
+        case .close(let name): closed.insert(name)
+        case .choose(let id): chosen = id
+        case .none: break
+        }
     }
 
     /// Opens the chosen row's transactions over the statement's period: what its total adds
@@ -934,11 +955,18 @@ private struct SheetTab: View {
             .quietTableSelection()
             // Return on the chosen row: the row the table itself has chosen, as a click on a
             // row's own words chooses it in the table before SwiftUI is told (`ListKey`).
+            // Left and Right open and close its rows as an outline's (`OutlineKeys`).
             .background(ListKey(
-                keys: [ListKey.returnKey], active: chosen != nil, first: { chosen = rows.first?.id }
-            ) { _, row in
+                keys: [ListKey.returnKey, ListKey.left, ListKey.right], active: chosen != nil,
+                first: { chosen = rows.first?.id },
+                keepsLeft: { OutlineKeys.left(lines, chosen: chosen) != .none }
+            ) { key, row in
                 if let row, rows.indices.contains(row) { chosen = rows[row].id }
-                _ = openChosen()
+                switch key {
+                case ListKey.left: move(OutlineKeys.left(lines, chosen: chosen))
+                case ListKey.right: move(OutlineKeys.right(lines, chosen: chosen))
+                default: _ = openChosen()
+                }
             })
             // Its columns scroll within it; they never widen the window. Its first column's
             // heading and its last column's figures line up with the page's margins, as the
@@ -1007,6 +1035,20 @@ private struct SheetTab: View {
 
     private func toggle(_ id: String) {
         if closed.contains(id) { closed.remove(id) } else { closed.insert(id) }
+    }
+
+    /// Its rows as Left and Right read them (`OutlineKeys`).
+    private var lines: [OutlineKeys.Line<String>] {
+        rows.map { .init(id: $0.id, depth: $0.depth, branch: $0.branch, open: !closed.contains($0.node.id)) }
+    }
+
+    private func move(_ move: OutlineKeys.Move<String>) {
+        switch move {
+        case .open(let id): closed.remove(id)
+        case .close(let id): closed.insert(id)
+        case .choose(let id): chosen = id
+        case .none: break
+        }
     }
 
     /// Opens the chosen row's account, or opens or closes the group it heads.

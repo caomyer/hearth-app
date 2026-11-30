@@ -155,6 +155,23 @@ def test_each_account_ends_on_its_own_last_day() -> None:
     }
 
 
+def test_only_an_account_a_bank_or_brokerage_reports_can_stop_arriving() -> None:
+    """A connection's account, and a brokerage's that reports what it holds and sends no
+    transactions, are reported; an account kept in the ledger alone is not, and ends where its
+    entries end with nothing gone wrong (``disclosure.balances``, `behind`)."""
+    computed = books.compute(
+        _entries(""),
+        pricetable.none(),
+        now=household.noon(date(2026, 1, 12)),
+        decide=lambda pile: {},
+        fed=("Assets:Checking",),
+        invested=frozenset({"Assets:Brokerage"}),
+    )
+
+    assert computed.reported == {"Assets:Checking", "Assets:Brokerage"}
+    assert "Liabilities:Card" not in computed.reported
+
+
 def test_data_a_few_days_short_is_not_called_behind() -> None:
     computed = _computed(household.noon(date(2026, 1, 12)))
 

@@ -347,9 +347,15 @@ Each account says what its balance rests on, its `standing`, and every absence i
 | `withheld` | Its balance is not shared with the viewer. |
 
 The balance, its kind and its standing go with the account balances facet.
-The day its data is known through (`updated`), whether that is long ago (`behind`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
+The day its data is known through (`updated`), whether that is long ago for an account a bank reports, which alone can stop arriving (`behind`, `Books.reported`), and the day its bank's balance covers (`checked`) are when its money last moved, so they go with the transactions facet.
 Its bank's name is given only to the member whose connection feeds it, as is `attention`, which says that connection must be signed in to again; for an account hearth does not see, where its owner said it is.
 `reconciling` says an `unchecked` account's bank's balance meets the books only by a difference nobody has confirmed yet in Review, and goes with its balance.
+Each account says where the ledger keeps it (`ledger`), to its owners alone, as every ledger name is, and null to anyone else; and whether the books close it (`closed`), which goes with its balance, since a close says it holds nothing, and to anyone else it is never closed.
+
+Each group of `accounts` also has its `tree`: its accounts as the ledger nests them, the kind's own first part of a path (`Assets`, `Liabilities`) no level of its own (`disclosure.balances.tree`).
+Each place has its `name` (the household's own name for the account kept there, else the last part of its `path`), its `path` (null for an account whose ledger name the viewer is not told, which stands at the top of its group by its name), the `account` kept there by its id or null for a parent only, its `children`, and, for a parent, its `total`: what every account beneath it adds up to, its own included, with `is_floor`.
+The group's own `total` is the same sum over all of it.
+A total is null wherever any account beneath it has a balance the viewer is not told, or one not known, so no sum is ever of less than all it stands for; made from the group's own accounts alone, the tree names no place but where an account the viewer is listed is kept.
 An `account` also says, with its transactions, the days of a carried account's history that neither its imported ledger nor its bank holds (`unseen`, `from` and `to`, `books.unseen_between`), and for a matched account its ledger holds back, the last day its data is known through (`held_back.through`) and the day its bank's transactions are brought in from (`held_back.from`, `books.held_back`).
 
 An `account` also says what it held over time, what it holds, and what of its balance rests on review (`hearth.disclosure.balances.history`), each null for a viewer who may not be told it:
