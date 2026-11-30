@@ -307,6 +307,7 @@ def _steps(
         astray: dict[str, Counter[str]] = defaultdict(Counter)
         kinds: Counter[str] = Counter()
         readings: Counter[str] = Counter()
+        misses: Counter[str] = Counter()
         for before, after in pairs:
             lo, hi = _day(before), _day(after)
             if not _covered(account.covered, lo, hi):
@@ -336,7 +337,10 @@ def _steps(
             if verdict == "disagree":
                 within = [a for a in account.activity if lo < a.day <= hi]
                 kinds.update({_kind(a, cash_like) for a in within})
-                readings.update(_readings(within, cash_like, before, after))
+                agrees = _readings(within, cash_like, before, after)
+                readings.update(agrees)
+                if agrees == {"none of these"}:
+                    misses.update(_missing(within, cash_like, before, after))
         lines.append(
             f"  {label}: compared {_count(len(pairs) - unasked)}"
             + (
@@ -350,6 +354,8 @@ def _steps(
         if kinds:
             lines.append("    where cash disagrees, steps with rows of: " + _tally(kinds))
             lines.append("    where cash disagrees, steps it agrees in: " + _tally(readings))
+        if misses:
+            lines.append("    where no reading agrees, what cash misses: " + _tally(misses))
         for security, verdicts in sorted(astray.items(), key=lambda s: ordinals[s[0]]):
             lines.append(f"    security {_count(ordinals[security])}: " + _tally(verdicts))
     lines.append("")
@@ -532,7 +538,49 @@ def _readings(
         total = moved(row_of)
         if total is not None and abs(total - step) <= CENT:
             found.add(label)
-    return found or {"none of these"}
+    if found:
+        return found
+    return {"none of these"}
+
+
+def _missing(
+    within: Sequence[Activity], cash_like: frozenset[str], before: Report, after: Report
+) -> set[str]:
+    """What a step's cash misses its rows by, as `_cash` reads them on their own days."""
+    was, now = _money(before), _money(after)
+    if was is None or now is None:
+        return set()
+    moved = sum(
+        (-a.amount for a in within if a.amount is not None and a.security_id not in cash_like),
+        Decimal(0),
+    )
+    return _miss(within, cash_like, now - was - moved)
+
+
+MONEY = (1, 10, 100, 1000)
+"""Where what a step's cash misses by is cut into buckets of whole units of money."""
+
+
+def _miss(within: Sequence[Activity], cash_like: frozenset[str], miss: Decimal) -> set[str]:
+    """What a step's cash misses by, where no reading explains it, told by what it is like and
+    never by its size: whether it is one row's amount, either way, which kind of row that is,
+    one row's fees or all the step's fees; whether it has the sign of the step's sells; and
+    which bucket its size falls in."""
+    found = {f"missing by {_bucket(abs(miss), MONEY, '')} in money"}
+    for a in within:
+        if a.amount is not None and a.amount and abs(a.amount) == abs(miss):
+            turned = "" if -a.amount == miss else ", sign turned"
+            found.add(f"missing one row's amount{turned}: {_kind(a, cash_like)}")
+        if a.fees and abs(a.fees) == abs(miss):
+            found.add(f"missing one row's fees: {_kind(a, cash_like)}")
+    fees = sum((a.fees or Decimal(0) for a in within), Decimal(0))
+    if fees and abs(fees) == abs(miss):
+        found.add("missing the step's fees together")
+    sells = [a.amount for a in within if a.type == "sell" and a.amount]
+    if sells:
+        alike = all((-amount > 0) == (miss > 0) for amount in sells)
+        found.add("missing with the sign of its sells" if alike else "missing against its sells")
+    return found
 
 
 def _without(
@@ -617,21 +665,46 @@ def _around(
             if o.security_id
             else "no security"
         )
-        found.add(f"same day: {_word(o.type)}/{_word(o.subtype)} on {which}")
+        found.add(f"same day, another row: {_word(o.type)}/{_word(o.subtype)} on {which}")
+        if _alike(o, a):
+            found.add("same day, another row: alike in every field but its id")
     if a.quantity:
         if any(o.security_id == a.security_id and o.quantity == -a.quantity for o in same_day):
-            found.add("same day: the opposite units of its security")
+            found.add("same day, another row: the opposite units of its security")
         elif any(o.security_id == a.security_id and o.quantity == -a.quantity for o in near):
-            found.add("within three days: the opposite units of its security")
+            found.add("within three days, another row: the opposite units of its security")
         if any(o.security_id != a.security_id and o.quantity == a.quantity for o in same_day):
-            found.add("same day: the same units of another security")
+            found.add("same day, another row: the same units of another security")
         if any(o.amount is not None and abs(o.amount) == abs(a.quantity) for o in same_day):
-            found.add("same day: money equal to its units")
+            found.add("same day, another row: money equal to its units")
     if a.amount and any(o.amount == -a.amount for o in same_day):
-        found.add("same day: the opposite amount")
+        found.add("same day, another row: the opposite amount")
     if a.security_id and a.security_id not in cash_like and a.quantity is not None:
         found.add(_against_step(a, account))
     return found
+
+
+def _alike(one: Activity, other: Activity) -> bool:
+    """Whether two rows say the same in every field but their id: one sent twice, perhaps."""
+    return (
+        one.security_id,
+        one.day,
+        one.type,
+        one.subtype,
+        one.quantity,
+        one.price,
+        one.amount,
+        one.fees,
+    ) == (
+        other.security_id,
+        other.day,
+        other.type,
+        other.subtype,
+        other.quantity,
+        other.price,
+        other.amount,
+        other.fees,
+    )
 
 
 def _against_step(a: Activity, account: _Account) -> str:

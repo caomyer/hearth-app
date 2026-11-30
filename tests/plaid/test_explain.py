@@ -357,7 +357,7 @@ def test_odd_shapes_are_told_by_what_sits_around_them(world: World) -> None:
     assert "a cash security 1" in withdrawal, text
     (dividend,) = [line for line in lines if line.startswith("  a dividend with units below zero")]
     assert "its step agrees with it as sent 1" in dividend, text
-    assert "same day: " not in dividend, text
+    assert "same day, another row: " not in dividend, text
     (sell,) = [line for line in lines if line.startswith("  a sell at no price")]
     assert "its step agrees with it as sent 1" in sell, text
     span = lines.index("  whole span: compared 1")
@@ -368,3 +368,67 @@ def test_odd_shapes_are_told_by_what_sits_around_them(world: World) -> None:
         "    where cash disagrees, steps it agrees in:"
         " with cash securities' units counted as money, sign turned 1"
     ), text
+
+
+MISSING = FakeInstitution(
+    "ins_aspen",
+    "Aspen Brokerage",
+    (
+        FakeAccount(
+            "ind",
+            "Individual",
+            "7071",
+            "investment",
+            "brokerage",
+            Decimal("1000.00"),
+            holdings=(FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(10), Decimal("100.00"), "etf"),),
+        ),
+    ),
+)
+"""A brokerage whose cash, after a sale, grows by twice what the sale says it brought."""
+
+
+def test_a_cash_step_no_reading_explains_is_told_by_what_it_misses(world: World) -> None:
+    world.plaid.institutions[MISSING.id] = MISSING
+    item_id = link(world, "avery", MISSING.id)
+    fund = FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(10), Decimal("100.00"), "etf")
+    conn = world.connect()
+    try:
+        day = world.clock().astimezone().date()
+        world.plaid.trade(
+            item_id,
+            "ind",
+            (
+                FakeActivity(
+                    "sold",
+                    day + timedelta(days=1),
+                    "sell",
+                    "sell",
+                    fund,
+                    Decimal(-4),
+                    Decimal("100.00"),
+                    Decimal("-400.00"),
+                ),
+            ),
+        )
+        world.clock.advance(timedelta(days=7))
+        world.plaid.report(item_id, "ind", Decimal("1400.00"))
+        world.plaid.hold(
+            item_id,
+            "ind",
+            (FakeHolding("ZQAS", "Zq Aspen Fund", Decimal(6), Decimal("100.00"), "etf"),),
+        )
+        price_holdings(conn, world.settings.feed_database, world.setup, world.clock)
+        fetch_activity(conn, world.settings.feed_database, world.setup, world.clock)
+    finally:
+        conn.close()
+    with Feed.reading(world.settings.feed_database) as feed:
+        lines = explain(feed)
+    span = lines.index("  whole span: compared 1")
+    assert lines[span + 2] == "    cash: disagree 1", lines
+    assert lines[span + 4] == "    where cash disagrees, steps it agrees in: none of these 1", lines
+    assert lines[span + 5] == (
+        "    where no reading agrees, what cash misses: missing by 100 to 1000 in money 1;"
+        " missing one row's amount: sell/sell on a security 1;"
+        " missing with the sign of its sells 1"
+    ), lines
