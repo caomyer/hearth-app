@@ -876,6 +876,8 @@ private struct SheetTab: View {
     /// The row chosen with a click or the arrow keys: Return opens its account, or opens or
     /// closes a group.
     @State private var chosen: String?
+    /// The table's own width, which decides the columns it draws (`SheetFit`).
+    @State private var tableWidth: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -905,18 +907,20 @@ private struct SheetTab: View {
                         ) { toggle(row.node.id) }
                     }
                 }
-                .width(min: FigureWidth.names)
+                .width(min: drawn.names)
                 TableColumn(startTitle) { row in cell(row, .start) }
                     .width(width(.start, startTitle))
                     .alignment(.trailing)
                 TableColumn(endTitle) { row in cell(row, .end) }
                     .width(width(.end, endTitle))
                     .alignment(.trailing)
-                TableColumn("Change") { row in cell(row, .change) }
-                    .width(width(.change, "Change"))
-                    .alignment(.trailing)
+                if !drawn.hidesChange {
+                    TableColumn("Change") { row in cell(row, .change) }
+                        .width(width(.change, "Change"))
+                        .alignment(.trailing)
+                }
                 // What holdings cost and gained, only where an account here holds any.
-                if sheet.valuation != "cost", sheet.everyRow.contains(where: \.invested) {
+                if costed {
                     TableColumn("Cost") { row in cell(row, .cost) }
                         .width(width(.cost, "Cost"))
                         .alignment(.trailing)
@@ -942,12 +946,42 @@ private struct SheetTab: View {
             .padding(.leading, 8)
             .padding(.trailing, 12)
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
             .accessibilityIdentifier("statements.sheet")
-            // One paragraph, never a sentence alone on a line.
-            Notes(lines: [StatementWords.valuing(sheet.valuing).joined(separator: " ")].filter { !$0.isEmpty }, wraps: true)
+            // Each one line, its whole in its help, as under every statement's table: a
+            // paragraph that wraps is measured as a word to a line when the window works out
+            // how short it may be, which held a 640-point window 50 points taller than itself
+            // and cut these lines off its bottom. A column the width leaves out is said, never
+            // silently gone.
+            Notes(lines: notes, wraps: false)
                 .padding(.horizontal, 28)
                 .padding(.vertical, 10)
         }
+    }
+
+    private var notes: [String] {
+        let valuing = StatementWords.valuing(sheet.valuing).joined(separator: " ")
+        return [valuing].filter { !$0.isEmpty } + (drawn.hidesChange ? ["Change is hidden at this width."] : [])
+    }
+
+    /// Whether cost and unrealised gain are columns: only where an account here holds anything.
+    private var costed: Bool {
+        sheet.valuation != "cost" && sheet.everyRow.contains(where: \.invested)
+    }
+
+    /// The columns drawn in the table's width (`SheetFit`): all of them until they do not fit.
+    private var drawn: SheetFit.Drawn {
+        var columns: [(column: SheetColumn, width: CGFloat)] = [
+            (.start, width(.start, startTitle)), (.end, width(.end, endTitle)),
+            (.change, width(.change, "Change")),
+        ]
+        if costed { columns += [(.cost, width(.cost, "Cost")), (.gain, width(.gain, Self.gainTitle))] }
+        // Before the table is measured, as though every column fits.
+        guard tableWidth > 0 else { return SheetFit.Drawn(columns: columns.map(\.column), names: FigureWidth.names) }
+        return SheetFit.drawn(
+            // The width measured holds the 8 and 12 points that line the table up with the page.
+            columns, available: tableWidth - 20 - FigureWidth.insets, names: FigureWidth.names,
+            spacing: FigureWidth.spacing)
     }
 
     private var caption: String {
@@ -1150,6 +1184,10 @@ enum FigureWidth {
     /// The narrowest the name column goes, readable, before the table scrolls sideways: it
     /// takes all the width the figures leave, and is never squeezed to give them more.
     static let names: CGFloat = 180
+    /// What a table keeps between one column and the next.
+    static let spacing: CGFloat = 13
+    /// What a table keeps inside its own edges, left and right together, beside its columns.
+    static let insets: CGFloat = 36
 
     static func holding(_ texts: [String], title: String) -> CGFloat {
         let figures = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
