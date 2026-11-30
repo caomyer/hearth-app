@@ -194,7 +194,7 @@ final class FirstLaunchTests: XCTestCase {
         let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 30), "Review did not open")
         // One queue: the fixture's one transfer, which asks where it went, is in it too.
-        XCTAssertEqual(count(in: text(of: remaining)), waiting)
+        waitFor(remaining, toBegin: "\(waiting) waiting")
         // The queue opens on its largest group, which one decision settles, offered from its row.
         let offer = app.buttons["review.offer.accept"]
         XCTAssertTrue(offer.waitForExistence(timeout: 20), "the row in front offers no group")
@@ -203,7 +203,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(accept.waitForExistence(timeout: 10), "the group's rows were not shown before its accept")
         XCTAssertTrue(app.staticTexts["Accept all 2 as Groceries?"].exists, "the sheet does not say what it accepts")
         accept.click()
-        waitFor(remaining, toSay: "\(waiting - 2) waiting")
+        waitFor(remaining, toBegin: "\(waiting - 2) waiting")
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Accepted 2 as Groceries.")
 
@@ -225,11 +225,11 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the search under the decision did not open")
         // Return books the first category the member's own rows use, and moves on.
         search.typeText("\r")
-        waitFor(remaining, toSay: "\(waiting - 3) waiting")
+        waitFor(remaining, toBegin: "\(waiting - 3) waiting")
         XCTAssertTrue(text(of: notice).hasPrefix("Booked Quill Bookshop as "), "\(text(of: notice)) is not what was decided")
 
         app.buttons["review.undo"].click()
-        waitFor(remaining, toSay: "\(waiting - 2) waiting")
+        waitFor(remaining, toBegin: "\(waiting - 2) waiting")
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
     }
 
@@ -255,7 +255,7 @@ final class FirstLaunchTests: XCTestCase {
 
         let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
-        let waiting = try XCTUnwrap(count(in: text(of: remaining)))
+        let waiting = try XCTUnwrap(count(in: remaining.label))
         app.typeKey("f", modifierFlags: .command)
         XCTAssertTrue(app.textFields["review.find"].waitForExistence(timeout: 10), "Command-F found no field")
         app.typeText("SAV")
@@ -273,11 +273,11 @@ final class FirstLaunchTests: XCTestCase {
         let notice = app.staticTexts["review.notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "what the answer did was not said")
         XCTAssertTrue(text(of: notice).hasPrefix("Booked "), "\(text(of: notice)) is not what was answered")
-        waitFor(remaining, toSay: "\(waiting - 1) waiting")
+        waitFor(remaining, toBegin: "\(waiting - 1) waiting")
 
         app.buttons["review.undo"].click()
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
-        waitFor(remaining, toSay: "\(waiting) waiting")
+        waitFor(remaining, toBegin: "\(waiting) waiting")
     }
 
     /// The queue from the keyboard alone, as the Review menu offers it: the arrows and J and K
@@ -291,7 +291,7 @@ final class FirstLaunchTests: XCTestCase {
 
         let remaining = progress(in: app)
         XCTAssertTrue(remaining.waitForExistence(timeout: 60), "Review did not open")
-        waitFor(remaining, toSay: "2 waiting")
+        waitFor(remaining, toBegin: "2 waiting")
         let payee = app.staticTexts["review.payee"]
         XCTAssertTrue(payee.waitForExistence(timeout: 20), "no row is in front")
         waitFor(payee, toSay: "Kibble Co")
@@ -314,11 +314,11 @@ final class FirstLaunchTests: XCTestCase {
             "typing lost the category")
         XCTAssertFalse(app.descendants(matching: .any)["review.option.Groceries"].firstMatch.exists, "typing narrowed nothing")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toSay: "1 waiting")
+        waitFor(remaining, toBegin: "1 waiting")
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Booked Greenleaf Market as Pets.")
         app.typeKey("z", modifierFlags: .command)
-        waitFor(remaining, toSay: "2 waiting")
+        waitFor(remaining, toBegin: "2 waiting")
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
         // The row taken back is in front again.
         waitFor(payee, toSay: "Greenleaf Market")
@@ -327,7 +327,7 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey("k", modifierFlags: [])
         waitFor(payee, toSay: "Kibble Co")
         app.typeKey(.return, modifierFlags: [])
-        waitFor(remaining, toSay: "1 waiting")
+        waitFor(remaining, toBegin: "1 waiting")
         waitFor(notice, toSay: "Accepted Kibble Co as Pets.")
 
         // S leaves the last row for later: the end says what is left, Return brings it back,
@@ -342,7 +342,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["review.caughtUp"].waitForExistence(timeout: 30), "nothing said all is done")
         app.typeKey("z", modifierFlags: .command)
         waitFor(notice, toSay: "Taken back. That transaction is waiting for review again.")
-        waitFor(remaining, toSay: "1 waiting")
+        waitFor(remaining, toBegin: "1 waiting")
     }
 
     /// Choosing another category with the pointer: the search under the decision lists the
@@ -353,12 +353,12 @@ final class FirstLaunchTests: XCTestCase {
         let app = sample(startingOn: "review")
 
         XCTAssertTrue(progress(in: app).waitForExistence(timeout: 60), "Review did not open")
-        // The queue, which folds away in a narrow window, comes back with its key, backslash.
+        // The queue, which folds away in a narrow window, comes back with the toolbar's Up next.
         let row = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'review.row.' AND label CONTAINS 'Greenleaf Market'")
         ).firstMatch
         if !row.waitForExistence(timeout: 10) {
-            app.typeKey("\\", modifierFlags: [])
+            app.buttons["review.upNext"].click()
         }
         XCTAssertTrue(row.waitForExistence(timeout: 30), "the sample's guess is not in the queue")
         row.click()
@@ -376,7 +376,7 @@ final class FirstLaunchTests: XCTestCase {
         typed.click()
 
         waitFor(app.staticTexts["review.notice"], toSay: "Booked Greenleaf Market as Garden.")
-        waitFor(progress(in: app), toSay: "1 waiting")
+        waitFor(progress(in: app), toBegin: "1 waiting")
     }
 
     /// Statements opens on the Summary: net worth in whole dollars, why it changed adding up to
@@ -1110,6 +1110,14 @@ final class FirstLaunchTests: XCTestCase {
 
     private func count(in text: String) -> Int? {
         text.firstMatch(of: /\d[\d,]*/).flatMap { Int($0.output.replacingOccurrences(of: ",", with: "")) }
+    }
+
+    /// Waits until what `element` says begins with `words`, as Review's progress says how many
+    /// wait before where the row in front is.
+    @MainActor
+    private func waitFor(_ element: XCUIElement, toBegin words: String, timeout: TimeInterval = 30) {
+        let said = expectation(for: NSPredicate(format: "label BEGINSWITH %@", words + ","), evaluatedWith: element)
+        wait(for: [said], timeout: timeout)
     }
 
     /// Waits until `element` says `words`.

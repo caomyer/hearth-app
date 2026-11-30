@@ -135,9 +135,8 @@ struct ReviewProgress: View {
             .frame(width: 150, height: 6)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        // How many wait, as the queue's foot says it, wherever the queue is.
-        .accessibilityValue("\(queue.remaining.rows.formatted()) waiting")
+        // How many wait first, as the queue's foot says it, so it is said wherever the queue is.
+        .accessibilityLabel("\(queue.remaining.rows.formatted()) waiting, \(spoken)")
         .accessibilityIdentifier("review.progress")
     }
 

@@ -91,7 +91,11 @@ struct CategorySearch: View {
             }
             .zIndex(1)
         }
-        .onAppear { focus.wrappedValue = .search }
+        .onAppear {
+            focus.wrappedValue = .search
+            // Again once the click or key that opened it is done with the focus.
+            DispatchQueue.main.async { focus.wrappedValue = .search }
+        }
     }
 
     private var prompt: String {
