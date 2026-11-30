@@ -423,7 +423,9 @@ public final class ReviewModel {
     /// Takes back this sitting's newest decision Undo still takes back, wherever it was made:
     /// a skip, a leave or a ruling. The row it was about comes back in front.
     public func undo() async {
+        KeyRecord.shared.note("review: undo asked, \(queue?.remaining.rows ?? -1) waiting")
         guard let taken = await sitting.undo() else { return }
+        KeyRecord.shared.note("review: took back \(taken)")
         switch taken {
         case .skipped(let id, _):
             skipped.removeAll { $0 == id }
