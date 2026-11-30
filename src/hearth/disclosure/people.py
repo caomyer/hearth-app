@@ -340,8 +340,7 @@ def _covered_months(h: Household, part: Part, count: int) -> list[Month]:
 
 def account_rows(h: Household, accounts: Sequence[Account]) -> tuple[AccountRow, ...]:
     """Each account's value today, history and freshness, grouped Cash, Credit, Investments."""
-    coverage = {c.account: c for c in h.books.coverage}
-    rows = [_account_row(h, account, coverage.get(account.ledger_account)) for account in accounts]
+    rows = [_account_row(h, account, h.coverage(account)) for account in accounts]
     return tuple(sorted(rows, key=lambda row: (ACCOUNT_KINDS.index(row.kind), row.name)))
 
 

@@ -56,6 +56,10 @@ class Headline:
     "except one" never says anything about positions their owner keeps private."""
     ends: DataEnds | None
     """Where the data behind the total stops, over the parts it adds up."""
+    month_start: date | None = None
+    """The day `since_month_start` is from: what was held at its end."""
+    year_before: date | None = None
+    """The day `over_year` is from: what was held at its end."""
     awaiting: int | None = 0
     """Accounts behind the total whose balance the books do not hold yet; while there are
     any, the total is not known (`Worth.awaiting`). None when a part with some withholds
@@ -420,6 +424,8 @@ def headline(h: Household, parts: Sequence[Part]) -> Headline:
         counted=not visible or any(worth.counted for _, worth in visible),
         since_month_start=_change(h, [p for p, _ in visible], h.month_start_valuation),
         over_year=_change(h, [p for p, _ in visible], h.books.month_ends[0]),
+        month_start=h.month_start_valuation.as_of,
+        year_before=h.books.month_ends[0].as_of,
         priced_on=max(
             (
                 position.quote.as_of

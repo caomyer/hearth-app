@@ -348,8 +348,12 @@ FIRST_VALUED = """
   Assets:Cash  -10.00 USD
   Expenses:Food
 
+2025-01-28 ! "Lost receipt" "Nobody has placed it, nor counted the wallet yet"
+  Assets:Cash  -2.00 USD
+  Equity:Review:Unresolved
+
 2025-02-01 * "What it held before the first count"
-  Assets:Cash  110.00 USD
+  Assets:Cash  112.00 USD
   Equity:Opening-Balances
 
 2025-02-03 * "To the cash"
@@ -434,8 +438,9 @@ def test_rows_not_reviewed_are_counted_in_every_span_of_the_period() -> None:
 
 def test_rows_before_an_account_was_first_valued_are_in_the_lines_and_taken_back_out() -> None:
     """The kiosk's 10.00 before the wallet was first counted is spending, as the income
-    statement says; why net worth changed takes it back out on its own line, as what the
-    count found already holds it, and still adds up to the end."""
+    statement says, and the lost receipt's 2.00 is money not placed yet, as its unreviewed
+    rows count it; why net worth changed says both as the lines do and takes them back out
+    on its own line, as what the count found already holds them, and still adds up."""
     entries = load(LEDGER + FIRST_VALUED)
     ledger = Ledger.read(entries, table(PRICES), USD)
     scope = SCOPE | KNOWN_FROM.keys()
@@ -448,7 +453,9 @@ def test_rows_before_an_account_was_first_valued_are_in_the_lines_and_taken_back
         moved = bridge(
             start, end, found.flows, market=market, first_valued=found.came, lines=found.lines
         )
-        assert moved.others[Other.BEFORE_VALUED] == Decimal("10.00")
+        assert moved.others[Other.BEFORE_VALUED] == Decimal("12.00")
+        assert moved.others[Other.UNPLACED] == found.lines.others(market)[Other.UNPLACED]
+        assert found.lines.unreviewed.unplaced == found.flows.unreviewed.unplaced + 1
         assert moved.difference.quantize(Decimal("0.01")) == 0
 
 

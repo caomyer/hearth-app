@@ -28,6 +28,7 @@ from hearth.valuation.pricetable import WIDE
 from hearth.valuation.quotes import Quote
 from tests import household
 from tests.conftest import FakeClock, World
+from tests.native.test_click_through import bare
 from tests.native.test_doorway import differences
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
 from tests.test_by_hand import wallet  # noqa: F401 - a fixture
@@ -133,7 +134,7 @@ def test_caseys_statement_with_rows_waiting(world: World) -> None:
     assert answer["scope"]["leaves_out"] == "1 account hearth does not see"
     assert D(answer["spending"]["now"]) == D("1045.19") + D("12.34") + D("357.24")
     # The shrike and the jerboa rows wait, placed nowhere yet: 23.45 and 55.55 out.
-    assert answer["unreviewed"] == {
+    assert bare(answer["unreviewed"]) == {
         "rows": 2,
         "income": "0.00",
         "expenses": "0.00",
@@ -204,7 +205,7 @@ def test_the_balance_sheet_groups_accounts_start_beside_end(world: World) -> Non
     assert [a["label"] for a in cash["children"]] == ["Narwhal Joint", "Quokka Savings"]
     shares = invested["children"][0]
     assert shares["account"] == {"id": world.account_ids["avery_invest"], "name": "Wombat Shares"}
-    assert shares["end"] == {
+    assert bare(shares["end"]) == {
         "value": "12345.60",
         "cost": "12345.60",
         "gain": "0.00",
@@ -892,7 +893,10 @@ def test_a_difference_is_said_as_it_is_and_never_written_into_another_line(marke
         figures["rounding"] = "300.000"
     found = why_of(**figures)
     assert found.difference == D("5.004")
-    written: dict[str, Any] | None = _why(found)
+    from hearth.reports.statements import Period
+
+    period = Period(date(2026, 1, 1), date(2026, 10, 15))
+    written: dict[str, Any] | None = _why(found, period, market)
     assert written is not None
     assert written["difference"] == "5.00"
     parts = [D(written[k]) for k in ("start", "first_valued", "saved", "investment_income")]
