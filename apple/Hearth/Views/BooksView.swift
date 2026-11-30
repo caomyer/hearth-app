@@ -192,7 +192,7 @@ struct BooksView: View {
             Sidebar(navigator: navigator)
                 // Opened at its narrowest, which every screen's narrowest fit and its panel are
                 // measured against at the smallest window; it can be drawn wider.
-                .navigationSplitViewColumnWidth(min: 240, ideal: 240, max: 340)
+                .navigationSplitViewColumnWidth(min: SidebarColumn.idealWidth, ideal: SidebarColumn.idealWidth, max: 340)
         } detail: {
             VStack(spacing: 0) {
                 if isSample {
@@ -327,6 +327,11 @@ struct BooksView: View {
 
 /// The places in the books, then every account the viewer may see, grouped, each with its
 /// balance in whole units and a mark when it needs its owner.
+/// The sidebar's column: opened at this width, its narrowest.
+enum SidebarColumn {
+    static let idealWidth: CGFloat = 240
+}
+
 private struct Sidebar: View {
     @Bindable var navigator: Navigator
 
