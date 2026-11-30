@@ -7,7 +7,7 @@ read strictly here; whether the viewer may see what it reads is never decided he
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Context, Decimal
+from decimal import ROUND_HALF_EVEN, Context, Decimal
 
 from hearth.disclosure import Disclosure
 from hearth.disclosure.statements import (
@@ -59,7 +59,8 @@ def _money(value: Decimal | None) -> str | None:
     if value is None:
         return None
     # Precise enough for any amount, however large, that a price typed by hand can make.
-    found = value.quantize(CENT, context=Context(prec=max(28, value.adjusted() + 3)))
+    precise = Context(prec=max(28, value.adjusted() + 3))
+    found = value.quantize(CENT, rounding=ROUND_HALF_EVEN, context=precise)
     return format(found if found != 0 else abs(found), "f")
 
 

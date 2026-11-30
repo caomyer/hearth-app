@@ -270,6 +270,7 @@ def test_why_net_worth_changed_at_cost(entries: list[Directive]) -> None:
         Other.REALISED: Decimal("30.00"),
         # Every entry balances to the cent.
         Other.ROUNDING: Decimal(0),
+        Other.BEFORE_VALUED: Decimal(0),
     }
     assert found.difference == 0
 
@@ -295,6 +296,7 @@ def test_why_net_worth_changed_at_market_value(entries: list[Directive]) -> None
         Other.UNPRICED: Decimal("-100.00"),
         Other.REALISED: Decimal(0),
         Other.ROUNDING: Decimal(0),
+        Other.BEFORE_VALUED: Decimal(0),
     }
     # What prices did: six AAA from 80 to 90 (+60), four from 90 to 100 (+40), two CCC from
     # 100 to 120 (+40), and one CCC sold for 30 over the day's 100.
@@ -358,6 +360,10 @@ FIRST_VALUED = """
   Assets:Cash  -6.50 USD
   Expenses:Food
 
+2025-02-07 ! "Stall"
+  Assets:Cash  -1.00 USD
+  Equity:Review:Unresolved
+
 2025-02-20 * "Holdings as reported"
   Assets:Late  2 CCC
   Equity:Opening-Balances  -2 CCC
@@ -403,10 +409,47 @@ def test_the_change_adds_up_to_the_sheets_with_accounts_first_valued_inside_it(
         assert set(found.first_valued) == valued - from_start, period
         for account, held in found.first_valued.items():
             assert held == total(ledger.held(KNOWN_FROM[account], {account}).values())
+        assert found.lines == ledger.flows(period, scope, kind), period
         start, end = total(found.opening.values()), total(found.closing.values())
-        moved = bridge(start, end, found.flows, market=market, first_valued=found.came)
+        moved = bridge(
+            start, end, found.flows, market=market, first_valued=found.came, lines=found.lines
+        )
         assert moved.end == end.value(market), period
+        assert (moved.saved, moved.investment_income) == (
+            found.lines.saved,
+            found.lines.investment_income,
+        ), period
         assert moved.difference.quantize(Decimal("0.01")) == 0, (period, moved)
+
+
+def test_rows_not_reviewed_are_counted_in_every_span_of_the_period() -> None:
+    """The stall nobody has placed, on the wallet after its first count, and the unknown row
+    on the bank after the broker first reported, are both in the quarter's spans."""
+    entries = load(LEDGER + FIRST_VALUED)
+    ledger = Ledger.read(entries, table(PRICES), USD)
+    found = over(ledger, FIRST_QUARTER, SCOPE | KNOWN_FROM.keys(), kind, KNOWN_FROM)
+    waiting = found.flows.unreviewed
+    assert (waiting.rows, waiting.unplaced, waiting.unplaced_out) == (2, 2, Decimal("76.00"))
+
+
+def test_rows_before_an_account_was_first_valued_are_in_the_lines_and_taken_back_out() -> None:
+    """The kiosk's 10.00 before the wallet was first counted is spending, as the income
+    statement says; why net worth changed takes it back out on its own line, as what the
+    count found already holds it, and still adds up to the end."""
+    entries = load(LEDGER + FIRST_VALUED)
+    ledger = Ledger.read(entries, table(PRICES), USD)
+    scope = SCOPE | KNOWN_FROM.keys()
+    found = over(ledger, FIRST_QUARTER, scope, kind, KNOWN_FROM)
+    assert found.lines.by_account["Expenses:Food"] == found.flows.by_account[
+        "Expenses:Food"
+    ] + Decimal("10.00")
+    start, end = total(found.opening.values()), total(found.closing.values())
+    for market in (True, False):
+        moved = bridge(
+            start, end, found.flows, market=market, first_valued=found.came, lines=found.lines
+        )
+        assert moved.others[Other.BEFORE_VALUED] == Decimal("10.00")
+        assert moved.difference.quantize(Decimal("0.01")) == 0
 
 
 def test_rows_of_an_account_first_valued_in_the_period_count_from_the_next_day() -> None:

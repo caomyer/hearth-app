@@ -274,6 +274,10 @@ class Other(StrEnum):
     the books did not book as income."""
     ROUNDING = "rounding"
     """What entries leave over within the tolerance beancount balances them to."""
+    BEFORE_VALUED = "before_valued"
+    """What an account first valued inside the period moved in the lines above before that
+    day, taken back out: it is in what it was first valued at (`Bridge.first_valued`), as net
+    worth never held the account until then (`bridge`, `over`)."""
 
 
 class PayBooking(StrEnum):
@@ -448,6 +452,11 @@ def movement(
     return closing.market - opening.market - came - moved.marks - moved.priced + moved.beside
 
 
+LINED = (Other.OTHER_INCOME, Other.NOT_SPENDING, Other.UNPLACED)
+"""The parts of "Other" a statement's lines say as well: income and expenses of other kinds,
+and rows not placed yet, which its unreviewed rows count."""
+
+
 def bridge(
     opening: Held,
     closing: Held,
@@ -455,15 +464,32 @@ def bridge(
     *,
     market: bool,
     first_valued: Held | None = None,
+    lines: Flows | None = None,
 ) -> Bridge:
+    """Why what was held at the start became what was held at the end. `moved` is what moved
+    what was held; `lines`, where it is other, what the statement's lines read, every row of
+    every account in scope over the whole period, an account's rows before it was first valued
+    among them (`Over.lines`). Saved from work, investment income and the parts of "Other" a
+    line of the statement says (`LINED`) are then the lines', and what those earlier rows moved
+    in them is taken back out on its own line, `Other.BEFORE_VALUED`, so the change adds up as
+    before and says each line as the statement does."""
+    told = moved if lines is None else lines
+    others = moved.others(market)
+    if lines is not None:
+        said = lines.others(market)
+        before = moved.saved - lines.saved + moved.investment_income - lines.investment_income
+        for key in LINED:
+            before += others[key] - said[key]
+            others[key] = said[key]
+        others[Other.BEFORE_VALUED] = before
     return Bridge(
         market=market,
         start=opening.value(market),
         end=closing.value(market),
-        saved=moved.saved,
-        investment_income=moved.investment_income,
+        saved=told.saved,
+        investment_income=told.investment_income,
         movement=movement(opening, closing, moved, first_valued) if market else None,
-        others=moved.others(market),
+        others=others,
         first_valued=first_valued.value(market) if first_valued is not None else ZERO,
     )
 
@@ -477,7 +503,10 @@ class Over:
     closing: dict[str, Held]
     """What each account held at the end of the period, of those valued by then."""
     flows: Flows
-    """What came in and went out, each account's from the day after it was first valued."""
+    """What moved what was held: each account's rows from the day after it was first valued."""
+    lines: Flows
+    """What the statement's lines read: every row of every account in scope, over the whole
+    period, as the income statement reads them."""
     first_valued: dict[str, Held]
     """Each account first valued inside the period, at what it held at the end of that day."""
 
@@ -521,6 +550,7 @@ def over(
         opening=ledger.held(period.before, from_start),
         closing=ledger.held(period.end, valued.keys()),
         flows=joined(period, [ledger.flows(span, inside, kind) for span, inside in spans]),
+        lines=ledger.flows(period, scope, kind),
         first_valued={
             a: total(ledger.held(d, {a}).values()) for a, d in valued.items() if d is not None
         },
