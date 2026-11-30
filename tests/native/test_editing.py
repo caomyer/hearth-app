@@ -262,7 +262,10 @@ def test_what_a_count_and_the_books_disagree_by_is_told_to_its_owners_while_it_w
 
     for viewer in ("avery", "blake"):
         kept = ask(wallet, viewer, "account", {"id": cash})["kept"]
-        assert kept["waiting"] == {"date": later.isoformat(), "amount": "-18.40"}
+        waiting = {k: v for k, v in kept["waiting"].items() if k != "leads"}
+        assert waiting == {"date": later.isoformat(), "amount": "-18.40"}
+        # It leads to the one row of the journal that is that difference.
+        assert "rows" in kept["waiting"]["leads"]["amount"]
     # Placed under a category, it waits no longer.
     queue = ask(wallet, "avery", "review")
     (row,) = [r for r in queue["rows"] if r["account"]["id"] == cash]
