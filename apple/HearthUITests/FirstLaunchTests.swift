@@ -1020,7 +1020,8 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [expectation(for: gone, evaluatedWith: checking)], timeout: 20)
         XCTAssertTrue(brokerage.exists, "closing Cash's Avery closed Investments' too")
         XCTAssertFalse(investing.isSelected, "Investments' Avery is chosen with Cash's")
-        investing.click()
+        // A click on the row's own words, which are where it can be clicked.
+        app.descendants(matching: .any)["accounts.parent.Investments:Assets:Avery"].firstMatch.click()
         wait(for: [expectation(for: chosen, evaluatedWith: investing)], timeout: 20)
         XCTAssertFalse(avery.isSelected, "Cash's Avery is chosen with Investments'")
         app.typeKey("1", modifierFlags: .command)
@@ -1032,7 +1033,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(brokerage.exists, "Investments' Avery did not stay open")
         XCTAssertFalse(checking.exists, "Cash's Avery did not stay closed")
         // Cash's Avery open again, for what follows.
-        avery.click()
+        app.descendants(matching: .any)["accounts.parent.Cash:Assets:Avery"].firstMatch.click()
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(checking.waitForExistence(timeout: 20), "Right did not open Avery")
