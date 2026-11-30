@@ -496,6 +496,10 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 - It is in the viewer's journal when it moves money in an account whose transactions they may see.
   Its `sides` are its postings: the viewer's accounts by name, its categories, money still waiting to be told where it went, and one `elsewhere` side for every other account, whose amount the named sides already add up to.
   Each side's `amount` is in the ledger's signs; `way`, `from` or `to`, and `moved`, how much, say it as a person reads it ("From Salary 7,200.00"), so the app never works a sign out itself (`docs/experience.md`, "Decisions").
+- Every amount is in the books' `currency`.
+  Money in another currency, a posting held at no cost, is converted exactly as a statement converts it (`reports.statements.converted`): by what it weighs, its units or the price it was booked at (`@` or `@@`), at that currency's latest rate on or before the entry's own day, or at its first rate where it was booked before anything priced it, and written exactly, never rounded (`amounts.written`).
+  So a statement's line of spending in euros leads to rows that add up to it in dollars: a meal booked at the price the card charged at that price, one booked at none at its own day's rate, never today's.
+  A lot held at its cost, or a currency nothing ever priced, moves no money a row can say, and is in no side.
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).
