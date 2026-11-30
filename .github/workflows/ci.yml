@@ -82,8 +82,8 @@ jobs:
           echo "HEARTH_FIXTURE_LEDGER=$ledger" >> "$GITHUB_ENV"
       - name: The app shows net worth from the engine it carries, for the sample and a household
         # xcodebuild hands a TEST_RUNNER_ variable to the tests without its prefix. They take
-        # about ten minutes: a hung launch fails this step well before the job's own limit
-        # would cancel it, so what follows still runs and says what the app was doing.
+        # about ten minutes: a hung launch fails this step well inside the job's own limit,
+        # which would cancel the job, so what follows still runs and says what the app was doing.
         timeout-minutes: 25
         env:
           TEST_RUNNER_HEARTH_FIXTURE_DATA_DIR: ${{ env.HEARTH_FIXTURE_DATA_DIR }}
@@ -96,26 +96,8 @@ jobs:
       - name: When the app stopped answering, what it was doing
         # A UI test that times out on every query and then cannot quit the app has met an app
         # that crashed or hung: its crash or hang report says where, which the test log never does.
-        # A launch that never returns leaves no report: then what is still running, where each
-        # Hearth is, and what the system said about launching it are the evidence.
+        # A launch that never returns leaves none: then what is still running, where each Hearth
+        # is, and what was logged of it (apple/scripts/hang-evidence.sh). A cancelled job runs it
+        # too, as `failure()` alone would skip it.
         if: failure() || cancelled()
-        run: |
-          shopt -s nullglob
-          for report in ~/Library/Logs/DiagnosticReports/Hearth* /Library/Logs/DiagnosticReports/Hearth*; do
-            echo "::group::$report"
-            head -c 200000 "$report"
-            echo "::endgroup::"
-          done
-          echo "::group::What is still running"
-          ps -axo pid,ppid,stat,etime,command | grep -iE "Hearth|python3|xctest|testmanagerd|XCTRunner" | grep -v grep || true
-          echo "::endgroup::"
-          for pid in $(pgrep -x Hearth); do
-            echo "::group::Where Hearth $pid is"
-            sample "$pid" 3 -mayDie 2>&1 | head -c 200000 || true
-            echo "::endgroup::"
-          done
-          echo "::group::What the system said about launching it"
-          log show --last 40m --style compact \
-            --predicate 'process == "Hearth" OR eventMessage CONTAINS[c] "dev.hearth.Hearth"' 2>&1 \
-            | grep -vE "Hearth: \(libsystem|CoreAnalytics" | tail -n 600 || true
-          echo "::endgroup::"
+        run: apple/scripts/hang-evidence.sh
