@@ -86,7 +86,7 @@ private struct Figures: View {
             Button { navigator.showSheet(given) } label: { heroFigure }
                 .buttonStyle(.plain)
                 .help("The balance sheet of this day")
-                .accessibilityIdentifier("overview.netWorth.opens")
+                .accessibilityIdentifier("overview.netWorth")
         } else {
             heroFigure
         }

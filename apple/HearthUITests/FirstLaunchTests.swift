@@ -22,7 +22,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertFalse(app.buttons["start.setup"].exists, "a setup was offered where there is none")
         sample.click()
 
-        let netWorth = app.staticTexts["overview.netWorth"]
+        let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
         XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
         let figure = text(of: netWorth)
         XCTAssertNotNil(
@@ -62,7 +62,7 @@ final class FirstLaunchTests: XCTestCase {
         signIn(app, username: "avery", password: "not the password at all")
         let problem = app.descendants(matching: .any)["signIn.problem"].firstMatch
         XCTAssertTrue(problem.waitForExistence(timeout: 30), "a wrong password was not refused")
-        XCTAssertFalse(app.staticTexts["overview.netWorth"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["overview.netWorth"].firstMatch.exists)
 
         signIn(app, username: nil, password: password)
         assertNetWorth(in: app)
@@ -76,7 +76,7 @@ final class FirstLaunchTests: XCTestCase {
         app.menuBarItems["File"].click()
         app.menuItems["Sign Out"].click()
         XCTAssertTrue(username.waitForExistence(timeout: 20), "signing out did not ask who is signing in")
-        XCTAssertFalse(app.staticTexts["overview.netWorth"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["overview.netWorth"].firstMatch.exists)
     }
 
     /// Asking the banks is off until the person turns it on, and then the sync control brings
@@ -623,7 +623,7 @@ final class FirstLaunchTests: XCTestCase {
     @MainActor
     func testTheKeysGoPlacesAndBackRetracesThem() {
         let app = sample(startingOn: "overview")
-        XCTAssertTrue(app.staticTexts["overview.netWorth"].waitForExistence(timeout: 60), "the books did not open")
+        XCTAssertTrue(app.descendants(matching: .any)["overview.netWorth"].firstMatch.waitForExistence(timeout: 60), "the books did not open")
 
         app.typeKey("5", modifierFlags: .command)
         // A button where it opens its balance sheet, and its figure is its label either way.
@@ -1121,7 +1121,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(element("ledger.sheet").waitForNonExistence(timeout: 20), "the sheet stayed up")
         // The household's own, and the holiday savings Avery holds with Blake now, once the
         // books are worked out again behind the sheet, as they are after each act.
-        let netWorth = app.staticTexts["overview.netWorth"]
+        let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
         XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
         let deadline = Date().addingTimeInterval(90)
         while text(of: netWorth) != "$21,288", Date() < deadline {
@@ -1133,7 +1133,7 @@ final class FirstLaunchTests: XCTestCase {
     /// The household's own net worth: the fixture's, in whole dollars, with no sample banner.
     @MainActor
     private func assertNetWorth(in app: XCUIApplication) {
-        let netWorth = app.staticTexts["overview.netWorth"]
+        let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
         XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
         XCTAssertEqual(text(of: netWorth), "$21,038")
         XCTAssertFalse(app.staticTexts["sample.banner"].exists || app.otherElements["sample.banner"].exists)
