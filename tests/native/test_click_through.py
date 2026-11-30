@@ -51,7 +51,7 @@ FIGURE = re.compile(r"-?\d+(\.\d+)?")
 NOT_FIGURES = frozenset({"id", "mask", "key", "name", "label", "symbol", "ticker"})
 """Keys whose values are never figures, however they read."""
 
-COUNTS = frozenset({"rows", "waiting"})
+COUNTS = frozenset({"rows", "waiting", "unplaced"})
 """Keys whose whole numbers count rows, and so are figures too: `waiting` but where it counts
 accounts not known yet (`NOT_COUNTS`)."""
 
@@ -93,7 +93,7 @@ NOT_YET: dict[tuple[str, str], str] = {
     **{("year_by_year", f"/years/*/{key}"): BY_KIND for key in ("pay", "spending", "tax", "saved")},
     **{
         ("balance_sheet", f"/{top}{beneath}/{at}/{key}"): LOTS
-        for top in ("assets", "liabilities")
+        for top in ("assets",)
         for beneath in ("/children/*/children/*",)
         for at in ("start", "end")
         for key in ("cost", "value")
@@ -123,12 +123,6 @@ NOT_YET: dict[tuple[str, str], str] = {
             "unplaced_income/rows",
             "unplaced_income/moved",
         )
-    },
-    **{
-        ("account", f"/account/failed/{key}"): (
-            "why: the bank's balance and the books', which disagree; 3b names this `bank`"
-        )
-        for key in ("asserted", "computed")
     },
 }
 """Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
@@ -215,6 +209,9 @@ def pending(screen: str, answer: dict[str, Any], figure: Figure) -> tuple[str, s
     for asked, pattern in NOT_YET:
         shape = re.escape(pattern).replace(r"\*", r"[^/]+")
         if asked != screen or not re.fullmatch(shape, figure.at):
+            continue
+        if figure.above[0].get("key") == "before_valued":
+            # Of why's other parts, the one that leads already.
             continue
         if (asked, pattern) in HELD_ONLY:
             if figure.above[0].get("securities") is False:
@@ -415,8 +412,11 @@ class Crawl:
                     and at == "/opening/difference"
                     and answer["opening"]["since"] == "difference"
                 )
+            case "failed_check":
+                true = screen == "account" and at.startswith("/account/failed/")
             case "first_valued":
-                true = at == "/why/first_valued" and bool(answer["late"])
+                before = here.get("key") == "before_valued"
+                true = (at == "/why/first_valued" or before) and bool(answer["late"])
             case "ledger":
                 true = self._before_cut_over(screen, answer, figure)
             case _:
@@ -665,8 +665,20 @@ def test_not_yet_names_exactly_the_figures_that_lead_nowhere(
             met |= walk(doorway(world, viewer)).met
     for door in _carried("differing")(tmp_path / "carried", clock, request):
         met |= walk(door).met
-    unmet = set(NOT_YET) - met
+    for door in _sample(tmp_path / "sample", clock, request):
+        met |= walk(door, SAMPLE_PERIODS).met
+    unmet = set(NOT_YET) - met - UNMET
     assert not unmet, "\n".join(map(str, sorted(unmet)))
+    assert not UNMET & met, "met now: take it off UNMET"
+
+
+UNMET = frozenset(
+    ("overview", f"/review/{at}")
+    for at in ("not_spending", "tax_unreviewed", "unplaced_income/rows", "unplaced_income/moved")
+)
+"""Entries of `NOT_YET` no household here meets: this month's rows on the viewer's own desk
+that are tax, not spending, or income nothing has placed. Part 3b leads them all, with a
+household that has such rows."""
 
 
 TOLD_APART = (

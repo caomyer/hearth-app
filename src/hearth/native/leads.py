@@ -57,6 +57,9 @@ class Why(StrEnum):
     LEDGER = "ledger"
     """What a carried account's imported ledger held before its cut-over: the ledger's own
     figure, from its own opening, which the journal's rows of it do not start from."""
+    FAILED_CHECK = "failed_check"
+    """What a balance check asserted, and what the recompute it failed worked out: neither is in
+    the books shown, which are the last that held (`books.Bookkeeper`)."""
     DIFFERENCE = "difference"
     """What a carried account's imported ledger and its bank disagree by as of its cut-over,
     which its member confirms in Review: one row of the journal of every account."""

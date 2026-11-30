@@ -645,6 +645,9 @@
           },
           "at": "end"
         },
+        "first_valued": {
+          "of": []
+        },
         "market": {
           "why": "prices"
         }

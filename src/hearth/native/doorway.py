@@ -822,6 +822,10 @@ def _account(found: AccountStanding) -> Answer:
                 "asserted": _money(found.failed.asserted),
                 "computed": _money(found.failed.computed),
                 "as_of": _day(found.failed.as_of),
+                "leads": {
+                    "asserted": leads.why(leads.Why.FAILED_CHECK),
+                    "computed": leads.why(leads.Why.FAILED_CHECK),
+                },
             }
         ),
         "updated": None if isinstance(found.updated, Withheld) else _day(found.updated),

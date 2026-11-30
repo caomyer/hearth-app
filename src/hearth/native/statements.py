@@ -246,7 +246,12 @@ def _line(line: Line, figures: Answer | None = None) -> Answer:
         "label": line.label,
         "now": write(line.now),
         "before": write(line.before),
-        "change": write(line.change),
+        # Of money, the change as its two figures are written, so it is their difference.
+        "change": (
+            _ratio(line.change)
+            if write is _ratio or line.now is None or line.before is None
+            else _money(_cents(line.now) - _cents(line.before))
+        ),
         "share": _ratio(share(line.now, line.before)),
         "tone": line.tone.value,
         "categories": list(line.categories),
@@ -380,7 +385,18 @@ def _why(
         "market": _money(movement),
         "other": _money(sum(others.values(), Decimal(0))),
         "others": [
-            {"key": key.value, "label": LABELS[key], "amount": _money(amount)}
+            {
+                "key": key.value,
+                "label": LABELS[key],
+                "amount": _money(amount),
+                # What rows before a first valuation moved in the lines, which what the
+                # account was first valued at holds.
+                **(
+                    {"leads": {"amount": leads.why(leads.Why.FIRST_VALUED) if late else leads.of()}}
+                    if key is Other.BEFORE_VALUED
+                    else {}
+                ),
+            }
             for key, amount in others.items()
         ],
         "end": _money(end),
@@ -605,6 +621,9 @@ class _Held:
         if opening is not None and opening.since is Since.DIFFERENCE:
             # Before a carried account's cut-over: its imported ledger's own figure.
             return leads.why(leads.Why.LEDGER)
+        if opening is not None and opening.since is None:
+            # Before its opening the books hold nothing of it.
+            return leads.of()
         return leads.why(leads.Why.NOT_KNOWN)
 
 
@@ -620,7 +639,11 @@ def _held(
         "value": _money(held.value(market)),
         "cost": _money(paid),
         # A holding with no price has no gain to tell, only its cost, as Holdings says.
-        "gain": _money(held.market - paid) if paid is not None and not held.unpriced else None,
+        "gain": (
+            _money(_cents(held.market) - _cents(paid))
+            if paid is not None and not held.unpriced
+            else None
+        ),
         "securities": held.securities,
         # A value without something it holds, as asked, is at least what it says.
         "is_floor": held.is_floor(market),
@@ -637,8 +660,9 @@ def _row(
     """A row of the balance sheet: an account's balances lead to its rows, a group's to the
     rows beneath it, and net worth to the rows `made` names in the answer, assets and
     liabilities."""
+    # The change as its two figures are written, so it is their difference to the cent.
     change = (
-        row.end.value(market) - row.start.value(market)
+        _cents(row.end.value(market)) - _cents(row.start.value(market))
         if row.start is not None and row.end is not None
         else None
     )

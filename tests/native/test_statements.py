@@ -893,7 +893,10 @@ def test_a_difference_is_said_as_it_is_and_never_written_into_another_line(marke
         figures["rounding"] = "300.000"
     found = why_of(**figures)
     assert found.difference == D("5.004")
-    written: dict[str, Any] | None = _why(found)
+    from hearth.reports.statements import Period
+
+    period = Period(date(2026, 1, 1), date(2026, 10, 15))
+    written: dict[str, Any] | None = _why(found, period, market)
     assert written is not None
     assert written["difference"] == "5.00"
     parts = [D(written[k]) for k in ("start", "first_valued", "saved", "investment_income")]
