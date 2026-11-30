@@ -38,10 +38,11 @@ WAYS: dict[str, frozenset[Facet]] = {
 }
 """How Avery, who owns the account, shares it with Blake, who does not."""
 
-OF_A_BALANCE = frozenset({"balance", "balances", "standing", "reconciling", "counting"})
+OF_A_BALANCE = frozenset({"balance", "balances", "standing", "reconciling", "counting", "total"})
 """What an account's answer says of its balance: its value, the one point of it a viewer
 shown only the balance is drawn, what it rests on, and whether it waits on a difference or a
-count, told to whoever is shown the balance."""
+count, told to whoever is shown the balance; and on Accounts, what a kind or a place adds up
+to, which is told only where every balance beneath it is (`disclosure.balances.tree`)."""
 
 
 @dataclass(frozen=True, slots=True)

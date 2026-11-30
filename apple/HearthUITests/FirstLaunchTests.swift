@@ -966,7 +966,7 @@ final class FirstLaunchTests: XCTestCase {
         let tree = app.descendants(matching: .any)["accounts.tree"].firstMatch
         let checking = app.descendants(matching: .any)["accounts.row.Everyday checking"].firstMatch
         XCTAssertTrue(checking.waitForExistence(timeout: 90), "Accounts did not open on the large sample")
-        let avery = tree.outlineRows.containing(.any, identifier: "accounts.parent.Assets:Avery").firstMatch
+        let avery = tree.outlineRows.containing(.any, identifier: "accounts.parent.Cash:Assets:Avery").firstMatch
         let cash = tree.outlineRows.containing(.any, identifier: "accounts.group.Cash").firstMatch
         XCTAssertTrue(avery.exists, "the sample's Avery is not a row of the outline")
         XCTAssertTrue(cash.exists, "Cash is not a row of the outline")

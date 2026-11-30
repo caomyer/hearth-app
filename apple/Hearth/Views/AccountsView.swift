@@ -378,7 +378,8 @@ private struct NameCell: View {
                 name(row)
                     .help(row.node.path ?? row.title)
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("accounts.parent.\(row.node.id)")
+                    // By its kind as well as its place: a place of one path may be in two kinds.
+                    .accessibilityIdentifier("accounts.parent.\(row.group):\(row.node.id)")
             }
         }
     }
