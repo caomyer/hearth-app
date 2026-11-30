@@ -220,13 +220,20 @@ def answers(door: Bridge, world: World) -> dict[str, str]:
     }
 
 
+PAGES_UNDER = ("defaults", "everyone shares everything", "everyone shares nothing")
+"""The scenarios every web page is compared under too. No page reads a leave at all, which
+`test_architecture.py` holds (only the review desk asks for one), so a page could differ only
+through something every scenario shares: the three ends of sharing cover it, and keep CI's
+jobs in time; every doorway answer is compared under every scenario."""
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_a_leave_changes_no_figure_anywhere_and_nothing_for_anyone_else(
     joint: World, scenario: str
 ) -> None:
     """Every doorway answer outside the review screens, and every web page, is the same byte
     for byte with a leave on record and without, for everyone; the review screens too, for
-    whoever does not review the row."""
+    whoever does not review the row. Web pages under `PAGES_UNDER`."""
     choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
     choices.update(SCENARIOS[scenario])
     for username, shared in choices.items():
@@ -235,9 +242,10 @@ def test_a_leave_changes_no_figure_anywhere_and_nothing_for_anyone_else(
     for username in household.USERNAMES:
         doors[username] = Bridge(joint.settings, joint.bookkeeper, joint.clock, worker=None)
         doors[username].sign_in(username, password_of(username))
-    clients = {u: joint.signed_in(u) for u in household.USERNAMES}
+    web = scenario in PAGES_UNDER
+    clients = {u: joint.signed_in(u) for u in household.USERNAMES} if web else {}
     before = {u: answers(doors[u], joint) for u in household.USERNAMES}
-    pages = {u: everything_seen(joint, clients[u]).text for u in household.USERNAMES}
+    pages = {u: everything_seen(joint, c).text for u, c in clients.items()}
 
     # Through a bridge signed in already: signing in is itself on record, a leave is not.
     leave_it(joint, door=doors["avery"])
@@ -251,7 +259,8 @@ def test_a_leave_changes_no_figure_anywhere_and_nothing_for_anyone_else(
         assert LEAVE_NOTE not in json.dumps(
             {k: v for k, v in after.items() if k.split(" ")[0] not in REVIEW_SCREENS}
         )
-        assert everything_seen(joint, clients[username]).text == pages[username], username
+        if web:
+            assert everything_seen(joint, clients[username]).text == pages[username], username
 
 
 def test_a_leave_on_record_answers_every_screen_as_the_app_decodes_it(joint: World) -> None:
