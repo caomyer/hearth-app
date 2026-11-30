@@ -32,12 +32,14 @@ from hearth.review.ids import says
 from hearth.review.queue import Order
 from hearth.review.rulings import RulingStore
 from hearth.sharing import DEFAULT_SHARED, Facet
+from hearth.told import Numbered
 from tests import household
 from tests import learned as learned_household
 from tests.conftest import World, password_of
 from tests.household import USERNAMES
 from tests.learned import Learned
 from tests.native.leaving import JOINT_ROW, LEAVE_NOTE, REVIEWERS, add_joint_row, leave_it
+from tests.sequences import FIRST_LEAVE, FIRST_RULING, number_from, told_bare
 from tests.test_privacy_boundary import LEARNED_SCENARIOS, SCENARIOS, TAX_SCENARIOS
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -303,7 +305,18 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("review", {"merchant_of": r, "elsewhere": True}) for r in scoped]
     asked += [("transactions", {"merchant_of": r, "from": "1900-01-01"}) for r in scoped]
     asked += [("review_row", {"id": JOINT_ROW})]
-    asked += [("review_sitting", {"since": 0, "since_leave": 0})]
+    # A sitting begun before anything, as `starts` tells each member it: only the viewer's
+    # own is theirs; anyone else's begins an empty one.
+    asked += [
+        (
+            "review_sitting",
+            {
+                "since": world.told(u, Numbered.RULING, 0),
+                "since_leave": world.told(u, Numbered.LEAVE, 0),
+            },
+        )
+        for u in USERNAMES
+    ]
     asked += [("review", {"account": i}) for i in ids]
     asked += [("review", {"category": c}) for c in ["-", *categories]]
     asked += [("review", {"group": g}) for g in groups]
@@ -469,26 +482,46 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
             # A row of one member's own is left for nobody: refused, never recorded.
             ("leave", mine, {"row": review_id, "says": said, "note": "Note Zq crawl leave"}),
         ]
-    # A leave nobody made, or another's, is taken back by nobody.
+    # A leave nobody made, or another's, is taken back by nobody; nor is one named by a
+    # number, which a token never is.
     found += [("undo_leave", frozenset(), {"leave": 999})]
+    found += [("undo_leave", frozenset(), {"leave": str(FIRST_LEAVE)})]
     # Whose each ruling is, the crawl's own decisions among them, is the desk's to say.
     # A ruling on record is its author's alone to take back: an entry made by hand on the
     # joint savings is Blake's, never Avery's, though Avery owns the account too. One made
     # during the crawl is the viewer's own.
+    # Each is named as a member is told it, and only its author's token for it names it: a
+    # token a member was told is no other member's, and a ruling's number is nobody's.
     conn = world.connect()
     try:
         store = RulingStore(conn)
+        numbers = sorted({*range(1, 40), *range(FIRST_RULING, FIRST_RULING + 40)})
         authors = {
             n: next(u for u, i in world.member_ids.items() if i == found_ruling[0].member_id)
-            for n in range(1, 40)
+            for n in numbers
             if (found_ruling := store.get(n)) is not None
         }
     finally:
         conn.close()
-    found += [
-        ("undo", frozenset({authors[n]}) if n in authors else frozenset(USERNAMES), {"ruling": n})
-        for n in range(1, 40)
-    ]
+    for n in numbers:
+        found += [("undo", frozenset(), {"ruling": n}), ("undo", frozenset(), {"ruling": str(n)})]
+        found += [
+            (
+                "undo",
+                frozenset({u}) if authors.get(n, u) == u else frozenset(),
+                {"ruling": world.told(u, Numbered.RULING, n)},
+            )
+            for u in USERNAMES
+        ]
+        found += [
+            (
+                "undo_leave",
+                frozenset({u}),
+                {"leave": world.told(u, Numbered.LEAVE, n)},
+            )
+            for u in USERNAMES
+            if n >= FIRST_RULING
+        ]
     # Every act on an entry, on every entry anyone may change and one in nobody's books, as it
     # was not shown: on one not on the viewer's desk, missing, and nothing recorded.
     banks = {row[0]: frozenset({OWNER[row[1]]}) for row in REVIEW_ROWS}
@@ -500,7 +533,7 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
             if entry_id != "no-such-entry"
             else frozenset()
         )
-        shown: dict[str, object] = {"entry": entry_id, "version": 0, "says": "zq-stale"}
+        shown: dict[str, object] = {"entry": entry_id, "version": STALE, "says": "zq-stale"}
         found += [
             ("amend", mine, {**shown, "set": {"note": "Zq forged note"}}),
             ("amend", mine, {**shown, "set": {"category": "Expenses:Kites"}}),
@@ -549,6 +582,10 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
     return found
 
 
+STALE = "AAAAAAAAAAAAAAAA"
+"""A token shaped as one that names nothing: what a version from before a change reads as."""
+
+
 def assert_within(narrowed: dict[str, object], whole: dict[str, object]) -> None:
     def rows(answer: dict[str, object]) -> list[str]:
         entries = answer["entries"]
@@ -574,6 +611,9 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     for username, shared in choices.items():
         world.choose(username, shared)
 
+    # Every ruling and leave from here on is numbered from far beyond any count an answer
+    # holds, so none of them can pass for one, and none may be told (`told_bare`).
+    number_from(world)
     by_hand(world)
     # A joint row Avery left for Blake, with a note of the leave's own.
     add_joint_row(world)
@@ -670,6 +710,9 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     if viewer not in REVIEWERS:
         found += [JOINT_ROW] if JOINT_ROW in reviewing else []
     assert not found, f"{viewer} was shown another member's review rows: {found}"
+    # Nor any number of a household-wide sequence: what a member is told of a ruling, a
+    # leave or a version is a token of their own (``hearth.told``).
+    assert told_bare(world, answers) == [], viewer
 
 
 @pytest.mark.parametrize("facet", list(Facet))

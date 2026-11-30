@@ -12,6 +12,7 @@ from hearth.review.desk import (
     MOST_PARTS,
     BanksAccount,
     Changed,
+    NotAnAmount,
     NotTheirs,
     State,
     TooManyParts,
@@ -541,15 +542,38 @@ def test_words_no_file_can_hold_are_refused_and_nothing_is_recorded(
     assert desk_for(ALEX).version("p2p0000001") == version
 
 
-def test_a_share_is_written_to_the_cent_however_the_bank_wrote_its_row() -> None:
-    """A bank sends 40 for 40.00: a share of it is to the cent all the same, and never finer
-    than the row could be written, so no share's digits run past what a row may hold."""
+def test_a_share_is_given_to_the_cent_and_the_rest_takes_what_the_bank_wrote(
+    desk_for: DeskFactory,
+) -> None:
+    """A bank sends 40 for 40.00: the share that takes the rest is exactly what the row leaves,
+    so a bank's 1.005 splits into 0.50 and 0.505, never cut to the cent. A share on record is
+    laid as it was given, 15.505 among them, so no household loses a decision to an upgrade;
+    a new one a member gives is to the cent and no finer (``amounts.typed``), refused at the
+    desk as `NotAnAmount`, in the row's currency."""
     assert split(Decimal("-40"), parts((GIFTS, "-15.50"), (SHOPPING, None)), "USD") == (
         (GIFTS, Decimal("-15.50")),
         (SHOPPING, Decimal("-24.50")),
     )
-    assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") is None
-    assert split(Decimal("-0.003"), parts((GIFTS, "-0.001"), (SHOPPING, None)), "USD") is not None
+    assert split(Decimal("-40"), parts((GIFTS, "-15.505"), (SHOPPING, None)), "USD") == (
+        (GIFTS, Decimal("-15.505")),
+        (SHOPPING, Decimal("-24.495")),
+    )
+    assert split(Decimal("-1.005"), parts((GIFTS, "-0.50"), (SHOPPING, None)), "USD") == (
+        (GIFTS, Decimal("-0.50")),
+        (SHOPPING, Decimal("-0.505")),
+    )
+    version, says = shown(desk_for, ALEX, JOINT_ROW)
+    for finer in ("-15.505", "-0.00000001", "-1E-9"):
+        with pytest.raises(NotAnAmount) as refused:
+            desk_for(ALEX).amend(
+                JOINT_ROW, version=version, says=says, parts=parts((GIFTS, finer), (SHOPPING, None))
+            )
+        assert refused.value.currency == "USD"
+    assert desk_for(ALEX).version(JOINT_ROW) == version
+    # Its value decides, not how it is written: 15.500 is 15.50.
+    desk_for(ALEX).amend(
+        JOINT_ROW, version=version, says=says, parts=parts((GIFTS, "-15.500"), (SHOPPING, None))
+    )
 
 
 JOINT_ROW = "p2p0000002"

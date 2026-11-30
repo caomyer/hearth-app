@@ -38,7 +38,8 @@ from hearth.review.where import (
     settled,
     where,
 )
-from hearth.web.deps import Acting, App, Conn, SignedIn, Viewing
+from hearth.told import Numbered, Viewer, is_token, resolve, told
+from hearth.web.deps import Acting, App, Conn, SignedIn, Teller, Viewing
 from hearth.web.routes.pages import chrome, figures_page
 from hearth.web.templating import render
 
@@ -90,6 +91,7 @@ def where_page(
     conn: Conn,
     session: SignedIn,
     view: Viewing,
+    teller: Teller,
     outcome: str | None = None,
     undo: str | None = None,
     focus: str | None = None,
@@ -103,7 +105,7 @@ def where_page(
             "answers": answers(desk, page, items),
             "settled": settled(desk, items)[:5],
             "matched": view.matched(),
-            **_told(desk, outcome, undo, n),
+            **_told(desk, outcome, undo, n, teller),
             "landing": focus if focus and focus.isalnum() and len(focus) <= 16 else None,
             "category_label": category_label,
             "new": NEW,
@@ -114,30 +116,44 @@ def where_page(
 
 
 def _told(
-    desk: ReviewDesk, outcome: str | None, ruling_id: str | None, n: str | None
+    desk: ReviewDesk, outcome: str | None, token: str | None, n: str | None, teller: Viewer
 ) -> dict[str, Any]:
     """What an answer did, worded for the rows it speaks of: one, or more. Those are the rows
     its ruling covers on the member's desk; where it saved nothing, or speaks of the rows left
-    waiting, which its ruling does not count, they are the `n` the redirect carries."""
+    waiting, which its ruling does not count, they are the `n` the redirect carries. The ruling
+    is named by the viewer's token for it, resolved against their own alone; and every ruling
+    the page names, it names as the viewer is told it (`ruling_token`)."""
     found = None
-    if ruling_id and ruling_id.isdigit() and len(ruling_id) <= 18:
-        found = desk.ruling(int(ruling_id))
+    ruling_id = _resolved(desk, token, teller)
+    if ruling_id is not None:
+        found = desk.ruling(ruling_id)
     counted = found is not None and found[1] and outcome != "changed"
     alone = found[1] == 1 if found is not None and counted else n == "1"
     undoable = found is not None and found[1] and found[0].action is not Action.REOPEN
     return {
         "message": (ONE_OUTCOMES if alone else OUTCOMES).get(outcome or ""),
         "undo": found if undoable and outcome in UNDOABLE else None,
+        "ruling_token": lambda ruling: _token(ruling, teller),
     }
 
 
-def _to(
-    outcome: str, ruling: Ruling | None = None, focus: str = "", n: int = 0
-) -> RedirectResponse:
-    """To the page of groups; `n` is how many rows the message speaks of where no ruling says."""
+def _resolved(desk: ReviewDesk, token: str | None, teller: Viewer) -> int | None:
+    """The viewer's own ruling `token` names, never decoded: resolved against theirs alone."""
+    if token is None or not is_token(token):
+        return None
+    return resolve(token, Numbered.RULING, desk.own_rulings(), teller)
+
+
+def _token(ruling: Ruling | None, teller: Viewer) -> str | None:
+    return told(Numbered.RULING, ruling.id, teller, ruling.at) if ruling is not None else None
+
+
+def _to(outcome: str, undo: str | None = None, focus: str = "", n: int = 0) -> RedirectResponse:
+    """To the page of groups, offering to undo the ruling `undo` names as the viewer is told
+    it; `n` is how many rows the message speaks of where no ruling says."""
     params = {"outcome": outcome}
-    if ruling is not None:
-        params["undo"] = str(ruling.id)
+    if undo is not None:
+        params["undo"] = undo
     if n:
         params["n"] = str(n)
     anchor = ""
@@ -158,6 +174,7 @@ def move(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     group: Annotated[str, Form()],
     title: Annotated[str, Form()],
     rows: Annotated[list[str], Form()],
@@ -195,7 +212,7 @@ def move(
         if answer != "account"
         else "moved"
     )
-    return _to(outcome, moved.ruling, n=moved.checked or moved.changed)
+    return _to(outcome, _token(moved.ruling, teller), n=moved.checked or moved.changed)
 
 
 @router.get("/one")
@@ -205,6 +222,7 @@ def one_page(
     conn: Conn,
     session: SignedIn,
     view: Viewing,
+    teller: Teller,
     group: str = "",
     outcome: str | None = None,
     undo: str | None = None,
@@ -220,7 +238,7 @@ def one_page(
             raise Concealed
         return {
             "a": answer,
-            **_told(desk, outcome, undo, n),
+            **_told(desk, outcome, undo, n, teller),
             "category_label": category_label,
             "new": NEW,
         }
@@ -234,14 +252,14 @@ def _answer(
     return next((a for a in answers(desk, page, items) if a.group.key == key[:16]), None)
 
 
-def _back(desk: ReviewDesk, key: str, outcome: str, ruling: Ruling | None) -> RedirectResponse:
+def _back(desk: ReviewDesk, key: str, outcome: str, undo: str | None) -> RedirectResponse:
     """Back to the group's rows one by one while any wait, else to the page of groups."""
     page, _ = _page(desk)
     if page.group(key[:16]) is None:
-        return _to(outcome, ruling, n=1)
+        return _to(outcome, undo, n=1)
     params = {"group": key[:16], "outcome": outcome, "n": "1"}
-    if ruling is not None:
-        params["undo"] = str(ruling.id)
+    if undo is not None:
+        params["undo"] = undo
     return RedirectResponse(f"/review/where/one?{urlencode(params)}", status_code=303)
 
 
@@ -251,6 +269,7 @@ def answer_row(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     group: Annotated[str, Form()],
     row: Annotated[str, Form()],
     to: Annotated[str, Form()] = "",
@@ -283,7 +302,8 @@ def answer_row(
     if ruling is None:
         return _back(desk, group, "changed", None)
     app.bookkeeper.recompute_in_background()
-    return _back(desk, group, "moved" if kind == "account" else "booked", ruling)
+    outcome = "moved" if kind == "account" else "booked"
+    return _back(desk, group, outcome, _token(ruling, teller))
 
 
 def _set_one(desk: ReviewDesk, shown: Mapping[str, str], target: str) -> Ruling | None:
@@ -299,13 +319,18 @@ def undo(
     conn: Conn,
     session: Acting,
     view: Viewing,
-    ruling: Annotated[int, Form()],
+    teller: Teller,
+    ruling: Annotated[str, Form()],
     group: Annotated[str, Form()] = "",
 ) -> RedirectResponse:
     """Take back one of the viewer's own answers: every row it covered waits again. One taken
-    back from a group's rows one by one returns to them."""
+    back from a group's rows one by one returns to them. The form sends the token it was told,
+    which names only the viewer's own rulings."""
     desk = _desk(app, conn, view)
-    reopened = desk.undo(ruling)
+    found = _resolved(desk, ruling, teller)
+    if found is None:
+        raise Concealed
+    reopened = _token(desk.undo(found), teller)
     app.bookkeeper.recompute_in_background()
     return _back(desk, group, "undone", reopened) if group else _to("undone", reopened)
 
@@ -398,6 +423,7 @@ def name_account(
     conn: Conn,
     session: Acting,
     view: Viewing,
+    teller: Teller,
     kind: Annotated[str, Form()],
     name: Annotated[str, Form()] = "",
     where_it_is: Annotated[str, Form(alias="where")] = "",
@@ -449,7 +475,7 @@ def name_account(
         except Concealed, NotTheirsRow, ValueError:
             ruling = None
         app.bookkeeper.recompute_in_background()
-        return _back(desk, group, outcome, ruling)
+        return _back(desk, group, outcome, _token(ruling, teller))
     try:
         moved = desk.move_group(title.strip()[:200] or account.name, account.ledger_account, shown)
     except Concealed, NotTheirsRow, ValueError:
@@ -457,4 +483,4 @@ def name_account(
         return _to("named")
     app.bookkeeper.recompute_in_background()
     outcome = "checked" if moved.checked else "changed" if moved.changed else "moved"
-    return _to(outcome, moved.ruling, n=moved.checked or moved.changed)
+    return _to(outcome, _token(moved.ruling, teller), n=moved.checked or moved.changed)

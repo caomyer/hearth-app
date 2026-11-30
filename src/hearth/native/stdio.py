@@ -36,7 +36,7 @@ import json
 import logging
 from collections.abc import Callable, Iterable
 
-from hearth import runlog
+from hearth import db, runlog
 from hearth.db import storable
 from hearth.native.bridge import Acted, Bridge
 
@@ -93,7 +93,11 @@ NOT_HOUSEHOLD = "not_household"
 """The state and the outcome every request is told while the data folder's database is no
 database at all (``db.NotHousehold``)."""
 
-REFUSED = (NEWER, NOT_HOUSEHOLD)
+NO_KEY = "no_key"
+"""The state and the outcome every request is told while the household's key is missing
+(``db.KeyMissing``)."""
+
+REFUSED = (NEWER, NOT_HOUSEHOLD, NO_KEY)
 """Every state a bridge over a household this hearth refuses to open is told, which is also
 the outcome of anything it is asked to do or to sign in."""
 
@@ -145,6 +149,11 @@ def reply(bridge: Bridge, line: str) -> dict[str, object]:
     kinds = [kind]
     try:
         return _answered(bridge, identity, kinds[0], request)
+    except db.KeyMissing:
+        # Gone while the bridge ran: said in words, as when it is gone at start-up.
+        if kinds[0] == "ask":
+            return {"id": identity, "answer": {"state": NO_KEY, "summary": db.NO_KEY_SAID}}
+        return {"id": identity, "outcome": NO_KEY, "summary": db.NO_KEY_SAID}
     except Exception as error:
         # Never the error's words, which may hold a figure or a name: its kind alone, as the
         # log takes an identifier, and what was asked, by its name if it is one.

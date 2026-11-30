@@ -210,3 +210,102 @@ def test_only_the_review_desk_reads_a_leave() -> None:
         "hearth.review.desk",
         "hearth.native.review",
     }
+
+
+TELLERS = frozenset({"told", "resolve", "matches", "_shown", "_told_version"})
+"""Every call a number of a household-wide sequence is told or read back through
+(``hearth.told``), directly or by the doorway's two helpers over it."""
+
+SEQUENCED = frozenset({"ruling_id", "leave_id"})
+"""Attributes that hold such a number outright."""
+
+
+def _called(node: ast.Call) -> str | None:
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    return func.attr if isinstance(func, ast.Attribute) else None
+
+
+def test_only_hearth_told_reads_the_households_key() -> None:
+    """The migration makes it; `hearth.told` alone reads it, and nothing else names it."""
+    naming = {
+        ".".join(path.relative_to(PACKAGE.parent).with_suffix("").parts)
+        for path in PACKAGE.rglob("*.py")
+        if "household_key" in path.read_text()
+    }
+    assert naming == {"hearth.told", "hearth.db"}
+
+
+def test_a_page_tells_a_sequences_number_only_through_hearth_told() -> None:
+    """In a page, a ruling's or leave's number held outright, or a row's or entry's version,
+    is only ever the argument of a call that tells it or reads a token back against it: never
+    written into an answer, a form or a link as it is. The crawls prove the behaviour
+    (``tests/native/test_doorway.py``, `told_bare`); this keeps a second way from appearing."""
+    loose: list[str] = []
+    for name, tree in modules():
+        if not _is_page(name):
+            continue
+        inside: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _called(node) in TELLERS:
+                inside |= {id(n) for arg in [*node.args, *node.keywords] for n in ast.walk(arg)}
+        for node in ast.walk(tree):
+            numbered = (isinstance(node, ast.Attribute) and node.attr in SEQUENCED) or (
+                isinstance(node, ast.Call) and _called(node) == "version"
+            )
+            if numbered and id(node) not in inside:
+                loose.append(f"{name}:{getattr(node, 'lineno', 0)}")
+    assert loose == []
+
+
+def test_the_doorway_tells_a_decision_as_a_token() -> None:
+    from typing import get_type_hints
+
+    from hearth.native.common import Decided
+
+    hints = get_type_hints(Decided)
+    assert hints["ruling"] == hints["leave"] == str | None
+
+
+def _told_tree() -> ast.Module:
+    return ast.parse((PACKAGE / "told.py").read_text())
+
+
+def test_hearth_told_compares_tokens_only_in_constant_time() -> None:
+    """No `==` or `!=` anywhere in `hearth.told`, so a token is only ever compared by
+    `hmac.compare_digest`, whose time says nothing of how much of it matched."""
+    tree = _told_tree()
+    equal = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Compare)
+        and any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops)
+    ]
+    assert equal == []
+    digests = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "compare_digest"
+    ]
+    assert digests, "nothing compares a token"
+
+
+def test_resolving_a_token_compares_every_candidate() -> None:
+    """`resolve` never leaves its loop early, so how long it takes says nothing of which of the
+    viewer's own numbers a token named, or whether it named one."""
+    (resolve,) = [
+        node
+        for node in ast.walk(_told_tree())
+        if isinstance(node, ast.FunctionDef) and node.name == "resolve"
+    ]
+    loops = [node for node in ast.walk(resolve) if isinstance(node, (ast.For, ast.While))]
+    assert len(loops) == 1
+    leaving = [
+        node.lineno
+        for node in ast.walk(loops[0])
+        if isinstance(node, (ast.Break, ast.Return, ast.Raise, ast.Continue))
+    ]
+    assert leaving == []

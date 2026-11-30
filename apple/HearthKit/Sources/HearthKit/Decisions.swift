@@ -113,8 +113,8 @@ public struct Notice: Sendable, Equatable {
 
     public let text: String
     public let tone: Tone
-    /// The decision an Undo would take back.
-    public let ruling: Int?
+    /// The decision an Undo would take back, as the engine told it: an opaque token.
+    public let ruling: String?
     /// How many transactions an Undo would take back.
     public let rows: Int
     /// What the Edit menu's Undo says it takes back, as "Split": nil for "Undo" alone.
@@ -123,7 +123,7 @@ public struct Notice: Sendable, Equatable {
     public let takenBack: String?
 
     public init(
-        text: String, tone: Tone, ruling: Int? = nil, rows: Int = 0, undoes: String? = nil,
+        text: String, tone: Tone, ruling: String? = nil, rows: Int = 0, undoes: String? = nil,
         takenBack: String? = nil
     ) {
         self.text = text
@@ -185,7 +185,7 @@ public final class Decisions {
     public func undo() async -> ActResult? {
         guard canUndo, let ruling = notice?.ruling else { return nil }
         let takenBack = notice?.takenBack
-        return await send("undo", ["ruling": .number(ruling)]) { result in
+        return await send("undo", ["ruling": .text(ruling)]) { result in
             if let takenBack, result.outcome == .undone {
                 return Notice(text: takenBack, tone: .done)
             }

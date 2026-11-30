@@ -157,30 +157,12 @@ enum DebugLaunch {
                 frame.origin.y = max(visible.minY, min(frame.minY, visible.maxY - frame.height))
             }
             window.setFrame(frame, display: true)
-            // The sidebar at its own width, never the one remembered from someone's last
-            // dragging of it, and remembered by no one after: a state looked at twice is drawn
-            // the same both times.
-            if let split = sidebarSplit(in: window.contentView) {
-                split.autosaveName = nil
-                split.setPosition(SidebarColumn.idealWidth, ofDividerAt: 0)
-            }
             // And held there, as a window on a screen too small for it to grow is: content that
             // asks for more than it is given then shows here as it would there, never hidden by
             // a window that quietly grew.
             window.maxSize = window.frame.size
             window.contentMaxSize = window.contentLayoutRect.size
         #endif
-    }
-
-    /// The split view between the sidebar and the screen beside it.
-    @MainActor
-    private static func sidebarSplit(in view: NSView?) -> NSSplitView? {
-        guard let view else { return nil }
-        if let split = view as? NSSplitView, split.isVertical, split.arrangedSubviews.count >= 2 { return split }
-        for child in view.subviews {
-            if let found = sidebarSplit(in: child) { return found }
-        }
-        return nil
     }
 }
 

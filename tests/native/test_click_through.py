@@ -18,16 +18,19 @@ A figure with no lead fails.
 """
 
 import importlib
+import json
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hearth import amounts
+from hearth.accounts import claim
 from hearth.disclosure import Disclosure, Filter
 from hearth.disclosure.journal import Entry, Opening, Show, Within
 from hearth.native.doorway import Doorway
@@ -128,6 +131,48 @@ def resolve(answer: Any, pointer: str, above: tuple[Any, ...] = ()) -> Any:
     return found
 
 
+HOUSEHOLD_FIGURES = frozenset(
+    {
+        "overview",
+        "holdings",
+        "statement_summary",
+        "income_statement",
+        "balance_sheet",
+        "year_by_year",
+    }
+)
+"""Screens every figure of money on which is a household figure, to its currency's places
+(``amounts.money``); everywhere else money is a row, or a sum of rows listed, written
+exactly (``amounts.written``)."""
+
+
+def rounded(screen: str, figure: Figure) -> bool:
+    """Whether `figure` is a household figure: on a screen of `HOUSEHOLD_FIGURES`, or what an
+    account holds at prices on its own page. Never units of a security, which are a quantity,
+    not money, written exactly wherever they are (`doorway._quantity`)."""
+    if figure.at.endswith("/units"):
+        return False
+    if screen in HOUSEHOLD_FIGURES:
+        return True
+    return screen == "account" and (
+        figure.at.startswith("/held/") or any(a.get("priced") for a in figure.above[:1])
+    )
+
+
+def judged(screen: str, figure: Figure, found: Decimal, *why: object) -> None:
+    """`figure` is what makes it up, `found`, by the one rule (``hearth.amounts``): a household
+    figure is `found` to the cent, half to even, and written to the cent; any other is `found`
+    exactly. So a lead whose rows add up to 2491.995 holds under a figure written 2492.00 on a
+    statement, and under 2491.995 on an account's page, and under nothing else."""
+    if rounded(screen, figure):
+        assert figure.value == amounts.money(found, "USD"), (screen, figure.at, found, *why)
+        assert isinstance(figure.value, Decimal), (screen, figure.at)
+        exponent = figure.value.as_tuple().exponent
+        assert exponent == -amounts.places("USD"), (screen, figure.at, figure.value, *why)
+    else:
+        assert figure.value == found, (screen, figure.at, figure.value, found, *why)
+
+
 class Crawl:
     """One viewer's doorway, following leads."""
 
@@ -199,11 +244,7 @@ class Crawl:
         if isinstance(figure.value, int):
             assert figure.value == first["total"], (screen, figure.at, figure.value, first["total"])
             return
-        found = -total if lead.get("negated") else total
-        if lead.get("cents"):
-            # Written to the cent, as a statement writes what lots cost.
-            found = found.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
-        assert found == figure.value, (screen, figure.at, given, figure.value, found)
+        judged(screen, figure, -total if lead.get("negated") else total, given)
 
     def _parts(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -222,7 +263,7 @@ class Crawl:
                 {"account": identity, "from": opening["day"], "to": on, "limit": 1},
             )
             found += Decimal(opening["value"]) + Decimal(rows["sum"])
-        assert found == figure.value, (screen, figure.at, figure.value, found)
+        judged(screen, figure, found, lead)
 
     def _sheet(
         self, screen: str, answer: dict[str, Any], figure: Figure, lead: dict[str, Any]
@@ -588,6 +629,52 @@ def _sample(tmp_path: Path, _clock: FakeClock, _request: pytest.FixtureRequest) 
     return [Doorway(settings, keeper, v) for v in ("avery", "blake")]
 
 
+FINER = "Assets:Avery:Zq:Checking"
+
+
+def _finer(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    """A bank that writes interest finer than the cent: its account holds 2491.995, which its
+    page and every sum of its rows say exactly, and Overview and the statements say as
+    2492.00, to the cent (``hearth.amounts``)."""
+    from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
+    from tests.firstday import until_booked
+
+    bank = FakeInstitution(
+        "ins_zq_finer",
+        "Zq Finer Bank",
+        (
+            FakeAccount(
+                "chk",
+                "Checking",
+                "2468",
+                "depository",
+                "checking",
+                Decimal("2491.995"),
+                transactions=(
+                    FakeTransaction(
+                        "Interest", Decimal("-1.005"), date(2026, 9, 30), "INCOME_INTEREST_EARNED"
+                    ),
+                    FakeTransaction(
+                        "Interest", Decimal("-2.0025"), date(2026, 10, 1), "INCOME_INTEREST_EARNED"
+                    ),
+                    FakeTransaction("Zq Grocer", Decimal("40.0025"), date(2026, 10, 2)),
+                    FakeTransaction("Zq Pay", Decimal("-1200"), date(2026, 10, 5)),
+                ),
+            ),
+        ),
+    )
+    fresh = first_day(tmp_path, clock, institutions=(bank,))
+    fresh.link("avery", bank.id)
+    fresh.map(fresh.signed_in("avery"), {"2468": FINER})
+    until_booked(fresh, FINER)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    overview = ask(door, "overview")
+    assert overview["net_worth"]["value"] == "2492.00", overview["net_worth"]
+    account = next(a for g in ask(door, "accounts")["groups"] for a in g["accounts"])
+    assert Decimal(account["balance"]["value"]) == Decimal("2491.995"), account
+    return [door]
+
+
 HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
     "siblings": _siblings,
     "a month of one's own": _own_month,
@@ -597,6 +684,7 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "an imported ledger with accounts kept by hand": _based,
     "a wallet counted twice": _wallet,
     "the sample": _sample,
+    "a bank writing finer than the cent": _finer,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 
@@ -761,7 +849,8 @@ def test_a_journal_narrowed_both_ways_keeps_and_sums_by_one_rule(world: World) -
         "transactions",
         {**days, "categories": [household.AMENDED_PART], "category": "Expenses:Cormorants"},
     )
-    assert (none["total"], none["sum"]) == (0, "0")
+    # A sum of no rows is nothing, written to the cent as every amount is (``amounts``).
+    assert (none["total"], none["sum"]) == (0, "0.00")
 
 
 def test_the_crawl_holds_a_split_to_both_its_parts(
@@ -1244,3 +1333,107 @@ def test_why_saved_from_work_leads_to_its_pay_tax_and_spending(
 
     monkeypatch.setattr(statements._Bridge, "categories", without_tax)
     assert caught(world, "avery", STATEMENTS_OF_OCTOBER)
+
+
+class Recording:
+    """A doorway that keeps every answer it gives, as the crawl asks for them."""
+
+    def __init__(self, door: Doorway) -> None:
+        self.door = door
+        self.answers: list[dict[str, Any]] = []
+
+    def answer(self, ask: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
+        found = self.door.answer(ask, given)
+        self.answers.append(found)
+        return found
+
+
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_no_lead_ask_or_answer_a_crawl_follows_tells_a_number_of_a_sequence(
+    world: World, viewer: str
+) -> None:
+    """Every figure followed to what makes it up, after members decided, changed and left rows
+    with every ruling and leave numbered far beyond any count: no answer the crawl met, no
+    lead, no `asks` it followed, holds one of their numbers (``hearth.told``)."""
+    from tests.native.leaving import add_joint_row, leave_it
+    from tests.sequences import FIRST_RULING, number_from, told_bare
+
+    number_from(world)
+    add_joint_row(world)
+    leave_it(world)
+    casey = Doorway(world.settings, world.bookkeeper, "casey")
+    rows: list[dict[str, Any]] = ask(casey, "review", {"elsewhere": True})["rows"]
+    for row in rows:
+        casey.act("book", {"row": row["id"], "says": row["says"], "category": "Expenses:Gifts"})
+    conn = world.connect()
+    try:
+        assert RulingStore(conn).newest() > FIRST_RULING, "nothing was decided to tell"
+    finally:
+        conn.close()
+    world.recompute()
+    recording = Recording(doorway(world, viewer))
+
+    walk(recording)  # type: ignore[arg-type]
+
+    met = json.dumps(recording.answers)
+    assert '"leads"' in met, "the crawl met no lead"
+    assert '"asks"' in met, "the crawl followed no ask"
+    assert told_bare(world, recording.answers) == []
+
+
+UNMET = frozenset({("statement_summary", "/why/others/outside/opened")})
+"""Figures that lead, but not yet to what they are: why net worth changed tells what moved
+across the statement's edge as its rows (`moved`) and what crossed it as an opening
+(`opened`), and a security moved in kind across the edge, which no row in money is, is in
+`opened` today. Telling it apart needs the moves across valued by security, as the
+statement's own ledger values them (docs/experience.md, plan item 3)."""
+
+
+IN_KIND = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Shares
+2026-01-01 open Assets:Blake:Zq:Shares
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Bought" "Ten shares"
+  Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+2026-09-01 price ZQKD 110.00 USD
+2026-10-01 * "Zq Gift" "Four shares to Blake"
+  Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
+  Assets:Blake:Zq:Shares   4 ZQKD {100.00 USD}
+2026-10-02 price ZQKD 120.00 USD
+"""
+
+
+def test_a_security_moved_in_kind_across_the_edge_is_told_as_an_opening_today(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Pins today's behaviour of `UNMET`: four shares Avery gives Blake, whose account is
+    outside Avery's statement, move nothing in money, so why net worth changed tells all of
+    what crossed its edge as `opened`, and nothing as `moved`, though nothing opened."""
+    ledger = tmp_path / "ledger" / "main.beancount"
+    ledger.parent.mkdir(parents=True)
+    ledger.write_text(IN_KIND)
+    fresh = first_day(tmp_path, clock, inherits=ledger)
+    conn = fresh.connect()
+    try:
+        for name, owner in (
+            ("Assets:Avery:Zq:Shares", "avery"),
+            ("Assets:Blake:Zq:Shares", "blake"),
+        ):
+            claim(
+                conn,
+                ledger_account=name,
+                name=f"{owner.title()} shares",
+                owners=[fresh.member_ids[owner]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    why = ask(door, "statement_summary", {"from": "2026-09-01", "to": "2026-10-15"})["why"]
+    (outside,) = [o for o in why["others"] if o["key"] == "outside"]
+    assert Decimal(outside["moved"]) == 0
+    assert Decimal(outside["opened"]) == Decimal(outside["amount"]) != 0

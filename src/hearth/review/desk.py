@@ -57,6 +57,7 @@ from beancount.core.data import Directive, Posting, Transaction
 
 from hearth import printed
 from hearth.accounts import Account
+from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
@@ -70,11 +71,9 @@ from hearth.review.decision import (
     Decision,
     State,
     decide,
-    finest,
     guarded,
     postable,
     split,
-    written,
 )
 from hearth.review.hand import DIFFERENCE
 from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
@@ -299,14 +298,16 @@ class TooLarge(ValueError):  # noqa: N818 - it names a refusal, as Concealed doe
 
 class NotAnAmount(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
     """An amount of nothing where an entry's must be something, one that is no finite amount,
-    or one written more finely than its currency is, than its entry's amount, or than the app
-    database ever reads one (``rulings.FINEST``)."""
+    one finer than its `currency` is written (``amounts.typed``), or one written more finely
+    than the app database ever reads one (``rulings.FINEST``). `currency` is the amount's,
+    where it is known, so the refusal can say how finely it is written."""
 
-    def __init__(self) -> None:
+    def __init__(self, currency: str | None = None) -> None:
         super().__init__("an amount other than zero, written as its currency is")
+        self.currency = currency
 
 
-def bounded(number: Decimal | None) -> Decimal | None:
+def bounded(number: Decimal | None, currency: str | None = None) -> Decimal | None:
     """`number` as it is recorded, written out in full; raises `TooLarge` for an amount of a
     trillion or more, and a plain refusal for one that is no finite amount or is written
     more finely than the app database ever reads one (``rulings.FINEST``), one bound shared
@@ -314,13 +315,13 @@ def bounded(number: Decimal | None) -> Decimal | None:
     if number is None:
         return None
     if not number.is_finite():
-        raise NotAnAmount
+        raise NotAnAmount(currency)
     found = amount_of(number)
     if found is None:
         raise TooLarge
     exponent = found.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < FINEST:
-        raise NotAnAmount
+        raise NotAnAmount(currency)
     return found
 
 
@@ -711,12 +712,10 @@ class ReviewDesk:
         may_amend: MayAmend,
         entries: Sequence[Directive] = (),
         decided: Mapping[str, Decision] | None = None,
-        precision: Mapping[str, int] | None = None,
         names: Mapping[MemberId, str] | None = None,
     ) -> None:
         self._member = member
         self._names = dict(names or {})
-        self._precision = dict(precision or {})
         self._decided = dict(decided or {})
         # The books as the latest recompute laid them, which every ruling is proved over
         # before it is recorded, as the recompute proves it again (``books._proved``).
@@ -911,10 +910,23 @@ class ReviewDesk:
             return None
         return self.reject(review_id)
 
-    def sitting_starts(self) -> tuple[int, int]:
+    def own_rulings(self) -> list[tuple[int, datetime]]:
+        """Every ruling the member recorded, newest first: the only ones a token they send may
+        name (``hearth.told``), whatever else is on record."""
+        return self._rulings.ids_of(self._member)
+
+    def own_leaves(self) -> list[tuple[int, datetime]]:
+        """Every leave the member recorded, newest first, as `own_rulings`."""
+        return self._rulings.leaves().ids_of(self._member)
+
+    def sitting_starts(self) -> tuple[tuple[int, datetime | None], tuple[int, datetime | None]]:
         """Where a sitting beginning now begins: the member's own newest ruling and newest
-        leave, or 0 for none, never anyone else's, so it tells nothing of what others did."""
-        return self._rulings.newest_of(self._member), self._rulings.leaves().newest_of(self._member)
+        leave, or 0 for none, never anyone else's, so it tells nothing of what others did; each
+        with the moment it was recorded, which its token binds (``hearth.told``)."""
+        store = self._rulings.leaves()
+        ruling = self._rulings.newest_of(self._member)
+        leave = store.newest_of(self._member)
+        return (ruling, self._rulings.at(ruling)), (leave, store.at(leave))
 
     def sitting(self, since: int, since_leave: int) -> list[Step]:
         """What the member decided in Review since the ruling `since` and the leave
@@ -1083,6 +1095,17 @@ class ReviewDesk:
             account, like = counts.most_common(1)[0]
             found[view.item.review_id] = Learned(targets[account], like)
         return found
+
+    def may_change(self, review_id: str) -> bool:
+        """Whether the member may change the row now, its booking as a split would: not one a
+        joint owner moved wholly onto an account of their own, say. Only to a member who may is its
+        version told (``native.editing``), as what anyone does to it while they may not is
+        nothing their history tells them."""
+        try:
+            self._changeable(self._row(review_id))
+        except NotTheirs:
+            return False
+        return True
 
     def _changeable(
         self, item: PileItem, targets: Iterable[str] = (), *, booking: bool = True
@@ -1344,8 +1367,13 @@ class ReviewDesk:
     def version(self, review_id: str) -> int:
         """The newest ruling recorded on the row, of any kind, an undo's included, or 0 for
         none: what an amendment is bound to, so a save made from a row as it was shown never
-        overwrites what anyone recorded on it since."""
+        overwrites what anyone recorded on it since. For a member who may not change the row
+        now (`may_change`), who could save nothing with it, it stays at the newest ruling their
+        history tells them, so it never moves at what a joint owner does to the row while it is
+        wholly theirs."""
         found = self._row(review_id)
+        if not self.may_change(review_id):
+            return max((change.ruling_id for change in self.history(review_id)), default=0)
         covering = self._rulings.covering([found.review_id], lineage([found]))
         return max((c.ruling.id for c in covering), default=0)
 
@@ -1368,8 +1396,9 @@ class ReviewDesk:
         shown. Every account is checked as `set_account` checks one; a part is in the row's
         own sign, and exactly one part takes the rest (`decision.split`). Raises `Concealed`
         for a row not on the desk or one the member may not change, `Changed` for one that
-        changed since it was shown, and the refusals `set_account` raises, `TooMuch` and
-        `TooManyParts`."""
+        changed since it was shown, the refusals `set_account` raises, `TooMuch`,
+        `TooManyParts`, and `NotAnAmount` for a share finer than the row's currency is
+        written."""
         item = self._row(review_id)
         if item.reconciling:
             raise Fixed
@@ -1391,13 +1420,13 @@ class ReviewDesk:
                 replace(
                     part,
                     number=None
-                    if (number := bounded(part.number)) is None
-                    else written(number, self._precision.get(part.currency)),
+                    if (number := bounded(part.number, part.currency)) is None
+                    else written(number, part.currency),
                 )
                 for part in parts
             ]
-            if any(_finer(part.number, item.amount) for part in parts):
-                raise ValueError("a share is written to more decimal places than its row")
+            if any(p.number is not None and not typed(p.number, p.currency) for p in parts):
+                raise NotAnAmount(item.currency)
             if split(item.amount, parts, item.currency) is None:
                 raise TooMuch
             return self._record(
@@ -1724,12 +1753,3 @@ def _words(words: Words | None) -> Words | None:
             raise ValueError(f"a {field} is text UTF-8 can hold")
         kept[field] = text or None
     return kept
-
-
-def _finer(number: Decimal | None, amount: Decimal) -> bool:
-    """Whether `number` is written more finely than a share of `amount` may be
-    (`decision.finest`), or is no number."""
-    if number is None:
-        return False
-    exponent = number.as_tuple().exponent
-    return not isinstance(exponent, int) or exponent < finest(amount)

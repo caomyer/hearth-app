@@ -1,0 +1,361 @@
+{
+ "amended": [],
+ "books": "; The household's books, as hearth keeps them.\n;\n; HEARTH WRITES THIS FILE. DO NOT EDIT IT: hearth never reads it back, so an edit changes\n; nothing hearth shows, and the next recompute writes the file again without it. Change the\n; books in hearth instead. A copy of this file found edited is kept beside it, renamed\n; books.edited-<when>.beancount, before it is written again.\n\noption \"title\" \"Household books\"\noption \"operating_currency\" \"USD\"\noption \"plugin_processing_mode\" \"raw\"\nplugin \"beancount.ops.balance\"\n\n; One account for each bank account a member connected, opened on the first day\n; of the history asked for, each account a member named that hearth does not see\n; (seen: \"moves-only\": what it holds is not known, only what moved in and out),\n; each category the transactions below name, and each security a brokerage holds.\n\n2024-10-16 open Assets:Avery:Larkspur:Checking\n name: \"Everyday checking\"\n institution: \"Larkspur Savings Bank\"\n mask: \"4471\"\n\n2024-10-16 open Assets:Avery:Larkspur:Savings\n name: \"Savings\"\n institution: \"Larkspur Savings Bank\"\n mask: \"9035\"\n\n2024-10-16 open Liabilities:Avery:Larkspur:Card\n name: \"Rewards card\"\n institution: \"Larkspur Savings Bank\"\n mask: \"6620\"\n\n2024-10-16 open Equity:Opening-Balances\n\n2024-10-16 open Equity:Review:Unresolved\n\n2024-10-16 open Expenses:FoodAndDrink:Groceries\n\n2024-10-16 open Expenses:Zq:Booked\n\n2024-10-16 open Expenses:Zq:Other\n\n2024-10-16 open Expenses:Zq:Rest\n\n2024-10-16 open Expenses:Zq:Upgraded\n\n2024-10-16 open Income:InterestEarned\n\n2024-10-16 open Income:Wages\n\n; What each account held before the first transaction below, worked out from the\n; balance its bank reported less every transaction it sent, and that balance, which\n; beancount checks the transactions add up to. A brokerage account holds what its\n; brokerage said it held on the day it said it (balance: \"holdings\"), and nothing\n; says what it held before: no trades are brought in. An account carried on from\n; the imported ledger has no opening, as the ledger says what it held; its bank's\n; balance is checked against the ledger and the transactions since, and where they\n; disagree, one entry marked ! (balance: \"difference\") says by how much, on the\n; day carrying it on begins, until a member confirms it in Review.\n\n2026-09-24 * \"Opening balance\"\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n source: \"plaid:item-demo-f0dd661f21a4:balance\"\n Assets:Avery:Larkspur:Checking 1215.58 USD\n Equity:Opening-Balances -1215.58 USD\n\n2026-10-09 * \"Opening balance\"\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n source: \"plaid:item-demo-f0dd661f21a4:balance\"\n Assets:Avery:Larkspur:Savings 18387.5 USD\n Equity:Opening-Balances -18387.5 USD\n\n2026-10-09 * \"Opening balance\"\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n source: \"plaid:item-demo-f0dd661f21a4:balance\"\n Liabilities:Avery:Larkspur:Card -570.25 USD\n Equity:Opening-Balances 570.25 USD\n\n2026-10-16 balance Assets:Avery:Larkspur:Checking 3250.4 ~ 0 USD\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n\n2026-10-16 balance Assets:Avery:Larkspur:Savings 18400 ~ 0 USD\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n\n2026-10-16 balance Liabilities:Avery:Larkspur:Card -612.15 ~ 0 USD\n balance: \"current\"\n reported-by: \"Larkspur Savings Bank\"\n reported-at: \"2026-10-15T19:00:00+00:00\"\n\n; Every transaction the banks sent. One marked ! is as hearth proposed it, and\n; nobody has reviewed it yet; one marked * a member reviewed, or is a payment\n; from a bank account to a card, which both of them sent.\n\n2026-09-25 * \"Zq payee 4\" \"Cobble Street Market\"\n review-id: \"ec02677ae5\"\n review-group: \"Food and drink: groceries\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-7d025f7dedae7914\"\n review-why: \"bank\"\n review-reason: \"Bank says Groceries\"\n review-bank: \"FOOD_AND_DRINK_GROCERIES\"\n review-plain: \"Expenses:FoodAndDrink:Groceries\"\n was-payee: \"Cobble Street Market\"\n amended: \"4\"\n Assets:Avery:Larkspur:Checking -84.12 USD\n Expenses:FoodAndDrink:Groceries 84.12 USD\n\n2026-10-03 * \"Online transfer to SAV 0417\" \"Online transfer to SAV 0417\"\n review-id: \"1e72ab089b\"\n review-group: \"Transfer out: account transfer\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-55e923b94d08d79e\"\n review-bank: \"TRANSFER_OUT_ACCOUNT_TRANSFER\"\n review-plain: \"\"\n note: \"Zq note 0\"\n amended: \"1\"\n Assets:Avery:Larkspur:Checking -250 USD\n Expenses:Zq:Upgraded 1.5 USD\n Expenses:Zq:Rest 248.5 USD\n\n2026-10-03 * \"Payroll\" \"Payroll\"\n review-id: \"f58997e019\"\n review-group: \"Income: wages\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-974c99d8d84a2e80\"\n review-why: \"bank\"\n review-reason: \"Bank says Wages\"\n review-bank: \"INCOME_WAGES\"\n review-plain: \"Income:Wages\"\n note: \"Zq note 5\"\n amended: \"5\"\n Assets:Avery:Larkspur:Checking 2400 USD\n Income:Wages -2400 USD\n\n2026-10-06 * \"Cobble Street Market\" \"Cobble Street Market\"\n review-id: \"802e8352bb\"\n review-group: \"Food and drink: groceries\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-b2b1907969cd4827\"\n review-why: \"bank\"\n review-reason: \"Bank says Groceries\"\n review-bank: \"FOOD_AND_DRINK_GROCERIES\"\n review-plain: \"Expenses:FoodAndDrink:Groceries\"\n Assets:Avery:Larkspur:Checking -31.06 USD\n Expenses:Zq:Booked 31.06 USD\n\n2026-10-10 * \"Interest\" \"Interest\"\n review-id: \"ac7b73c4f2\"\n review-group: \"Income: interest earned\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-8de37680847e954e\"\n review-why: \"bank\"\n review-reason: \"Bank says Interest earned\"\n review-bank: \"INCOME_INTEREST_EARNED\"\n review-plain: \"Income:InterestEarned\"\n Assets:Avery:Larkspur:Savings 12.5 USD\n Expenses:Zq:Other -12.5 USD\n\n2026-10-10 ! \"Quill Bookshop\" \"Quill Bookshop\"\n review-id: \"ea1589db6f\"\n review-group: \"Uncategorized, nothing suggested\"\n source: \"plaid:item-demo-f0dd661f21a4:tx-926cbcc8f7844330\"\n review-why: \"new\"\n review-reason: \"New merchant\"\n review-bank: \"\"\n review-plain: \"\"\n Liabilities:Avery:Larkspur:Card -41.9 USD\n Equity:Review:Unresolved 41.9 USD\n\n",
+ "by_hand": [],
+ "entries": [
+  [
+   "2026-09-24",
+   "",
+   "plaid:item-demo-f0dd661f21a4:balance",
+   "",
+   "*"
+  ],
+  [
+   "2026-09-25",
+   "ec02677ae5",
+   "plaid:item-demo-f0dd661f21a4:tx-7d025f7dedae7914",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-03",
+   "1e72ab089b",
+   "plaid:item-demo-f0dd661f21a4:tx-55e923b94d08d79e",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-03",
+   "f58997e019",
+   "plaid:item-demo-f0dd661f21a4:tx-974c99d8d84a2e80",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-06",
+   "802e8352bb",
+   "plaid:item-demo-f0dd661f21a4:tx-b2b1907969cd4827",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-09",
+   "",
+   "plaid:item-demo-f0dd661f21a4:balance",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-09",
+   "",
+   "plaid:item-demo-f0dd661f21a4:balance",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-10",
+   "ac7b73c4f2",
+   "plaid:item-demo-f0dd661f21a4:tx-8de37680847e954e",
+   "",
+   "*"
+  ],
+  [
+   "2026-10-10",
+   "ea1589db6f",
+   "plaid:item-demo-f0dd661f21a4:tx-926cbcc8f7844330",
+   "",
+   "!"
+  ]
+ ],
+ "export": {
+  "1": {
+   "accounts": [
+    {
+     "account_id": "item-demo-f0dd661f21a4-chk",
+     "account_name": "Everyday checking",
+     "account_subtype": "checking",
+     "account_type": "depository",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "3250.4",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": null,
+     "institution_id": "ins_larkspur",
+     "institution_name": "Larkspur Savings Bank",
+     "ledger_account": "Assets:Avery:Larkspur:Checking",
+     "mask": "4471",
+     "transaction_count": 4,
+     "transactions": [
+      {
+       "account_id": "item-demo-f0dd661f21a4-chk",
+       "amount": "84.12",
+       "authorized_date": "2026-09-25",
+       "category": "FOOD_AND_DRINK_GROCERIES",
+       "currency": "USD",
+       "date": "2026-09-25",
+       "merchant_name": "Cobble Street Market",
+       "name": "Cobble Street Market",
+       "original_description": "COBBLE STREET MARKET",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-7d025f7dedae7914"
+      },
+      {
+       "account_id": "item-demo-f0dd661f21a4-chk",
+       "amount": "250.0",
+       "authorized_date": "2026-10-03",
+       "category": "TRANSFER_OUT_ACCOUNT_TRANSFER",
+       "currency": "USD",
+       "date": "2026-10-03",
+       "merchant_name": "Online transfer to SAV 0417",
+       "name": "Online transfer to SAV 0417",
+       "original_description": "ONLINE TRANSFER TO SAV 0417",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-55e923b94d08d79e"
+      },
+      {
+       "account_id": "item-demo-f0dd661f21a4-chk",
+       "amount": "-2400.0",
+       "authorized_date": "2026-10-03",
+       "category": "INCOME_WAGES",
+       "currency": "USD",
+       "date": "2026-10-03",
+       "merchant_name": "Payroll",
+       "name": "Payroll",
+       "original_description": "PAYROLL",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-974c99d8d84a2e80"
+      },
+      {
+       "account_id": "item-demo-f0dd661f21a4-chk",
+       "amount": "31.06",
+       "authorized_date": "2026-10-06",
+       "category": "FOOD_AND_DRINK_GROCERIES",
+       "currency": "USD",
+       "date": "2026-10-06",
+       "merchant_name": "Cobble Street Market",
+       "name": "Cobble Street Market",
+       "original_description": "COBBLE STREET MARKET",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-b2b1907969cd4827"
+      }
+     ]
+    },
+    {
+     "account_id": "item-demo-f0dd661f21a4-sav",
+     "account_name": "Savings",
+     "account_subtype": "savings",
+     "account_type": "depository",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "18400.0",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": null,
+     "institution_id": "ins_larkspur",
+     "institution_name": "Larkspur Savings Bank",
+     "ledger_account": "Assets:Avery:Larkspur:Savings",
+     "mask": "9035",
+     "transaction_count": 1,
+     "transactions": [
+      {
+       "account_id": "item-demo-f0dd661f21a4-sav",
+       "amount": "-12.5",
+       "authorized_date": "2026-10-10",
+       "category": "INCOME_INTEREST_EARNED",
+       "currency": "USD",
+       "date": "2026-10-10",
+       "merchant_name": "Interest",
+       "name": "Interest",
+       "original_description": "INTEREST",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-8de37680847e954e"
+      }
+     ]
+    },
+    {
+     "account_id": "item-demo-f0dd661f21a4-card",
+     "account_name": "Rewards card",
+     "account_subtype": "credit card",
+     "account_type": "credit",
+     "activity": [],
+     "activity_count": 0,
+     "activity_through": null,
+     "balance": {
+      "currency": "USD",
+      "current": "612.15",
+      "recorded_at": "2026-10-15T19:00:00+00:00"
+     },
+     "connection": {
+      "last_synced_at": "2026-10-15T19:00:00+00:00",
+      "problem": null,
+      "state": "working"
+     },
+     "holdings": null,
+     "institution_id": "ins_larkspur",
+     "institution_name": "Larkspur Savings Bank",
+     "ledger_account": "Liabilities:Avery:Larkspur:Card",
+     "mask": "6620",
+     "transaction_count": 1,
+     "transactions": [
+      {
+       "account_id": "item-demo-f0dd661f21a4-card",
+       "amount": "41.9",
+       "authorized_date": "2026-10-10",
+       "category": null,
+       "currency": "USD",
+       "date": "2026-10-10",
+       "merchant_name": "Quill Bookshop",
+       "name": "Quill Bookshop",
+       "original_description": "QUILL BOOKSHOP",
+       "pair": null,
+       "pending": false,
+       "pending_transaction_id": null,
+       "transaction_id": "tx-926cbcc8f7844330"
+      }
+     ]
+    }
+   ],
+   "amount_convention": "plaid-native: positive = money out of the account.",
+   "generated_at": "2026-10-15T19:00:00+00:00",
+   "generator": "hearth",
+   "prices": [],
+   "schema": "buzz.plaid.v4"
+  },
+  "2": {
+   "accounts": [],
+   "amount_convention": "plaid-native: positive = money out of the account.",
+   "generated_at": "2026-10-15T19:00:00+00:00",
+   "generator": "hearth",
+   "prices": [],
+   "schema": "buzz.plaid.v4"
+  }
+ },
+ "pile": [
+  [
+   "1e72ab089b",
+   "3c379c77ae",
+   "reviewed"
+  ],
+  [
+   "802e8352bb",
+   "b9d5753769",
+   "reviewed"
+  ],
+  [
+   "ac7b73c4f2",
+   "2df5935be3",
+   "reviewed"
+  ],
+  [
+   "ea1589db6f",
+   "b924222341",
+   "unreviewed"
+  ],
+  [
+   "ec02677ae5",
+   "cfe20202e8",
+   "reviewed"
+  ],
+  [
+   "f58997e019",
+   "f71f8f3c64",
+   "reviewed"
+  ]
+ ],
+ "rows": [
+  [
+   1,
+   "1e72ab089b",
+   null
+  ],
+  [
+   2,
+   "802e8352bb",
+   null
+  ],
+  [
+   3,
+   "ac7b73c4f2",
+   null
+  ],
+  [
+   4,
+   "ec02677ae5",
+   "Expenses:FoodAndDrink:Groceries"
+  ],
+  [
+   5,
+   "f58997e019",
+   "Income:Wages"
+  ]
+ ],
+ "rulings": [
+  [
+   1,
+   1,
+   "row",
+   null,
+   "split",
+   null
+  ],
+  [
+   2,
+   1,
+   "row",
+   null,
+   "account",
+   "Expenses:Zq:Booked"
+  ],
+  [
+   3,
+   1,
+   "row",
+   null,
+   "account",
+   "Expenses:Zq:Other"
+  ],
+  [
+   4,
+   1,
+   "row",
+   null,
+   "accept",
+   null
+  ],
+  [
+   5,
+   1,
+   "row",
+   null,
+   "accept",
+   null
+  ]
+ ]
+}

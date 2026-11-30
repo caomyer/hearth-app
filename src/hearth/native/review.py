@@ -37,13 +37,18 @@ from hearth.native.common import (
     Decided,
     Given,
     Malformed,
-    count_in,
+    Numbered,
+    Viewer,
     day,
     moment,
     money,
     only,
+    resolve,
+    row_amount,
     table_in,
     text_in,
+    token_in,
+    told,
 )
 from hearth.native.editing import history
 from hearth.review.desk import (
@@ -80,8 +85,6 @@ from hearth.review.where import alike, answers, where
 
 EARLIER = 5
 """How many earlier rows from the same merchant one row's detail shows."""
-
-LONGEST_RULING = 2**63 - 1
 
 
 def _desk(view: Disclosure, around: Around) -> ReviewDesk:
@@ -305,6 +308,7 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
                 else None,
                 left=lefts.get(row.item.review_id),
                 may_leave=desk.may_leave(row),
+                viewer=around.teller,
             )
             for row in found.rows
         ],
@@ -368,7 +372,7 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     )
     told = desk.left(asked)
     return {
-        "row": _row(found, left=told, may_leave=desk.may_leave(found)),
+        "row": _row(found, left=told, may_leave=desk.may_leave(found), viewer=around.teller),
         "decision": _standing(found),
         "booked": _category(found.decision.account),
         # Only the viewer's own rows name a category here, as the page's list does: the most
@@ -394,7 +398,7 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         # account that is not the viewer's.
         "entry": desk.booked_text(asked),
         # Who changed it, by name, as a joint account's owners own its rows together.
-        "history": history(desk.history(asked)),
+        "history": history(desk.history(asked), around.teller),
     }
 
 
@@ -405,16 +409,16 @@ def _offered(desk: ReviewDesk, found: ItemView, name: str, used: int) -> Answer:
     )
 
 
-def _left(told: Left) -> Answer:
+def _left(left: Left, viewer: Viewer) -> Answer:
     """A leave as the row's reviewers are told it: by whom, for whom, when, and its own
     note, never the row's note."""
     return {
-        "leave": told.leave_id,
-        "by": "you" if told.mine else told.by,
-        "for": list(told.left_for) if told.mine else ["you"],
-        "at": moment(told.at),
-        "note": told.note,
-        "undoable": told.mine,
+        "leave": told(Numbered.LEAVE, left.leave_id, viewer, left.at),
+        "by": "you" if left.mine else left.by,
+        "for": list(left.left_for) if left.mine else ["you"],
+        "at": moment(left.at),
+        "note": left.note,
+        "undoable": left.mine,
     }
 
 
@@ -452,7 +456,7 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
         rows.append(
             {
                 "date": day(entry.date),
-                "amount": money(entry.amount),
+                "amount": row_amount(entry.amount),
                 "booked": label,
                 "category": _category(category),
                 "by": _decided_by(desk, entry),
@@ -564,7 +568,7 @@ def _before(view: Disclosure, found: ItemView, waiting: list[Answer]) -> list[An
             continue
         answer: Answer = {
             "date": day(entry.date),
-            "amount": money(entry.amount),
+            "amount": row_amount(entry.amount),
             "decision": "waiting" if entry.unreviewed else "reviewed",
             "category": _category(entry.category),
         }
@@ -585,7 +589,7 @@ def where_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     page = where(items, desk.learned(alike))
     return {
         "rows": page.rows,
-        "moved": money(page.moved),
+        "moved": row_amount(page.moved),
         "groups": [_where(found) for found in answers(desk, page, items)],
     }
 
@@ -596,7 +600,7 @@ class Decision:
     viewer's desk."""
 
     read: Callable[[Given], object]
-    make: Callable[[ReviewDesk, object], Decided]
+    make: Callable[[ReviewDesk, object, Viewer], Decided]
 
 
 @dataclass(frozen=True, slots=True)
@@ -610,10 +614,10 @@ def _read_accept(given: Given) -> Accept:
     return Accept(_required(given, "row", LONGEST_ID), _required(given, "shown", LONGEST_TEXT))
 
 
-def _accept(desk: ReviewDesk, asked: object) -> Decided:
+def _accept(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Accept one row as suggested, while it still waits and still proposes what was shown."""
     assert isinstance(asked, Accept)  # noqa: S101 - read by `_read_accept`
-    return _accepted(desk.accept(asked.row, asked.shown))
+    return _accepted(desk.accept(asked.row, asked.shown), viewer)
 
 
 @dataclass(frozen=True, slots=True)
@@ -627,18 +631,18 @@ def _read_accept_group(given: Given) -> AcceptGroup:
     return AcceptGroup(_required(given, "group", LONGEST_TEXT), table_in(given, "rows"))
 
 
-def _accept_group(desk: ReviewDesk, asked: object) -> Decided:
+def _accept_group(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Accept the rows of a group the app showed, each as the account it was shown with, when
     the group is one decision (``desk.one_decision``)."""
     assert isinstance(asked, AcceptGroup)  # noqa: S101 - read by `_read_accept_group`
     try:
-        return _accepted(desk.accept_group(asked.group, asked.shown))
+        return _accepted(desk.accept_group(asked.group, asked.shown), viewer)
     except NotOneDecision:
         return Decided(Acted.NOT_ONE_DECISION)
 
 
-def _accepted(acceptance: Acceptance) -> Decided:
-    ruling = acceptance.ruling.id if acceptance.ruling is not None else None
+def _accepted(acceptance: Acceptance, viewer: Viewer) -> Decided:
+    ruling = _told(acceptance.ruling, viewer)
     outcome = (
         Acted.CHECKED
         if acceptance.checked
@@ -674,7 +678,7 @@ def _read_booking(given: Given) -> Booking:
     )
 
 
-def _book(desk: ReviewDesk, asked: object) -> Decided:
+def _book(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Book one row against a category, or one of the viewer's own accounts the desk allows,
     as the review page's row form does."""
     assert isinstance(asked, Booking)  # noqa: S101 - read by `_read_booking`
@@ -694,10 +698,10 @@ def _book(desk: ReviewDesk, asked: object) -> Decided:
         return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_AN_ACCOUNT)
-    return _settled(ruling, target)
+    return _settled(ruling, target, viewer)
 
 
-def _move_row(desk: ReviewDesk, asked: object) -> Decided:
+def _move_row(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Say where one row's money went, on its own, as the page of a group's rows one by one
     does: one of the viewer's own accounts hearth does not see, or a category."""
     assert isinstance(asked, Booking)  # noqa: S101 - read by `_read_booking`
@@ -713,7 +717,7 @@ def _move_row(desk: ReviewDesk, asked: object) -> Decided:
         return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
-    return _settled(ruling, target)
+    return _settled(ruling, target, viewer)
 
 
 def _target(desk: ReviewDesk, asked: Booking | Moving, *, unseen: bool) -> str | None:
@@ -723,11 +727,16 @@ def _target(desk: ReviewDesk, asked: Booking | Moving, *, unseen: bool) -> str |
     return asked.category or None
 
 
-def _settled(ruling: Ruling | None, target: str) -> Decided:
+def _settled(ruling: Ruling | None, target: str, viewer: Viewer) -> Decided:
     if ruling is None:
         return Decided(Acted.CHANGED, changed=1)
     booked = target.split(":")[0] in FREE
-    return Decided(Acted.BOOKED if booked else Acted.MOVED, ruling.id, 1)
+    return Decided(Acted.BOOKED if booked else Acted.MOVED, _told(ruling, viewer), 1)
+
+
+def _told(ruling: Ruling | None, viewer: Viewer) -> str | None:
+    """The ruling an Undo would take back, as the viewer is told it."""
+    return told(Numbered.RULING, ruling.id, viewer, ruling.at) if ruling is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -741,7 +750,7 @@ def _read_exclude(given: Given) -> Excluding:
     return Excluding(_required(given, "row", LONGEST_ID), _required(given, "says", LONGEST_ID))
 
 
-def _exclude(desk: ReviewDesk, asked: object) -> Decided:
+def _exclude(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """One row is not a transaction, where the desk allows it."""
     assert isinstance(asked, Excluding)  # noqa: S101 - read by `_read_exclude`
     try:
@@ -752,7 +761,7 @@ def _exclude(desk: ReviewDesk, asked: object) -> Decided:
         return Decided(Acted.CHECKED)
     if ruling is None:
         return Decided(Acted.CHANGED, changed=1)
-    return Decided(Acted.EXCLUDED, ruling.id, 1)
+    return Decided(Acted.EXCLUDED, _told(ruling, viewer), 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -780,7 +789,7 @@ def _read_move_group(given: Given) -> Moving:
     )
 
 
-def _move_group(desk: ReviewDesk, asked: object) -> Decided:
+def _move_group(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Answer one group of "Where did it go?": every row shown goes to one of the viewer's own
     accounts hearth does not see, or to a category, as one decision."""
     assert isinstance(asked, Moving)  # noqa: S101 - read by `_read_move_group`
@@ -797,7 +806,7 @@ def _move_group(desk: ReviewDesk, asked: object) -> Decided:
         return Decided(Acted.CHECKED)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
-    ruling = moved.ruling.id if moved.ruling is not None else None
+    ruling = _told(moved.ruling, viewer)
     if moved.checked:
         return Decided(Acted.CHECKED, ruling, moved.accepted, moved.changed)
     if moved.changed:
@@ -806,18 +815,19 @@ def _move_group(desk: ReviewDesk, asked: object) -> Decided:
     return Decided(Acted.BOOKED if booked else Acted.MOVED, ruling, moved.accepted)
 
 
-def _read_undo(given: Given) -> int:
+def _read_undo(given: Given) -> str:
     only(given, frozenset({"ruling"}))
-    if "ruling" not in given:
-        raise Malformed
-    return count_in(given, "ruling", 1, LONGEST_RULING, default=0)
+    return token_in(given, "ruling")
 
 
-def _undo(desk: ReviewDesk, asked: object) -> Decided:
+def _undo(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Take back one of the viewer's own decisions: its rows on their desk are as they were
     before it."""
-    assert isinstance(asked, int)  # noqa: S101 - read by `_read_undo`
-    reopened = desk.undo(asked)
+    assert isinstance(asked, str)  # noqa: S101 - read by `_read_undo`
+    ruling = resolve(asked, Numbered.RULING, desk.own_rulings(), viewer)
+    if ruling is None:
+        raise Concealed
+    reopened = desk.undo(ruling)
     found = desk.ruling(reopened.id)
     return Decided(Acted.UNDONE, rows=found[1] if found is not None else 0)
 
@@ -839,7 +849,7 @@ def _read_leave(given: Given) -> Leaving:
     )
 
 
-def _leave(desk: ReviewDesk, asked: object) -> Decided:
+def _leave(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Leave one row for its other owners, with a note of its own: it decides nothing, so
     nothing is recomputed, and it waits for all of them."""
     assert isinstance(asked, Leaving)  # noqa: S101 - read by `_read_leave`
@@ -851,20 +861,21 @@ def _leave(desk: ReviewDesk, asked: object) -> Decided:
         raise Concealed from None
     if left is None:
         return Decided(Acted.CHANGED, changed=1)
-    return Decided(Acted.LEFT, leave=left.id)
+    return Decided(Acted.LEFT, leave=told(Numbered.LEAVE, left.id, viewer, left.at))
 
 
-def _read_undo_leave(given: Given) -> int:
+def _read_undo_leave(given: Given) -> str:
     only(given, frozenset({"leave"}))
-    if "leave" not in given:
-        raise Malformed
-    return count_in(given, "leave", 1, LONGEST_RULING, default=0)
+    return token_in(given, "leave")
 
 
-def _undo_leave(desk: ReviewDesk, asked: object) -> Decided:
+def _undo_leave(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Take back one of the viewer's own leaves: from then on it tells nobody anything."""
-    assert isinstance(asked, int)  # noqa: S101 - read by `_read_undo_leave`
-    desk.undo_leave(asked)
+    assert isinstance(asked, str)  # noqa: S101 - read by `_read_undo_leave`
+    leave = resolve(asked, Numbered.LEAVE, desk.own_leaves(), viewer)
+    if leave is None:
+        raise Concealed
+    desk.undo_leave(leave)
     return Decided(Acted.UNDONE)
 
 
@@ -890,7 +901,8 @@ def _required(given: Given, key: str, longest: int) -> str:
 
 
 def _tally(tally: Tally) -> Answer:
-    return {"rows": tally.rows, "moved": money(tally.moved)}
+    # The rows it counts are listed: what they move is their sum, exactly (``amounts``).
+    return {"rows": tally.rows, "moved": row_amount(tally.moved)}
 
 
 def _choice(choice: Choice) -> Answer:
@@ -920,8 +932,9 @@ def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
         "name": group.name,
         "title": asking.group.title if asking is not None else group_title(group.name),
         "size": group.size,
-        "total": money(group.total),
-        "moved": money(group.tally.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.tally.moved),
         "suggested": [_category(name) for name in group.suggested],
         "one_decision": group.one_decision,
         "least_sure": group.lowest,
@@ -936,6 +949,7 @@ def _row(
     asking: WhereAnswer | None = None,
     left: Left | None = None,
     may_leave: bool | None = None,
+    viewer: Viewer | None = None,
 ) -> Answer:
     item = view.item
     found: Answer = {
@@ -949,20 +963,20 @@ def _row(
         "payee": item.payee or None,
         "narration": item.narration,
         "account": {"id": view.account.id, "name": view.account.name} if view.account else None,
-        "amount": money(item.amount),
+        "amount": row_amount(item.amount, item.currency),
         "suggested": _category(item.proposed),
         "reason": explain(view),
         # A row its bank counts in the balance it reports cannot be left out (`BanksRow`).
         "excludable": not view.bank_counts,
         "says": item.says,
     }
-    if may_leave is None:
+    if may_leave is None or viewer is None:
         return found
     # Told only on the viewer's own desk: whether the row waits to be told where its money
     # went, the leave it stands under, and what else the desk would do with it.
     return found | {
         "elsewhere": view.one_sided,
-        "left": _left(left) if left is not None else None,
+        "left": _left(left, viewer) if left is not None else None,
         "may": {"leave": may_leave, "scope": _merchant(view) is not None},
     }
 
@@ -988,7 +1002,7 @@ def _earlier(view: ItemView) -> Answer:
     booked = view.decision.account if view.decision.state is State.REVIEWED else None
     return {
         "date": day(view.item.date),
-        "amount": money(view.item.amount),
+        "amount": row_amount(view.item.amount, view.item.currency),
         "decision": _standing(view),
         "category": _category(booked or (view.item.proposed if view.unreviewed else None)),
     }
@@ -1006,8 +1020,9 @@ def _asks(found: WhereAnswer) -> Answer:
         "key": group.key,
         "title": group.title,
         "question": group.question.value,
-        "total": money(group.total),
-        "moved": money(group.moved),
+        # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
+        "total": row_amount(group.total),
+        "moved": row_amount(group.moved),
         "since": day(group.since),
         "mask": group.mask,
         "described_once": group.described_once,
@@ -1028,11 +1043,11 @@ def _asks(found: WhereAnswer) -> Answer:
 
 @dataclass(frozen=True, slots=True)
 class Since:
-    """Where a sitting began: the newest ruling and the newest leave on record then, or None
-    for a sitting about to begin."""
+    """Where a sitting began, as `starts` told it then: the viewer's newest ruling and newest
+    leave, each a token, or None for a sitting about to begin."""
 
-    ruling: int | None
-    leave: int | None
+    ruling: str | None
+    leave: str | None
 
 
 def read_sitting(given: Given) -> Since:
@@ -1042,10 +1057,7 @@ def read_sitting(given: Given) -> Since:
         raise Malformed
     if "since" not in given:
         return Since(None, None)
-    return Since(
-        count_in(given, "since", 0, LONGEST_RULING, default=0),
-        count_in(given, "since_leave", 0, LONGEST_RULING, default=0),
-    )
+    return Since(token_in(given, "since"), token_in(given, "since_leave"))
 
 
 def sitting_screen(view: Disclosure, asked: object, around: Around) -> Answer:
@@ -1055,22 +1067,34 @@ def sitting_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     which the app keeps for as long as it runs: a sitting ends when the app quits."""
     assert isinstance(asked, Since)  # noqa: S101 - read by `read_sitting`
     desk = _desk(view, around)
+    viewer = around.teller
     # The viewer's own newest of each, never anyone's: how many others ruled is not theirs.
-    since, since_leave = desk.sitting_starts()
-    starts = {"since": since, "since_leave": since_leave}
+    (since, ruled_at), (since_leave, left_at) = desk.sitting_starts()
+    starts = {
+        "since": told(Numbered.RULING, since, viewer, ruled_at),
+        "since_leave": told(Numbered.LEAVE, since_leave, viewer, left_at),
+    }
     if asked.ruling is None or asked.leave is None:
+        return {"starts": starts, "steps": []}
+    # Read back against only the viewer's own, 0 for none: a token that names none of them,
+    # held from before a database was restored, say, begins a sitting with nothing in it.
+    ruling = resolve(asked.ruling, Numbered.RULING, ((0, None), *desk.own_rulings()), viewer)
+    leave = resolve(asked.leave, Numbered.LEAVE, ((0, None), *desk.own_leaves()), viewer)
+    if ruling is None or leave is None:
         return {"starts": starts, "steps": []}
     return {
         "starts": starts,
         "steps": [
             {
-                "ruling": step.ruling,
-                "leave": step.leave,
+                "ruling": told(Numbered.RULING, step.ruling, viewer, step.at)
+                if step.ruling
+                else None,
+                "leave": told(Numbered.LEAVE, step.leave, viewer, step.at) if step.leave else None,
                 "said": step.said,
                 "rows": step.rows,
                 "at": moment(step.at),
                 "undoable": step.undoable,
             }
-            for step in desk.sitting(asked.ruling, asked.leave)
+            for step in desk.sitting(ruling, leave)
         ],
     }

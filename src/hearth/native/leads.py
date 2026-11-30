@@ -5,8 +5,8 @@ figure's own key, and is one of:
 
 - `rows`: the journal ask that makes it up, whose `sum` is the figure (or, where `negated` is
   true, the figure with its sign turned: money spent, which the journal says as money out), and
-  whose `total` is a figure that counts rows; where `cents` is true, the figure is that sum
-  written to the cent, half a cent to the even cent, as a statement writes what lots cost.
+  whose `total` is a figure that counts rows; a household figure is that sum to its
+  currency's places, any other exactly (``hearth.amounts``).
   The ask is the answer's `asks` entry the lead names, which holds
   everything a `transactions` ask takes but its days, with the days `days` says: the answer's
   `period` (when it says none), its `against`, the `column` the figure is in (a row of cells:
@@ -92,11 +92,9 @@ class Asks:
         *,
         days: Days,
         negated: bool = False,
-        cents: bool = False,
     ) -> Answer:
         """A lead to the rows `asked` picks out, over `days`: everything a `transactions` ask
-        takes but its days, which are the lead's. With `cents`, the figure is their sum written
-        to the cent, as a statement writes money, where what lots cost is finer than that."""
+        takes but its days, which are the lead's."""
         key = json.dumps(asked, sort_keys=True)
         if key not in self._at:
             self._at[key] = len(self.found)
@@ -106,8 +104,6 @@ class Asks:
             found["days"] = days if isinstance(days, str) else dict(days)
         if negated:
             found["negated"] = True
-        if cents:
-            found["cents"] = True
         return found
 
 

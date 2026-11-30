@@ -57,6 +57,7 @@ from beancount.core.data import (
     new_metadata,
 )
 
+from hearth.amounts import written
 from hearth.connections import plaid_balance_source
 from hearth.plaid import booking
 from hearth.plaid.client import Transaction as Row
@@ -274,8 +275,10 @@ def _anchor(
     return Anchor(
         account=account,
         day=day,
-        opening=(Amount(reported - moved, currency),),
-        reported=(Amount(reported, currency),),
+        # Exactly the bank's balance less the rows, padded and never cut, so the assertion
+        # back against the bank's balance holds exactly, whatever the rows carry.
+        opening=(Amount(written(reported - moved, currency), currency),),
+        reported=(Amount(written(reported, currency), currency),),
         as_of=as_of,
         reported_at=balance.recorded_at,
         institution=item.institution,
@@ -357,7 +360,7 @@ class Carrying:
             "review-group": RECONCILING,
             "source": plaid_balance_source(self.item_id),
         }
-        units = Amount(self.difference, self.reported.currency)
+        units = Amount(written(self.difference, self.reported.currency), self.reported.currency)
         reconciling = Transaction(
             meta,
             self.cut_over,
@@ -422,7 +425,7 @@ def carried(registry: Registry, feed: Feed, booked: booking.Booked) -> Carried:
             Carrying(
                 account=account,
                 cut_over=cut_over,
-                reported=Amount(reported, currency),
+                reported=Amount(written(reported, currency), currency),
                 difference=reported - held - moved,
                 # On or after the cut-over, so the reconciling entry is inside what it asserts.
                 as_of=max(
