@@ -1131,7 +1131,9 @@ final class FirstLaunchTests: XCTestCase {
         let read = element.exists ? text(of: element) : "nothing, being gone"
         let record = app.descendants(matching: .any)["debug.keys"].firstMatch
         let keys = record.exists ? record.label : "no record"
-        XCTFail("\(element) never said \(words ?? start ?? ""): it read \(read). What the keys did:\n\(keys)")
+        // 4 is running in the foreground (`XCUIApplication.State`).
+        XCTFail(
+            "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue). What the keys did:\n\(keys)")
     }
 
     /// Waits until `element` says `words`.

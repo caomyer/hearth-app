@@ -554,9 +554,50 @@ private struct KeysRecorded: ViewModifier {
                             .accessibilityIdentifier("debug.keys")
                     }
                 }
-                .onAppear { KeyRecord.shared.on = StartScreen.recordsKeys }
+                .onAppear {
+                    KeyRecord.shared.on = StartScreen.recordsKeys
+                    if KeyRecord.shared.on { KeysArriving.watch() }
+                }
         #else
             content
         #endif
     }
 }
+
+#if DEBUG
+    /// Every key the app is given, as it arrives and before anything acts on it: which key,
+    /// whether the app is active with a key window, who has the keyboard, and Edit > Undo's
+    /// title and whether it is enabled then. A key the record has no line for never reached
+    /// the app at all.
+    @MainActor
+    private enum KeysArriving {
+        static var watching: Any?
+
+        static func watch() {
+            guard watching == nil else { return }
+            watching = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                KeyRecord.shared.note(said(event))
+                return event
+            }
+        }
+
+        private static func said(_ event: NSEvent) -> String {
+            let key = event.charactersIgnoringModifiers ?? "?"
+            let command = event.modifierFlags.contains(.command) ? "Command-" : ""
+            let window = NSApp.keyWindow
+            let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            let undo = NSApp.mainMenu.flatMap(undoItem)
+            let menu = undo.map { "Edit menu item \"\($0.title)\", enabled \($0.isEnabled) as last validated" } ?? "no Undo item"
+            return "key \(command)\(key): app active \(NSApp.isActive), key window \(window != nil), first responder \(responder), \(menu)"
+        }
+
+        /// The menu item Command-Z is, wherever it is in the menu bar.
+        private static func undoItem(in menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.keyEquivalent == "z", item.keyEquivalentModifierMask == .command { return item }
+                if let found = item.submenu.flatMap(undoItem) { return found }
+            }
+            return nil
+        }
+    }
+#endif
