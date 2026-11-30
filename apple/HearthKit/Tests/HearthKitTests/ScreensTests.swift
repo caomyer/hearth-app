@@ -213,6 +213,7 @@ struct AccountWordsTests {
     @Test("why a balance is not known is said to whoever is told it")
     func reason() throws {
         #expect(try account(.notKnown, why: "gap").reason != nil)
+        #expect(try account(.notKnown, why: "unbooked").reason?.hasPrefix("Its bank sent a transaction in another currency") == true)
         #expect(try account(.notKnown).reason == nil)
         #expect(try account(.matches, why: "gap").reason == nil)
     }

@@ -151,6 +151,8 @@ class Facing:
     last_entry: date | None
     last_balance: date | None
     last_pad: date | None
+    other_currency: bool = False
+    """The ledger keeps the account in another currency than its bank: none of it is added."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -699,6 +701,7 @@ def _facing(found: matches.Facing | None) -> Facing | None:
         last_entry=found.last_entry,
         last_balance=found.last_balance,
         last_pad=found.last_pad,
+        other_currency=found.other_currency,
     )
 
 

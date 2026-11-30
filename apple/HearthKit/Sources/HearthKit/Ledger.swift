@@ -280,6 +280,9 @@ public struct Facing: Decodable, Sendable, Equatable {
     public let carried: Bool
     /// The ledger has an entry after today, so carrying it on waits until then.
     public let postponed: Bool
+    /// The ledger keeps it in another currency than its bank reports it in, so none of its
+    /// bank's transactions in that currency are added. Absent from an older engine.
+    public var otherCurrency: Bool? = nil
     /// How many posted transactions its bank has sent.
     public let rows: Int
     public let inLedger: InLedger

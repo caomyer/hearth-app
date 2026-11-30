@@ -151,6 +151,8 @@ class Held:
     """The day of every balance assertion on each account."""
     entries: tuple[BaseEntry, ...] = ()
     """Every transaction of the base but those beancount makes of a `pad`, in order."""
+    currencies: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    """The currencies each account's `open` allows it, where it names any."""
 
 
 def read(entries: Sequence[Directive]) -> Held:
@@ -159,6 +161,7 @@ def read(entries: Sequence[Directive]) -> Held:
     last entry, balance assertion and pad. An entry beancount makes of a `pad` is no row of the
     bank's, though what it moves is part of what the account holds."""
     opened: dict[str, date] = {}
+    allowed: dict[str, frozenset[str]] = {}
     closed: dict[str, date] = {}
     postings: list[BasePosting] = []
     ids: dict[str, list[tuple[int, int | None]]] = defaultdict(list)
@@ -171,6 +174,8 @@ def read(entries: Sequence[Directive]) -> Held:
     for number, entry in enumerate(entries):
         if isinstance(entry, Open):
             opened[entry.account] = min(entry.date, opened.get(entry.account, entry.date))
+            if entry.currencies:
+                allowed[entry.account] = frozenset(entry.currencies)
         elif isinstance(entry, Close):
             closed[entry.account] = entry.date
         elif isinstance(entry, Balance):
@@ -224,7 +229,32 @@ def read(entries: Sequence[Directive]) -> Held:
         {account: tuple(found) for account, found in moved.items()},
         {account: tuple(found) for account, found in balanced.items()},
         tuple(described),
+        allowed,
     )
+
+
+def kept_in(held: Held, account: str) -> frozenset[str]:
+    """The currencies the base keeps `account` in: the ones its `open` allows, where it names
+    any, else every one it holds."""
+    allowed = held.currencies.get(account)
+    if allowed:
+        return allowed
+    return frozenset(currency for _, currency, _ in held.moved.get(account, ()))
+
+
+def other_currency(held: Held, account: str, banked: Collection[str]) -> bool:
+    """Whether the base keeps `account` in another currency than `banked`, the one its bank's
+    balance is in: hearth books a bank's rows in the bank's own currency, so carried on, an
+    account kept in another would take rows its `open` refuses, or hold two currencies as one
+    balance. Where its `open` names the currencies it takes, whether those take the bank's;
+    else whether it holds any other. Never while the bank has said nothing of its currency."""
+    banks = frozenset(banked)
+    if not banks:
+        return False
+    allowed = held.currencies.get(account)
+    if allowed:
+        return bool(banks - allowed)
+    return bool(kept_in(held, account) - banks)
 
 
 def _described(number: int, entry: Transaction) -> BaseEntry:
@@ -520,7 +550,12 @@ def carried(held: Held, feeding: Mapping[str, Collection[str]], today: date) -> 
     """The base's accounts hearth carries on: each in `feeding`, a ledger account with the
     Plaid types of every connected account confirmed to feed it, that the base opens and does
     not close, that every one of those connected accounts is of a kind carried (`carries`),
-    and whose cut-over has come by `today`, the household's own day (`postponed`)."""
+    and whose cut-over has come by `today`, the household's own day (`postponed`). Never
+    judged by currency: the one currency that never moves is the one the base keeps the
+    account in (`kept_in`), so a bank's row in another is set aside on its own and a balance
+    in another is not known (``booking.strays``, ``opening.Unknown.CURRENCY``), and a match
+    onto an account kept in another currency than its bank's, which matching refuses
+    (`other_currency`), books nothing of its bank's and says why."""
     return frozenset(
         account
         for account in _matched(held, feeding)

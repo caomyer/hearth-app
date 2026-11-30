@@ -141,6 +141,9 @@ public enum LedgerWords {
     public static func from(_ facing: Facing, asOf: Day? = nil, locale: Locale = .current) -> String? {
         guard let cutOver = facing.cutOver else { return nil }
         let day = Figures.day(cutOver, asOf: asOf, locale: locale)
+        if facing.otherCurrency == true {
+            return "from \(day), though none of its bank's transactions are added, as your ledger keeps it in another currency"
+        }
         if !facing.carried {
             return "history ends where your ledger's does"
         }
@@ -201,6 +204,7 @@ public enum LedgerWords {
         case "named": return "It is an account Hearth does not see, which no bank feeds."
         case "not_yours": return "It is not yours."
         case "not_carried": return "Hearth does not carry an account of its kind on from a ledger yet."
+        case "currency": return "Your ledger keeps it in another currency than its bank reports, so no bank can feed it."
         case "ruled_onto": return "Transactions were moved into the account Hearth keeps it as, in Review."
         case "amended": return "A transaction your ledger holds on it was changed in Hearth, so no bank can feed it."
         case "other_owners": return "It belongs to other people than the account Hearth keeps it as."
