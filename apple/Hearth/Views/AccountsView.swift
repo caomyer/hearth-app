@@ -182,7 +182,8 @@ private struct AccountList: View {
             filtering = true
             return .handled
         }
-        .accessibilityIdentifier("accounts.tree")
+        // No identifier here: one on a container that is no accessibility element of its own
+        // is every element's within it, and would take the place of each row's.
     }
 
     private func head(_ tree: AccountTree) -> some View {
