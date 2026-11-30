@@ -913,7 +913,6 @@ private struct CategoryCell: View {
         case (_, .difference): "To confirm in Review"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"
-        case (_, .difference): "To confirm in Review"
         case (.transfer, nil): "Transfer"
         case (.transaction, nil): split
         }
