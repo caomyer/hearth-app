@@ -937,8 +937,10 @@ private struct SheetTab: View {
                 _ = openChosen()
             })
             // Its columns scroll within it; they never widen the window. Its first column's
-            // heading lines up with the page's margin.
+            // heading and its last column's figures line up with the page's margins, as the
+            // table keeps 20 points inside its left edge and 16 inside its right.
             .padding(.leading, 8)
+            .padding(.trailing, 12)
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .accessibilityIdentifier("statements.sheet")
             // One paragraph, never a sentence alone on a line.
