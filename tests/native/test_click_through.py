@@ -646,9 +646,8 @@ def _a_row(books: Books, place: int) -> bool:
     rather than the engine's (``docs/native.md``, "The journal"): every entry but an opening
     balance, and an opening that comes after an account's rows, a pad's, is an adjustment, which
     is a row, as a carried account's difference with its bank is. An opening is an anchor
-    hearth derived, or an entry with an equity posting outside Review, but for a count's
-    difference and a security moved from one account to another, its cost on arrival against
-    equity, which are rows."""
+    hearth derived, or any entry with an equity posting outside Review, a security moved in
+    kind at a new cost against equity among them, but a count's difference, which is a row."""
     from hearth.books import indexed
     from hearth.plaid.opening import anchors, reconciling
     from hearth.review import hand
@@ -657,30 +656,11 @@ def _a_row(books: Books, place: int) -> bool:
     assert isinstance(entry, Transaction)
     if (entry.meta or {}).get(hand.BASIS) == hand.COUNT_DIFFERENCE:
         return True
-    lots_out = {
-        (p.units.currency, p.account)
-        for p in entry.postings
-        if p.cost is not None
-        and p.units is not None
-        and p.units.number is not None
-        and is_balance_sheet(p.account)
-        and p.units.number < 0
-    }
-    lots_in = {
-        (p.units.currency, p.account)
-        for p in entry.postings
-        if p.cost is not None
-        and p.units is not None
-        and p.units.number is not None
-        and is_balance_sheet(p.account)
-        and p.units.number > 0
-    }
-    moved_between = any(c == d and a != b for c, a in lots_out for d, b in lots_in)
     equity = any(
         p.account.startswith("Equity:") and not p.account.startswith("Equity:Review:")
         for p in entry.postings
     )
-    opening = anchors(entry) or (equity and not moved_between)
+    opening = anchors(entry) or equity
     return not opening or place in indexed(books).adjusts or reconciling(entry)
 
 
@@ -2427,6 +2407,35 @@ IN_KIND = {
   Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
   Assets:Blake:Zq:Shares   4 ZQKD {100.00 USD}
 """,
+    "shares moved between two of Avery's own accounts at a new cost": IN_KIND_HEAD
+    + TEN_SHARES
+    + """\
+2026-10-01 * "Zq Move" "Four to the other account, basis up"
+  Assets:Avery:Zq:Shares  -4 ZQKD {100.00 USD}
+  Assets:Avery:Zq:More     4 ZQKD {110.00 USD}
+  Equity:Zq:Transfers  -40.00 USD
+""",
+    "shares moved into the account's own sub-account at a new cost": IN_KIND_HEAD
+    + "2026-01-01 open Assets:Avery:Zq:Shares:Sub\n"
+    + TEN_SHARES
+    + """\
+2026-10-01 * "Zq Move" "Into the sub-account, basis up"
+  Assets:Avery:Zq:Shares      -4 ZQKD {100.00 USD}
+  Assets:Avery:Zq:Shares:Sub   4 ZQKD {110.00 USD}
+  Equity:Zq:Transfers  -40.00 USD
+""",
+    "a long and a short opened together": IN_KIND_HEAD
+    + """\
+2026-01-02 * "Zq Opening" "Long and short"
+  Assets:Avery:Zq:Shares  10 ZQKD {100.00 USD}
+  Assets:Avery:Zq:More    -5 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+2026-09-01 price ZQKD 110.00 USD
+2026-10-01 * "Zq Opening" "Blake long, Avery short"
+  Assets:Blake:Zq:Shares  3 ZQKD {100.00 USD}
+  Assets:Avery:Zq:More   -3 ZQKD {100.00 USD}
+  Equity:Zq:Opening
+""",
     "shares moved between two of Avery's own accounts": IN_KIND_HEAD
     + TEN_SHARES
     + """\
@@ -2452,7 +2461,10 @@ def in_kind(tmp_path: Path, clock: FakeClock, text: str) -> FirstDay:
             ("Assets:Avery:Zq:Shares", "avery", "Avery shares"),
             ("Assets:Blake:Zq:Shares", "blake", "Blake shares"),
             ("Assets:Avery:Zq:More", "avery", "Avery more"),
+            ("Assets:Avery:Zq:Shares:Sub", "avery", "Avery sub"),
         ):
+            if f"open {name}\n" not in text:
+                continue
             claim(
                 conn,
                 ledger_account=name,
@@ -2494,10 +2506,6 @@ HOUSEHOLDS.update({name: _in_kind(text) for name, text in IN_KIND.items()})
         ("a security given in kind and booked at another cost", "avery", "market", "-440.00"),
         ("a security given in kind and booked at another cost", "blake", "cost", "440.00"),
         ("a security given in kind and booked at another cost", "blake", "market", "440.00"),
-        ("a gift booked at another cost against equity", "avery", "cost", "-400.00"),
-        ("a gift booked at another cost against equity", "avery", "market", "-440.00"),
-        ("a gift booked at another cost against equity", "blake", "cost", "440.00"),
-        ("a gift booked at another cost against equity", "blake", "market", "440.00"),
     ],
 )
 def test_a_security_moved_in_kind_across_the_edge_is_a_row_of_what_moved(
@@ -2707,58 +2715,21 @@ def test_what_a_receiver_is_told_of_a_gift_in_kind_says_nothing_else_of_the_give
             assert [a["name"] for a in row["accounts"]] == ["Blake shares"], row
 
 
-OPENINGS = """\
-option "operating_currency" "USD"
-2026-01-01 open Assets:Zq:A
-2026-01-01 open Assets:Zq:B
-2026-01-01 open Assets:Zq:Cash USD
-2026-01-01 open Equity:Zq:Opening
-2026-01-01 open Equity:Zq:Transfers
-2026-01-02 * "Opening" "A position onto one account"
-  Assets:Zq:A  10 ZQKD {100.00 USD}
-  Equity:Zq:Opening
-2026-01-03 * "Move" "Four between two accounts, a basis stepped up"
-  Assets:Zq:A  -4 ZQKD {100.00 USD}
-  Assets:Zq:B   4 ZQKD {110.00 USD}
-  Equity:Zq:Transfers  -40.00 USD
-2026-01-04 * "Rebooked" "Two lots made one, in one account"
-  Assets:Zq:A  -6 ZQKD {100.00 USD}
-  Assets:Zq:A   6 ZQKD {105.00 USD}
-  Equity:Zq:Transfers  -30.00 USD
-2026-01-05 pad Assets:Zq:Cash Equity:Zq:Opening
-2026-01-06 balance Assets:Zq:Cash  50.00 USD
-"""
-
-
-def test_an_opening_is_one_and_a_security_moved_between_two_accounts_is_none(
-    tmp_path: Path, clock: FakeClock
+@pytest.mark.parametrize("viewer", ["avery", "blake"])
+@pytest.mark.parametrize("valuation", ["cost", "market"])
+def test_a_move_in_kind_with_an_equity_posting_is_an_opening(
+    tmp_path: Path, clock: FakeClock, viewer: str, valuation: str
 ) -> None:
-    """The one rule of what an opening is (``reports.entries.opens``): a position onto one
-    account against equity is one, a pad is one, a lot rebooked within one account against
-    equity is one, a count's difference is none, a carried account's difference with its bank
-    is one, as it always was; and a security moved from one account to another, its new cost
-    on arrival against equity, is none: it is a row."""
-    from beancount import loader
-    from beancount.core.data import Transaction as Entry_
-
-    from hearth.plaid.opening import reconciling
-    from hearth.reports.entries import opens
-    from hearth.review import hand
-    from tests.test_carrying import CHECKING_HELD, build
-
-    entries, errors, _ = loader.load_string(OPENINGS)
-    assert not errors, errors
-    found = {e.narration: opens(e) for e in entries if isinstance(e, Entry_) and e.flag != "P"}
-    assert found["A position onto one account"] is True
-    assert found["Four between two accounts, a basis stepped up"] is False
-    assert found["Two lots made one, in one account"] is True
-    (padded,) = [e for e in entries if isinstance(e, Entry_) and e.flag == "P"]
-    assert opens(padded) is True
-    (moved,) = [e for e in entries if isinstance(e, Entry_) and e.payee == "Move"]
-    counted = moved._replace(meta={**moved.meta, hand.BASIS: hand.COUNT_DIFFERENCE})
-    assert opens(counted) is False
-    carried = build(tmp_path, clock)
-    carried.fresh.plaid.report(carried.item, "chk", CHECKING_HELD - Decimal("8.00"))
-    (difference,) = [e for e in carried.sync().entries if reconciling(e)]
-    assert isinstance(difference, Entry_)
-    assert opens(difference) is True
+    """Pins a limit: shares moved in kind at a new cost on arrival against equity, a basis
+    stepped up, have an equity posting, so they are an opening by the one rule of what an
+    opening is (``reports.entries.opens``), told as one on both sides at both valuations: all
+    `opened`, nothing `moved`, its figures adding up. Telling such a move as a row needs that
+    rule refined without breaking a true opening, which an earlier attempt did."""
+    fresh = in_kind(tmp_path, clock, IN_KIND["a gift booked at another cost against equity"])
+    door = Doorway(fresh.settings, fresh.bookkeeper, viewer)
+    given = {"from": "2026-09-01", "to": "2026-10-15", "valuation": valuation}
+    why = ask(door, "statement_summary", given)["why"]
+    (outside,) = [o for o in why["others"] if o["key"] == "outside"]
+    assert Decimal(outside["moved"]) == 0, outside
+    assert Decimal(outside["opened"]) == Decimal(outside["amount"]) != 0, outside
+    Crawl(door).crawl("statement_summary", given)

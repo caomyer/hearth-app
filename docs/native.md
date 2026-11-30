@@ -511,7 +511,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
 - An opening balance is never an entry, nor is a carried account's difference with its bank, which is told only in its member's Review (`docs/review.md`).
-  An opening is an entry against equity outside Review (`reports.entries.opens`), but a security moved from one account to another, its cost on arrival against equity as a basis stepped up, is a move: a row, its equity leg the row's adjustment (`common.moves_a_security`).
+  An opening is any entry with an equity posting outside Review (`reports.entries.opens`), so a security moved in kind with one, as a basis stepped up on arrival, is an opening, told as one on both sides, its figures adding up, never a row.
 - A `balance` is a check the books hold, on the last day it covers, for whoever may see both the account's balance and its transactions; every check in the books passed.
 - `unreviewed` marks a row nobody has checked; `suggested` says its category is hearth's suggestion, and `waiting` what one with no category waits to be told.
 - `reason` says, in words, why an unreviewed row is suggested as it is, or why nothing is: "Dining twice before", "As your ledger books it", "Bank says Restaurant", "New merchant" (`docs/review.md`, "Suggestions, and why").

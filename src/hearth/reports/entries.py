@@ -17,7 +17,7 @@ from decimal import Decimal
 from beancount.core.data import Balance, Directive, Open, Transaction
 
 from hearth.plaid.opening import anchors, reconciling
-from hearth.reports.common import moves_a_security, root
+from hearth.reports.common import root
 from hearth.review import hand
 
 REVIEW_EQUITY = "Equity:Review:"
@@ -28,17 +28,10 @@ def opens(entry: Transaction) -> bool:
     """An opening balance: hearth's, or any entry that balances an account against equity
     outside review, as `books.unanchored` reads one. Never what a count and the books disagree
     by, which is a row of its account's journal, waiting in Review: every step of the running
-    balance has a row (``review.hand``); nor a security moved between two accounts with its
-    cost on arrival against equity (`moves_a_security`), which is a move, not an opening."""
+    balance has a row (``review.hand``)."""
     if (entry.meta or {}).get(hand.BASIS) == hand.COUNT_DIFFERENCE:
         return False
-    if anchors(entry):
-        return True
-    if moves_a_security(entry):
-        # A security moved from one account to another, its new cost on arrival against
-        # equity, as a basis stepped up: a row, its equity leg the row's adjustment.
-        return False
-    return any(
+    return anchors(entry) or any(
         root(p.account) == "Equity" and not p.account.startswith(REVIEW_EQUITY)
         for p in entry.postings
     )
