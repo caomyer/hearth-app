@@ -54,16 +54,18 @@ from hearth.disclosure.gate import (
 )
 from hearth.disclosure.holdings import HoldingsView, PriceHistory, holdings, price_history
 from hearth.disclosure.household import HouseholdView, household
-from hearth.disclosure.journal import Entry, Filter, Journal, Opening, journal, newest
+from hearth.disclosure.journal import Entry, Filter, Journal, Opening, Within, journal, newest
 from hearth.disclosure.journal import opening as journal_opening
 from hearth.disclosure.naming import Namer
 from hearth.disclosure.people import (
     AccountRow,
     Day,
+    OwnMonth,
     PersonView,
     account_rows,
     days,
     other_side,
+    own_month,
     person,
     person_of,
 )
@@ -296,6 +298,11 @@ class Disclosure:
     def you(self) -> PersonView:
         return person_of(self._household(), self._viewer)
 
+    def own_month(self) -> OwnMonth:
+        """The viewer's own month so far, and the categories their own accounts' rows book to
+        of each kind their page counts, so its figures lead to their rows."""
+        return own_month(self._household())
+
     def person(self, username: str) -> PersonView:
         return person(self._household(), username)
 
@@ -429,7 +436,7 @@ class Disclosure:
             account = next((a for a in self._accounts if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
-        within = statements.within(h) if narrowed.statement else None
+        within = self._within(h, narrowed.within)
         changes: frozenset[str] = frozenset()
         if rulings is not None and h.books is not None:
             from hearth.review.desk import owners_of
@@ -450,6 +457,19 @@ class Disclosure:
             changes=changes,
         )
 
+    def _within(self, h: Household, within: Within | None) -> frozenset[str] | None:
+        """The accounts a journal narrowed to `within` reads every side of an entry in: the
+        viewer's statements', or the accounts the viewer is the one owner of. Either is decided
+        here from the accounts the viewer may see, so a row of anyone else's is never kept."""
+        match within:
+            case None:
+                return None
+            case Within.STATEMENTS:
+                return statements.within(h)
+            case Within.YOURS:
+                me = frozenset({self._viewer.id})
+                return frozenset(a.ledger_account for a in self._accounts if a.owners == me)
+
     def newest(self, narrowed: Filter) -> Iterator[Entry]:
         """The journal's transactions `narrowed` leaves, newest first, read lazily, on the same
         terms as `journal`: an account the viewer may not see the transactions of is not there.
@@ -460,8 +480,8 @@ class Disclosure:
             account = next((a for a in self._accounts if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
-        if narrowed.statement:
-            raise ValueError("a statement's rows are read through `journal`")
+        if narrowed.within is not None:
+            raise ValueError("some accounts' rows alone are read through `journal`")
         return newest(h, self._accounts, narrowed, account=account)
 
     def statement_summary(

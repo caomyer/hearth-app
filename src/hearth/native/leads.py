@@ -38,6 +38,8 @@ from hearth.native.common import day as _day
 
 STATEMENTS = "statements"
 """A journal narrowed to the rows the viewer's statements read (`doorway.WITHIN`)."""
+YOURS = "yours"
+"""A journal narrowed to the rows of the accounts the viewer alone owns (`doorway.WITHIN`)."""
 
 
 class Why(StrEnum):
@@ -95,9 +97,9 @@ class Asks:
         return found
 
 
-def days(start: date, end: date) -> Answer:
+def days(start: date, end: date) -> dict[str, str]:
     """The days of a journal ask."""
-    return {"from": _day(start), "to": _day(end)}
+    return {"from": start.isoformat(), "to": end.isoformat()}
 
 
 def parts(accounts: Sequence[str], on: date) -> Answer:

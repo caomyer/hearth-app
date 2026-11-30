@@ -46,7 +46,7 @@ from hearth.disclosure import (
 from hearth.disclosure.balances import AccountHistory, BalancePoint, OnReview, Standing
 from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import Headline, HouseholdView
-from hearth.disclosure.journal import Entry, Show, Side
+from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.names import readable
 from hearth.native import editing, leads, ledger, review, statements
 from hearth.native.common import (
@@ -315,6 +315,7 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
     household = view.household()
     headline = household.headline
     figures = _Worth.of(view, household)
+    asks = leads.Asks()
     return {
         "connected": household.connected,
         "net_worth": {
@@ -344,10 +345,12 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
             }
             for point in household.history
         ],
-        "review": review.waiting(view, around),
+        "review": review.waiting(view, around, asks),
         # Whether the viewer's statements hold any tax, so counting it as spending changes
         # anything: judged on what their statements read, and nothing else.
         "taxed": view.statements_taxed(),
+        # The journal asks its figures lead to, each once (`leads.Asks`).
+        "asks": asks.found,
     }
 
 
@@ -577,8 +580,9 @@ _TRANSACTIONS = frozenset(
 MOST_CATEGORIES = 500
 """The most categories one ask of the journal may name: more than any household books to."""
 
-WITHIN = "statements"
-"""What a journal may be narrowed to the rows of: the viewer's statements."""
+WITHIN = frozenset(w.value for w in Within)
+"""What a journal may be narrowed to the rows of: the viewer's statements, or their own
+accounts (`journal.Within`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -609,7 +613,7 @@ def window(given: Given) -> Window:
         raise Malformed
     text = text_in(given, "text", LONGEST_TEXT)
     within = text_in(given, "within", LONGEST_TEXT)
-    if within is not None and within != WITHIN:
+    if within is not None and within not in WITHIN:
         raise Malformed
     return Window(
         Filter(
@@ -620,7 +624,7 @@ def window(given: Given) -> Window:
             text=(text.strip() or None) if text is not None else None,
             show=Show(show) if show is not None else Show.EVERYTHING,
             categories=_categories(given),
-            statement=within is not None,
+            within=Within(within) if within is not None else None,
         ),
         offset=count_in(given, "offset", 0, FURTHEST, default=0),
         limit=count_in(given, "limit", 1, MOST, default=PAGE),

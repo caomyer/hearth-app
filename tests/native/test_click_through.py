@@ -28,8 +28,8 @@ from typing import Any
 
 import pytest
 
-from hearth.disclosure import Filter
-from hearth.disclosure.journal import Entry, Opening, Show
+from hearth.disclosure import Disclosure, Filter
+from hearth.disclosure.journal import Entry, Opening, Show, Within
 from hearth.native.doorway import Doorway
 from hearth.review.ids import says
 from hearth.review.rulings import Action, Part, RulingStore, Scope
@@ -106,24 +106,6 @@ NOT_YET: dict[tuple[str, str], str] = {
     ("holdings", "/accounts/*/totals/cost"): "of: the holdings' costs, once each leads (3b)",
     ("account", "/held/totals/cost"): "of: the holdings' costs, once each leads (3b)",
     ("holdings", "/totals/cost"): "of: the accounts' costs, once each leads (3b)",
-    **{
-        ("overview", f"/review/{at}"): (
-            "rows: this month's rows on the viewer's own desk, as Review counts them (3b: the "
-            "journal narrowed to the viewer's own desk)"
-        )
-        for at in (
-            "waiting",
-            "spending",
-            "spending_with_tax",
-            "tax",
-            "tax_unreviewed",
-            "not_spending",
-            "unplaced_spending/rows",
-            "unplaced_spending/moved",
-            "unplaced_income/rows",
-            "unplaced_income/moved",
-        )
-    },
 }
 """Figures that lead nowhere yet, by screen and pointer pattern, with what will lead them: the
 second engine PR of click-through empties this, and anything else without a lead fails."""
@@ -542,6 +524,49 @@ def _siblings(tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest) 
     return [doorway(world, viewer) for viewer in household.USERNAMES]
 
 
+OWN_MONTH = """
+2026-01-01 open Expenses:Zq:Taxes
+2026-01-01 open Expenses:Zq:Retirement
+2026-10-06 ! "Payee Zq Levy" ""
+  Assets:Zq:AverySolo  -40.00 USD
+  Expenses:Zq:Taxes
+2026-10-07 * "Payee Zq Levy Refund" ""
+  Assets:Zq:AverySolo  4.00 USD
+  Expenses:Zq:Taxes
+2026-10-08 * "Payee Zq Nest Egg" ""
+  Assets:Zq:AverySolo  -25.00 USD
+  Expenses:Zq:Retirement
+2026-01-01 open Income:Zq:Gifts
+2026-10-09 ! "Payee Zq Windfall" ""
+  review-group: "Payee Zq Windfall"
+  Assets:Zq:AverySolo  60.00 USD
+  Income:Zq:Gifts  -10.00 USD
+  Equity:Review:Unresolved
+2026-10-10 ! "Payee Zq Joint Levy" ""
+  Assets:Zq:Joint  -7.00 USD
+  Expenses:Zq:Taxes
+"""
+"""Avery's own month: tax unreviewed and reviewed, money kept rather than spent, and money in
+that nothing has placed yet beside some that is, each of which Overview says on its own; and
+tax on the joint account, which is no part of Avery's own month."""
+
+
+def own_month(world: World) -> None:
+    with world.ledger.open("a") as ledger:
+        ledger.write(OWN_MONTH)
+    world.recompute()
+    assert world.bookkeeper.status.failure is None, world.bookkeeper.status.failure
+    review = ask(doorway(world, "avery"), "overview")["review"]
+    for key in ("tax", "tax_unreviewed", "not_spending", "unplaced_income"):
+        assert review[key] is not None, (key, review)
+
+
+def _own_month(tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest) -> list[Doorway]:
+    world: World = request.getfixturevalue("world")
+    own_month(world)
+    return [doorway(world, viewer) for viewer in household.USERNAMES]
+
+
 def _carried(kind: str) -> Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]:
     def build_it(
         tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest
@@ -624,6 +649,7 @@ def _sample(tmp_path: Path, _clock: FakeClock, _request: pytest.FixtureRequest) 
 
 HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Doorway]]] = {
     "siblings": _siblings,
+    "a month of one's own": _own_month,
     "carried": _carried("plain"),
     "carried, differing from its bank": _carried("differing"),
     "carried, its base far before its bank": _carried("early"),
@@ -672,13 +698,8 @@ def test_not_yet_names_exactly_the_figures_that_lead_nowhere(
     assert not UNMET & met, "met now: take it off UNMET"
 
 
-UNMET = frozenset(
-    ("overview", f"/review/{at}")
-    for at in ("not_spending", "tax_unreviewed", "unplaced_income/rows", "unplaced_income/moved")
-)
-"""Entries of `NOT_YET` no household here meets: this month's rows on the viewer's own desk
-that are tax, not spending, or income nothing has placed. Part 3b leads them all, with a
-household that has such rows."""
+UNMET: frozenset[tuple[str, str]] = frozenset()
+"""Entries of `NOT_YET` no household here meets."""
 
 
 TOLD_APART = (
@@ -1017,3 +1038,72 @@ def test_the_rows_of_a_first_counts_day_run_from_what_it_found(
     rows = ask(door, "transactions", {"account": identity, "from": "2026-09-01"})["entries"]
     (spent,) = [e for e in rows if e["kind"] == "transaction"]
     assert (spent["amount"], spent["balance"]) == ("-6.50", "100.00")
+
+
+OVERVIEW: list[tuple[str, dict[str, Any]]] = [("overview", {})]
+
+
+def test_overview_leads_to_the_viewers_own_rows_alone(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Avery's own month leads to the rows of the accounts Avery alone owns: a journal that let
+    in the joint account's tax would not add up to Avery's."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+    within = Disclosure._within
+
+    def with_joint(self: Disclosure, h: Any, narrowed: Any) -> frozenset[str] | None:
+        if narrowed is not Within.YOURS:
+            return within(self, h, narrowed)
+        return frozenset(a.ledger_account for a in self._accounts if self._viewer.id in a.owners)
+
+    monkeypatch.setattr(Disclosure, "_within", with_joint)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_what_waits_leads_to_the_viewers_own_desk_alone(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How many rows wait on Avery's desk leads to those rows: a journal that took every row
+    nobody has reviewed, the ledger's own among them, which no desk holds, would not add up."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+    shows = journal._shows
+
+    def every_unreviewed(entry: Entry, show: Show) -> bool:
+        return entry.unreviewed if show is Show.REVIEW else shows(entry, show)
+
+    monkeypatch.setattr(journal, "_shows", every_unreviewed)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_money_not_placed_leads_to_the_part_not_placed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of a row partly placed, only what waits is money nothing has placed: a journal that
+    summed the whole row would not add up to it."""
+    own_month(world)
+    assert not caught(world, "avery", OVERVIEW)
+
+    def whole(entry: Entry, show: Show) -> Decimal:
+        return entry.amount
+
+    monkeypatch.setattr(journal, "_not_placed", whole)
+    assert caught(world, "avery", OVERVIEW)
+
+
+def test_rows_not_placed_are_not_transfers_waiting(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Casey's money out nothing has placed is the one row of a new merchant's, never the
+    transfer waiting to be told its other account, which no spending counts either way."""
+    assert not caught(world, "casey", OVERVIEW)
+    shows = journal._shows
+
+    def with_transfers(entry: Entry, show: Show) -> bool:
+        if show is Show.UNPLACED_SPENDING:
+            return entry.waits is not None and entry.waits[0] != 0
+        return bool(shows(entry, show))
+
+    monkeypatch.setattr(journal, "_shows", with_transfers)
+    assert caught(world, "casey", OVERVIEW)

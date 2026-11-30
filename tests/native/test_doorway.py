@@ -19,6 +19,7 @@ import pytest
 from hearth import accounts, books, ledger_import
 from hearth.books import LedgerError
 from hearth.disclosure import may_learn, rulings_in
+from hearth.disclosure.journal import Show
 from hearth.native import doorway as asks
 from hearth.native import editing
 from hearth.native.bridge import Acted, Bridge, Outcome
@@ -246,7 +247,7 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("transactions", {"account": i}) for i in ids]
     asked += [("transactions", {"category": c}) for c in categories]
     asked += [("transactions", {"text": w}) for w in words]
-    asked += [("transactions", {"show": s}) for s in ("unreviewed", "transfers", "balance_checks")]
+    asked += [("transactions", {"show": s.value}) for s in Show]
     asked += [
         ("transactions", {"from": "2025-01-01", "to": "2026-12-31"}),
         ("transactions", {"from": "2026-09-01", "to": "2026-09-30", "show": "unreviewed"}),
@@ -256,6 +257,10 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     asked += [("transactions", {"within": "statements", "limit": 200})]
     asked += [("transactions", {"within": "statements", "categories": [c]}) for c in categories]
     asked += [("transactions", {"categories": categories, "limit": 200})]
+    # The rows of the viewer's own accounts alone, every way a figure leads to them.
+    asked += [("transactions", {"within": "yours", "show": s.value, "limit": 200}) for s in Show]
+    asked += [("transactions", {"within": "yours", "categories": [c]}) for c in categories]
+    asked += [("transactions", {"within": "statements", "show": s.value}) for s in Show]
     # Every statement, for periods that cut months, a single day, a quarter, and none, at
     # market value and at cost, split every way.
     for period in STATEMENT_PERIODS:

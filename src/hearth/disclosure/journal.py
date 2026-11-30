@@ -29,7 +29,7 @@ from enum import StrEnum
 from beancount.core.data import Balance, Posting, Transaction
 
 from hearth.accounts import Account
-from hearth.books import PADDED, REVIEW_EQUITY, Books, indexed, states_a_balance
+from hearth.books import PADDED, REVIEW_EQUITY, Books, indexed, states_a_balance, uncategorised
 from hearth.connections import PLAID
 from hearth.disclosure.common import Household
 from hearth.figures import MOVED_IN, MOVED_OUT
@@ -40,7 +40,7 @@ from hearth.reports.entries import opens
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
 from hearth.review.overlay import WAS_NARRATION, WAS_PAYEE
-from hearth.review.pile import LEDGER_BANK, TRANSFER_PENDING
+from hearth.review.pile import LEDGER_BANK, TRANSFER_PENDING, UNRESOLVED, WAITING
 from hearth.sharing import Facet
 
 CATEGORY_ROOTS = ("Expenses", "Income")
@@ -90,12 +90,50 @@ class Kind(StrEnum):
 
 
 class Show(StrEnum):
-    """Which entries the journal is narrowed to, beside its other filters."""
+    """Which entries the journal is narrowed to, beside its other filters: the first four are
+    the chips the journal counts (`Counts`); the rest are what a figure leads to."""
 
     EVERYTHING = "everything"
     UNREVIEWED = "unreviewed"
     TRANSFERS = "transfers"
     CHECKS = "balance_checks"
+    REVIEW = "review"
+    """The rows waiting on the viewer's own review, the ones Review lists (`Entry.review`)."""
+    UNPLACED = "unplaced"
+    """The rows nothing has placed yet: waiting against Review's accounts (`pile.WAITING`), a
+    category or a transfer's other side, as a statement counts them; each by that part."""
+    UNPLACED_OUT = "unplaced_out"
+    """Of `UNPLACED`, the money that left the viewer's accounts, each row by that part."""
+    UNPLACED_IN = "unplaced_in"
+    """Of `UNPLACED`, the money that came in, each row by that part."""
+    UNPLACED_SPENDING = "unplaced_spending"
+    """The unreviewed rows nothing has said what they were yet (``books.uncategorised``), which
+    took money out: in no spending total until placed, as a member's month counts them."""
+    UNPLACED_INCOME = "unplaced_income"
+    """The same, of rows that brought money in: in no income total until placed."""
+
+
+UNPLACED = frozenset(
+    {
+        Show.UNPLACED,
+        Show.UNPLACED_OUT,
+        Show.UNPLACED_IN,
+        Show.UNPLACED_SPENDING,
+        Show.UNPLACED_INCOME,
+    }
+)
+"""The shows whose every entry says, and whose sum adds up, only the part of it not placed."""
+
+
+class Within(StrEnum):
+    """Which accounts' rows alone a journal is narrowed to: entries every account of which is
+    among them, so no move to an account outside them, and no balance check."""
+
+    STATEMENTS = "statements"
+    """The accounts the viewer's statements read (``hearth.disclosure.statements``)."""
+    YOURS = "yours"
+    """The viewer's own accounts, of which they are the one owner: the rows their own month
+    counts (``figures.month_flows``, by who paid)."""
 
 
 class Waiting(StrEnum):
@@ -188,6 +226,12 @@ class Entry:
     origin: Origin | None = None
     """Where it came from, never told on its own: a review row, a bank's pair, an entry made
     by hand, or the household's ledger."""
+    waits: tuple[Decimal, Decimal] | None = None
+    """What of it waits against Review's accounts (`pile.WAITING`), money out and money in,
+    each as an amount of money; None where nothing does."""
+    unresolved: Decimal | None = None
+    """Of an unreviewed row nothing has said what it was yet (``books.uncategorised``), what
+    waits against `pile.UNRESOLVED`, positive for money out; None for every other entry."""
 
     @property
     def suggested(self) -> bool:
@@ -215,9 +259,9 @@ class Filter:
     categories: tuple[str, ...] = ()
     """Categories by their ledger names, each exactly: an entry booked to any of them is kept,
     as a statement's line adds up the rows of every category in it."""
-    statement: bool = False
-    """Only the rows the viewer's statements read: entries every account of which is in them
-    (``hearth.disclosure.statements``), so a figure opens onto exactly the rows it adds up."""
+    within: Within | None = None
+    """Only the rows of those accounts (`Within`): entries every account of which is among
+    them, so a figure opens onto exactly the rows it adds up."""
     merchant: str | None = None
     """Only the entries of one merchant, as ``hearth.merchants`` names it from the bank's own
     words, or the ledger's."""
@@ -265,7 +309,7 @@ def journal(
 ) -> Journal:
     """The entries `narrowed` leaves, newest first, `limit` of them from `offset`. `account`
     is the one `narrowed` names, which the caller has made sure the viewer may see into;
-    `within`, for a journal narrowed to a statement's rows, the accounts the statement reads;
+    `within`, for a journal narrowed to some accounts' rows (`Filter.within`), those accounts;
     `changes`, the id of every entry on the viewer's own desk, the only ids it is told."""
     books = h.books
     start = narrowed.start or date(books.as_of.year, 1, 1)
@@ -515,16 +559,20 @@ def _opening(entry: Transaction) -> bool:
 
 
 def _by_part(narrowed: Filter) -> bool:
-    """Whether a journal is narrowed to categories, so each entry says, and its sum adds up,
-    only the part of it booked to them."""
-    return bool(narrowed.categories) or narrowed.category is not None
+    """Whether a journal is narrowed to categories, or to rows nothing has placed, so each
+    entry says, and its sum adds up, only the part of it booked to them, or not placed."""
+    return bool(narrowed.categories) or narrowed.category is not None or _unplaced(narrowed)
+
+
+def _unplaced(narrowed: Filter) -> bool:
+    return narrowed.show in UNPLACED
 
 
 def _wanted(category: str | None, narrowed: Filter) -> bool:
     """Whether a side booked to `category` is one `narrowed` asks for: one of its categories
     where it names some, and its category or one beneath it where it names one, both where it
     names both. The one rule for which entries are kept and which of their parts are summed."""
-    if category is None or not _by_part(narrowed):
+    if category is None or not (narrowed.categories or narrowed.category is not None):
         return False
     if narrowed.categories and category not in narrowed.categories:
         return False
@@ -537,8 +585,24 @@ def _part(entry: Entry, narrowed: Filter) -> Entry:
     to the viewer's accounts."""
     if not _by_part(narrowed):
         return entry
+    if _unplaced(narrowed):
+        return replace(entry, part=_not_placed(entry, narrowed.show))
     mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
     return replace(entry, part=-mine)
+
+
+def _not_placed(entry: Entry, show: Show) -> Decimal:
+    """The part of `entry` nothing has placed yet that `show` counts, in the sign of what it did
+    to the viewer's accounts: money out is less held."""
+    out, came = entry.waits or (Decimal(0), Decimal(0))
+    match show:
+        case Show.UNPLACED_OUT:
+            return -out
+        case Show.UNPLACED_IN:
+            return came
+        case Show.UNPLACED_SPENDING | Show.UNPLACED_INCOME:
+            return -(entry.unresolved or Decimal(0))
+    return came - out
 
 
 def _read_by(entry: Transaction, within: frozenset[str]) -> bool:
@@ -555,7 +619,9 @@ def _keeps(entry: Entry, narrowed: Filter, account: Account | None) -> bool:
         return False
     if narrowed.among and not {a.id for a in entry.accounts} & set(narrowed.among):
         return False
-    if _by_part(narrowed) and not any(_wanted(c, narrowed) for c in entry.categories()):
+    if (narrowed.categories or narrowed.category is not None) and not any(
+        _wanted(c, narrowed) for c in entry.categories()
+    ):
         return False
     if narrowed.text is not None:
         words = narrowed.text.casefold()
@@ -574,6 +640,18 @@ def _shows(entry: Entry, show: Show) -> bool:
             return entry.kind is Kind.TRANSFER
         case Show.CHECKS:
             return entry.kind is Kind.BALANCE
+        case Show.REVIEW:
+            return entry.review is not None
+        case Show.UNPLACED:
+            return entry.waits is not None
+        case Show.UNPLACED_OUT:
+            return entry.waits is not None and entry.waits[0] != 0
+        case Show.UNPLACED_IN:
+            return entry.waits is not None and entry.waits[1] != 0
+        case Show.UNPLACED_SPENDING:
+            return entry.unresolved is not None and entry.unresolved > 0
+        case Show.UNPLACED_INCOME:
+            return entry.unresolved is not None and entry.unresolved < 0
 
 
 class _Reader:
@@ -655,6 +733,21 @@ class _Reader:
         amount = sum((units(p, entry).number for p in named), Decimal(0))
         if transfer and len(named) > 1:
             amount = sum((n for p in named if (n := units(p, entry).number) > 0), Decimal(0))
+        waits = [
+            units(p, entry).number
+            for p in rest
+            if p.account in WAITING and units(p, entry).currency == self._currency
+        ]
+        unresolved = None
+        if uncategorised(entry):
+            unresolved = sum(
+                (
+                    units(p, entry).number
+                    for p in rest
+                    if p.account == UNRESOLVED and units(p, entry).currency == self._currency
+                ),
+                Decimal(0),
+            )
         waiting = None
         if any(p.account in CONFIRMED for p in rest):
             # What a balance and the books disagree by, which its member confirms in Review.
@@ -680,6 +773,15 @@ class _Reader:
             entry=self._entry_id(entry),
             merchant=merchant_of(entry),
             origin=origin_of(entry),
+            waits=(
+                (
+                    sum((n for n in waits if n > 0), Decimal(0)),
+                    -sum((n for n in waits if n < 0), Decimal(0)),
+                )
+                if waits
+                else None
+            ),
+            unresolved=unresolved,
         )
 
     def _entry_id(self, entry: Transaction) -> str | None:

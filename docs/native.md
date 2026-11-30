@@ -285,10 +285,10 @@ What an ask takes is read strictly in `hearth.native.doorway`, and anything else
 - `from` and `to` that are not real days written `YYYY-MM-DD`, or a `from` after its `to`;
 - `category` that is not `Expenses` or `Income`, alone or with parts beneath it;
 - `text` that is not text of 1 to 200 characters;
-- `show` that is not `everything`, `unreviewed`, `transfers` or `balance_checks`;
+- `show` that is not one of the journal's (`journal.Show`);
 - `offset` that is not a whole number from 0 to 1,000,000, and `limit` that is not one from 1 to 200;
 - `order` that is not one of `review.queue`'s orders, and a review `category` that is not an account name or `-`, for nothing suggested;
-- `categories` that is not a list of 1 to 500 names each as `category` takes them, and `within` that is not `statements`;
+- `categories` that is not a list of 1 to 500 names each as `category` takes them, and `within` that is not `statements` or `yours`;
 - `valuation` that is not `market` or `cost`, and `columns` that is not `month`, `quarter` or `year`;
 - `path` that is not an absolute path of 1 to 1,024 characters with no NUL.
 
@@ -378,6 +378,7 @@ It also says, as the viewer's own page does, the rows this month nobody has said
 Tax is never spending: `review.spending` is without it and `review.spending_with_tax` with what of the month's tax rests on unreviewed rows, both worked out by the engine; `review.tax` is the month's own tax, which no spending figure counts, and `review.tax_unreviewed` how much of it is unreviewed.
 `taxed` says whether the viewer's statements hold any tax (`statements.taxed`, judged on what their statements read and nothing else), so the app's switch to count tax as spending applies to the Overview too.
 Each is null when there is none, or when the viewer's own totals are not complete enough to show (`docs/review.md`, "Totals that lean on unreviewed rows").
+Each leads to its rows in the overview's `asks`: `waiting` to the rows of `show: "review"` since the oldest of them, and every other figure to this month's rows `within: "yours"`, by the categories of its kind the viewer's own month books to, `show: "unreviewed"` where it is what rests on review, and the money not placed to `show: "unplaced_spending"` or `"unplaced_income"`.
 A `transactions` entry names the review it waits on (`review`) only to whoever may make it.
 
 - `review` answers how much waits and what it moves (`remaining`), what the filter leaves (`shown`), how many are reviewed of the `total`, rows that came back (`changed`, `revised`, and `kept`, those whose decision the books do not apply, as `review.decision.guarded` keeps them unreviewed), rows waiting to be told where their money went, counted apart (`elsewhere`), the values it may be narrowed to (`accounts`, `categories`), its `groups` in order, each with its rows by id and whether it is one decision (`one_decision`), and every row the filter leaves (`rows`), in the queue's order.
@@ -482,8 +483,15 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
 
 `categories` keeps the entries booked to any of the categories it names, each exactly, as a statement's line adds up the rows of every category in it.
 `within: "statements"` keeps only the rows the viewer's statements read: entries every account of which is in them, so no move to an account outside them, and no balance check.
+`within: "yours"` keeps only the rows of the accounts the viewer is the one owner of, on the same terms: the rows their own month counts, by who paid (`figures.month_flows`).
 A statement's figure opens onto exactly its rows by asking for both, with its period.
 Narrowed to `categories`, each entry also says its `part`: the part of its `amount` that is booked to them, in its sign, so the entries of a split row add up to the line that opened them; it is null on any other journal.
+
+Beside the four chips `counts` counts, `show` takes what a figure leads to:
+- `review`, the rows waiting on the viewer's own review, the ones Review lists;
+- `unplaced`, the rows nothing has placed yet, waiting against Review's accounts for a category or a transfer's other side, as a statement counts them, and `unplaced_out` and `unplaced_in`, of those, the money out and the money in;
+- `unplaced_spending` and `unplaced_income`, the unreviewed rows nobody has said what they were yet that took money out or brought it in, as a member's own month counts them (`books.uncategorised`), never a transfer waiting to be told its other account.
+Under each of the last five, each entry says its `part`, the part of it not placed, in its sign, and `sum` adds those up.
 
 Narrowed to one `account`, with no `within`, each entry also says its `balance`: what the account held after it, a balance check's being the balance it checks, so the newest is the account's balance today and each steps from the one before by exactly what the entry moved it.
 Narrowed further, by words, a category or a chip, it is still the account's balance after that entry, never a sum of what the filter leaves.

@@ -18,13 +18,16 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal
 
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.common import Unreviewed
 from hearth.disclosure.journal import Entry as JournalEntry
 from hearth.disclosure.journal import Filter as JournalFilter
-from hearth.disclosure.journal import Kind, Origin, Waiting
+from hearth.disclosure.journal import Kind, Origin, Show, Waiting
+from hearth.disclosure.people import OwnMonth
 from hearth.merchants import merchant
+from hearth.native import leads
 from hearth.native.common import (
     LONGEST_ID,
     LONGEST_TEXT,
@@ -85,22 +88,25 @@ def _desk(view: Disclosure, around: Around) -> ReviewDesk:
     return view.review_desk(around.rulings, around.clock)
 
 
-def waiting(view: Disclosure, around: Around) -> Answer:
+def waiting(view: Disclosure, around: Around, asks: leads.Asks) -> Answer:
     """What waits for the viewer in Review, for the Overview to say: how many of their rows
     nobody has checked, those waiting to be told where their money went among them, as the
     pages count them; how much of their own spending this month rests on such rows, at their
     suggested category, without tax and with it; the rows nobody has said what they were yet,
     which are in no spending or income total until placed; what they booked as not spending,
     which no spending figure counts; and their tax, which is never spending, and how much of
-    it is unreviewed. All of it as their own page says it (``disclosure.common.Unreviewed``)."""
+    it is unreviewed. All of it as their own page says it (``disclosure.common.Unreviewed``),
+    each figure with the rows that make it up in `asks` (`_Waiting`)."""
     desk = _desk(view, around)
     totals = view.you().totals
     spent = totals.spent_unreviewed if totals.covered else None
     earned = totals.earned_unreviewed if totals.covered else None
     out = spent if isinstance(spent, Unreviewed) else None
     with_tax = abs(out.amount + out.tax_unreviewed) if out is not None else None
-    return {
-        "waiting": sum(1 for item in desk.items() if item.unreviewed),
+    waits = [item for item in desk.items() if item.unreviewed]
+    figures = _Waiting(asks, view.own_month(), min((w.item.date for w in waits), default=None))
+    found: Answer = {
+        "waiting": len(waits),
         "spending": money(abs(out.amount)) if out is not None and out.leans else None,
         "spending_with_tax": money(with_tax) if with_tax else None,
         # Signed: negative when more tax was refunded than paid this month.
@@ -108,18 +114,73 @@ def waiting(view: Disclosure, around: Around) -> Answer:
         "tax_unreviewed": (
             money(out.tax_unreviewed) if out is not None and out.tax_unreviewed else None
         ),
-        "unplaced_spending": _unplaced(spent),
-        "unplaced_income": _unplaced(earned),
+        "unplaced_spending": _unplaced(spent, figures, Show.UNPLACED_SPENDING),
+        "unplaced_income": _unplaced(earned, figures, Show.UNPLACED_INCOME),
         "not_spending": money(abs(out.kept)) if out is not None and out.kept else None,
     }
+    return {**leads.told(figures.figures(found, out)), **found}
 
 
-def _unplaced(found: object) -> Answer | None:
+@dataclass(frozen=True, slots=True)
+class _Waiting:
+    """What the Overview's review figures lead to: the rows on the viewer's own desk, for how
+    many wait; and of their own month, the rows of the accounts they alone own
+    (`journal.Within.YOURS`) by the categories of each kind their page counts, unreviewed
+    where the figure is of what rests on review. Every category, day and row is the viewer's
+    own (`Disclosure.own_month`), so a lead tells nothing their own page does not."""
+
+    asks: leads.Asks
+    month: OwnMonth
+    first: date | None
+    """The day of the oldest row waiting on the viewer's desk, which the count runs from."""
+
+    def rows(self, categories: tuple[str, ...], signed: Decimal, *, unreviewed: bool) -> Answer:
+        asked: Answer = {"within": leads.YOURS, "categories": list(categories)}
+        if unreviewed:
+            asked["show"] = Show.UNREVIEWED.value
+        # The page says each as money spent: the journal's money out, its sign turned.
+        return self.asks.rows(asked, days=self._days, negated=signed > 0)
+
+    def placed(self, show: Show) -> Answer:
+        found = self.asks.rows({"within": leads.YOURS, "show": show.value}, days=self._days)
+        moved = {**found, "negated": True} if show is Show.UNPLACED_SPENDING else found
+        return {"rows": found, "moved": moved}
+
+    @property
+    def _days(self) -> dict[str, str]:
+        return leads.days(self.month.start, self.month.end)
+
+    def figures(self, found: Answer, out: Unreviewed | None) -> Answer:
+        month = self.month
+        start = min(self.first or month.start, month.end)
+        waits = {"show": Show.REVIEW.value}
+        told: Answer = {"waiting": self.asks.rows(waits, days=leads.days(start, month.end))}
+        if out is None:
+            return told
+        both = tuple(sorted({*month.spending, *month.tax}))
+        figures = {
+            "spending": (month.spending, out.amount, True),
+            "spending_with_tax": (both, out.amount + out.tax_unreviewed, True),
+            "tax": (month.tax, out.tax, False),
+            "tax_unreviewed": (month.tax, out.tax_unreviewed, True),
+            "not_spending": (month.not_spending, out.kept, False),
+        }
+        for key, (categories, signed, unreviewed) in figures.items():
+            if found[key] is not None:
+                told[key] = self.rows(categories, signed, unreviewed=unreviewed)
+        return told
+
+
+def _unplaced(found: object, figures: _Waiting, show: Show) -> Answer | None:
     """How many rows a total leaves out as nobody has said what they were yet, and how much
     money they moved its way; None when it leaves out none, or the viewer may not know."""
     if not isinstance(found, Unreviewed) or not found.leaves_out:
         return None
-    return {"rows": found.unplaced.rows, "moved": money(abs(found.unplaced.amount))}
+    return {
+        "leads": figures.placed(show),
+        "rows": found.unplaced.rows,
+        "moved": money(abs(found.unplaced.amount)),
+    }
 
 
 def reasons(view: Disclosure, around: Around, review_ids: Collection[str]) -> Mapping[str, str]:
