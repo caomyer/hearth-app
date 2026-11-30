@@ -733,15 +733,36 @@ private struct NoticeBar: View {
 private struct ItemPane: View {
     let desk: Desk
     @Binding var choosing: Bool
+    /// The row being changed in the editor, by its id, while it is: its words or its split,
+    /// as in Transactions (Command-E).
+    @State private var editing: String?
 
     var body: some View {
         @Bindable var review = desk.review
         Group {
-            if let row = review.selectedRow {
-                RowDetail(
-                    desk: desk, id: row.id, shown: row, chosen: $review.chosen, choosing: $choosing,
-                    inQueue: true
-                )
+            if let row = review.selectedRow, editing == row.id {
+                EntryEditorView(
+                    editor: desk.editor(row.id), categories: categories,
+                    currency: desk.review.queue?.currency ?? "USD", decisions: desk.decisions
+                ) { editing = nil }
+                .id("edit:\(row.id)")
+            } else if let row = review.selectedRow {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack {
+                        Spacer()
+                        Button("Edit Details…") { editing = row.id }
+                            .buttonStyle(QuietButtonStyle())
+                            .keyboardShortcut("e", modifiers: .command)
+                            .help("Change its words, or split it (Command-E)")
+                            .accessibilityIdentifier("review.edit")
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+                    RowDetail(
+                        desk: desk, id: row.id, shown: row, chosen: $review.chosen, choosing: $choosing,
+                        inQueue: true
+                    )
+                }
                 .id(row.id)
             } else if let group = desk.review.selectedGroup {
                 GroupDetail(review: desk.review, group: group, currency: desk.review.queue?.currency ?? "USD")
@@ -752,6 +773,16 @@ private struct ItemPane: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.surface)
+        .onChange(of: review.selectedRow?.id) { _, id in
+            if editing != id { editing = nil }
+            if id != nil, StartScreen.reviewEditing { editing = id }
+        }
+    }
+
+    /// The categories the person's own rows are suggested or reviewed as, to choose among.
+    private var categories: [CategoryRef] {
+        (desk.review.queue?.categories ?? []).map { CategoryRef(name: $0.value, label: $0.label) }
+            .filter { $0.name.contains(":") }
     }
 }
 

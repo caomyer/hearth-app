@@ -8,6 +8,11 @@
 #
 # Writes <out-dir>/<state>-<width>x<height>-<light|dark>.png, and beside it any window of its
 # own a state opens, such as Settings. With state names, draws only those.
+#
+# A state marked `-household` is drawn on an invented household on disk rather than the sample,
+# signed in as Avery: the one `tests.native.edited` writes, whose own ledger was brought in and
+# changed by both members, given as HEARTH_SNAPSHOT_HOUSEHOLD with its password as
+# HEARTH_SNAPSHOT_PASSWORD. Without them those states are skipped, and said so.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -39,6 +44,12 @@ states=(
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
+    edit                "-startScreen edit:Greenleaf_Market"
+    edit-split          "-startScreen edit:Greenleaf_Market -editState split"
+    edit-warning        "-startScreen edit:Kibble_Co -editState warning"
+    edit-refused        "-startScreen edit:Greenleaf_Market -editState refused"
+    review-edit         "-startScreen review:edit:Greenleaf_Market"
+    edit-history        "-household -startScreen edit:Joint_dinner_Zq"
     transactions-find   "-startScreen transactions:find:market"
     holdings            "-startScreen holdings"
     holdings-cost       "-startScreen holdings -holdings.atCost YES"
@@ -66,6 +77,17 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
     # Underscores stand for the spaces of a payee or an account's name.
     args=(${=states[i+1]})
     args=(${args//_/ })
+    books=(-openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20)
+    env=()
+    if (( ${args[(Ie)-household]} )); then
+        if [[ -z ${HEARTH_SNAPSHOT_HOUSEHOLD:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
+            print -u2 "$name: skipped, as HEARTH_SNAPSHOT_HOUSEHOLD and HEARTH_SNAPSHOT_PASSWORD are not set"
+            continue
+        fi
+        args=(${args:#-household})
+        books=(-openBooks own -signInAs avery -askAboutLedger NO)
+        env=(--env HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_HOUSEHOLD --env HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+    fi
     for size in 1200x760 1000x640; do
         for look in light dark; do
             file=$out/$name-$size-$look.png
@@ -73,7 +95,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # Launched as a new instance, in the background, so it never takes the front from
             # whoever is at the Mac; a state that fails to draw within its time is said and
             # skipped, never waited on.
-            open -n -g $app --args -openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20 \
+            open -n -g "${env[@]}" $app --args "${books[@]}" \
                 -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 "${args[@]}"
             for _ in {1..60}; do
                 sleep 0.5
