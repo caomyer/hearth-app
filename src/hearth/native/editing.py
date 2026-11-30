@@ -74,6 +74,7 @@ from hearth.review.entrydesk import (
     OtherCurrency,
     Unbookable,
 )
+from hearth.review.history import Change
 from hearth.review.rulings import Facts, Part, Ruling
 
 type Owned = Any
@@ -207,11 +208,13 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView) -> Answer
             "removed": False,
             "amount": False,
             "account": False,
-            "put_back": not item.reconciling,
+            # Only a row someone changed has anything to put back: reviewed, or given words.
+            "put_back": not item.reconciling
+            and (decision.state is not State.UNREVIEWED or any(words.values())),
         },
         "fixed": "count" if counted else "bank",
         "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
-        "history": [],
+        "history": history(reviewing.history(item.review_id)),
     }
 
 
@@ -265,6 +268,11 @@ def _account(desk: EntryDesk, account: Owned) -> Answer:
     return {"id": account.id, "name": account.name, "shared_with": desk.shared_with(account)}
 
 
+def _note(entry: Transaction) -> str | None:
+    note = (entry.meta or {}).get("note")
+    return note if isinstance(note, str) else None
+
+
 def _choices(desk: EntryDesk, accounts: Sequence[Owned], parts: Sequence[Owned]) -> Answer:
     """Where the entry may go: `accounts`, the viewer's own accounts `amend` would move it onto
     (`set.account`), and `parts`, those its booking or a part of it may go to besides a
@@ -280,23 +288,37 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
     editable = found.editable
     now = found.entry
     shown = now if now is not None else editable.entry
-    words = shown.meta or {}
     entry_id = found.entry_id
+    original: Answer = {
+        "date": day(editable.entry.date),
+        "payee": editable.entry.payee or None,
+        "narration": editable.entry.narration or None,
+        "postings": [_posting(desk, p) for p in editable.entry.postings],
+    }
+    postings = [_posting(desk, p) for p in shown.postings]
+    held: Answer = {
+        "date": day(shown.date),
+        "payee": shown.payee or None,
+        "narration": shown.narration or None,
+        "postings": postings,
+    }
+    # Only an entry changed from the ledger's, or one made by hand, has anything to put back.
+    changed = (
+        editable.kind is Kind.HAND
+        or now is None
+        or held != original
+        or _note(shown) != _note(editable.entry)
+    )
     return {
         "id": entry_id,
         "from": FROM[editable.kind],
-        "date": day(shown.date),
+        "date": held["date"],
         "removed": now is None,
-        "payee": shown.payee or None,
-        "narration": shown.narration or None,
-        "note": words.get("note") if isinstance(words.get("note"), str) else None,
-        "postings": [_posting(desk, p) for p in shown.postings],
-        "original": {
-            "date": day(editable.entry.date),
-            "payee": editable.entry.payee or None,
-            "narration": editable.entry.narration or None,
-            "postings": [_posting(desk, p) for p in editable.entry.postings],
-        },
+        "payee": held["payee"],
+        "narration": held["narration"],
+        "note": _note(shown),
+        "postings": postings,
+        "original": original,
         "says": editable.says,
         "version": desk.version(entry_id),
         "reviewed": True,
@@ -308,22 +330,28 @@ def _entry(desk: EntryDesk, found: EntryView) -> Answer:
             "removed": found.facts,
             "amount": found.amount,
             "account": found.amount,
-            "put_back": True,
+            "put_back": changed,
         },
         "fixed": None if found.facts else _fixed(editable.entry),
         "set_aside": list(found.amended.reasons),
-        "history": [
-            {
-                "ruling": change.ruling_id,
-                "by": "you" if change.mine else change.by,
-                "at": moment(change.at),
-                "set": list(change.sets),
-                "standing": change.standing,
-                "undoable": change.mine and change.standing,
-            }
-            for change in desk.history(entry_id)
-        ],
+        "history": history(desk.history(entry_id)),
     }
+
+
+def history(changes: Sequence[Change]) -> list[Answer]:
+    """A row's or an entry's history, as both desks tell it: who made each change, "you" for
+    the viewer, and what it set."""
+    return [
+        {
+            "ruling": change.ruling_id,
+            "by": "you" if change.mine else change.by,
+            "at": moment(change.at),
+            "set": list(change.sets),
+            "standing": change.standing,
+            "undoable": change.mine and change.standing,
+        }
+        for change in changes
+    ]
 
 
 def _fixed(entry: Transaction) -> str:

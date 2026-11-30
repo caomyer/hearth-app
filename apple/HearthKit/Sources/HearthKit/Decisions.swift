@@ -117,16 +117,28 @@ public struct Notice: Sendable, Equatable {
     public let ruling: Int?
     /// How many transactions an Undo would take back.
     public let rows: Int
+    /// What the Edit menu's Undo says it takes back, as "Split": nil for "Undo" alone.
+    public let undoes: String?
+    /// What is said once it is taken back, when it is not a review decision's.
+    public let takenBack: String?
 
-    public init(text: String, tone: Tone, ruling: Int? = nil, rows: Int = 0) {
+    public init(
+        text: String, tone: Tone, ruling: Int? = nil, rows: Int = 0, undoes: String? = nil,
+        takenBack: String? = nil
+    ) {
         self.text = text
         self.tone = tone
         self.ruling = ruling
         self.rows = rows
+        self.undoes = undoes
+        self.takenBack = takenBack
     }
 
     /// What the Undo button says.
     public var undoLabel: String { "Undo" }
+
+    /// What the Edit menu's Undo says: "Undo Split", or "Undo" alone.
+    public var undoTitle: String { undoes.map { "Undo " + $0 } ?? "Undo" }
 }
 
 /// Every review decision the app makes, from Review or from Transactions, and the one it may
@@ -172,7 +184,23 @@ public final class Decisions {
     @discardableResult
     public func undo() async -> ActResult? {
         guard canUndo, let ruling = notice?.ruling else { return nil }
-        return await send("undo", ["ruling": .number(ruling)]) { ReviewWords.undone($0) }
+        let takenBack = notice?.takenBack
+        return await send("undo", ["ruling": .number(ruling)]) { result in
+            if let takenBack, result.outcome == .undone {
+                return Notice(text: takenBack, tone: .done)
+            }
+            return ReviewWords.undone(result)
+        }
+    }
+
+    /// Does one of the acts on an entry (`hearth.native.editing`), said in `words`, its Undo
+    /// the one Undo there is, as a decision's is: what was done last, wherever it was done.
+    @discardableResult
+    public func act(
+        _ action: String, _ given: Given, words: (ActResult) -> Notice?
+    ) async -> ActResult? {
+        guard !isDeciding else { return nil }
+        return await send(action, given, words: words)
     }
 
     /// Forgets the last notice, as when the person dismisses it. The Undo goes with it.

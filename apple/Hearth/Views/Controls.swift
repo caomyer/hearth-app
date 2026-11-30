@@ -56,6 +56,24 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// The other way out beside the one thing to do, as Cancel is: a plain bordered button in
+/// both appearances, never drawn as heavily as the primary one.
+struct SecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 30)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 /// Something else that can be done, said as quietly as a link.
 struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

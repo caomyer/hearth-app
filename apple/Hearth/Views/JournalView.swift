@@ -33,6 +33,11 @@ struct JournalView: View {
     /// once it is decided, so what was done and its Undo stay beside the journal until
     /// another entry is chosen.
     @State private var review: String?
+    /// The row the editor is on: the chosen entry's own id (`Entry.entry`), whatever kind of
+    /// row it is, while it is being edited.
+    @State private var editing: String?
+    /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
+    @State private var editStart = false
     @State private var text = ""
     @State private var choosingRange = false
     @State private var openedStart = false
@@ -74,18 +79,54 @@ struct JournalView: View {
         // An unreviewed row of the viewer's own opens its review beside the journal, decided
         // there as in Review.
         .inspector(isPresented: reviewing) {
-            if let id = review {
-                ReviewInspector(desk: navigator.desk, id: id)
-                    .id(id)
-                    .inspectorColumnWidth(min: 280, ideal: 300, max: 420)
+            Group {
+                if let id = editing {
+                    EntryEditorView(
+                        editor: navigator.desk.editor(id), categories: categories,
+                        currency: model.header?.currency ?? "USD", decisions: navigator.desk.decisions
+                    ) {
+                        editing = nil
+                        if review == nil { selected = nil }
+                    }
+                    .id("edit:\(id)")
+                } else if let id = review {
+                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { editing = editable }
+                        .id(id)
+                }
             }
+            .background(Palette.surface)
+            .inspectorColumnWidth(min: 300, ideal: 320, max: 440)
+        }
+        .background {
+            // Command-E opens the chosen row's editor, whatever kind of row it is.
+            Button("Edit Transaction") { editing = editable }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(editable == nil)
+                .hidden()
         }
         .onChange(of: model.entries) { _, entries in
             openStart(entries)
         }
         .onChange(of: selected) { _, selected in
             review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
+            // A row nobody has checked opens its review; any other row the person may change
+            // opens its editor.
+            editing = review == nil || editStart ? editable : nil
+            editStart = false
         }
+    }
+
+    /// The chosen entry's id in the editor, when the person may change it.
+    private var editable: String? {
+        selected.flatMap { id in model.entries.first { $0.id == id }?.entry }
+    }
+
+    /// The categories the journal's own rows use, to choose among in the editor.
+    private var categories: [CategoryRef] {
+        var seen = Set<String>()
+        return model.entries.flatMap { $0.sides.compactMap(\.category) }
+            .filter { seen.insert($0.name).inserted }
+            .sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
     }
 
     @ViewBuilder
@@ -118,18 +159,20 @@ struct JournalView: View {
         if let words = StartScreen.transactionWords {
             text = words
         }
-        if let payee = StartScreen.transaction {
+        if let payee = StartScreen.transaction ?? StartScreen.editing {
+            editStart = StartScreen.editing != nil
             selected = entries.first { $0.payee == payee }?.id
         }
     }
 
     private var reviewing: Binding<Bool> {
         Binding(
-            get: { review != nil },
+            get: { review != nil || editing != nil },
             set: { shown in
                 if !shown {
                     selected = nil
                     review = nil
+                    editing = nil
                 }
             })
     }
@@ -151,7 +194,12 @@ struct JournalView: View {
             if model.entries.isEmpty {
                 empty
             } else {
-                EntryList(model: model, selected: $selected, identifier: identifier)
+                EntryList(model: model, selected: $selected, identifier: identifier) {
+                    // Return opens the chosen row in its editor, whatever kind of row it is.
+                    guard let editable else { return false }
+                    editing = editable
+                    return true
+                }
             }
         }
     }
@@ -204,6 +252,9 @@ private struct EntryList: View {
     let model: JournalModel
     @Binding var selected: Int?
     let identifier: String
+    /// Opens the chosen row's editor, as Return does, when it may be changed; false when not,
+    /// and Return then shows the row's sides, as Space does.
+    var edit: () -> Bool = { false }
     @State private var filled = false
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
@@ -248,10 +299,12 @@ private struct EntryList: View {
         .quietSelection()
         .accessibilityIdentifier("\(identifier).list")
         .task { filled = true }
-        // Space or Return shows the chosen entry's sides, or hides them again, while the list
-        // has the keyboard (`ListKey`).
+        // Return opens the chosen entry in its editor, where it may be changed; Space, and
+        // Return on an entry nobody may change, shows its sides or hides them again, while the
+        // list has the keyboard (`ListKey`).
         .background(
-            ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { _, _ in
+            ListKey(keys: [ListKey.space, ListKey.returnKey], active: selected != nil, first: chooseFirst) { key, _ in
+                if key == ListKey.returnKey, edit() { return }
                 toggle()
             })
         .onChange(of: selected) { _, _ in closed = nil }
@@ -288,7 +341,7 @@ private struct EntryList: View {
         .listRowBackground(
             RoundedRectangle(cornerRadius: 6)
                 .fill(chosen ? Palette.accentBackground : Color.clear)
-                .padding(.horizontal, JournalFit.margin - JournalFit.bleed)
+                .padding(JournalFit.groundInsets)
         )
         .listRowSeparator(.hidden)
         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -327,11 +380,24 @@ enum JournalFit {
     /// each side, and on the trailing side less a scroller that takes its own room, as one
     /// does where scroll bars always show.
     @MainActor static var rowInsets: EdgeInsets {
-        let scroller = NSScroller.preferredScrollerStyle == .legacy
-            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        return EdgeInsets(
+        EdgeInsets(
             top: 4, leading: margin - listMargin, bottom: 4,
             trailing: max(0, margin - listMargin - scroller))
+    }
+
+    /// Where a chosen row's ground stops inside its row: `bleed` past its words on both sides,
+    /// so on the trailing side, as its words are, less a scroller that takes its own room.
+    @MainActor static var groundInsets: EdgeInsets {
+        EdgeInsets(
+            top: 0, leading: margin - bleed, bottom: 0,
+            trailing: max(0, margin - bleed - scroller))
+    }
+
+    /// The room a scroller takes from the rows, where scroll bars always show; none where
+    /// they float over the rows.
+    @MainActor private static var scroller: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
     }
     /// A list row's own insets, both sides together.
     static let insets: CGFloat = 2 * margin
@@ -397,21 +463,17 @@ private struct JournalHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // On one row where it fits, the words under the menus where it does not, so the
+            // On one row where it fits, the search under the menus where it does not, so the
             // journal never asks for more room than the window gives it beside an inspector.
-            // Narrower, the menus become their icons, each saying what it is set to as its help,
-            // and only narrower still do the words go under them.
+            // The menus always say in words what they are set to: a filter a person cannot read
+            // is no filter.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     menus(compact: false)
                     search
                 }
-                HStack(spacing: 8) {
-                    menus(compact: true)
-                    search
-                }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { menus(compact: true) }
+                    HStack(spacing: 8) { menus(compact: false) }
                     search
                 }
             }
@@ -1046,15 +1108,32 @@ private struct AccountMenu: View {
     }
 }
 
-/// A row of the journal nobody has checked, as Review shows it, decided from here.
+/// A row of the journal nobody has checked, as Review shows it, decided from here, and its
+/// words and split changed in the editor (Command-E).
 private struct ReviewInspector: View {
     let desk: Desk
     let id: String
+    /// The row's id in the editor, when the person may change it.
+    let edit: String?
+    let open: () -> Void
     @State private var chosen: Destination?
     @State private var choosing = false
 
     var body: some View {
-        RowDetail(desk: desk, id: id, shown: nil, chosen: $chosen, choosing: $choosing, inQueue: false)
-            .background(Palette.surface)
+        VStack(alignment: .leading, spacing: 0) {
+            if edit != nil {
+                HStack {
+                    Spacer()
+                    Button("Edit Details…", action: open)
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Change its words, or split it (Command-E)")
+                        .accessibilityIdentifier("review.edit")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
+            }
+            RowDetail(desk: desk, id: id, shown: nil, chosen: $chosen, choosing: $choosing, inQueue: false)
+        }
+        .background(Palette.surface)
     }
 }

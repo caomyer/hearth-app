@@ -288,7 +288,7 @@ struct BooksView: View {
         undoManager.registerUndo(withTarget: decisions) { decisions in
             Task { @MainActor in await decisions.undo() }
         }
-        undoManager.setActionName("Review Decision")
+        undoManager.setActionName(notice?.undoes ?? "Review Decision")
     }
 
     /// The place the window is on, as its title: the screen, or the account by its name.

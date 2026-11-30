@@ -58,16 +58,38 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public let rows: Int
     /// How many of the rows shown it left waiting, because they changed since.
     public let changed: Int
+    /// The entry an act made or changed, by its id.
+    public let entry: String?
+    /// The account an act named, by its id.
+    public let account: String?
+    /// Why it was not saved: the engine's word, and a sentence for the person.
+    public let refused: Refusal?
 
-    public init(outcome: ActOutcome, ruling: Int? = nil, rows: Int = 0, changed: Int = 0) {
+    public struct Refusal: Decodable, Sendable, Equatable {
+        public let why: String
+        public let said: String
+
+        public init(why: String, said: String) {
+            self.why = why
+            self.said = said
+        }
+    }
+
+    public init(
+        outcome: ActOutcome, ruling: Int? = nil, rows: Int = 0, changed: Int = 0,
+        entry: String? = nil, account: String? = nil, refused: Refusal? = nil
+    ) {
         self.outcome = outcome
         self.ruling = ruling
         self.rows = rows
         self.changed = changed
+        self.entry = entry
+        self.account = account
+        self.refused = refused
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outcome, ruling, rows, changed
+        case outcome, ruling, rows, changed, entry, account, refused
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +98,9 @@ public struct ActResult: Decodable, Sendable, Equatable {
         ruling = try container.decodeIfPresent(Int.self, forKey: .ruling)
         rows = try container.decodeIfPresent(Int.self, forKey: .rows) ?? 0
         changed = try container.decodeIfPresent(Int.self, forKey: .changed) ?? 0
+        entry = try container.decodeIfPresent(String.self, forKey: .entry)
+        account = try container.decodeIfPresent(String.self, forKey: .account)
+        refused = try container.decodeIfPresent(Refusal.self, forKey: .refused)
     }
 }
 
