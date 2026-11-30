@@ -399,7 +399,8 @@ def _point(point: BalancePoint) -> Answer:
     return {
         # Null to a viewer who may not see when the account last moved (`BalancePoint.day`).
         "day": None if isinstance(point.day, Withheld) else _day(point.day),
-        "value": _money(point.value),
+        # What its rows add up to, exactly, as its running balance is; at a price, money.
+        "value": _money(point.value) if point.priced is not None else _row(point.value),
         "is_floor": point.is_floor,
         # The newest price day behind the value, for an account holding anything priced.
         "priced": None if point.priced is None else _day(point.priced),
@@ -413,7 +414,8 @@ def _point(point: BalancePoint) -> Answer:
 def _on_review(found: OnReview | None) -> Answer | None:
     if found is None:
         return None
-    return {"rows": found.rows, "moved": _money(found.moved)}
+    # What rows a person can see listed add up to: exactly, never rounded.
+    return {"rows": found.rows, "moved": _row(found.moved)}
 
 
 _TRANSACTIONS = frozenset(
@@ -528,7 +530,8 @@ def transactions(view: Disclosure, asked: object, around: Around) -> Answer:
         "total": found.total,
         # What every entry the filter leaves moved in and out of the viewer's accounts, net: of
         # a journal narrowed to categories, what their parts add up to.
-        "sum": _money(found.sum),
+        # Exactly what the rows listed add up to, so it is their sum to the last digit.
+        "sum": _row(found.sum),
         "offset": found.offset,
         "counts": {
             "everything": counts.everything,
@@ -659,7 +662,13 @@ def _account(found: AccountStanding) -> Answer:
             if isinstance(balance, Withheld) or found.standing is Standing.UNSEEN
             else {
                 # A balance not known is not one of zero, so none is written.
-                "value": _money(balance.value) if balance.is_known else None,
+                # What its rows add up to, exactly, as its running balance steps to it; an
+                # account valued at prices is money, to its currency's places.
+                "value": (
+                    (_money(balance.value) if found.priced is not None else _row(balance.value))
+                    if balance.is_known
+                    else None
+                ),
                 "is_known": balance.is_known,
                 "is_floor": balance.is_floor,
                 "unpriced": list(balance.unpriced),
@@ -779,7 +788,8 @@ def _entry(position: int, entry: Entry, reason: str | None) -> Answer:
         # Narrowed to categories, the part of it that is theirs: what a statement's line adds.
         "part": _row(entry.part),
         # Narrowed to an account whose running balance may be told, what it held after this.
-        "balance": _money(entry.balance),
+        # Every step of it is its row's amount, exactly.
+        "balance": _row(entry.balance),
     }
 
 

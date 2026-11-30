@@ -27,7 +27,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
-from hearth.amounts import kept
+from hearth.amounts import kept, typed
 from hearth.review.pile import PileItem
 from hearth.review.rulings import BOOKING, Action, Covered, Part, Ruling, Scope, Words, standing
 
@@ -213,8 +213,8 @@ def split(
 ) -> tuple[tuple[str, Decimal], ...] | None:
     """Each of `parts` with its share of `amount`, in `currency`, the one that takes the rest
     worked out as what the others leave; None unless there is exactly one such part, every
-    part is in `currency` with a finite share no finer than an amount is kept
-    (``amounts.kept``),
+    part is in `currency` with a finite share no finer than its currency's places
+    (``amounts.typed``),
     every share is of the same sign as `amount` and none is zero, so the shares add up to
     `amount` exactly and each is part of it, written as the row's own amount is."""
     if sum(1 for part in parts if part.number is None) != 1 or amount == 0:
@@ -225,7 +225,9 @@ def split(
         number = part.number
         if number is None:
             continue
-        if not number.is_finite() or not kept(number):
+        # A share a member gives is no finer than its currency's places; the one that takes the
+        # rest is as fine as the row's own amount needs.
+        if not number.is_finite() or not kept(number) or not typed(number, currency):
             return None
     rest = amount - sum((p.number for p in parts if p.number is not None), Decimal(0))
     shares = tuple((p.account, rest if p.number is None else p.number) for p in parts)

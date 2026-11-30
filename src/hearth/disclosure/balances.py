@@ -441,8 +441,9 @@ def on_review(h: Household, account: Account) -> OnReview | None:
         if mine:
             rows += 1
             moved += sum(mine, Decimal(0))
-    # A total, to the places of the books' one currency (`books.CURRENCY`), so none reads as "0".
-    return OnReview(rows, amounts.money(moved, books.currency))
+    # What rows the viewer sees listed add up to, exactly, padded to the places of the books'
+    # one currency (`books.CURRENCY`), so none reads as "0" (``amounts.written``).
+    return OnReview(rows, amounts.written(moved, books.currency))
 
 
 @dataclass(frozen=True, slots=True)

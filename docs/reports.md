@@ -182,6 +182,7 @@ For a period that ends before such a day there is no net worth to explain, so no
 The line is told by the rule its account's figures are: only to a viewer whose statements read that account, as `late` already names it, with the day it was first valued (`valued_from`).
 
 Every amount of money a statement says is to the cent (`amounts.money`), half a cent to the even cent, the books being kept in dollars, however finely prices value a fraction of a share; why net worth changed puts what that leaves over its lines in the line that is itself what is left, market movement at market value and the rounding line at cost, so its lines add up to its end as written.
+A statement is a household figure, so where rows a bank or a ledger writes finer than the cent lie beneath, a total may differ by a cent from the figures written under it, each rounded on its own; a change it writes is still the difference of the figures it writes (`docs/amounts.md`).
 
 A change is coloured only when it is both over 1,000 in the operating currency and over 10% of what it is set against (`statements.MATERIAL`, one named pair).
 The colour says whether it is good or bad for the household (`Tone`), never up or down: more spending or tax is unfavourable, more pay, saved or investment income favourable.

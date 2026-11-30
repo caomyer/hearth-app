@@ -51,10 +51,12 @@ def hero(amount: Decimal) -> Markup:
 
 
 def amount(value: Decimal) -> str:
-    """A transaction's amount, signed, without the currency: "+3,299.60"."""
-    rounded = amounts.money(value, CURRENCY)
-    sign = MINUS if rounded < 0 else "+" if rounded > 0 else ""
-    return f"{sign}{abs(rounded):,.2f}"
+    """A transaction's amount, signed, without the currency: "+3,299.60". A row's own amount,
+    so written as the doorway writes it, exact and padded, never rounded (``amounts.written``):
+    a bank's 1.005 reads "+1.005" on both."""
+    shown = amounts.written(value, CURRENCY)
+    sign = MINUS if shown < 0 else "+" if shown > 0 else ""
+    return f"{sign}{abs(shown):,f}"
 
 
 def compact(value: Decimal) -> str:

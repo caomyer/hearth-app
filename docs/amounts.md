@@ -2,34 +2,46 @@
 
 `hearth.amounts` is the one rule for how an amount of money is written, whether it leaves the engine or enters the books.
 
-## Two kinds of amount
+## What a member may type
 
-A row's own amount is written as it is.
-This covers a bank's amount, a member's amount, and a share of either.
-It is padded to at least its currency's standard places and never cut (`amounts.written`).
-A bank's 2000, which Plaid sends as a JSON number, is booked as 2000.00.
-A bank's 1.005 stays 1.005, and so does a member's 12.345.
-
-Anything derived exactly from rows and proved against a check is treated the same way.
-That means an opening (the bank's balance less the posted rows), a carried account's difference with its bank, and a count's difference.
-Each is padded and never rounded, so the check against the bank's balance holds exactly whatever the rows carry, and a recompute never fails because of half a cent of remainders.
-
-A figure a person reads as a total or a balance is rounded (`amounts.money`).
-It goes to its currency's standard places, half to even, and is never written as -0.
-This is the only rounding of money anywhere: on the doorway's screens, on the web pages and in the statements.
-
-A security's units, a price and a ratio, such as a savings rate, are not money and are neither padded nor rounded.
-
-## A currency's places
+What a member types may be no finer than its currency's standard places (`amounts.typed`).
+That covers an entry's amount, a count, a split's share and a changed fact.
+The desk refuses a finer amount, telling the member why in words, and the recompute sets aside such an amount already on record with a reason, never failing.
+This rests on the currency alone, never on anything another member did.
 
 The places come from ISO 4217's minor units (`amounts.PLACES`).
-JPY and KRW take none, BHD and KWD take three, and every other currency takes two.
-That includes a commodity a ledger uses as money that ISO does not name.
+JPY and KRW take none, BHD and KWD take three, and every other currency takes two, including a commodity a ledger uses as money that ISO does not name.
+Its value decides, not how it is written: 1.500 dollars is 1.50.
 
-A member may give an amount as finely as the app database keeps one, a hundred-millionth (`amounts.FINEST`).
-Neither the currency nor the household's other entries limit this further.
-So nothing a member may enter, and nothing they are told, depends on another member's entries.
-Before this rule, the finest amount any entry in the books held set how every member's amounts were written.
+What a bank or a ledger states more finely is kept exactly.
+The app database keeps an amount to a hundred-millionth (`amounts.FINEST`).
+
+## Rows, and sums of rows a person can see listed
+
+A row's own amount is written as it is, whether a bank, a ledger or a member wrote it, and so is a share of it (`amounts.written`).
+It is padded to at least its currency's places and never cut.
+A bank's 2000, which Plaid sends as a JSON number, is booked as 2000.00, and a bank's 1.005 stays 1.005.
+
+Figures that are sums of rows a person can see listed are written the same way: exact and padded, never rounded.
+These are:
+- an account's running balance, and its journal's `sum`;
+- its balance on its page and in the Accounts list, and the points of its balance over time;
+- what rests on review;
+- an opening, a carried account's difference with its bank, and a count's difference.
+
+So every step of a running balance is its row's amount to the last digit, the rows add up to `sum`, and the check against a bank's balance holds exactly whatever the rows carry.
+An account valued at prices is the exception: its value is a price times units, and it is written as a total.
+
+## Household figures
+
+A household figure is rounded (`amounts.money`): to its currency's places, half to even, never written as -0.
+That covers net worth, what the Overview says, statements and the Accounts tree's totals.
+It is the only rounding of money anywhere.
+Where rows finer than the cent lie beneath, such a total may differ by a cent from what its children are written as (`docs/reports.md`).
+
+A security's units, a price and a ratio such as a savings rate are not money, and are neither padded nor rounded.
+
+The web pages write a row as the doorway does, exactly and padded, so one row reads the same on both.
 
 ## What does not change
 

@@ -24,7 +24,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
 
 from hearth.accounts import Account
-from hearth.amounts import written
+from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
@@ -636,7 +636,7 @@ class EntryDesk:
         if day > self._today:
             raise NotYet
         found = bounded(number)
-        if found is None or found == 0:
+        if found is None or found == 0 or not typed(found, currency):
             raise NotAnAmount
         found = written(found, currency)
         if (category is None) == (parts is None):
@@ -658,6 +658,8 @@ class EntryDesk:
             self._open(part.account, day, currency)
         if account not in self._named:
             self._open(account, day, currency)
+        if any(p.number is not None and not typed(p.number, currency) for p in parts):
+            raise NotAnAmount
         if split(found, parts, currency) is None:
             raise TooMuch
         words = _words(words)
@@ -711,7 +713,7 @@ class EntryDesk:
         if day > self._today:
             raise NotYet
         found = bounded(number)
-        if found is None:
+        if found is None or not typed(found, currency):
             raise NotAnAmount
         # A count of nothing is of nothing, never of "-0".
         found = written(abs(found) if found == 0 else found, currency)
@@ -859,7 +861,9 @@ class EntryDesk:
         )
         if (facts.account is not None or facts.number is not None) and not found.shaped:
             raise ValueError("only an entry of one amount on one account changes either")
-        if facts.number is not None and facts.number == 0:
+        if facts.number is not None and (
+            facts.number == 0 or currency is None or not typed(facts.number, currency)
+        ):
             raise NotAnAmount
         recorded = replace(facts, touches=found.held)
         why = fits(found, recorded, self._fixed, self._opens)
@@ -911,6 +915,8 @@ class EntryDesk:
             if part.account.split(":")[0] not in CATEGORIES:
                 raise NotTheirs
             self._open(part.account, entry.date, currency)
+        if any(p.number is not None and not typed(p.number, currency) for p in parts):
+            raise NotAnAmount
         if split(amount, parts, currency) is None:
             raise TooMuch
 

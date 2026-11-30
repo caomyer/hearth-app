@@ -2,11 +2,11 @@
 never cut, and only a total or a balance a person reads is rounded, to its currency's places.
 """
 
-import json
 import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from beancount.core.data import Balance, Transaction
@@ -17,7 +17,9 @@ from hearth.members import find
 from hearth.native import doorway as asks
 from hearth.native.doorway import Doorway
 from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
-from hearth.review.rulings import RulingStore
+from hearth.review.desk import NotAnAmount
+from hearth.review.rulings import Part, RulingStore
+from hearth.web.templating import amount
 from tests import household
 from tests.conftest import FakeClock, World, build_world
 from tests.firstday import first_day, until_booked, written
@@ -130,6 +132,32 @@ def test_an_opening_is_exactly_the_banks_balance_less_its_rows(
     assert errors == []
     assert entries
 
+    # The bank's 1.005 split: the share Avery gives is to the cent, and the share that takes
+    # the rest is exactly what the row leaves, never cut to the cent.
+    conn = fresh.connect()
+    try:
+        member = find(conn, "avery")
+        assert member is not None
+        desk = Disclosure.load(conn, member, fresh.bookkeeper.status).review_desk(
+            RulingStore(conn), fresh.clock
+        )
+        interest = next(v.item for v in desk.items() if v.item.amount == Decimal("1.005"))
+        desk.amend(
+            interest.review_id,
+            version=desk.version(interest.review_id),
+            says=interest.says,
+            parts=[
+                Part("Income:Zq:Interest", Decimal("0.50"), "USD"),
+                Part("Income:Zq:Bonus", None, "USD"),
+            ],
+        )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    text = fresh.settings.books_file.read_text()
+    assert re.search(r"Income:Zq:Interest\s+-0\.50 USD", text)
+    assert re.search(r"Income:Zq:Bonus\s+-0\.505 USD", text)
+
 
 def enter(world: World, username: str, account: str, number: str, category: str) -> None:
     """An entry made by hand through the member's own desk."""
@@ -152,69 +180,64 @@ def enter(world: World, username: str, account: str, number: str, category: str)
     world.recompute()
 
 
-def answers(world: World, viewer: str) -> list[object]:
+def answers(world: World, viewer: str) -> list[Any]:
     door = Doorway(world.settings, world.bookkeeper, viewer)
     return [door.answer(screen, {}) for screen in asks.SCREENS if screen not in NARROWED]
 
 
-HAND_ID = re.compile(r'"(entry|id|review|review_id)": "[0-9a-f]{10}"')
+FINER = f"""
+{household.OCT} * "Zq Interest" "a tenth of a cent"
+  Assets:Zq:AverySolo  1.005 USD
+  Income:Zq:Interest
+{household.OPENED} open Income:Zq:Interest
+"""
+"""Interest the household's own ledger states to a tenth of a cent, on Avery's savings."""
 
 
-def told(world: World, viewer: str) -> str:
-    """Everything `viewer` is told, its random ids written as what they name: each account
-    by its key, and an entry made by hand as one."""
-    text = json.dumps(answers(world, viewer), sort_keys=True)
-    for key, account_id in world.account_ids.items():
-        text = text.replace(account_id, key)
-    return HAND_ID.sub(r'"\1": "hand"', text)
-
-
-def test_no_member_is_told_or_refused_anything_by_another_members_finer_amount(
+def test_what_a_member_may_enter_is_their_currencys_places_whatever_any_ledger_holds(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """Avery enters an amount to a tenth of a cent on the savings Avery and Blake keep by
-    hand: what Casey may enter, and how it is written, and everything Casey is told, is as it
-    would be without it. Before, the finest amount anyone's entry held set how every member's
-    was written."""
-    (tmp_path / "plain").mkdir()
-    (tmp_path / "finer").mkdir()
-    plain = build_world(tmp_path / "plain", clock)
-    finer = build_world(tmp_path / "finer", FakeClock(clock()))
-    enter(finer, "avery", "Assets:Zq:JointSavings", "-1.005", "Expenses:Zq:Quetzals")
-    for world in (plain, finer):
-        enter(world, "casey", "Liabilities:Zq:CaseyLoan", "-4.1", "Expenses:Zq:Gavials")
-        text = world.settings.books_file.read_text()
-        assert "-4.10 USD" in text
-        assert "-4.100 USD" not in text
-    assert told(plain, "casey") == told(finer, "casey")
-    assert "-1.005 USD" in finer.settings.books_file.read_text()
-
-
-TOTALS = re.compile(r"-?\d+\.\d{2}")
-ROWS = frozenset({"amount", "part", "moved", "units", "price", "savings_rate"})
-"""What a total is not: a row's own amount and a share of it, written as they are, and a
-security's units, a price and a ratio, which are no money."""
-
-
-def _money(found: object, key: str | None = None) -> list[tuple[str, str]]:
-    """Every money figure in an answer that is no row's own amount, with its key."""
-    if isinstance(found, dict):
-        return [m for k, v in found.items() for m in _money(v, k)]
-    if isinstance(found, list):
-        return [m for v in found for m in _money(v, key)]
-    if isinstance(found, str) and key is not None and key not in ROWS and NUMERIC.fullmatch(found):
-        return [(key, found)]
-    return []
-
-
-NUMERIC = re.compile(r"-?\d+\.\d+")
-
-
-def test_every_total_the_app_is_told_is_to_the_cent(tmp_path: Path, clock: FakeClock) -> None:
-    """With an amount to a tenth of a cent in the books, every total and balance every
-    member is told on every screen is to the cent."""
+    """With a tenth of a cent in the books, Casey still enters -4.1 dollars as -4.10, never
+    -4.100, and is refused -4.105 in words, as without it: what a member may type is the
+    currency's own places (``amounts.typed``), never what anyone else's entries hold."""
     world = build_world(tmp_path, clock)
-    enter(world, "avery", "Assets:Zq:JointSavings", "-1.005", "Expenses:Zq:Quetzals")
-    found = [m for viewer in household.USERNAMES for m in _money(answers(world, viewer))]
-    assert found
-    assert [m for m in found if not TOTALS.fullmatch(m[1])] == []
+    world.ledger.write_text(household.ledger_text() + FINER)
+    world.recompute()
+    assert "1.005 USD" in world.settings.books_file.read_text()
+    enter(world, "casey", "Liabilities:Zq:CaseyLoan", "-4.1", "Expenses:Zq:Gavials")
+    text = world.settings.books_file.read_text()
+    assert "-4.10 USD" in text
+    assert "-4.100 USD" not in text
+    with pytest.raises(NotAnAmount):
+        enter(world, "casey", "Liabilities:Zq:CaseyLoan", "-4.105", "Expenses:Zq:Gavials")
+
+
+def test_a_bank_or_ledgers_finer_amount_is_told_exactly_and_totals_to_the_cent(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A row's own amount, and its account's balance and running balance, which are sums of
+    rows the viewer sees listed, are told exactly; a household total is told to the cent."""
+    world = build_world(tmp_path, clock)
+    world.ledger.write_text(household.ledger_text() + FINER)
+    world.recompute()
+    door = Doorway(world.settings, world.bookkeeper, "avery")
+    solo = world.account_ids["avery_solo"]
+    held = Decimal(household.BALANCE["avery_solo"].replace(",", "")) + Decimal("1.005")
+
+    page: Any = door.answer("account", {"id": solo})
+    assert page["account"]["balance"]["value"] == format(held, "f")
+    journal: Any = door.answer("transactions", {"account": solo, "limit": 50})
+    interest = next(e for e in journal["entries"] if e["payee"] == "Zq Interest")
+    assert interest["amount"] == "1.005"
+    # Its running balance steps by it exactly: to the tenth of a cent, never rounded.
+    assert re.fullmatch(r"-?\d+\.\d\d5", interest["balance"]), interest["balance"]
+    overview: Any = door.answer("overview", {})
+    value = overview["net_worth"]["value"]
+    assert re.fullmatch(r"-?\d+\.\d{2}", value), value
+
+
+def test_a_page_writes_a_row_as_the_app_does_exactly() -> None:
+    """One row, one reading on both surfaces: a bank's 1.005 reads +1.005 on a page too."""
+    assert amount(Decimal("1.005")) == "+1.005"
+    assert amount(Decimal("-3299.6")) == "\N{MINUS SIGN}3,299.60"
+    assert amount(Decimal("2000")) == "+2,000.00"

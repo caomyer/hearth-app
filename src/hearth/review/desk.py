@@ -56,7 +56,7 @@ from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
 
 from hearth.accounts import Account
-from hearth.amounts import written
+from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
@@ -1071,6 +1071,8 @@ class ReviewDesk:
                 )
                 for part in parts
             ]
+            if any(p.number is not None and not typed(p.number, p.currency) for p in parts):
+                raise ValueError("a share is written to more decimal places than its currency")
             if split(item.amount, parts, item.currency) is None:
                 raise TooMuch
             return self._record(

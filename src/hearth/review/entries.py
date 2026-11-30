@@ -45,7 +45,7 @@ from beancount.core.data import (
     entry_sortkey,
 )
 
-from hearth.amounts import kept, written
+from hearth.amounts import kept, typed, written
 from hearth.members import MemberId
 from hearth.review.decision import NOT_OPEN, NOT_SPLIT, SET_ASIDE, split
 from hearth.review.ids import ID_LENGTH
@@ -465,7 +465,13 @@ def fits(
         return KEPT
     if (facts.account is not None or facts.number is not None) and not found.shaped:
         return UNSHAPED
-    if facts.number is not None and (facts.number == 0 or not kept(facts.number)):
+    currency = held_currency(found)
+    if facts.number is not None and (
+        facts.number == 0
+        or not kept(facts.number)
+        or currency is None
+        or not typed(facts.number, currency)
+    ):
         return UNREADABLE
     if facts.removed:
         return None

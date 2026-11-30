@@ -1888,19 +1888,25 @@ def test_a_check_counts_its_own_currency_and_every_cent(tmp_path: Path, clock: F
 def test_an_amount_is_written_as_finely_as_its_currency_is(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """An amount is taken as finely as it is given, up to what the app database keeps
-    (``amounts.FINEST``), whatever the currency's places or the ledger's: a three-place
-    amount, and one finer still; one finer than any amount is kept is refused."""
+    """An amount a member gives is taken to its currency's own places and no finer
+    (``amounts.typed``), whatever the ledger writes: a Bahraini dinar takes three, and a
+    fourth is refused; a currency ISO does not name takes two, though the ledger writes it to
+    three."""
     fresh = first_day(tmp_path, clock)
     import_base(
         fresh,
         tmp_path / "kept",
         """option "operating_currency" "USD"
+2025-01-01 commodity BHD
 2025-01-01 commodity ZQD
 2025-01-01 open Assets:Zq:Wallet
 2025-01-01 open Expenses:Zq:Groceries
 
 2025-02-03 * "Dinar shop Zq"
+  Assets:Zq:Wallet  -1.250 BHD
+  Expenses:Zq:Groceries
+
+2025-02-04 * "Zq dinar shop"
   Assets:Zq:Wallet  -1.250 ZQD
   Expenses:Zq:Groceries
 """,
@@ -1911,14 +1917,13 @@ def test_an_amount_is_written_as_finely_as_its_currency_is(
     recompute(fresh)
     entry = in_books(fresh, id_of(fresh, "Dinar shop Zq"))
     assert postings(entry)[0] == (WALLET, Decimal("-1.375"))
-    amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.3755")))
-    recompute(fresh)
-    assert postings(in_books(fresh, id_of(fresh, "Dinar shop Zq")))[0] == (
-        WALLET,
-        Decimal("-1.3755"),
-    )
     with pytest.raises(ValueError, match="written as its currency is"):
-        amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.000000001")))
+        amend(fresh, "avery", "Dinar shop Zq", facts=Facts(number=Decimal("-1.3755")))
+    with pytest.raises(ValueError, match="written as its currency is"):
+        amend(fresh, "avery", "Zq dinar shop", facts=Facts(number=Decimal("-1.375")))
+    amend(fresh, "avery", "Zq dinar shop", facts=Facts(number=Decimal("-1.38")))
+    recompute(fresh)
+    assert postings(in_books(fresh, id_of(fresh, "Zq dinar shop")))[0] == (WALLET, Decimal("-1.38"))
 
 
 def test_brought_back_the_other_owner_is_told_only_what_was_done_while_they_owned_it(
@@ -2138,9 +2143,8 @@ def test_a_row_of_an_act_its_bank_revised_leaves_the_rest_of_that_act_proved_wit
 def test_a_currency_written_in_whole_numbers_takes_what_is_given(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """Yen are written in whole numbers: a whole amount is written whole, and a fraction a
-    member gives is kept as given, never cut, as a split's share of it is; only one finer than
-    any amount is kept is refused."""
+    """Yen are written in whole numbers: a whole amount is taken and written whole; half a yen
+    a member gives is refused (``amounts.typed``), as a split's share of it is."""
     fresh = first_day(tmp_path, clock)
     import_base(
         fresh,
@@ -2158,11 +2162,18 @@ def test_a_currency_written_in_whole_numbers_takes_what_is_given(
     )
     claim_all(fresh, {WALLET: ("avery",)})
     recompute(fresh)
-    amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
-    recompute(fresh)
-    assert postings(in_books(fresh, id_of(fresh, "Yen shop Zq")))[0] == (WALLET, Decimal("-600.5"))
     with pytest.raises(ValueError, match="written as its currency is"):
-        amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.000000001")))
+        amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-600.5")))
+    with pytest.raises(ValueError, match="written as its currency is"):
+        amend(
+            fresh,
+            "avery",
+            "Yen shop Zq",
+            parts=[
+                Part("Expenses:Zq:Books", Decimal("-100.5"), "JPY"),
+                Part("Expenses:Zq:Groceries", None, "JPY"),
+            ],
+        )
     amend(fresh, "avery", "Yen shop Zq", facts=Facts(number=Decimal("-650")))
     recompute(fresh)
     entry = in_books(fresh, id_of(fresh, "Yen shop Zq"))
@@ -2222,8 +2233,9 @@ def test_an_act_is_proved_whole_beside_one_that_breaks_the_same_check(
 def test_the_desk_never_takes_an_amount_finer_than_the_app_database_reads(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """A currency the books write to ten places: an amount of it to ten places is refused at
-    the desk, as the app database reads none finer than eight, which it takes."""
+    """A token the ledger writes to ten places, which ISO does not name: what the ledger
+    holds is kept exact, but an amount a member gives of it is to its two places and no finer
+    (``amounts.typed``)."""
     fresh = first_day(tmp_path, clock)
     import_base(
         fresh,
@@ -2240,13 +2252,15 @@ def test_the_desk_never_takes_an_amount_finer_than_the_app_database_reads(
     )
     claim_all(fresh, {WALLET: ("avery",)})
     recompute(fresh)
-    with pytest.raises(ValueError, match="written as its currency is"):
-        amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.0000000456")))
-    amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.00000045")))
-    found = recompute(fresh)
     entry_id = id_of(fresh, "Token shop Zq")
+    assert postings(in_books(fresh, entry_id))[0] == (WALLET, Decimal("-0.0000000123"))
+    for finer in ("-0.0000000456", "-0.00000045", "-0.001"):
+        with pytest.raises(ValueError, match="written as its currency is"):
+            amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal(finer)))
+    amend(fresh, "avery", "Token shop Zq", facts=Facts(number=Decimal("-0.01")))
+    found = recompute(fresh)
     assert found.amended[entry_id].reasons == ()
-    assert postings(in_books(fresh, entry_id))[0] == (WALLET, Decimal("-0.00000045"))
+    assert postings(in_books(fresh, entry_id))[0] == (WALLET, Decimal("-0.01"))
 
 
 PLACES = """option "operating_currency" "USD"

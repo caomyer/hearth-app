@@ -3,18 +3,20 @@ enters the books.
 
 Two kinds of amount, never confused:
 
-- A row's own amount, a bank's or a member's, and anything derived exactly from rows that a
-  check is proved against (an opening, a carried account's difference, a count's
-  difference): written as it is, padded to at least its currency's standard places and never
-  cut (`written`). 2000 is 2000.00; a bank's 1.005 stays 1.005; so does a member's 12.345.
-- A figure a person reads as a total or a balance: rounded to its currency's standard places,
-  half to even, and never "-0" (`money`). This is the only rounding of money anywhere.
+- A row's own amount, a bank's or a member's, and anything that is a sum of rows a person can
+  see listed (a running balance, an account's balance, an opening, a difference): written as
+  it is, padded to at least its currency's standard places and never cut (`written`). 2000 is
+  2000.00; a bank's 1.005 stays 1.005.
+- A household figure, a total over accounts or a statement's: rounded to its currency's
+  standard places, half to even, and never "-0" (`money`). This is the only rounding of money
+  anywhere.
 
 A security's units, a price and a ratio are no money and are neither.
 
 Nothing a member is told or refused depends on any other member's entries: the places are the
-currency's own (`PLACES`), never the most any entry in the books happens to use, and a member
-may give an amount as finely as the app database keeps one (`FINEST`).
+currency's own (`PLACES`), never the most any entry in the books happens to use. A member may
+give an amount no more finely than those places (`typed`); the app database keeps what banks and
+ledgers send to a hundred-millionth (`FINEST`).
 """
 
 from decimal import ROUND_HALF_EVEN, Context, Decimal
@@ -83,6 +85,18 @@ def money(amount: Decimal, currency: str) -> Decimal:
 def money_text(amount: Decimal, currency: str) -> str:
     """`money`, as text, never in exponent form."""
     return format(money(amount, currency), "f")
+
+
+def typed(number: Decimal, currency: str) -> bool:
+    """Whether `number` is an amount a member may give in `currency`: finite, and written no
+    more finely than the currency's own places, two for dollars, none for yen. What a bank or a
+    ledger states more finely is kept exact (`written`); what a member types never is, so no
+    running balance or count of theirs ever steps by a fraction of the currency's unit. Its
+    value decides, not how it is written: 1.500 dollars is 1.50."""
+    if not number.is_finite():
+        return False
+    exponent = number.normalize().as_tuple().exponent
+    return isinstance(exponent, int) and exponent >= -places(currency)
 
 
 def kept(number: Decimal) -> bool:

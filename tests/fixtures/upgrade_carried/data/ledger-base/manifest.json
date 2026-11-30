@@ -1,0 +1,16 @@
+{
+  "schema": "hearth.base.v1",
+  "note": "Hearth's frozen copy of the household's ledger, as it was imported. Hearth reads it and never writes it again; do not edit it. It is an input, unlike books.beancount beside it, which hearth writes on every recompute and never reads.",
+  "digest": "e77c9ec71ac02d9ce21fe355263f653909499ebfd140a48ae09817818f50f9d1",
+  "root": "main.beancount",
+  "files": [
+    {
+      "path": "main.beancount",
+      "bytes": 1140,
+      "sha256": "e6c3bf4552514efc9b96da76b797d5430d9f26792555a206885d258dd385df13"
+    }
+  ],
+  "source": "/zq/kept-before/main.beancount",
+  "imported_at": "2026-10-15T19:00:00+00:00",
+  "rulings_through": 0
+}
