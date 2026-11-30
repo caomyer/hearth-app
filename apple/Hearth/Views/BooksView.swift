@@ -552,6 +552,8 @@ private struct KeysRecorded: ViewModifier {
                             .opacity(0.01)
                             .frame(width: 1, height: 1)
                             .allowsHitTesting(false)
+                            // Its words as its label: a Text's own are told as its value.
+                            .accessibilityLabel(KeyRecord.shared.said.isEmpty ? "nothing recorded" : KeyRecord.shared.said)
                             .accessibilityIdentifier("debug.keys")
                     }
                 }
