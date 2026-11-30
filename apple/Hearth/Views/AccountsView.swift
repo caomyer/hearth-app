@@ -398,11 +398,10 @@ private struct Reveal: NSViewRepresentable {
             table.scrollRowToVisible(row)
             return
         }
-        let rect = table.rect(ofRow: row)
-        let shown = clip.bounds.height - clip.contentInsets.top - clip.contentInsets.bottom
-        let lowest = -clip.contentInsets.top
-        let highest = max(lowest, table.frame.height - clip.bounds.height + clip.contentInsets.bottom)
-        let y = min(max(rect.midY - shown / 2 - clip.contentInsets.top, lowest), highest)
+        let y = Centring.offset(
+            rowMidY: table.rect(ofRow: row).midY, rowsHeight: table.frame.height,
+            viewHeight: clip.bounds.height, insetTop: clip.contentInsets.top,
+            insetBottom: clip.contentInsets.bottom)
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
         table.enclosingScrollView?.reflectScrolledClipView(clip)
     }
