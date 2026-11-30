@@ -83,6 +83,7 @@ from hearth.review.leaves import TakenBack as LeaveTakenBack
 from hearth.review.overlay import reviewed
 from hearth.review.pile import UNRESOLVED, Moved, PileItem
 from hearth.review.proof import Checks
+from hearth.review.reasons import WORDS as REASON_WORDS
 from hearth.review.rulings import (
     BOOKING,
     FINEST,
@@ -338,6 +339,14 @@ This is the owner's open question 1 (``docs/editing.md``, "Open questions"), dec
 its recommendation until the owner answers: saving the editor books the row as shown and marks
 it reviewed. Flipping it to False makes words alone review nothing; a booking or a split
 always reviews its row either way. It is read in one place, `ReviewDesk.amend`."""
+
+
+TOLD_META = ("note", REASON_WORDS)
+"""The metadata of a row's entry its reviewer is told with it (`ReviewDesk.booked_text`): its
+note, which its owners wrote and every owner is shown on the row already, and why it is
+suggested as it is, in the words Review gives it beside the row, which is told to whoever
+reviews the row. Nothing else: not its review id, group or score, its bank's `source`, the
+ruling that `amended` it, nor the `was-` words a member replaced."""
 
 
 class NotShared(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
@@ -990,11 +999,16 @@ class ReviewDesk:
         return _open_for(self._row(review_id), opens), opens[1]
 
     def booked_text(self, review_id: str) -> str | None:
-        """The row as the latest books hold it, in the very text the books file holds it in
-        (``hearth.printed``, as ``ownbooks.render`` writes it): for reading, never read back.
-        None when the books hold it on an account the member does not own, as a part split
-        onto another owner's account is, whose name is that owner's alone; or hold it not at
-        all, as an excluded row."""
+        """The row as the latest books hold it, as a person reads an entry in a ledger: its
+        flag, day, payee, description and postings, and only the metadata that is the member's
+        to read (`TOLD_META`), written by the very printer the books file is written with
+        (``hearth.printed``, as ``ownbooks.render`` writes it), so each line is a line of the
+        books file. For reading, never read back. hearth's own ids (the row's review id, its
+        bank's transaction, the ruling that changed it) and the bank's words a member replaced
+        are left out: a ruling's id there can be one the member's history rightly does not
+        tell. None when the books hold it on an account the member does not own, as a part
+        split onto another owner's account is, whose name is that owner's alone; or hold it
+        not at all, as an excluded row."""
         item = self._row(review_id)
         entry = self._booked.get(item.review_id)
         if entry is None:
@@ -1002,7 +1016,12 @@ class ReviewDesk:
         held = [p.account for p in entry.postings if p.account.split(":")[0] in HELD]
         if not self._owns(item, held):
             return None
-        return printed.entry(entry)
+        meta = entry.meta or {}
+        told = entry._replace(
+            meta={key: meta[key] for key in TOLD_META if key in meta},
+            postings=[p._replace(meta=None) for p in entry.postings],
+        )
+        return printed.entry(told)
 
     def movable(self) -> list[Account]:
         """The member's own accounts a row may be moved onto: open in the books, or named, and

@@ -119,12 +119,21 @@ def test_a_merchants_history_is_asked_only_of_ones_own_row(world: World) -> None
         assert door.answer("transactions", {"merchant_of": "casey-row-1"}) == {"state": "missing"}
 
 
-def test_the_entry_is_the_very_text_the_books_file_holds(joint: World) -> None:
+def test_the_entry_is_the_books_files_own_lines_without_hearths_ids(joint: World) -> None:
+    """Every line told is a line the books file holds for the entry, by the same printer;
+    the lines left out are hearth's own ids alone."""
+    books = joint.settings.books_file.read_text()
+    held = books[books.index(f'"{JOINT_PAYEE}"') - 13 :].split("\n\n")[0].splitlines()
     for username in REVIEWERS:
         entry = ready(bridge(joint, username).answer("review_row", {"id": JOINT_ROW}))["entry"]
         assert entry is not None
-        assert JOINT_PAYEE in entry
-        assert entry in joint.settings.books_file.read_text()
+        lines = entry.rstrip("\n").splitlines()
+        assert lines[0] == held[0]
+        assert JOINT_PAYEE in lines[0]
+        assert set(lines) <= set(held)
+        left_out = [line.split(":")[0].strip() for line in held if line not in lines]
+        assert left_out
+        assert set(left_out) <= {"review-id", "review-group", "model-confidence", "source"}
 
 
 # Leaving a joint row for its other owner

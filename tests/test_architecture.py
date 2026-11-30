@@ -180,6 +180,19 @@ def test_only_the_review_desk_reads_a_leave() -> None:
         if isinstance(node, ast.Attribute) and node.attr == "leaves"
     }
     assert callers == {"hearth.review.desk"}
+    # Nor does any page ask the desk of one: a leave is told on the app's desk alone, so no
+    # page differs for one, whatever anyone shares (`test_review_flow.py` compares pages).
+    asks = {"lefts", "left", "may_leave", "leave", "undo_leave", "sitting", "sitting_starts"}
+    paging = sorted(
+        (name, node.func.attr)
+        for name, tree in modules()
+        if _imports(name, "hearth.web")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in asks
+    )
+    assert paging == []
     # The doorway takes from it only how long a note may be.
     assert importers_of("hearth.review.leaves") == {
         "hearth.review.rulings",

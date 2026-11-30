@@ -563,16 +563,30 @@ class Newer(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
     """The database was written by a hearth newer than this one, which knows migrations this
     one does not: it is refused whole, never read as if it were this one's."""
 
-    def __init__(self, version: int) -> None:
+    def __init__(self, version: int, known: int) -> None:
         super().__init__(
             f"hearth: this household was last opened by a newer hearth (schema {version}, this"
-            f" one knows {len(MIGRATIONS)}). Update this copy to open it; nothing was changed."
+            f" one knows {known}). Update this copy to open it; nothing was changed."
         )
         self.version = version
 
 
+class NotHousehold(Exception):  # noqa: N818 - it names an outcome, as `Concealed` does
+    """Where a household's database should be is a file that is no SQLite database at all:
+    refused in words, and left as it is."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"hearth: {path} is not a Hearth household; nothing was changed.")
+
+
 NEWER_SAID = "This household was last opened by a newer Hearth. Update this copy to open it."
 """What the Mac app is told, in its own words, of a household a newer hearth wrote."""
+
+NOT_HOUSEHOLD_SAID = "This is not a Hearth household. Choose the folder a household is kept in."
+"""What the Mac app is told, in its own words, of a data folder whose database is no database."""
+
+SQLITE = b"SQLite format 3\x00"
+"""How every SQLite database file begins."""
 
 
 BUSY_FOR = 5.0
@@ -627,21 +641,36 @@ def use_wal(conn: sqlite3.Connection) -> None:
             return
 
 
-def refuse_newer(path: Path) -> None:
-    """Refuse the database at `path` if a newer hearth wrote it (`Newer`), read only, so the
-    refusal itself writes nothing; a database not there yet, or of this hearth's, passes."""
+def refuse_newer(path: Path, migrations: Sequence[str] = MIGRATIONS) -> None:
+    """Refuse the database at `path` if a newer hearth wrote it, one past `migrations`
+    (`Newer`), or if it is no SQLite database at all (`NotHousehold`), read only, so the
+    refusal itself writes nothing. A database not there yet, an empty file, which SQLite takes
+    as a new database, and one of this hearth's pass; so does a damaged one, whose header no
+    version can be read from, which SQLite then refuses in its own words."""
     if not path.is_file():
         return
-    # The version as SQLite's file header holds it (bytes 60 to 63, big-endian), read without
-    # opening the database, which in write-ahead logging would make its shared-memory file.
-    # One a newer hearth is writing this moment, still in its log, `migrate` refuses too.
+    # Read from SQLite's file header without opening the database, which in write-ahead
+    # logging would make its shared-memory file. One a newer hearth is writing this moment,
+    # its version still in its log, `migrate` refuses too.
     with path.open("rb") as file:
-        header = file.read(64)
-    if len(header) < 64:
+        header = file.read(100)
+    if not header:
+        return
+    if not header.startswith(SQLITE):
+        raise NotHousehold(path)
+    if len(header) < 100 or not _whole(header):
         return
     found = int.from_bytes(header[60:64], "big")
-    if found > len(MIGRATIONS):
-        raise Newer(found)
+    if found > len(migrations):
+        raise Newer(found, len(migrations))
+
+
+def _whole(header: bytes) -> bool:
+    """Whether an SQLite header reads as one: its page size a power of two from 512 to 65536
+    (1 standing for 65536), and the three payload fractions SQLite fixes at 64, 32 and 32."""
+    size = int.from_bytes(header[16:18], "big")
+    size = 65536 if size == 1 else size
+    return 512 <= size <= 65536 and size & (size - 1) == 0 and header[21:24] == b"\x40\x20\x20"
 
 
 def migrate(conn: sqlite3.Connection, migrations: Sequence[str] = MIGRATIONS) -> None:
@@ -651,8 +680,8 @@ def migrate(conn: sqlite3.Connection, migrations: Sequence[str] = MIGRATIONS) ->
     another, the server and a command run at the same moment, never applies one twice.
     """
     (found,) = conn.execute("PRAGMA user_version").fetchone()
-    if found > len(MIGRATIONS):
-        raise Newer(found)
+    if found > len(migrations):
+        raise Newer(found, len(migrations))
     for number, script in enumerate(migrations, start=1):
         with transaction(conn):
             (version,) = conn.execute("PRAGMA user_version").fetchone()

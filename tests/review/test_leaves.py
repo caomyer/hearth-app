@@ -334,6 +334,8 @@ def test_the_entry_is_told_in_the_books_text_and_only_where_every_account_is_one
     assert shown is not None
     assert shown.startswith('2026-01-20 ! "Zq Corner"')
     assert "Expenses:Gifts" in shown
+    # hearth's own ids are not the member's reading: the review id is held, and left out.
+    assert "p2p0000002" not in shown
     # A part on Alex's own account is Alex's alone to see named.
     split = BOOKED.replace(
         "  Expenses:Gifts\n", "  Assets:Alex:Checking  10.00 USD\n  Expenses:Gifts\n"
@@ -421,3 +423,40 @@ def test_a_leave_is_told_only_to_those_who_own_where_the_row_is(
     assert trio_desk(ALEX, trio, rulings, clock).left(JOINT_ROW).left_for == ("Blair",)  # type: ignore[union-attr]
     assert trio_desk(BLAIR, trio, rulings, clock).left(JOINT_ROW) is not None
     assert trio_desk(CAREY, trio, rulings, clock).left(JOINT_ROW) is None
+
+
+def test_a_leave_ends_when_its_bank_changes_the_row(
+    pile: list[PileItem], rulings: RulingStore, clock: FakeClock
+) -> None:
+    """A leave is bound to what the row said: once its bank revises the amount, it is
+    another question, and neither owner is told the leave."""
+    blair = desk(BLAIR, pile, rulings, clock)
+    blair.leave(JOINT_ROW, says(blair), NOTE)
+    revised = [replace(i, amount=i.amount * 2) if i.review_id == JOINT_ROW else i for i in pile]
+    for member in (ALEX, BLAIR):
+        assert desk(member, revised, rulings, clock).left(JOINT_ROW) is None, member
+    assert told(ALEX, pile, rulings, clock) == (False, "Blair", (), NOTE)
+
+
+@pytest.mark.parametrize("note", ["", "   ", "x" * 1001, "\ud800"])
+def test_the_leave_store_keeps_no_note_out_of_bounds(rulings: RulingStore, note: str) -> None:
+    with pytest.raises(ValueError, match=r"note|text"):
+        rulings.leaves().record(
+            member_id=ALEX,
+            review_id=JOINT_ROW,
+            says="0123456789",
+            note=note,
+            at=datetime(2026, 2, 1, tzinfo=UTC),
+        )
+    assert rulings.leaves().newest() == 0
+
+
+def test_the_leave_store_keeps_a_note_of_the_longest_allowed(rulings: RulingStore) -> None:
+    left = rulings.leaves().record(
+        member_id=ALEX,
+        review_id=JOINT_ROW,
+        says="0123456789",
+        note="x" * 1000,
+        at=datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    assert rulings.leaves().get(left.id).note == "x" * 1000  # type: ignore[union-attr]

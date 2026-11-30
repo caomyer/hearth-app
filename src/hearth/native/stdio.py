@@ -37,7 +37,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from hearth import runlog
-from hearth.db import NEWER_SAID, storable
+from hearth.db import storable
 from hearth.native.bridge import Acted, Bridge
 
 _log = logging.getLogger(__name__)
@@ -89,11 +89,17 @@ NEWER = "newer"
 """The state and the outcome every request is told while the household is one a newer hearth
 wrote (``db.Newer``)."""
 
+NOT_HOUSEHOLD = "not_household"
+"""The state and the outcome every request is told while the data folder's database is no
+database at all (``db.NotHousehold``)."""
 
-def serve_newer(lines: Iterable[str], write: Callable[[str], object]) -> None:
-    """Answer each line as a bridge over a household a newer hearth wrote: every ask with the
-    state `NEWER` and what to do, in the app's words, and every act, sign-in and sign-out with
-    the outcome `NEWER`; nothing is opened, read beyond its version, or written."""
+
+def serve_refused(
+    lines: Iterable[str], write: Callable[[str], object], state: str, said: str
+) -> None:
+    """Answer each line as a bridge over a household this hearth refuses to open: every ask
+    with `state` and what to do, `said`, in the app's words, and every act, sign-in and
+    sign-out with the outcome `state`; nothing is opened, read beyond its header, or written."""
     for line in lines:
         if not line.strip():
             continue
@@ -101,9 +107,9 @@ def serve_newer(lines: Iterable[str], write: Callable[[str], object]) -> None:
         if found is None:
             told: dict[str, object] = dict(BAD_REQUEST)
         elif found[1] == "ask":
-            told = {"id": found[0], "answer": {"state": NEWER, "summary": NEWER_SAID}}
+            told = {"id": found[0], "answer": {"state": state, "summary": said}}
         else:
-            told = {"id": found[0], "outcome": NEWER, "summary": NEWER_SAID}
+            told = {"id": found[0], "outcome": state, "summary": said}
         write(json.dumps(told, separators=(",", ":")) + "\n")
 
 

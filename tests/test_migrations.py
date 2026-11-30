@@ -295,3 +295,66 @@ def test_the_bridge_tells_the_app_a_newer_hearth_wrote_the_household_and_writes_
         {"id": None, "error": "bad request"},
     ]
     assert _files(tmp_path) == before
+
+
+def test_a_file_that_is_no_database_is_said_to_be_no_household(tmp_path: Path) -> None:
+    path = tmp_path / "hearth.sqlite3"
+    path.write_bytes(b"not a database at all, just text, " * 3)
+    with pytest.raises(db.NotHousehold, match="is not a Hearth household"):
+        db.refuse_newer(path)
+
+
+def test_a_damaged_header_is_never_called_a_newer_hearths(tmp_path: Path) -> None:
+    """Its version cannot be read from it: SQLite refuses it in its own words when opened."""
+    path = tmp_path / "hearth.sqlite3"
+    path.write_bytes(b"SQLite format 3\x00" + b"\xff" * 84)
+    db.refuse_newer(path)
+
+
+def test_a_feed_a_newer_hearth_wrote_is_refused_by_its_own_migrations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hearth import cli
+    from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE, FEED_FILE
+
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(tmp_path))
+    db.initialise(tmp_path / DATABASE_FILE)
+    feed.initialise(tmp_path / FEED_FILE)
+    conn = db.connect(tmp_path / FEED_FILE)
+    try:
+        conn.execute(f"PRAGMA user_version = {len(feed.MIGRATIONS) + 1}")
+    finally:
+        conn.close()
+    before = _files(tmp_path)
+
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(["accounts"])
+
+    assert "last opened by a newer hearth" in str(stopped.value.code)
+    assert _files(tmp_path) == before
+    with pytest.raises(db.Newer):
+        feed.initialise(tmp_path / FEED_FILE)
+
+
+def test_the_bridge_tells_the_app_its_folder_holds_no_household(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+    import json
+
+    from hearth import cli
+    from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE
+
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(tmp_path))
+    (tmp_path / DATABASE_FILE).write_text("Zq a note, not a household\n")
+    before = _files(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"id": 1, "ask": "overview"}) + "\n"))
+
+    cli.main(["bridge"])
+
+    (reply,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert reply == {
+        "id": 1,
+        "answer": {"state": "not_household", "summary": db.NOT_HOUSEHOLD_SAID},
+    }
+    assert _files(tmp_path) == before
