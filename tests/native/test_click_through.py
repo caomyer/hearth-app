@@ -861,6 +861,28 @@ dollars, neither reviewed. The hotel is in no figure in dollars, so in no row on
 and no count of unreviewed rows counts it."""
 
 
+AT_A_PRICE = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Avery:Zq:Checking USD
+2026-01-01 open Expenses:Zq:Food
+2026-01-01 open Equity:Zq:Opening
+2026-01-02 * "Zq Opening" "Dollars"
+  Assets:Avery:Zq:Checking  1000.00 USD
+  Equity:Zq:Opening
+2026-03-01 price EUR 1.0850 USD
+2026-09-12 * "Zq Bistro" "Dinner"
+  Expenses:Zq:Food  100.00 EUR @ 1.10 USD
+  Assets:Avery:Zq:Checking  -110.00 USD
+2026-09-14 * "Zq Cafe" "Lunch"
+  Expenses:Zq:Food  20.00 EUR @@ 22.30 USD
+  Assets:Avery:Zq:Checking  -22.30 USD
+2026-10-01 price EUR 1.1125 USD
+"""
+"""Avery's meals abroad, paid from dollars and booked in euros at the price the card charged,
+per euro (`@`) and in all (`@@`): each is spending at that price, which neither the day's rate
+nor today's is."""
+
+
 def two_currencies(tmp_path: Path, clock: FakeClock, text: str = TWO_CURRENCIES) -> FirstDay:
     """`text`, `TWO_CURRENCIES` unless told, as Avery's books."""
     from hearth.accounts import claim
@@ -894,6 +916,15 @@ def _two_currencies(
 ) -> list[Doorway]:
     fresh = two_currencies(tmp_path, clock)
     return [Doorway(fresh.settings, fresh.bookkeeper, v) for v in ("avery", "blake")]
+
+
+def _at_a_price(tmp_path: Path, clock: FakeClock, _request: pytest.FixtureRequest) -> list[Doorway]:
+    fresh = two_currencies(tmp_path, clock, AT_A_PRICE)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    september = {"from": "2026-09-01", "to": "2026-09-30", "within": "statements"}
+    rows = ask(door, "transactions", {**september, "categories": ["Expenses:Zq:Food"]})
+    assert (rows["total"], rows["sum"]) == (2, "-132.30"), rows
+    return [door, Doorway(fresh.settings, fresh.bookkeeper, "blake")]
 
 
 def _unpriced_euros(
@@ -939,6 +970,7 @@ HOUSEHOLDS: dict[str, Callable[[Path, FakeClock, pytest.FixtureRequest], list[Do
     "a bank writing finer than the cent": _finer,
     "money in two currencies": _two_currencies,
     "money in a currency nothing prices": _unpriced_euros,
+    "an expense booked in euros at a price": _at_a_price,
 }
 """Households beside the crawl's own, each a shape a figure's lead must hold in."""
 
