@@ -6,13 +6,27 @@ import SwiftUI
 /// change is shown as it is, with one line saying why; a refusal is said in place, and what
 /// was typed stays.
 struct EntryEditorView: View {
-    let editor: EntryEditor
+    /// The editor this view opened with, kept for as long as the view is: the screen around it
+    /// is drawn again whenever anything on it changes, and makes a new editor each time, which
+    /// would come in still opening, its entry never asked for again and what was typed lost.
+    @State private var editor: EntryEditor
     /// The categories the person's own rows use, to choose among.
     let categories: [CategoryRef]
     let currency: String
     let decisions: Decisions
     /// Closes the editor, as Escape does.
     let close: () -> Void
+
+    init(
+        editor: EntryEditor, categories: [CategoryRef], currency: String, decisions: Decisions,
+        close: @escaping () -> Void
+    ) {
+        _editor = State(initialValue: editor)
+        self.categories = categories
+        self.currency = currency
+        self.decisions = decisions
+        self.close = close
+    }
 
     @FocusState private var focus: Field?
 
