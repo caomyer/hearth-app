@@ -629,6 +629,8 @@ final class FirstLaunchTests: XCTestCase {
             ("transaction:Greenleaf Market", "review.decide"),
             ("holding:BIDX", "price.source"),
         ]
+        // Every case is run and said, so one failing tells what the others did.
+        continueAfterFailure = true
         for size in ["1000x640", "1200x760"] {
             let parts = size.split(separator: "x").compactMap { Double($0) }
             for (screen, shown) in inspectors {
@@ -636,7 +638,14 @@ final class FirstLaunchTests: XCTestCase {
                     let app = sample(startingOn: screen, size: size, extra: ["-openAtOnce", atOnce ? "YES" : "NO"])
                     let inspector = app.descendants(matching: .any)[shown].firstMatch
                     let how = "\(screen) at \(size), \(atOnce ? "at once" : "sliding")"
-                    XCTAssertTrue(inspector.waitForExistence(timeout: 60), "no inspector: \(how)")
+                    guard inspector.waitForExistence(timeout: 60) else {
+                        // Where everything is, to say whether the inspector opened at all.
+                        print("no inspector: \(how), window \(app.windows.firstMatch.frame)")
+                        print(app.windows.firstMatch.debugDescription)
+                        XCTFail("no inspector: \(how), window \(app.windows.firstMatch.frame)")
+                        app.terminate()
+                        continue
+                    }
                     // Past any slide, and past the window's own resizing, were it to resize.
                     Thread.sleep(forTimeInterval: 1.5)
                     // Still there: never closed and opened anew behind the person's back.
