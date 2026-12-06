@@ -213,7 +213,9 @@ struct ReviewLegend: View {
         case .split:
             return [(["\u{2318}\u{21A9}"], "Save and review"), (["Tab"], "Next field"), (["esc"], "Cancel")]
         case .search:
-            return [(["\u{2191}", "\u{2193}"], "Choose"), (["\u{21A9}"], "Book it and go on"), (["esc"], "Back")]
+            // As the list's own hint says it: with nothing chosen, Return books nothing.
+            let returnSays = ui.searchChosen ? "Book it and go on" : ReviewUI.chooseFirst
+            return [(["\u{2191}", "\u{2193}"], "Choose"), (["\u{21A9}"], returnSays), (["esc"], "Back")]
         case .note:
             return [(["\u{21A9}"], "Save"), (["esc"], "Cancel")]
         case .leaving:

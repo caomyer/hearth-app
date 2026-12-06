@@ -93,6 +93,7 @@ struct CategorySearch: View {
             }
             .zIndex(1)
         }
+        .onChange(of: chosen(found) != nil, initial: true) { _, now in ui.searchChosen = now }
         .onAppear {
             focus.wrappedValue = .search
             // Again once the click or key that opened it is done with the focus.
@@ -145,7 +146,7 @@ struct CategorySearch: View {
                 HStack(spacing: 4) {
                     Keycap("Return")
                     // With nothing chosen, Return books nothing: the person types or chooses.
-                    Text(chosen(found) == nil ? "type or choose one first" : "book it and go on")
+                    Text(chosen(found) == nil ? ReviewUI.chooseFirst.lowercasedFirst : "book it and go on")
                 }
                 HStack(spacing: 4) {
                     Keycap("esc")

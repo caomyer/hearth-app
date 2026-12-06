@@ -197,6 +197,11 @@ final class ReviewUI {
     /// is chosen while they have not is `Chooser.chosen`'s.
     var typed = ""
     var highlighted: Int?
+    /// Whether the search has a line chosen, which Return books; the legend at the window's
+    /// foot says what Return does as the list's own hint does.
+    var searchChosen = true
+    /// What Return does in the search with nothing chosen, said by the list and the legend alike.
+    static let chooseFirst = "Type or choose one first"
     var note = ""
     /// The queue beside the row as the person chose it, or nil for as the window has it:
     /// shown, unless the window is too narrow, when it folds away by itself.
