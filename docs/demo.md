@@ -93,6 +93,16 @@ The viewer sees every row of the accounts Avery may see, this year, newest first
 Type "greenleaf" into "Payee or description", then click the Unreviewed chip to show only what still waits.
 Click a row to open it beside the list, its sides, and its review in place.
 
+Then show what Review did to a row:
+clear the search and the chip, click Paws Clinic on Nov 7, the row booked as Gifts in step 3, and press Return.
+Its editor opens beside the list: "Nov 7 · Everyday checking", −$32.24, and a lock saying "The date, amount and account are as the bank sent them, so they stay as they are."
+Its Category is Gifts.
+Its History says "You changed the category · Nov 20", and under it "Category: Pets → Gifts", the old value and the new.
+It shows that every decision is kept with who made it and what it changed, and "Put Back as It Came" at the foot takes the row back to what the bank sent.
+Click Cancel to close the editor without changing anything.
+
+To draw this picture without clicking, for a rehearsal: launch as above with `-startScreen "review:row:Paws Clinic" -reviewState "refusal:Gifts,transactions:Paws Clinic"`, which books the row as Gifts in Review and then opens it in Transactions.
+
 ## 6. Holdings (1 minute)
 
 Click: Holdings.

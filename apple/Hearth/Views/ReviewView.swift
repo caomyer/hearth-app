@@ -130,7 +130,7 @@ struct ReviewView: View {
     private func openStart() {
         guard !openedStart else { return }
         openedStart = true
-        StartScreen.openReview(review: review, ui: ui, desk: desk)
+        StartScreen.openReview(review: review, ui: ui, desk: desk, navigator: navigator)
     }
 
     /// The Review menu's commands, while the row or the queue has the keyboard: never while a

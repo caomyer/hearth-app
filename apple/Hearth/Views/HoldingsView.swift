@@ -894,8 +894,10 @@ private struct PriceChart: View {
                     }
                 }
                 .chartOverlay { proxy in
-                    Color.clear
-                        .onGeometryChange(for: CGFloat.self) { _ in proxy.plotSize.width } action: { plotWidth = $0 }
+                    // The plot's width read here, on the main actor, so no closure the
+                    // geometry calls elsewhere holds the chart's proxy.
+                    let width = proxy.plotSize.width
+                    Color.clear.onChange(of: width, initial: true) { _, now in plotWidth = now }
                 }
                 .frame(height: 180)
                 .accessibilityLabel(title)

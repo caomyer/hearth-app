@@ -362,7 +362,11 @@ enum StartScreen {
     static var transaction: String? { named("transaction:") }
 
     /// The entry Transactions opens in its editor, by its payee.
-    static var editing: String? { named("edit:") }
+    @MainActor static var editing: String? { named("edit:") ?? editingAfterReview }
+
+    /// The entry Review's last step asked Transactions to open in its editor
+    /// (`-reviewState ...,transactions:<payee>`), once Review has decided what it was asked to.
+    @MainActor static var editingAfterReview: String?
 
     /// Whether Review opens its row in the editor, from `review:edit:<payee>`.
     static var reviewEditing: Bool { named("review:edit:") != nil }
@@ -410,8 +414,10 @@ enum StartScreen {
     /// What Review opens with over its row, so each state can be looked at without typing:
     /// `-reviewState` `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `history`,
     /// `help`, `list`, `entry`, `refusal:<category>` (that category chosen, as a person would),
-    /// `end` (every row skipped, so the end shows what was left), or `hidden` (the queue folded
-    /// away); and `-reviewNotice <words>` says a notice as a decision would.
+    /// `end` (every row skipped, so the end shows what was left), `hidden` (the queue folded
+    /// away), or `transactions:<payee>` (Transactions opened on that row in its editor, as a
+    /// person goes on to it, so a row decided in the steps before shows its history in one
+    /// launch); and `-reviewNotice <words>` says a notice as a decision would.
     static var reviewState: String? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "reviewState")
@@ -440,7 +446,7 @@ enum StartScreen {
 
     /// Opens Review as a debug build was asked: on a row by its payee, and in a state.
     @MainActor
-    static func openReview(review: ReviewModel, ui: ReviewUI, desk: Desk) {
+    static func openReview(review: ReviewModel, ui: ReviewUI, desk: Desk, navigator: Navigator) {
         Task { @MainActor in
             // Once the queue is in.
             for _ in 0..<100 where review.queue == nil {
@@ -467,14 +473,16 @@ enum StartScreen {
             // Each step in turn: `decide:3,history` accepts the first three rows, then opens
             // what this sitting decided.
             for step in state.split(separator: ",").map(String.init) {
-                await reviewStep(step, review: review, ui: ui, desk: desk, queue: queue)
+                await reviewStep(step, review: review, ui: ui, desk: desk, queue: queue, navigator: navigator)
             }
             if let notice = reviewNotice { desk.decisions.say(Notice(text: notice, tone: .done)) }
         }
     }
 
     @MainActor
-    private static func reviewStep(_ state: String, review: ReviewModel, ui: ReviewUI, desk: Desk, queue: ReviewQueue) async {
+    private static func reviewStep(
+        _ state: String, review: ReviewModel, ui: ReviewUI, desk: Desk, queue: ReviewQueue, navigator: Navigator
+    ) async {
         // The row's own detail and editor, which most states draw from.
         if let id = review.selectedRow?.id {
             await ui.front(id, desk: desk).load()
@@ -544,6 +552,11 @@ enum StartScreen {
             } else {
                 await review.book(row, to: .typed(words))
             }
+        case "transactions":
+            // Once what came before is decided: Transactions, the row open in its editor.
+            guard let words else { break }
+            editingAfterReview = words
+            navigator.go(to: .transactions)
         default:
             FileHandle.standardError.write(Data("-reviewState \(state) is no state of Review\n".utf8))
         }
