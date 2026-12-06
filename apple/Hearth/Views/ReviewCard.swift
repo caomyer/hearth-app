@@ -45,7 +45,9 @@ struct ReviewCard: View {
                         offer
                     }
                     if !ReviewKind.isDifference(row) { ReviewBefore(row: row, before: detail?.before, compact: compact) }
-                    if ui.entryShown, let entry = detail?.entry { ReviewEntryText(text: entry) }
+                    if ui.entryShown, let entry = detail?.entry {
+                        ReviewEntryText(text: entry, history: detail?.history ?? [])
+                    }
                 }
             }
         }
@@ -673,6 +675,8 @@ private struct BeforeRow: View {
 /// The entry as the books file holds it, for reading (B).
 private struct ReviewEntryText: View {
     let text: String
+    /// Who changed it, and what each change set, beneath it.
+    let history: [EditableEntry.Change]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -695,6 +699,13 @@ private struct ReviewEntryText: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if !history.isEmpty {
+                Divider().overlay(Palette.line)
+                HistoryList(history: history)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .accessibilityIdentifier("review.entry.history")
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))

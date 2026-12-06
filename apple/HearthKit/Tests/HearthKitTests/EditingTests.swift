@@ -155,6 +155,46 @@ struct EditingTests {
         #expect(EntryWords.did(["moved away"]) == "moved it away")
     }
 
+    @Test("a history says what each change set, as it was and is, and never names another account")
+    func historyValues() throws {
+        let found = try replyDecoder().decode(Reply<EntryScreen>.self, from: fixture("entry")).answer
+        guard case .ready(let screen) = found, let entry = screen.entry else {
+            Issue.record("a ready answer with an entry")
+            return
+        }
+        let (changed, left) = (entry.history[0], entry.history[1])
+        #expect(HistoryWords.lines(changed) == [
+            "Category: Groceries 15.00, another account 5.00 \u{2192} Groceries",
+            "Note: \u{201C}Zq market run\u{201D}",
+        ])
+        #expect(left.leftFor == ["you"])
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        #expect(EntryWords.change(left, calendar: calendar).hasPrefix("Blake left it for you · "))
+        #expect(HistoryWords.leave(left) == "\u{201C}Zq which shop was this?\u{201D}")
+
+        let at = Date(timeIntervalSince1970: 1_795_000_000)
+        let made = EditableEntry.Change(
+            ruling: "R1", by: "Avery", at: at, set: ["added"], standing: true, undoable: false,
+            values: [
+                HistoryValue(field: "category", was: nil, now: .place(.category(CategoryRef(name: "Expenses:Zq:Snacks", label: "Snacks")))),
+                HistoryValue(field: "payee", was: nil, now: .text("Zq Corner Cart")),
+                HistoryValue(field: "amount", was: nil, now: .text("-1206.50")),
+            ])
+        #expect(HistoryWords.lines(made) == ["\u{201C}Zq Corner Cart\u{201D} · Snacks · \u{2212}1,206.50"])
+        let recount = EditableEntry.Change(
+            ruling: "R2", by: "Avery", at: at, set: ["counted"], standing: true, undoable: false,
+            values: [HistoryValue(field: "balance", was: .text("80.00"), now: .text("75.00"))])
+        #expect(HistoryWords.lines(recount) == ["Counted: 80.00 \u{2192} 75.00"])
+        #expect(EntryWords.change(recount, calendar: calendar).hasPrefix("Avery counted it · "))
+        let cleared = HistoryValue(field: "note", was: .text("Zq ours"), now: nil)
+        #expect(HistoryWords.line(cleared) == "Note: \u{201C}Zq ours\u{201D} removed")
+        let leftOut = HistoryValue(field: "excluded", was: .flag(false), now: .flag(true))
+        #expect(HistoryWords.line(leftOut) == "Left out of the books")
+        let moved = HistoryValue(field: "account", was: .place(.elsewhere), now: .place(.account(OwnedAccount(id: "a", name: "Cash"))))
+        #expect(HistoryWords.line(moved) == "Account: another account \u{2192} Cash")
+    }
+
     @Test("an entry of the ledger shows its day and amount as the app writes them, and reads them as typed")
     func facts() throws {
         guard case .ready(let screen) = try replyDecoder().decode(Reply<EntryScreen>.self, from: fixture("entry")).answer,
