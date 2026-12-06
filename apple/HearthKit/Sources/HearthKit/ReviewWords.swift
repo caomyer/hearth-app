@@ -3,6 +3,25 @@ import Foundation
 /// What Review says of a decision, in the review pages' own words where they have them
 /// (`hearth.web.routes.review.OUTCOMES`).
 public enum ReviewWords {
+    /// A carried account's difference with its bank in the engine's words, every day in it
+    /// said by the app's one rule for days (`Figures.day`), its year only outside the year the
+    /// books stand on, as its sibling, a count's difference, says its day. The engine writes
+    /// each day with its year ("Sep 2, 2026"), as the sentence is also the entry's narration in
+    /// the books, where a day stands alone.
+    public static func carriedDifference(_ narration: String, asOf: Day?, locale: Locale = .current) -> String {
+        guard let asOf else { return narration }
+        // The engine names a month as `%b` does: in English, whatever the Mac's language.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        let months = calendar.shortMonthSymbols
+        return narration.replacing(#/([A-Z][a-z]{2}) (\d{1,2}), (\d{4})/#) { found in
+            guard let month = months.firstIndex(of: String(found.output.1)),
+                let day = Int(found.output.2), let year = Int(found.output.3)
+            else { return String(found.output.0) }
+            return Figures.day(Day(year: year, month: month + 1, day: day), asOf: asOf, locale: locale)
+        }
+    }
+
     static let stopped = "Hearth's engine stopped, so that was not saved. Quit Hearth and open it again."
     /// Hearth's own words for a household this copy refuses to open (`hearth.db.NEWER_SAID`).
     public static let newer = "This household was last opened by a newer Hearth. Update this copy to open it."
@@ -246,8 +265,10 @@ public enum ReviewWords {
     }
 
     /// How much of this month's own spending waits in Review, as the person counts tax: "$1,120
-    /// of November's spending is not reviewed yet.", or with tax counted as spending, "$1,420
-    /// of November's spending and tax is not reviewed yet." Each figure is the engine's own.
+    /// of November's spending in the accounts you alone own is not reviewed yet.", or with tax
+    /// counted as spending, "$1,420 of November's spending and tax in the accounts you alone own
+    /// is not reviewed yet". It says whose accounts, as a statement's figure of the same kind
+    /// takes in the joint ones too. Each figure is the engine's own.
     public static func unreviewedSpending(
         _ waiting: Overview.Waiting, withTax: Bool, month: String, currency: String,
         locale: Locale = .current
@@ -255,7 +276,7 @@ public enum ReviewWords {
         let (amount, what) = withTax
             ? (waiting.spendingWithTax, "spending and tax") : (waiting.spending, "spending")
         guard let amount else { return nil }
-        return "\(Figures.total(amount, currency: currency, locale: locale)) of \(month)'s \(what) is not reviewed yet."
+        return "\(Figures.total(amount, currency: currency, locale: locale)) of \(month)'s \(what) in the accounts you alone own is not reviewed yet."
     }
 
     /// This month's own tax, which no spending figure counts, as the person's own page says it:

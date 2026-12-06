@@ -1379,7 +1379,7 @@ def test_months_neither_the_base_nor_the_bank_holds_never_read_as_complete(
     assert _number(entry.postings[0]) == Decimal("50.00")
     assert (
         "including what moved from May 2, 2026 to Aug 2, 2026, which neither the ledger nor Zq"
-        " Carry Bank holds"
+        " Carry Bank holds."
     ) in (entry.narration or "")
 
     conn = household.fresh.connect()

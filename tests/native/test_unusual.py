@@ -78,3 +78,14 @@ def test_the_joint_row_left_for_avery_offers_what_its_card_was_booked_as(
     offered = ask(avery, "review_row", {"id": gate["id"]})["categories"]
     # What Blake booked the card's other row as: the category the UI test books it to.
     assert "Home" in {c["label"] for c in offered}
+
+
+def test_how_the_store_card_was_paid_before_reads_from_the_rows_own_side(made: Settings) -> None:
+    """The payments Avery answered before moved money out of checking, as the row they are
+    shown under does: told as what each did to checking, never as the store card's side."""
+    avery = door(made)
+    paid = rows(ask(avery, "review", {"elsewhere": True}))[STORE_CARD]
+    before = ask(avery, "review_row", {"id": paid["id"]})["before"]["rows"]
+
+    assert paid["amount"] == "-45.00"
+    assert [(r["booked"], r["amount"]) for r in before] == [(STORE, "-45.00"), (STORE, "-45.00")]

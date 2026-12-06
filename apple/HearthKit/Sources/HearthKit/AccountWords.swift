@@ -109,6 +109,13 @@ extension Account {
         return owners.formatted(.list(type: .and))
     }
 
+    /// What is said in grey beside its name, wherever it is named with it: its bank where hearth
+    /// knows one, then its owners where it is not the viewer's alone, both when both apply, and
+    /// nothing otherwise ("Thistle Lending · ••2208 · Avery and Blake").
+    public var aside: [String] {
+        [whereAbouts, whose].compactMap { $0 }
+    }
+
     /// What the viewer has to do for it, if anything: their own connection needs them.
     public var attentionText: String? {
         attention ? "Sign in again, in the browser" : nil

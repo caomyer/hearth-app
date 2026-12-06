@@ -265,6 +265,16 @@ struct ReviewShapeTests {
             ])
     }
 
+    @Test("a carried difference says its days by the app's one rule, as a count's does")
+    func carriedDays() {
+        let said = "The imported ledger and Zq Bank disagree by this much as of Sep 2, 2026, including what moved from May 2, 2025 to Aug 2, 2026, which neither the ledger nor Zq Bank holds."
+        let locale = Locale(identifier: "en_US")
+        #expect(
+            ReviewWords.carriedDifference(said, asOf: Day(year: 2026, month: 11, day: 20), locale: locale)
+                == "The imported ledger and Zq Bank disagree by this much as of Sep 2, including what moved from May 2, 2025 to Aug 2, which neither the ledger nor Zq Bank holds.")
+        #expect(ReviewWords.carriedDifference(said, asOf: nil, locale: locale) == said)
+    }
+
     @Test("a queue, a row and a sitting carry what the flow is drawn from")
     func flowShapes() throws {
         guard case .ready(let found) = try replyDecoder().decode(Reply<ReviewQueue>.self, from: fixture("review")).answer,
@@ -274,7 +284,7 @@ struct ReviewShapeTests {
             Issue.record("the examples are ready answers")
             return
         }
-        #expect(found.progress == ReviewQueue.Progress(at: 4, of: 8, reviewed: 3))
+        #expect(found.progress == ReviewQueue.Progress(of: 8, reviewed: 3))
         #expect(found.left?.said == "Blake left one transaction for you.")
         let left = try #require(found.row("7a1c9e04b2")?.left)
         #expect(left.by == "Blake" && left.for == ["you"] && !left.undoable)

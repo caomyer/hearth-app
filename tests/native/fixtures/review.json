@@ -21,7 +21,6 @@
     "reviewed": 3,
     "total": 8,
     "progress": {
-      "at": 4,
       "of": 8,
       "reviewed": 3
     },
@@ -249,7 +248,7 @@
         "group_title": "Where the imported ledger and the bank disagree",
         "date": "2026-09-02",
         "payee": null,
-        "narration": "The imported ledger and Larkspur Savings Bank disagree by this much as of Sep 2, 2026",
+        "narration": "The imported ledger and Larkspur Savings Bank disagree by this much as of Sep 2, 2026.",
         "account": {
           "id": "h1LQFxEvalLFwj4a",
           "name": "Everyday checking"

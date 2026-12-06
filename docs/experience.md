@@ -81,7 +81,7 @@ Flaws:
   Reproduce: `-startScreen overview`, then `-startScreen statements:summary`.
 - The review banner also says "$1,700 of tax is not counted as spending.", which has nothing to do with reviewing and reads as if tax waited for review.
   Reproduce: `-startScreen overview`.
-- The banner's "$20 of November's spending is not reviewed yet" and the income statement's "2 transactions not reviewed yet, $78 of spending" disagree to the eye; one is the viewer's own month, the other the statement's year with the joint accounts, and neither says which.
+- The banner's "$20 of November's spending is not reviewed yet" and the income statement's "2 transactions not reviewed yet, $78 of spending" disagree to the eye; one is the viewer's own month, the other the statement's year with the joint accounts, and neither said which; each now says its scope ("in the accounts you alone own", "in these accounts").
 - The chart's first point is not labelled and its last reads "Nov" with no year, so it is not plain that the line covers twelve months.
 
 ### Review
@@ -657,4 +657,7 @@ Decided on 2026-11-28: all seven, as recommended.
 - **A SwiftUI Table logs a reentrancy warning when rows are added to it.**
   On macOS 27.2.1 (26B131) with Xcode 27.2 (27B52), opening a row of Accounts' outline, or of a statement's tree, makes AppKit log once: "Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future."
   It is SwiftUI's own Table: rows added once it is drawn are measured from within its own update (`AppKitOutlineTableCoordinator.update`, then `NSTableRowHeightData _cacheRowSpansInRange:heightProvider:`), flat or nested alike, and a ten-line app shows it (the comment at `AccountList.isOpen` in `apple/Hearth/Views/AccountsView.swift`).
+  Nothing hearth writes out of turn starts it, so deferring hearth's own writes cannot avoid it: in that ten-line app, whose only write is one change of its rows from a timer, outside any update of the table, it still logs.
+  Tried there, on that macOS and Xcode, each logging it once just the same: the change made from a later turn of the run loop, in the default mode only; made without animation (`disablesAnimations`, and the table's own transaction cleared); every cell a fixed height; a taller minimum row height; the bordered table style; and a `List` in place of the `Table`.
+  Only a table built afresh for the new rows (`.id` changed with them) and a table whose rows never change were silent, and neither is a way out: the first loses the scroll position, selection, keyboard focus and the disclosure's motion, and the second cannot open or close anything.
   Check it again on each macOS and Xcode update: if it becomes an assert, every tree that opens a row will stop the app, and the trees need another way to add rows.
