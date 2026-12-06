@@ -639,6 +639,12 @@ final class FirstLaunchTests: XCTestCase {
                     XCTAssertTrue(inspector.waitForExistence(timeout: 60), "no inspector: \(how)")
                     // Past any slide, and past the window's own resizing, were it to resize.
                     Thread.sleep(forTimeInterval: 1.5)
+                    // Still there: never closed and opened anew behind the person's back.
+                    XCTAssertTrue(inspector.exists, "the inspector went away once open: \(how)")
+                    guard inspector.exists else {
+                        app.terminate()
+                        continue
+                    }
                     let window = app.windows.firstMatch.frame
                     XCTAssertEqual(window.width, parts[0], accuracy: 0.5, "the window's width changed: \(how)")
                     XCTAssertEqual(window.height, parts[1], accuracy: 0.5, "the window's height changed: \(how)")

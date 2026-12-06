@@ -11,9 +11,9 @@ public enum Motion {
         !(displayAsleep || drawingSnapshot || reduceMotion)
     }
 
-    /// How long after a slide begins its inspector is looked at again (`InspectorFit.stuck`):
-    /// longer than any slide takes, so one the display stopped halfway, by falling asleep as it
-    /// ran, is found and set at its width.
+    /// How long after an inspector opens or closes the window is held at the width it had:
+    /// longer than any slide takes, so a window the split view widens or narrows as it ends is
+    /// put back too.
     public static let settleAfter = 0.6
 }
 

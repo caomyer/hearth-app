@@ -16,7 +16,6 @@ func openingInspector(_ change: () -> Void) {
         reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || DebugLaunch.openAtOnce)
     if slides {
         change()
-        InspectorSettle.later()
     } else {
         withTransaction(still, change)
     }
@@ -31,11 +30,13 @@ private var still: Transaction {
 }
 
 /// Finds an inspector a slide left narrower than its least, as the display fell asleep while
-/// it ran, and has its screen show it again at once (`SettlesInspector`): once a slide's time
-/// has passed, and whenever the display wakes. While the display stays asleep nothing, the
-/// slide nor its undoing, can move, and nobody sees it; once it wakes, frames run again and the
-/// inspector is shown again at once, so the person sees it at its width. Only an inspector
-/// found stuck is shown again, so one a person has open, and is typing in, is never touched.
+/// it ran, and has its screen show it again at once (`SettlesInspector`) when the display
+/// wakes. While the display stays asleep nothing, the slide nor its undoing, can move, and
+/// nobody sees it; once it wakes, frames run again and the inspector is shown again at once, so
+/// the person sees it at its width. It is looked for only then: with the display awake a slide
+/// ends of itself, and one looked at as it runs, slowly on a busy Mac, would seem stuck and be
+/// shown again, its editor opened anew and what was typed in it lost. Only an inspector found
+/// stuck is shown again, so one a person has open, and is typing in, is never touched.
 @MainActor
 enum InspectorSettle {
     /// Posted when an inspector is found stuck: the screen it belongs to shows it again.
@@ -76,12 +77,6 @@ enum InspectorSettle {
                     window.setFrame(frame, display: true)
                 }
             }
-        }
-    }
-
-    static func later() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settleAfter) {
-            MainActor.assumeIsolated { settle() }
         }
     }
 

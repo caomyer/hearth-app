@@ -29,7 +29,7 @@ struct MotionTests {
         #expect(!InspectorFit.stuck(width: 0, least: -1, collapsed: false))
     }
 
-    @Test("a slide is looked at again after it would have ended")
+    @Test("the window is held past the time a slide takes")
     func settleAfter() {
         #expect(Motion.settleAfter > 0.25)
         #expect(Motion.settleAfter < 2)
