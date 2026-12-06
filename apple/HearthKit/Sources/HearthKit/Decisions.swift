@@ -167,6 +167,8 @@ public final class Decisions {
     private let engine: any Acting
     private let signedOut: @MainActor () -> Void
     @ObservationIgnored private var listeners: [@MainActor () async -> Void] = []
+    /// What waits for the decision under way (`settled`).
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
     /// Asked before every decision Undo may take back, a leave and an entry's change among
     /// them: whether it may be made, which Review answers by beginning its sitting first, so
     /// no decision is ever made outside one (`Sitting.begin`).
@@ -178,7 +180,8 @@ public final class Decisions {
     }
 
     /// Whether the last decision can be taken back.
-    public var canUndo: Bool { !isDeciding && notice?.ruling != nil }
+    /// Shown while the next decision is with the engine too: Undo then waits for it.
+    public var canUndo: Bool { notice?.ruling != nil }
 
     /// Runs `listener` after every decision and every Undo the engine answered.
     public func whenDecided(_ listener: @escaping @MainActor () async -> Void) {
@@ -188,14 +191,18 @@ public final class Decisions {
     /// Makes `decision`, and returns what the engine said of it; nil when it could not be asked.
     @discardableResult
     public func make(_ decision: Decision) async -> ActResult? {
-        guard !isDeciding else { return nil }
+        await settled()
         return await send(decision.action, decision.given, decides: true) { ReviewWords.notice(for: decision, $0) }
     }
 
     /// Takes back the last decision; its rows wait for review again.
     @discardableResult
     public func undo() async -> ActResult? {
-        guard canUndo, let ruling = notice?.ruling else { return nil }
+        await settled()
+        guard let ruling = notice?.ruling else {
+            notice = Notice(text: ReviewWords.nothingToTakeBack, tone: .problem)
+            return nil
+        }
         let takenBack = notice?.takenBack
         return await send("undo", ["ruling": .text(ruling)]) { result in
             if let takenBack, result.outcome == .undone {
@@ -209,14 +216,14 @@ public final class Decisions {
     /// stepping back through the sitting (`Sitting`).
     @discardableResult
     public func undo(ruling: String, rows: Int) async -> ActResult? {
-        guard !isDeciding else { return nil }
+        await settled()
         return await send("undo", ["ruling": .text(ruling)]) { ReviewWords.undone($0) }
     }
 
     /// Leaves a joint row for its other owners, named in `for`, with a note of the leave's own.
     @discardableResult
     public func leave(_ row: ReviewRow, note: String?, for names: [String] = []) async -> ActResult? {
-        guard !isDeciding else { return nil }
+        await settled()
         var given: Given = ["row": .text(row.id), "says": .text(row.says)]
         if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { given["note"] = .text(note) }
         return await send("leave", given, decides: true) { ReviewWords.left($0, row: row, for: names) }
@@ -225,7 +232,7 @@ public final class Decisions {
     /// Takes back one of the viewer's own leaves, by the token the engine told of it.
     @discardableResult
     public func undoLeave(_ leave: String) async -> ActResult? {
-        guard !isDeciding else { return nil }
+        await settled()
         return await send("undo_leave", ["leave": .text(leave)]) { ReviewWords.leaveUndone($0) }
     }
 
@@ -240,8 +247,18 @@ public final class Decisions {
     public func act(
         _ action: String, _ given: Given, words: (ActResult) -> Notice?
     ) async -> ActResult? {
-        guard !isDeciding else { return nil }
+        await settled()
         return await send(action, given, decides: true, words: words)
+    }
+
+    /// Returns once no decision is with the engine or being followed up: what is asked while
+    /// one is, a decision, an Undo or a key that reads the queue, waits for it, in the order
+    /// asked, and then acts on what is so, never on a queue, a sitting or a notice about to
+    /// change, and is never dropped.
+    public func settled() async {
+        while isDeciding {
+            await withCheckedContinuation { waiting.append($0) }
+        }
     }
 
     /// Forgets the last notice, as when the person dismisses it. The Undo goes with it.
@@ -253,7 +270,14 @@ public final class Decisions {
         _ action: String, _ given: Given, decides: Bool = false, words: (ActResult) -> Notice?
     ) async -> ActResult? {
         isDeciding = true
-        defer { isDeciding = false }
+        // Over once what follows it is in too: the queue, the sitting and the notice the next
+        // one acts on are then this one's. Whatever waited goes on, in the order it asked.
+        defer {
+            isDeciding = false
+            let next = waiting
+            waiting = []
+            for one in next { one.resume() }
+        }
         if decides, let beforeDeciding, !(await beforeDeciding()) {
             notice = Notice(text: ReviewWords.notYet, tone: .problem)
             return nil

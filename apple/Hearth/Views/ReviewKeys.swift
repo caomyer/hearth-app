@@ -1,9 +1,28 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
 /// Everything a key does in Review, by name: the Review menu's commands, and the keys of the
 /// approved design's keyboard map.
 enum ReviewCommand: Equatable {
+    /// Whether it reads the queue, the row in front or the sitting: such a key, pressed while a
+    /// decision is with the engine or being followed up, waits for it (`ReviewActions.run`).
+    var readsTheQueue: Bool {
+        switch self {
+        case .escape, .help, .list, .rail, .history, .entry, .find: false
+        default: true
+        }
+    }
+
+    /// Whether it decides, or takes a decision back: such a key acts only on a fresh press,
+    /// never as a held key repeats (`HeldKey`).
+    var decides: Bool {
+        switch self {
+        case .accept, .answer, .group, .exclude, .leave, .undo: true
+        default: false
+        }
+    }
+
     /// Return: accept as suggested, or do what the row's Return says.
     case accept
     /// C: type a category.
@@ -163,7 +182,23 @@ struct ReviewActions {
 
     private var review: ReviewModel { desk.review }
 
-    func run(_ command: ReviewCommand) {
+    func run(_ command: ReviewCommand, isARepeat: Bool? = nil) {
+        // A held key never works through the queue: one that decides acts on a fresh press only.
+        let repeating = isARepeat ?? (NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } ?? false)
+        guard HeldKey.acts(decides: command.decides, isARepeat: repeating) else {
+            KeyRecord.shared.note("review keys: \(command) held, so not again")
+            return
+        }
+        // A key that reads the queue waits for the decision under way and what follows it, then
+        // acts on the row then in front: never on a queue about to change, and never dropped.
+        if command.readsTheQueue, desk.decisions.isDeciding {
+            KeyRecord.shared.note("review keys: \(command) waits for the decision under way")
+            Task {
+                await desk.decisions.settled()
+                run(command, isARepeat: false)
+            }
+            return
+        }
         let row = review.selectedRow
         switch command {
         case .escape:

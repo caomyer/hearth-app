@@ -139,7 +139,8 @@ struct ReviewView: View {
         // Review's keys are live unless a field of its own is being typed in, or the person is
         // arrowing through the sidebar, which keeps the keyboard (`Navigator.keepsSidebar`).
         let typing = focus != nil && focus != .flow && focus != .rail
-        guard !typing, focus != nil || !navigator.keepsSidebar, review.state == .ready, !desk.decisions.isDeciding else {
+        // Live while a decision is with the engine too: its keys then wait for it.
+        guard !typing, focus != nil || !navigator.keepsSidebar, review.state == .ready else {
             return nil
         }
         let row = review.selectedRow

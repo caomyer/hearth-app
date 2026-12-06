@@ -108,6 +108,26 @@ private let elsewhereQueue: String = {
         """#
 }()
 
+/// Holds what follows one decision of `decisions` (the `n`th it makes from now) loading, the screens
+/// beside the queue still being asked again, until `release`.
+@MainActor
+private final class Held {
+    private var made = 0
+    private let loading: AsyncStream<Void>
+    private let loaded: AsyncStream<Void>.Continuation
+
+    init(the n: Int, of decisions: Decisions) {
+        (loading, loaded) = AsyncStream<Void>.makeStream()
+        decisions.whenDecided { [self] in
+            made += 1
+            guard made == n else { return }
+            for await _ in loading { break }
+        }
+    }
+
+    func release() { loaded.yield() }
+}
+
 /// A sitting begun with nothing in it, as a ready engine says one.
 private let emptySitting = #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"},"steps":[]}"#
 
@@ -621,6 +641,215 @@ struct ReviewModelTests {
 
         #expect(await engine.acted.isEmpty)
         #expect(desk.decisions.notice?.text == "Hearth is still working out your books. Try that again in a moment.")
+    }
+
+    /// A sitting whose steps are `steps`, newest first, each undoable.
+    private func sittingOf(_ steps: [(ruling: String, said: String)]) -> String {
+        let written = steps.map {
+            #"{"ruling":"\#($0.ruling)","leave":null,"said":"\#($0.said)","rows":1,"at":"2026-10-15T11:58:00Z","undoable":true}"#
+        }
+        return #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"},"steps":[\#(written.joined(separator: ","))]}"#
+    }
+
+    /// Waits until `engine` has been asked to do `count` things.
+    private func untilActed(_ count: Int, _ engine: ScriptedReview) async {
+        while await engine.acted.count < count { await Task.yield() }
+    }
+
+    @Test("Undo asked while a decision's follow-up still loads waits for it, then takes it back")
+    func undoWhileTheDecisionsFollowUpLoads() async throws {
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting, sittingOf([("R11", "Accepted Payee k1 as Kites")])]],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .undone, rows: 1)])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        let held = Held(the: 1, of: desk.decisions)
+
+        let deciding = Task { await review.accept(review.queue!.row("k1")!) }
+        await untilActed(1, engine)
+        while desk.decisions.notice == nil { await Task.yield() }
+        // The person sees what was done, and takes it back at once.
+        let undoing = Task { await review.undo() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await engine.acted.map(\.0) == ["accept"], "Undo acted before the decision's follow-up was in")
+        held.release()
+        await deciding.value
+        await undoing.value
+
+        #expect(await engine.acted.map(\.0) == ["accept", "undo"], "the Undo was dropped")
+        #expect(await engine.acted[1].1 == ["ruling": .text("R11")])
+        #expect(desk.decisions.notice?.text == "Taken back. That transaction is waiting for review again.")
+    }
+
+    @Test("Return pressed again while a decision's follow-up loads decides the row then in front")
+    func decideThenDecideAtOnce() async throws {
+        let afterK1 = queue(
+            [("Kites", ["k2", "k3"], true), ("Unsure", ["u1"], false)],
+            rows: [row("k2", group: "Kites"), row("k3", group: "Kites"), unsure])
+        let engine = ScriptedReview(
+            ["review": [full, afterK1], "overview": []],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .accepted, ruling: "R12", rows: 1)])
+        let (review, desk) = model(engine)
+        await review.reload()
+        review.selection = .row("k1")
+        let held = Held(the: 1, of: desk.decisions)
+
+        let first = Task { await review.acceptSelected() }
+        await untilActed(1, engine)
+        let second = Task { await review.acceptSelected() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await engine.acted.count == 1, "the second decision was made on a queue about to change")
+        held.release()
+        await first.value
+        await second.value
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["accept", "accept"])
+        #expect(acted[0].1["row"] == .text("k1"))
+        #expect(acted[1].1["row"] == .text("k2"), "not the row in front once the first was in")
+    }
+
+    @Test("Undo pressed twice at once takes back two decisions, newest first, each once")
+    func undoThenUndoAtOnce() async throws {
+        let both = sittingOf([("R12", "Excluded Payee k2"), ("R11", "Accepted Payee k1 as Kites")])
+        let one = sittingOf([("R11", "Accepted Payee k1 as Kites")])
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting, both, both, both, one, one, emptySitting]],
+            results: [
+                ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .excluded, ruling: "R12", rows: 1),
+                ActResult(outcome: .undone, rows: 1), ActResult(outcome: .undone, rows: 1),
+            ])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        await review.accept(review.queue!.row("k1")!)
+        await review.exclude(review.queue!.row("k2")!)
+        // The first Undo's follow-up, held loading.
+        let held = Held(the: 1, of: desk.decisions)
+
+        let firstUndo = Task { await review.undo() }
+        await untilActed(3, engine)
+        let secondUndo = Task { await review.undo() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await engine.acted.count == 3, "the second Undo acted before the first was in")
+        held.release()
+        await firstUndo.value
+        await secondUndo.value
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["accept", "exclude", "undo", "undo"])
+        #expect(acted[2].1 == ["ruling": .text("R12")])
+        #expect(acted[3].1 == ["ruling": .text("R11")])
+    }
+
+    @Test("Undo at once after accepting a group takes the group back, once its follow-up is in")
+    func acceptAllThenUndoAtOnce() async throws {
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting, sittingOf([("R1", "Accepted 3 as Kites")])]],
+            results: [ActResult(outcome: .accepted, ruling: "R1", rows: 3), ActResult(outcome: .undone, rows: 3)])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        let held = Held(the: 1, of: desk.decisions)
+
+        let accepting = Task { await review.accept(review.queue!.groups.first { $0.name == "Kites" }!) }
+        await untilActed(1, engine)
+        let undoing = Task { await review.undo() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await engine.acted.count == 1)
+        held.release()
+        await accepting.value
+        await undoing.value
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["accept_group", "undo"])
+        #expect(acted[1].1 == ["ruling": .text("R1")])
+    }
+
+    @Test("Undo at once after the editor saves takes the change back, once its follow-up is in")
+    func editorSaveThenUndoAtOnce() async throws {
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting, sittingOf([("R2", "Split Payee k1")])]],
+            results: [ActResult(outcome: .amended, ruling: "R2", rows: 1), ActResult(outcome: .undone, rows: 1)])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        let held = Held(the: 1, of: desk.decisions)
+
+        // As the editor saves a split or a note (`EntryEditor.save`), through the desk's decisions.
+        let saving = Task { await desk.decisions.act("amend", ["entry": .text("k1")]) { _ in nil } }
+        await untilActed(1, engine)
+        let undoing = Task { await review.undo() }
+        for _ in 0..<50 { await Task.yield() }
+        #expect(await engine.acted.count == 1)
+        held.release()
+        _ = await saving.value
+        await undoing.value
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["amend", "undo"])
+        #expect(acted[1].1 == ["ruling": .text("R2")])
+    }
+
+    @Test("a held key decides once: its repeats decide nothing, and keys that only move repeat")
+    func aHeldKeyDecidesOnce() {
+        #expect(HeldKey.acts(decides: true, isARepeat: false))
+        #expect(!HeldKey.acts(decides: true, isARepeat: true), "a held Return worked through the queue")
+        #expect(HeldKey.acts(decides: false, isARepeat: true), "the arrows no longer repeat")
+        #expect(HeldKey.acts(decides: false, isARepeat: false))
+    }
+
+    @Test("three fresh presses faster than decisions settle decide three rows in order, each said, each taken back")
+    func threeFreshPresses() async throws {
+        let k2k3 = queue([("Kites", ["k2", "k3"], true), ("Unsure", ["u1"], false)], rows: [row("k2", group: "Kites"), row("k3", group: "Kites"), unsure])
+        let k3 = queue([("Kites", ["k3"], true), ("Unsure", ["u1"], false)], rows: [row("k3", group: "Kites"), unsure])
+        let none = queue([("Unsure", ["u1"], false)], rows: [unsure])
+        let three = sittingOf([("R13", "Accepted Payee k3 as Kites"), ("R12", "Accepted Payee k2 as Kites"), ("R11", "Accepted Payee k1 as Kites")])
+        let two = sittingOf([("R12", "Accepted Payee k2 as Kites"), ("R11", "Accepted Payee k1 as Kites")])
+        let one = sittingOf([("R11", "Accepted Payee k1 as Kites")])
+        let engine = ScriptedReview(
+            [
+                "review": [full, k2k3, k3, none, k3, k2k3, full], "overview": [],
+                "review_sitting": [emptySitting, one, two, three, three, two, two, one, one, emptySitting],
+            ],
+            results: [
+                ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .accepted, ruling: "R12", rows: 1),
+                ActResult(outcome: .accepted, ruling: "R13", rows: 1),
+                ActResult(outcome: .undone, rows: 1), ActResult(outcome: .undone, rows: 1), ActResult(outcome: .undone, rows: 1),
+            ])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        review.selection = .row("k1")
+        var said: [String] = []
+        desk.decisions.whenDecided { said.append(desk.decisions.notice?.text ?? "") }
+        let held = Held(the: 1, of: desk.decisions)
+
+        // Return, Return, Return, the second and third before the first is in.
+        let presses = (0..<3).map { _ in Task { await review.acceptSelected() } }
+        await untilActed(1, engine)
+        held.release()
+        for press in presses { await press.value }
+        for _ in 0..<3 { await review.undo() }
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["accept", "accept", "accept", "undo", "undo", "undo"])
+        #expect(acted[0..<3].map { $0.1["row"] } == [.text("k1"), .text("k2"), .text("k3")], "not each in front in turn")
+        #expect(Array(said.prefix(3)) == ["Accepted Payee k1 as Kites.", "Accepted Payee k2 as Kites.", "Accepted Payee k3 as Kites."])
+        #expect(acted[3..<6].map { $0.1["ruling"] } == [.text("R13"), .text("R12"), .text("R11")], "Undo did not walk back one at a time")
+    }
+
+    @Test("Undo with nothing to take back says so")
+    func undoWithNothingSaysSo() async throws {
+        let engine = ScriptedReview(["review": [full], "overview": []])
+        let (review, desk) = model(engine)
+        await review.reload()
+
+        await desk.decisions.undo()
+
+        #expect(await engine.acted.isEmpty)
+        #expect(desk.decisions.notice?.text == ReviewWords.nothingToTakeBack)
     }
 
     @Test("F leaves a joint row for the other owner, and Undo takes the leave back")

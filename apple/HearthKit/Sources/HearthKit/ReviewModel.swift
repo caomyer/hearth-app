@@ -339,6 +339,8 @@ public final class ReviewModel {
     /// difference; for a row decided under the person, go on. A row with nothing suggested is
     /// never accepted: the screen opens the search instead (`needsChoosing`).
     public func acceptSelected() async {
+        // The row in front once the decision under way is in, never the one it just decided.
+        await decisions.settled()
         if changedUnder != nil {
             changedUnder = nil
             move(1)
@@ -429,6 +431,8 @@ public final class ReviewModel {
     /// Takes back this sitting's newest decision Undo still takes back, wherever it was made:
     /// a skip, a leave or a ruling. The row it was about comes back in front.
     public func undo() async {
+        // After the decision under way, so the step it takes back is the newest there is.
+        await decisions.settled()
         KeyRecord.shared.note("review: undo asked, \(queue?.remaining.rows ?? -1) waiting")
         guard let taken = await sitting.undo() else { return }
         KeyRecord.shared.note("review: took back \(taken)")
