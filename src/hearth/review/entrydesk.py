@@ -71,7 +71,7 @@ from hearth.review.hand import (
     differences,
     made_entry,
 )
-from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
+from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change, Said, Value, changed
 from hearth.review.ids import count_review_id, hand_entry_id
 from hearth.review.proof import Checks
 from hearth.review.rulings import (
@@ -343,7 +343,11 @@ class EntryDesk:
         alone (`MOVED_AWAY`, `BROUGHT_BACK`); nothing made while it was wholly out of their
         accounts is. A ruling
         that decided nothing, its author not entitled to make it, is told to nobody. What
-        stands is what the books hold: a layer they set aside does not stand."""
+        stands is what the books hold: a layer they set aside does not stand.
+
+        A change told whole carries each field it changed, as it was just before and just
+        after (`Value`), and an entry made by hand is told as added, with what it was made
+        as; which of those values the member is shown is the doorway's to judge."""
         found = self._found(entry_id)
         steps = [
             step
@@ -356,28 +360,79 @@ class EntryDesk:
         # stands no more: the entry as the desk shows it, the books' own layers while they
         # laid these very rulings (`_amended`).
         ours = steps[-1].after if steps else Amended()
-        laid = self._amended(found)
+        books = self._amended(found)
         for mine, theirs in (
-            (ours.booking, laid.booking),
-            (ours.words, laid.words),
-            (ours.facts, laid.facts),
+            (ours.booking, books.booking),
+            (ours.words, books.words),
+            (ours.facts, books.facts),
         ):
             if mine is not None and (theirs is None or theirs.ruling.id != mine.ruling.id):
                 stands.discard(mine.ruling.id)
-        return [
-            Change(
-                step.covered.ruling.id,
-                self._names.get(step.covered.ruling.member_id, ""),
-                step.covered.ruling.member_id == self._member,
-                step.covered.ruling.at,
-                _told(
-                    step.covered, self._owned(found, step.before), self._owned(found, step.after)
-                ),
-                step.covered.ruling.id in stands,
+        told: list[Change] = []
+        for step in steps:
+            before, after = self._owned(found, step.before), self._owned(found, step.after)
+            if not (before or after):
+                continue
+            ruling = step.covered.ruling
+            values: tuple[Value, ...] = ()
+            if before and after:
+                now = self._state(found, step.after)
+                if ruling.action is Action.ENTER:
+                    values = tuple(v for v in changed({}, now) if v.field != "excluded")
+                else:
+                    values = changed(self._state(found, step.before), now)
+            told.append(
+                Change(
+                    ruling.id,
+                    self._names.get(ruling.member_id, ""),
+                    ruling.member_id == self._member,
+                    ruling.at,
+                    _told(step.covered, before, after),
+                    ruling.id in stands,
+                    values,
+                    held_currency(found),
+                )
             )
-            for step in steps
-            if self._owned(found, step.before) or self._owned(found, step.after)
-        ]
+        return told
+
+    def _state(self, found: Editable, layered: Amended) -> dict[str, Said]:
+        """The entry as `layered` make it, as a history tells it: its category or split, its
+        words, its day, the account and amount of its one balance-sheet posting, and whether
+        it is left out of the books."""
+        excluded = (
+            layered.facts is not None
+            and layered.facts.facts is not None
+            and (layered.facts.facts.removed)
+        )
+        if excluded:
+            layered = replace(layered, facts=None)
+        entry, _ = laid(found, layered, self._opens)
+        if entry is None:
+            entry = found.entry
+        categories = [p for p in entry.postings if p.account.split(":")[0] in CATEGORIES]
+        held = [p for p in entry.postings if p.account.split(":")[0] in HELD]
+        category: Said = None
+        if len(categories) == 1:
+            category = categories[0].account
+        elif categories:
+            category = tuple(
+                (p.account, p.units.number)
+                for p in categories
+                if isinstance(p.units, Amount) and p.units.number is not None
+            )
+        one = held[0] if len(held) == 1 else None
+        number = one.units.number if one is not None and isinstance(one.units, Amount) else None
+        note = (entry.meta or {}).get("note")
+        return {
+            "category": category,
+            "payee": entry.payee or None,
+            "description": entry.narration or None,
+            "note": note if isinstance(note, str) else None,
+            "date": entry.date,
+            "account": one.account if one is not None else None,
+            "amount": number,
+            "excluded": excluded,
+        }
 
     def _owned(self, found: Editable, layered: Amended) -> bool:
         """Whether the member owns `found` as `layered` make it: every account it posts to as
@@ -1072,6 +1127,8 @@ def _sets(covered: Covered) -> tuple[str, ...]:
         return ("taken back",)
     if ruling.action is Action.REOPEN:
         return ("put back",)
+    if ruling.action is Action.ENTER:
+        return ("added",)
     found: list[str] = []
     if ruling.action is Action.ACCOUNT:
         found.append("category")

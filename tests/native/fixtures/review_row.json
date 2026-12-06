@@ -142,7 +142,32 @@
           "note"
         ],
         "standing": true,
-        "undoable": false
+        "undoable": false,
+        "values": [
+          {
+            "field": "category",
+            "was": {
+              "account": {
+                "id": "h2",
+                "name": "Avery's savings",
+                "shared_with": []
+              }
+            },
+            "now": {
+              "category": {
+                "name": "Expenses:Groceries",
+                "label": "Groceries"
+              }
+            }
+          },
+          {
+            "field": "note",
+            "was": null,
+            "now": "Zq ours"
+          }
+        ],
+        "left_for": [],
+        "said": null
       }
     ]
   }

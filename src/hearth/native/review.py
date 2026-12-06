@@ -50,6 +50,7 @@ from hearth.native.common import (
     token_in,
     told,
 )
+from hearth.native.editing import _desk as _entry_desk
 from hearth.native.editing import history
 from hearth.review.desk import (
     FREE,
@@ -398,7 +399,7 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         # account that is not the viewer's.
         "entry": desk.booked_text(asked),
         # Who changed it, by name, as a joint account's owners own its rows together.
-        "history": history(desk.history(asked), around.teller),
+        "history": history(desk.history(asked), around.teller, _entry_desk(view, around)),
     }
 
 
