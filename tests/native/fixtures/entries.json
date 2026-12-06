@@ -1,0 +1,3067 @@
+[
+ {
+  "id": 1,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "f5e88385b4",
+    "from": "ledger",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Jacana Hall",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "HekkTw3wYMTQYgQ1",
+       "name": "Narwhal Joint",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-1640.84",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Jointery",
+       "label": "Jointery"
+      },
+      "amount": "1640.84",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Jacana Hall",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "HekkTw3wYMTQYgQ1",
+        "name": "Narwhal Joint",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-1640.84",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Jointery",
+        "label": "Jointery"
+       },
+       "amount": "1640.84",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "0a59d3b4a2",
+    "version": "H6SLV35XLR2REL2S",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "HekkTw3wYMTQYgQ1",
+      "name": "Narwhal Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "2flDmIdRBge0Llo5",
+      "name": "Quokka Savings",
+      "shared_with": []
+     },
+     {
+      "id": "xkVYxPAvDDQX_UK1",
+      "name": "Tamarin Savings",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "HisG7kDvMxmuhPye",
+      "name": "Wombat Shares",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 2,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "85a347737b",
+    "from": "ledger",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Aardvark Payroll",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "2flDmIdRBge0Llo5",
+       "name": "Quokka Savings",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "3113.58",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Income:Aardwork",
+       "label": "Aardwork"
+      },
+      "amount": "-3113.58",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Aardvark Payroll",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "2flDmIdRBge0Llo5",
+        "name": "Quokka Savings",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "3113.58",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Income:Aardwork",
+        "label": "Aardwork"
+       },
+       "amount": "-3113.58",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "d176f41f37",
+    "version": "H6SLV35XLR2REL2S",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "HekkTw3wYMTQYgQ1",
+      "name": "Narwhal Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "2flDmIdRBge0Llo5",
+      "name": "Quokka Savings",
+      "shared_with": []
+     },
+     {
+      "id": "xkVYxPAvDDQX_UK1",
+      "name": "Tamarin Savings",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "HisG7kDvMxmuhPye",
+      "name": "Wombat Shares",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 3,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "ab2f46653f",
+    "from": "ledger",
+    "date": "2026-06-10",
+    "removed": false,
+    "payee": null,
+    "narration": "Joint lunch Zq",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "oLp7M8VPppTjf_Pr",
+       "name": "Joint",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-30.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries"
+      },
+      "amount": "30.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-06-10",
+     "payee": null,
+     "narration": "Joint lunch Zq",
+     "postings": [
+      {
+       "account": {
+        "id": "oLp7M8VPppTjf_Pr",
+        "name": "Joint",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-30.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "30.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "9784a2cecb",
+    "version": "NNXW72RKSJOFERYH",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "cO3Bx2zdo7KkzoVU",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "oLp7M8VPppTjf_Pr",
+      "name": "Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "RjAT_XfxZzitGQeM",
+      "name": "OldLoan",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 4,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "8a179b2432",
+    "from": "ledger",
+    "date": "2026-08-05",
+    "removed": false,
+    "payee": null,
+    "narration": "Unsure shop Zq",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "qSMG-YH_33Y6eUr9",
+       "name": "Wallet",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-3.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries"
+      },
+      "amount": "3.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-08-05",
+     "payee": null,
+     "narration": "Unsure shop Zq",
+     "postings": [
+      {
+       "account": {
+        "id": "qSMG-YH_33Y6eUr9",
+        "name": "Wallet",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-3.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "3.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "87d7ad04e9",
+    "version": "NNXW72RKSJOFERYH",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "cO3Bx2zdo7KkzoVU",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "oLp7M8VPppTjf_Pr",
+      "name": "Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "RjAT_XfxZzitGQeM",
+      "name": "OldLoan",
+      "shared_with": []
+     },
+     {
+      "id": "qSMG-YH_33Y6eUr9",
+      "name": "Wallet",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 5,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "70232d0660",
+    "from": "ledger",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Avocet Market",
+    "narration": "Memo Avocet note",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "2flDmIdRBge0Llo5",
+       "name": "Quokka Savings",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-1311.07",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Avocados",
+       "label": "Avocados"
+      },
+      "amount": "1311.07",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Avocet Market",
+     "narration": "Memo Avocet note",
+     "postings": [
+      {
+       "account": {
+        "id": "2flDmIdRBge0Llo5",
+        "name": "Quokka Savings",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-1311.07",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Avocados",
+        "label": "Avocados"
+       },
+       "amount": "1311.07",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "b4867df390",
+    "version": "H6SLV35XLR2REL2S",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "HekkTw3wYMTQYgQ1",
+      "name": "Narwhal Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "2flDmIdRBge0Llo5",
+      "name": "Quokka Savings",
+      "shared_with": []
+     },
+     {
+      "id": "xkVYxPAvDDQX_UK1",
+      "name": "Tamarin Savings",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "HisG7kDvMxmuhPye",
+      "name": "Wombat Shares",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 6,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "c943c7ad83",
+    "from": "ledger",
+    "date": "2026-03-05",
+    "removed": false,
+    "payee": null,
+    "narration": "Joint dinner Zq",
+    "note": "Zq birthday dinner, ours",
+    "postings": [
+     {
+      "account": {
+       "id": "oLp7M8VPppTjf_Pr",
+       "name": "Joint",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-40.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Garden",
+       "label": "Garden"
+      },
+      "amount": "40.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-03-05",
+     "payee": null,
+     "narration": "Joint dinner Zq",
+     "postings": [
+      {
+       "account": {
+        "id": "oLp7M8VPppTjf_Pr",
+        "name": "Joint",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-40.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "40.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "7e566e0320",
+    "version": "GP2WU4ZZFKHHBGY7",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": true
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "UX2BKXN7X4HZ6TVX",
+      "by": "Blake",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "note"
+      ],
+      "standing": true,
+      "undoable": false,
+      "values": [
+       {
+        "field": "note",
+        "was": null,
+        "now": "Zq birthday dinner, ours"
+       }
+      ],
+      "left_for": [],
+      "said": null
+     },
+     {
+      "ruling": "Q3LMHZ7SCD46VUHB",
+      "by": "you",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": {
+         "category": {
+          "name": "Expenses:Zq:Groceries",
+          "label": "Groceries"
+         }
+        },
+        "now": {
+         "category": {
+          "name": "Expenses:Zq:Garden",
+          "label": "Garden"
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "oLp7M8VPppTjf_Pr",
+      "name": "Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 7,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "e5953e56c3",
+    "from": "hand",
+    "date": "2026-09-05",
+    "removed": false,
+    "payee": null,
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "jN1w48kjtykTM6Go",
+       "name": "Zq Cash jar",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-12.34",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries"
+      },
+      "amount": "12.34",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-05",
+     "payee": null,
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "jN1w48kjtykTM6Go",
+        "name": "Zq Cash jar",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-12.34",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "12.34",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "144d7890fd",
+    "version": "CLJMD6Q7I6NTQU7Y",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": true
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "V4JG4NZFKKAOAXJQ",
+      "by": "you",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "added"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "category": {
+          "name": "Expenses:Zq:Groceries",
+          "label": "Groceries"
+         }
+        }
+       },
+       {
+        "field": "date",
+        "was": null,
+        "now": "2026-09-05"
+       },
+       {
+        "field": "account",
+        "was": null,
+        "now": {
+         "account": {
+          "id": "jN1w48kjtykTM6Go",
+          "name": "Zq Cash jar",
+          "shared_with": []
+         }
+        }
+       },
+       {
+        "field": "amount",
+        "was": null,
+        "now": "-12.34"
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 8,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "4803c8b14f",
+    "from": "ledger",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Kestrel Kites",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "Zx1Wdtm48UHqt20n",
+       "name": "Coati Card",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-12.34",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Kites",
+       "label": "Kites"
+      },
+      "amount": "12.34",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Kestrel Kites",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "Zx1Wdtm48UHqt20n",
+        "name": "Coati Card",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-12.34",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Kites",
+        "label": "Kites"
+       },
+       "amount": "12.34",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "3bf5790fbc",
+    "version": "5G4YXIDNPNVJOT4O",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "Bm5P3q8f8_u63toY",
+      "name": "Caracal Checking",
+      "shared_with": []
+     },
+     {
+      "id": "Zx1Wdtm48UHqt20n",
+      "name": "Coati Card",
+      "shared_with": []
+     },
+     {
+      "id": "-pLYgIBR3urDqXXj",
+      "name": "Gharial Loan",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 9,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "2adf8df702",
+    "from": "ledger",
+    "date": "2026-06-01",
+    "removed": false,
+    "payee": null,
+    "narration": "Market Zq",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "qSMG-YH_33Y6eUr9",
+       "name": "Wallet",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-8.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries"
+      },
+      "amount": "8.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-06-01",
+     "payee": null,
+     "narration": "Market Zq",
+     "postings": [
+      {
+       "account": {
+        "id": "qSMG-YH_33Y6eUr9",
+        "name": "Wallet",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-8.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "8.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "6615e9dbc1",
+    "version": "NNXW72RKSJOFERYH",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "qSMG-YH_33Y6eUr9",
+      "name": "Wallet",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 10,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "43cee83dbf",
+    "from": "ledger",
+    "date": "2026-02-03",
+    "removed": false,
+    "payee": "Corner Shop Zq",
+    "narration": "Weekly shop",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "qSMG-YH_33Y6eUr9",
+       "name": "Wallet",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-20.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries"
+      },
+      "amount": "20.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-02-03",
+     "payee": "Corner Shop Zq",
+     "narration": "Weekly shop",
+     "postings": [
+      {
+       "account": {
+        "id": "qSMG-YH_33Y6eUr9",
+        "name": "Wallet",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-20.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Groceries",
+        "label": "Groceries"
+       },
+       "amount": "20.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "ef9b30b4f6",
+    "version": "NNXW72RKSJOFERYH",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": true,
+     "account": true,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [
+     {
+      "id": "qSMG-YH_33Y6eUr9",
+      "name": "Wallet",
+      "shared_with": []
+     }
+    ],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 11,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "fb042a38fa",
+    "from": "count",
+    "date": "2026-10-15",
+    "removed": false,
+    "payee": null,
+    "narration": "Difference with your count",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "qSMG-YH_33Y6eUr9",
+       "name": "Wallet",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-22.40",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Equity:Count-Difference",
+       "label": "Count difference"
+      },
+      "amount": "22.40",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-15",
+     "payee": null,
+     "narration": "Difference with your count",
+     "postings": [
+      {
+       "account": {
+        "id": "qSMG-YH_33Y6eUr9",
+        "name": "Wallet",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-22.40",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Equity:Count-Difference",
+        "label": "Count difference"
+       },
+       "amount": "22.40",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "f8b2938b0a",
+    "version": "2APOTT4N3J4HQGEK",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "count",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "YA3WL3SZP6LEMNJM",
+      "by": "you",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "counted"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "balance",
+        "was": null,
+        "now": "41.60"
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "cO3Bx2zdo7KkzoVU",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "oLp7M8VPppTjf_Pr",
+      "name": "Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "RjAT_XfxZzitGQeM",
+      "name": "OldLoan",
+      "shared_with": []
+     },
+     {
+      "id": "qSMG-YH_33Y6eUr9",
+      "name": "Wallet",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 12,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "avery-moved-1",
+    "from": "bank",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Saki Sweep",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "2flDmIdRBge0Llo5",
+       "name": "Quokka Savings",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-777.31",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "xkVYxPAvDDQX_UK1",
+       "name": "Tamarin Savings",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "777.31",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Saki Sweep",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "2flDmIdRBge0Llo5",
+        "name": "Quokka Savings",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-777.31",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "b6365f83a8",
+    "version": "T6AP2HXQBA3WUQES",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": true
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "BNNX7CWUXLQE4OCJ",
+      "by": "you",
+      "at": "2026-10-03T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "account": {
+          "id": "xkVYxPAvDDQX_UK1",
+          "name": "Tamarin Savings",
+          "shared_with": [
+           "Blake"
+          ]
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "HekkTw3wYMTQYgQ1",
+      "name": "Narwhal Joint",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "2flDmIdRBge0Llo5",
+      "name": "Quokka Savings",
+      "shared_with": []
+     },
+     {
+      "id": "xkVYxPAvDDQX_UK1",
+      "name": "Tamarin Savings",
+      "shared_with": [
+       "Blake"
+      ]
+     },
+     {
+      "id": "HisG7kDvMxmuhPye",
+      "name": "Wombat Shares",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 13,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "99419c3d8e",
+    "from": "bank",
+    "date": "2026-10-09",
+    "removed": false,
+    "payee": "Zq Hardware Ibis",
+    "narration": "Zq Hardware Ibis",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-20.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-09",
+     "payee": "Zq Hardware Ibis",
+     "narration": "Zq Hardware Ibis",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-20.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "f9c5f8f0c7",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "GK4SQAKCO5NEX35N",
+      "by": "Blake",
+      "at": "2026-10-16T19:00:00Z",
+      "set": [
+       "left"
+      ],
+      "standing": true,
+      "undoable": false,
+      "values": [],
+      "left_for": [
+       "you"
+      ],
+      "said": "Zq yours, the hardware run"
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "UueQdp3ZNmSkl3r9",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 14,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "32d819ce5b",
+    "from": "count",
+    "date": "2026-09-10",
+    "removed": false,
+    "payee": null,
+    "narration": "Difference with your count",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "jN1w48kjtykTM6Go",
+       "name": "Zq Cash jar",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-7.66",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Equity:Count-Difference",
+       "label": "Count difference"
+      },
+      "amount": "7.66",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-10",
+     "payee": null,
+     "narration": "Difference with your count",
+     "postings": [
+      {
+       "account": {
+        "id": "jN1w48kjtykTM6Go",
+        "name": "Zq Cash jar",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-7.66",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Equity:Count-Difference",
+        "label": "Count difference"
+       },
+       "amount": "7.66",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "50c49ba71d",
+    "version": "QMTV63BIQTGXQWGL",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "count",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "H7K5CBXKQSIMU4ES",
+      "by": "you",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "counted"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "balance",
+        "was": null,
+        "now": "80.00"
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "UueQdp3ZNmSkl3r9",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 15,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "casey-moved-1",
+    "from": "bank",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Gecko Lender",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "Bm5P3q8f8_u63toY",
+       "name": "Caracal Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-333.17",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "-pLYgIBR3urDqXXj",
+       "name": "Gharial Loan",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "333.17",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Gecko Lender",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "Bm5P3q8f8_u63toY",
+        "name": "Caracal Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-333.17",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "3a32850541",
+    "version": "WQ6XKKASYPP7HJHP",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": true
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "Z2BA3QOXOW46GJD2",
+      "by": "you",
+      "at": "2026-10-03T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "account": {
+          "id": "-pLYgIBR3urDqXXj",
+          "name": "Gharial Loan",
+          "shared_with": []
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "Bm5P3q8f8_u63toY",
+      "name": "Caracal Checking",
+      "shared_with": []
+     },
+     {
+      "id": "Zx1Wdtm48UHqt20n",
+      "name": "Coati Card",
+      "shared_with": []
+     },
+     {
+      "id": "-pLYgIBR3urDqXXj",
+      "name": "Gharial Loan",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 16,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "5cb2584b62",
+    "from": "bank",
+    "date": "2026-09-22",
+    "removed": false,
+    "payee": "Payment to Zq Pipit store card 7788",
+    "narration": "Payment to Zq Pipit store card 7788",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "brHhYVaNQYvk47Zw",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-45.00",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "F7GsWKW2dqq4zlfO",
+       "name": "Zq Pipit store card",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "45.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-22",
+     "payee": "Payment to Zq Pipit store card 7788",
+     "narration": "Payment to Zq Pipit store card 7788",
+     "postings": [
+      {
+       "account": {
+        "id": "brHhYVaNQYvk47Zw",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-45.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "25bd58da9b",
+    "version": "4YN6ATW5MUBKZCNY",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": true
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "ZLRYEY7DDUAL4ZYF",
+      "by": "you",
+      "at": "2026-10-15T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "account": {
+          "id": "F7GsWKW2dqq4zlfO",
+          "name": "Zq Pipit store card",
+          "shared_with": []
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "UueQdp3ZNmSkl3r9",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 17,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "6ad6791afb",
+    "from": "bank",
+    "date": "2026-09-20",
+    "removed": false,
+    "payee": "Zq Hardware Heron",
+    "narration": "Zq Hardware Heron",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-15.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Home",
+       "label": "Home"
+      },
+      "amount": "15.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-20",
+     "payee": "Zq Hardware Heron",
+     "narration": "Zq Hardware Heron",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-15.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "0ee53900b3",
+    "version": "65C7YTJLLECTAVUZ",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": true
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "XMCJC6OTQ5MLQU62",
+      "by": "Blake",
+      "at": "2026-10-16T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": false,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "category": {
+          "name": "Expenses:Zq:Home",
+          "label": "Home"
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "UueQdp3ZNmSkl3r9",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 18,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "casey-where-1",
+    "from": "bank",
+    "date": "2026-10-03",
+    "removed": false,
+    "payee": "Payee Jerboa Transfer",
+    "narration": null,
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "Bm5P3q8f8_u63toY",
+       "name": "Caracal Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-55.55",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-03",
+     "payee": "Payee Jerboa Transfer",
+     "narration": null,
+     "postings": [
+      {
+       "account": {
+        "id": "Bm5P3q8f8_u63toY",
+        "name": "Caracal Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-55.55",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "370f0a842d",
+    "version": "5G4YXIDNPNVJOT4O",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "Bm5P3q8f8_u63toY",
+      "name": "Caracal Checking",
+      "shared_with": []
+     },
+     {
+      "id": "Zx1Wdtm48UHqt20n",
+      "name": "Coati Card",
+      "shared_with": []
+     },
+     {
+      "id": "-pLYgIBR3urDqXXj",
+      "name": "Gharial Loan",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 19,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "02f38d2a9d",
+    "from": "bank",
+    "date": "2026-10-09",
+    "removed": false,
+    "payee": "Payment to Zq Pipit store card 7788",
+    "narration": "Payment to Zq Pipit store card 7788",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "brHhYVaNQYvk47Zw",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-45.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-09",
+     "payee": "Payment to Zq Pipit store card 7788",
+     "narration": "Payment to Zq Pipit store card 7788",
+     "postings": [
+      {
+       "account": {
+        "id": "brHhYVaNQYvk47Zw",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-45.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "cf04247661",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": [
+     {
+      "id": "UueQdp3ZNmSkl3r9",
+      "name": "Brokerage",
+      "shared_with": []
+     },
+     {
+      "id": "jN1w48kjtykTM6Go",
+      "name": "Zq Cash jar",
+      "shared_with": []
+     },
+     {
+      "id": "F7GsWKW2dqq4zlfO",
+      "name": "Zq Pipit store card",
+      "shared_with": []
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 20,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "15ee26daf3",
+    "from": "ledger",
+    "date": "2026-03-06",
+    "removed": false,
+    "payee": null,
+    "narration": "To Blake Zq",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "oLp7M8VPppTjf_Pr",
+       "name": "Joint",
+       "shared_with": [
+        "Avery"
+       ]
+      },
+      "category": null,
+      "amount": "-50.00",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "eR67bXnqTq72rMYC",
+       "name": "BlakeCash",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "50.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-03-06",
+     "payee": null,
+     "narration": "To Blake Zq",
+     "postings": [
+      {
+       "account": {
+        "id": "oLp7M8VPppTjf_Pr",
+        "name": "Joint",
+        "shared_with": [
+         "Avery"
+        ]
+       },
+       "category": null,
+       "amount": "-50.00",
+       "currency": "USD"
+      },
+      {
+       "account": {
+        "id": "eR67bXnqTq72rMYC",
+        "name": "BlakeCash",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "50.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "0f9dee0b85",
+    "version": "E4ZQDMVBJUTAGGQC",
+    "reviewed": true,
+    "may": {
+     "booking": false,
+     "payee": true,
+     "words": true,
+     "date": true,
+     "removed": true,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 21,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "99419c3d8e",
+    "from": "bank",
+    "date": "2026-10-09",
+    "removed": false,
+    "payee": "Zq Hardware Ibis",
+    "narration": "Zq Hardware Ibis",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Avery"
+       ]
+      },
+      "category": null,
+      "amount": "-20.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-09",
+     "payee": "Zq Hardware Ibis",
+     "narration": "Zq Hardware Ibis",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Avery"
+        ]
+       },
+       "category": null,
+       "amount": "-20.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "f9c5f8f0c7",
+    "version": "QAVGDEEQET6L2Q5K",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "4ULC64ZNO6UGMXXE",
+      "by": "you",
+      "at": "2026-10-16T19:00:00Z",
+      "set": [
+       "left"
+      ],
+      "standing": true,
+      "undoable": false,
+      "values": [],
+      "left_for": [
+       "Avery"
+      ],
+      "said": "Zq yours, the hardware run"
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 22,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "6ad6791afb",
+    "from": "bank",
+    "date": "2026-09-20",
+    "removed": false,
+    "payee": "Zq Hardware Heron",
+    "narration": "Zq Hardware Heron",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Avery"
+       ]
+      },
+      "category": null,
+      "amount": "-15.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Home",
+       "label": "Home"
+      },
+      "amount": "15.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-20",
+     "payee": "Zq Hardware Heron",
+     "narration": "Zq Hardware Heron",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Avery"
+        ]
+       },
+       "category": null,
+       "amount": "-15.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "0ee53900b3",
+    "version": "PV2XLGNHAYYLOBGK",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": true
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": [
+     {
+      "ruling": "MX6MIJJGB6PNSERL",
+      "by": "you",
+      "at": "2026-10-16T19:00:00Z",
+      "set": [
+       "category"
+      ],
+      "standing": true,
+      "undoable": true,
+      "values": [
+       {
+        "field": "category",
+        "was": null,
+        "now": {
+         "category": {
+          "name": "Expenses:Zq:Home",
+          "label": "Home"
+         }
+        }
+       }
+      ],
+      "left_for": [],
+      "said": null
+     }
+    ]
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 23,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "94bfcb516a",
+    "from": "bank",
+    "date": "2026-09-02",
+    "removed": false,
+    "payee": null,
+    "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "brHhYVaNQYvk47Zw",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-8.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Equity:Ledger-Bank-Difference",
+       "label": "Ledger bank difference"
+      },
+      "amount": "8.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-02",
+     "payee": null,
+     "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026",
+     "postings": [
+      {
+       "account": {
+        "id": "brHhYVaNQYvk47Zw",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-8.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Equity:Ledger-Bank-Difference",
+        "label": "Ledger bank difference"
+       },
+       "amount": "8.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "7c578b1de0",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": false,
+    "may": {
+     "booking": false,
+     "payee": true,
+     "words": false,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 24,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "cbdf5e5bf0",
+    "from": "card",
+    "date": "2026-09-06",
+    "removed": false,
+    "payee": null,
+    "narration": "Card payment",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "brHhYVaNQYvk47Zw",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-300.00",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "300.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-06",
+     "payee": null,
+     "narration": "Card payment",
+     "postings": [
+      {
+       "account": {
+        "id": "brHhYVaNQYvk47Zw",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-300.00",
+       "currency": "USD"
+      },
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "300.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "e7ec352512",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": true,
+    "may": {
+     "booking": false,
+     "payee": false,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 25,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "33056b97d7",
+    "from": "ledger",
+    "date": "2026-02-20",
+    "removed": false,
+    "payee": null,
+    "narration": "Bought shares",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "cO3Bx2zdo7KkzoVU",
+       "name": "Brokerage",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "10.00",
+      "currency": "ZQX"
+     },
+     {
+      "account": {
+       "id": "RjAT_XfxZzitGQeM",
+       "name": "OldLoan",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-50.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-02-20",
+     "payee": null,
+     "narration": "Bought shares",
+     "postings": [
+      {
+       "account": {
+        "id": "cO3Bx2zdo7KkzoVU",
+        "name": "Brokerage",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "10.00",
+       "currency": "ZQX"
+      },
+      {
+       "account": {
+        "id": "RjAT_XfxZzitGQeM",
+        "name": "OldLoan",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-50.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "cec4079671",
+    "version": "NNXW72RKSJOFERYH",
+    "reviewed": true,
+    "may": {
+     "booking": false,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "security",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 26,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "d0c6a63c2d",
+    "from": "ledger",
+    "date": "2026-08-29",
+    "removed": false,
+    "payee": "Zq",
+    "narration": "Invented",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "-70.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Expenses:Zq:Spent",
+       "label": "Spent"
+      },
+      "amount": "70.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-08-29",
+     "payee": "Zq",
+     "narration": "Invented",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "-70.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Expenses:Zq:Spent",
+        "label": "Spent"
+       },
+       "amount": "70.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "4997176ff8",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 27,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "ebac8b47e6",
+    "from": "bank",
+    "date": "2026-10-10",
+    "removed": false,
+    "payee": "Interest",
+    "narration": "Interest",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "tGXHdcWoHUoHkHSO",
+       "name": "Savings",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "12.50",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Income:InterestEarned",
+       "label": "Interest earned"
+      },
+      "amount": "-12.50",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-10",
+     "payee": "Interest",
+     "narration": "Interest",
+     "postings": [
+      {
+       "account": {
+        "id": "tGXHdcWoHUoHkHSO",
+        "name": "Savings",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "12.50",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Income:InterestEarned",
+        "label": "Interest earned"
+       },
+       "amount": "-12.50",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "2df5935be3",
+    "version": "YJPTVQITLDDUI2SL",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 28,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "88e06bcdba",
+    "from": "ledger",
+    "date": "2026-08-20",
+    "removed": false,
+    "payee": "Zq",
+    "narration": "Invented",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "dcuzc67zeUGjYDxT",
+       "name": "Card",
+       "shared_with": [
+        "Blake"
+       ]
+      },
+      "category": null,
+      "amount": "100.00",
+      "currency": "USD"
+     },
+     {
+      "account": {
+       "id": "brHhYVaNQYvk47Zw",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-100.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-08-20",
+     "payee": "Zq",
+     "narration": "Invented",
+     "postings": [
+      {
+       "account": {
+        "id": "dcuzc67zeUGjYDxT",
+        "name": "Card",
+        "shared_with": [
+         "Blake"
+        ]
+       },
+       "category": null,
+       "amount": "100.00",
+       "currency": "USD"
+      },
+      {
+       "account": {
+        "id": "brHhYVaNQYvk47Zw",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-100.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "01f5781d93",
+    "version": "6YTDGT6YNVDD644L",
+    "reviewed": true,
+    "may": {
+     "booking": false,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 29,
+  "answer": {
+   "state": "ready",
+   "computed_at": "2026-10-15T19:00:00Z",
+   "as_of": "2026-10-15",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "6e4068aaa7",
+    "from": "bank",
+    "date": "2026-10-10",
+    "removed": false,
+    "payee": "Quill Bookshop",
+    "narration": "Quill Bookshop",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "ajPMPYOOuFFhQ7HV",
+       "name": "Rewards card",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "-41.90",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-10-10",
+     "payee": "Quill Bookshop",
+     "narration": "Quill Bookshop",
+     "postings": [
+      {
+       "account": {
+        "id": "ajPMPYOOuFFhQ7HV",
+        "name": "Rewards card",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "-41.90",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "b924222341",
+    "version": "YJPTVQITLDDUI2SL",
+    "reviewed": false,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ }
+]

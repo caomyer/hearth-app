@@ -93,16 +93,18 @@ struct JournalView: View {
                     }
                     .id("edit:\(id)")
                 } else if let id = review {
-                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { editing = editable }
+                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { atOnce { editing = editable } }
                         .id(id)
                 }
             }
             .background(Palette.surface)
-            .inspectorColumnWidth(min: 300, ideal: 320, max: 440)
+            .inspectorColumnWidth(
+                min: InspectorFit.journal.least, ideal: InspectorFit.journal.opens,
+                max: InspectorFit.journal.most)
         }
         .background {
             // Command-E opens the chosen row's editor, whatever kind of row it is.
-            Button("Edit Transaction") { editing = editable }
+            Button("Edit Transaction") { atOnce { editing = editable } }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(editable == nil)
                 .hidden()
@@ -111,10 +113,12 @@ struct JournalView: View {
             openStart(entries)
         }
         .onChange(of: selected) { _, selected in
-            review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
-            // A row nobody has checked opens its review; any other row the person may change
-            // opens its editor.
-            editing = review == nil || editStart ? editable : nil
+            atOnce {
+                review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
+                // A row nobody has checked opens its review; any other row the person may change
+                // opens its editor.
+                editing = review == nil || editStart ? editable : nil
+            }
             editStart = false
         }
     }
@@ -200,7 +204,7 @@ struct JournalView: View {
                 EntryList(model: model, selected: $selected, identifier: identifier) {
                     // Return opens the chosen row in its editor, whatever kind of row it is.
                     guard let editable else { return false }
-                    editing = editable
+                    atOnce { editing = editable }
                     return true
                 }
             }
@@ -423,7 +427,12 @@ enum JournalFit {
     static func accounts(pinned: Bool) -> CGFloat { pinned ? 0 : 220 }
 
     /// The narrowest the list is drawn: a date, a payee beside its amount.
-    static let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
+    static let narrowest: CGFloat = {
+        let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
+        // Beside its editor at the least window, with the sidebar at its widest.
+        assert(InspectorFit.fits(narrowest, beside: InspectorFit.journal))
+        return narrowest
+    }()
 
     /// The amount column for `entries`: `amount`, or wider where an entry in a currency not
     /// the journal's says that currency after its figure ("\u{2212}12,345.67 EUR"), so the

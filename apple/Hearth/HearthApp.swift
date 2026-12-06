@@ -15,7 +15,7 @@ struct HearthApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(session: session)
-                .frame(minWidth: 1000, minHeight: 560)
+                .frame(minWidth: InspectorFit.window, minHeight: 560)
                 .tint(Palette.accent)
         }
         .defaultSize(width: 1180, height: 740)

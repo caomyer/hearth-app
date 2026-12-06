@@ -30,9 +30,15 @@ struct EntryEditorView: View {
                 Unavailable(title: "Nothing to change", detail: "This transaction is not yours to change.")
             case .stopped:
                 Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            case .unreadable:
+                Unavailable(
+                    title: "This transaction could not be read",
+                    detail: "Hearth's engine answered in a way this copy of the app does not understand. Quit Hearth and open it again; if it stays, the app needs updating.")
             case .ready:
                 if let draft = editor.draft {
                     form(draft)
+                } else {
+                    Unavailable(title: "Nothing to change", detail: "This transaction is not yours to change.")
                 }
             }
         }

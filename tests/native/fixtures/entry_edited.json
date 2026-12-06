@@ -1,0 +1,148 @@
+{
+  "id": 1,
+  "answer": {
+    "state": "ready",
+    "computed_at": "2026-12-06T08:57:18Z",
+    "as_of": "2026-12-06",
+    "currency": "USD",
+    "recomputing": false,
+    "entry": {
+      "id": "c943c7ad83",
+      "from": "ledger",
+      "date": "2026-03-05",
+      "removed": false,
+      "payee": null,
+      "narration": "Joint dinner Zq",
+      "note": "Zq birthday dinner, ours",
+      "postings": [
+        {
+          "account": {
+            "id": "fsvBy0Av_giWD0OM",
+            "name": "Joint",
+            "shared_with": [
+              "Blake"
+            ]
+          },
+          "category": null,
+          "amount": "-40.00",
+          "currency": "USD"
+        },
+        {
+          "account": null,
+          "category": {
+            "name": "Expenses:Zq:Garden",
+            "label": "Garden"
+          },
+          "amount": "40.00",
+          "currency": "USD"
+        }
+      ],
+      "original": {
+        "date": "2026-03-05",
+        "payee": null,
+        "narration": "Joint dinner Zq",
+        "postings": [
+          {
+            "account": {
+              "id": "fsvBy0Av_giWD0OM",
+              "name": "Joint",
+              "shared_with": [
+                "Blake"
+              ]
+            },
+            "category": null,
+            "amount": "-40.00",
+            "currency": "USD"
+          },
+          {
+            "account": null,
+            "category": {
+              "name": "Expenses:Zq:Groceries",
+              "label": "Groceries"
+            },
+            "amount": "40.00",
+            "currency": "USD"
+          }
+        ]
+      },
+      "says": "7e566e0320",
+      "version": "OFWGWTOEYYI643OI",
+      "reviewed": true,
+      "may": {
+        "booking": true,
+        "payee": true,
+        "words": true,
+        "date": true,
+        "removed": true,
+        "amount": true,
+        "account": true,
+        "put_back": true
+      },
+      "fixed": null,
+      "set_aside": [],
+      "history": [
+        {
+          "ruling": "NAUZYC6ZTFF5IYTC",
+          "by": "Blake",
+          "at": "2026-12-06T08:57:06Z",
+          "set": [
+            "note"
+          ],
+          "standing": true,
+          "undoable": false,
+          "values": [
+            {
+              "field": "note",
+              "was": null,
+              "now": "Zq birthday dinner, ours"
+            }
+          ],
+          "left_for": [],
+          "said": null
+        },
+        {
+          "ruling": "EPCATBYPQSWYS6XB",
+          "by": "you",
+          "at": "2026-12-06T08:57:06Z",
+          "set": [
+            "category"
+          ],
+          "standing": true,
+          "undoable": true,
+          "values": [
+            {
+              "field": "category",
+              "was": {
+                "category": {
+                  "name": "Expenses:Zq:Groceries",
+                  "label": "Groceries"
+                }
+              },
+              "now": {
+                "category": {
+                  "name": "Expenses:Zq:Garden",
+                  "label": "Garden"
+                }
+              }
+            }
+          ],
+          "left_for": [],
+          "said": null
+        }
+      ]
+    },
+    "new": null,
+    "choices": {
+      "accounts": [
+        {
+          "id": "fsvBy0Av_giWD0OM",
+          "name": "Joint",
+          "shared_with": [
+            "Blake"
+          ]
+        }
+      ],
+      "parts": []
+    }
+  }
+}

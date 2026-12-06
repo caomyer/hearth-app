@@ -28,7 +28,9 @@ struct HoldingsView: View {
                     // Opened at its narrowest, so that beside the list's narrowest fit and the
                     // sidebar it fits the smallest window: an inspector given more takes it from
                     // the sidebar, which is then cut. It can be drawn wider.
-                    .inspectorColumnWidth(min: 240, ideal: 240, max: 420)
+                    .inspectorColumnWidth(
+                        min: InspectorFit.holdings.least, ideal: InspectorFit.holdings.opens,
+                        max: InspectorFit.holdings.most)
                 }
             }
             .onChange(of: model.content) { _, holdings in
@@ -37,9 +39,11 @@ struct HoldingsView: View {
                 // A debug build asked to open on a holding opens it once it is listed.
                 guard !openedStart, let symbol = StartScreen.holding, let holdings else { return }
                 openedStart = true
-                selected = holdings.accounts.lazy.flatMap { account in
-                    account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
-                }.first { $0.symbol == symbol }
+                atOnce {
+                    selected = holdings.accounts.lazy.flatMap { account in
+                        account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
+                    }.first { $0.symbol == symbol }
+                }
             }
     }
 
@@ -110,7 +114,12 @@ private enum Fit: Comparable {
     }
 
     /// The narrowest the list is drawn, its margins included: a name beside a price and a value.
-    static let narrowest = Column.name + Column.price + Column.gain + 2 * Column.spacing + 16 + 56
+    static let narrowest: CGFloat = {
+        let narrowest = Column.name + Column.price + Column.gain + 2 * Column.spacing + 16 + 56
+        // Beside its price at the least window, with the sidebar at its widest.
+        assert(InspectorFit.fits(narrowest, beside: InspectorFit.holdings))
+        return narrowest
+    }()
 
     var unitsColumn: Bool { self == .wide }
     var gainColumn: Bool { self != .narrow }
@@ -429,7 +438,7 @@ private struct AccountHoldings: View {
                 HoldingRow(
                     held: held, currency: holdings.currency, atCost: atCost, chosen: selected == key
                 ) {
-                    selected = held.isCash ? nil : key
+                    atOnce { selected = held.isCash ? nil : key }
                 }
                 Divider().overlay(Palette.line)
             }
