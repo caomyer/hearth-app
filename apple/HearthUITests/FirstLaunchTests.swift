@@ -433,7 +433,9 @@ final class FirstLaunchTests: XCTestCase {
     func testAnIncomeStatementCellOpensItsRowsAndBackReturns() {
         let app = sample(startingOn: "statements:income")
 
-        let cell = app.descendants(matching: .any)["statements.cell.Income.0"].firstMatch
+        // The latest month, November, the year's eleventh column: always drawn, where the
+        // oldest months are left out of a narrow window whole.
+        let cell = app.descendants(matching: .any)["statements.cell.Income.10"].firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 60), "the income statement did not show its income")
         let figure = text(of: cell)
         cell.click()
