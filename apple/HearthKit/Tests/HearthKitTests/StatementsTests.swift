@@ -215,6 +215,13 @@ struct StatementsTests {
         #expect(StatementWords.scope(alone) == "Casey, without 1 account hearth does not see")
     }
 
+    @Test("columns the width leaves out are said, oldest to newest")
+    func hiddenColumns() {
+        #expect(StatementWords.hidden([]) == nil)
+        #expect(StatementWords.hidden(["Jan"]) == "Jan is hidden at this width.")
+        #expect(StatementWords.hidden(["Jan", "Feb", "Mar"]) == "Jan to Mar are hidden at this width.")
+    }
+
     @Test("rows waiting are said with what they move")
     func unreviewed() {
         let found = StatementUnreviewed(
@@ -222,12 +229,12 @@ struct StatementsTests {
             unplacedIn: money("0"), spending: money("820"), tax: money("300"), spendingWithTax: money("1120"),
             notSpending: money("0"))
         #expect(StatementWords.unreviewed(found, currency: "USD", locale: unitedStates) == [
-            "2 transactions not reviewed yet, $820 of spending and $300 of tax.",
+            "2 transactions in these accounts not reviewed yet, $820 of spending and $300 of tax.",
             "2 not placed in any category yet, $79 out, counted in no total.",
         ])
         #expect(
             StatementWords.unreviewed(found, withTax: true, currency: "USD", locale: unitedStates).first
-                == "2 transactions not reviewed yet, $1,120 of spending and tax.")
+                == "2 transactions in these accounts not reviewed yet, $1,120 of spending and tax.")
     }
 
     @Test("every tab is asked for its days and how it values them, the defaults left to the engine")

@@ -275,6 +275,14 @@ def main(argv: list[str] | None = None) -> None:
         help="the invented household as it stood on that day, so what waits for review is the"
         " same whichever day it runs, as the Mac app's tests need",
     )
+    try_it.add_argument(
+        "--set-aside",
+        type=_days_set_aside,
+        default=None,
+        metavar="DAYS",
+        help="leave the last DAYS days waiting for review instead of the last week, as a"
+        " demonstration of Review wants (1 to 365)",
+    )
 
     try_it.add_argument(
         "--bridge",
@@ -393,6 +401,9 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                 parser.error("--approve-plaid goes with --bridge")
             if arguments.viewer and not arguments.bridge:
                 parser.error("--as goes with --bridge")
+            if arguments.set_aside is not None and (arguments.first_review or arguments.from_zero):
+                parser.error("--set-aside goes with neither --first-review nor --from-zero")
+            set_aside = demo.SET_ASIDE_DAYS if arguments.set_aside is None else arguments.set_aside
             if arguments.from_zero:
                 _demo_from_zero(arguments.host, arguments.port)
             elif arguments.bridge:
@@ -403,6 +414,7 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                     many=arguments.many_accounts,
                     as_of=arguments.as_of,
                     viewer=arguments.viewer,
+                    set_aside=set_aside,
                 )
             else:
                 _demo(
@@ -411,9 +423,22 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                     first_review=arguments.first_review,
                     many=arguments.many_accounts,
                     as_of=arguments.as_of,
+                    set_aside=set_aside,
                 )
         case "bridge":
             _bridge(Approval.of(arguments.approve_plaid))
+
+
+def _days_set_aside(text: str) -> int:
+    """How many of the invented household's last days wait for review: a whole number of 1 to
+    365, or the command line refuses it."""
+    try:
+        days = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is no number of days") from None
+    if not 1 <= days <= 365:
+        raise argparse.ArgumentTypeError("--set-aside is 1 to 365 days")
+    return days
 
 
 def _add_address(parser: argparse.ArgumentParser) -> None:
@@ -796,7 +821,11 @@ class _DemoHousehold:
 
 @contextmanager
 def _demo_household(
-    *, first_review: bool, as_of: date | None, many: bool = False
+    *,
+    first_review: bool,
+    as_of: date | None,
+    many: bool = False,
+    set_aside: int = demo.SET_ASIDE_DAYS,
 ) -> Iterator[_DemoHousehold]:
     """An invented household in a throwaway directory, gone when the block ends: as it stands
     today, or as it stood on `as_of`, its history and its banks both ending that day."""
@@ -809,7 +838,9 @@ def _demo_household(
             now = (
                 system_clock() if as_of is None else datetime.combine(as_of, time(12)).astimezone()
             )
-            passwords = demo.seed(conn, ledger, now=now, first_review=first_review, many=many)
+            passwords = demo.seed(
+                conn, ledger, now=now, first_review=first_review, many=many, set_aside=set_aside
+            )
         finally:
             conn.close()
         setup = demo.plaid(lambda: as_of or system_clock().astimezone().date(), ledger)
@@ -830,8 +861,11 @@ def _demo(
     first_review: bool = False,
     as_of: date | None = None,
     many: bool = False,
+    set_aside: int = demo.SET_ASIDE_DAYS,
 ) -> None:
-    with _demo_household(first_review=first_review, as_of=as_of, many=many) as household:
+    with _demo_household(
+        first_review=first_review, as_of=as_of, many=many, set_aside=set_aside
+    ) as household:
         print("An invented household. Sign in as any of them:")
         for username, password in household.passwords.items():
             print(f"  {username:<8} {password}", flush=True)
@@ -845,11 +879,14 @@ def _demo_bridge(
     as_of: date | None = None,
     viewer: str | None = None,
     many: bool = False,
+    set_aside: int = demo.SET_ASIDE_DAYS,
 ) -> None:
     """The demo's bridge, signed in as its first member or as `viewer`. Its connections are all
     to hearth's stand-in for Plaid, which reaches no bank; `approval` decides only whether the
     app's syncs ask it, as it would for a real household's banks."""
-    with _demo_household(first_review=first_review, as_of=as_of, many=many) as household:
+    with _demo_household(
+        first_review=first_review, as_of=as_of, many=many, set_aside=set_aside
+    ) as household:
         if viewer is not None and viewer not in household.passwords:
             sys.exit(f"hearth: the invented household has no member {viewer}.")
         username = viewer or next(iter(household.passwords))

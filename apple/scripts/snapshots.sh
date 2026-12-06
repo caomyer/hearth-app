@@ -69,6 +69,7 @@ states=(
     review-where        "-fixture -startScreen review:where"
     review-choose       "-startScreen review:choose:Kibble_Co"
     review-count        "-unusual -startScreen review:row:Difference_with_your_count"
+    review-count-entry  "-unusual -startScreen review:row:Difference_with_your_count -reviewState entry"
     review-carried      "-unusual -startScreen review:row:The_imported_ledger"
     review-left-for     "-unusual -startScreen review:row:Zq_Hardware_Ibis"
     review-changed      "-unusual -startScreen review -reviewState changed:Zq_Hardware_Heron"

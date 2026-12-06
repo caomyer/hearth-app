@@ -45,7 +45,9 @@ struct ReviewCard: View {
                         offer
                     }
                     if !ReviewKind.isDifference(row) { ReviewBefore(row: row, before: detail?.before, compact: compact) }
-                    if ui.entryShown, let entry = detail?.entry { ReviewEntryText(text: entry) }
+                    if ui.entryShown, let entry = detail?.entry {
+                        ReviewEntryText(text: entry, history: detail?.history ?? [])
+                    }
                 }
             }
         }
@@ -135,7 +137,7 @@ struct ReviewCard: View {
                 .foregroundStyle(Palette.ink2)
                 .padding(.top, 8)
         } else if row.isReconciling {
-            Text(row.narration)
+            Text(ReviewWords.carriedDifference(row.narration, asOf: review.queue?.asOf))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -351,13 +353,16 @@ struct ReviewDecisionBox: View {
                 PrimaryKeyButton(title: "Accept", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             } else {
-                CategoryName(label: "Nothing suggested", path: "Waiting against \(ReviewWords.unresolved)", none: true)
+                CategoryName(label: Self.nothingSuggested, path: "Waiting against \(ReviewWords.unresolved)", none: true)
                 PrimaryKeyButton(title: "Choose", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             }
         }
         .padding(.top, 6)
-        WhyLine(text: why)
+        // Said once: a reason that only repeats the title above it is left out.
+        if row.suggested != nil || why.caseInsensitiveCompare(Self.nothingSuggested) != .orderedSame {
+            WhyLine(text: why)
+        }
         if row.suggested == nil, let ways = detail?.before?.ways, !ways.isEmpty {
             HStack(spacing: 6) {
                 Text("Booked before as")
@@ -371,6 +376,8 @@ struct ReviewDecisionBox: View {
         }
         typer(prompt: "Something else? Type a category")
     }
+
+    private static let nothingSuggested = "Nothing suggested"
 
     private var why: String {
         if row.suggested == nil, let said = detail?.before?.said, !(detail?.before?.ways.isEmpty ?? true) {
@@ -673,6 +680,8 @@ private struct BeforeRow: View {
 /// The entry as the books file holds it, for reading (B).
 private struct ReviewEntryText: View {
     let text: String
+    /// Who changed it, and what each change set, beneath it.
+    let history: [EditableEntry.Change]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -695,6 +704,13 @@ private struct ReviewEntryText: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if !history.isEmpty {
+                Divider().overlay(Palette.line)
+                HistoryList(history: history)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .accessibilityIdentifier("review.entry.history")
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))

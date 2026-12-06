@@ -84,8 +84,8 @@ public enum StatementWords {
         return "\(now), against \(then)"
     }
 
-    /// What rests on rows not reviewed yet, and what nothing has placed: "3 transactions not
-    /// reviewed yet, $1,120 of spending, $300 of tax and $500 of income", or with tax counted
+    /// What rests on rows not reviewed yet, and what nothing has placed: "3 transactions in
+    /// these accounts not reviewed yet, $1,120 of spending, $300 of tax and $500 of income", or with tax counted
     /// as spending "$1,420 of spending and tax", and what was booked as not spending apart;
     /// "2 placed nowhere yet, $79 out". Each amount is the engine's own.
     public static func unreviewed(
@@ -93,7 +93,9 @@ public enum StatementWords {
     ) -> [String] {
         var lines: [String] = []
         if found.rows > 0 {
-            var line = found.rows == 1 ? "1 transaction not reviewed yet" : "\(found.rows.formatted()) transactions not reviewed yet"
+            var line = found.rows == 1
+                ? "1 transaction in these accounts not reviewed yet"
+                : "\(found.rows.formatted()) transactions in these accounts not reviewed yet"
             var amounts: [String] = []
             func said(_ amount: Money, _ what: String) {
                 if amount.amount != 0 { amounts.append("\(Figures.total(amount, currency: currency, locale: locale)) of \(what)") }
@@ -154,6 +156,15 @@ public enum StatementWords {
         guard count > 0 else { return nil }
         let what = count == 1 ? "1 amount was" : "\(count.formatted()) amounts were"
         return "\(what) booked before anything priced \(count == 1 ? "it" : "them"), and \(count == 1 ? "is" : "are") at the first price there was."
+    }
+
+    /// The income statement's columns its width leaves out, said under it, given by their
+    /// headings oldest first: "Jan to Jun are hidden at this width.", or of one, "Jan is hidden
+    /// at this width." Nil when every column is drawn.
+    public static func hidden(_ headings: [String]) -> String? {
+        guard let oldest = headings.first, let newest = headings.last else { return nil }
+        if headings.count == 1 { return "\(oldest) is hidden at this width." }
+        return "\(oldest) to \(newest) are hidden at this width."
     }
 
     /// A column of the income statement as its heading: "Aug", "Q3", "2026", each with its

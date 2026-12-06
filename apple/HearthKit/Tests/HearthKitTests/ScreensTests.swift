@@ -35,6 +35,10 @@ struct ScreenFixtureTests {
         #expect(loan.standing == .unseen)
         #expect(loan.balance == nil)
         #expect(loan.unseenKind == "Loan")
+        // One rule for the grey beside a name: the bank where known, the owners where joint.
+        #expect(checking.aside == ["Larkspur Savings Bank"])
+        #expect(loan.aside == ["Thistle Lending · ••\u{00A0}2208", "Avery and Blake"])
+        #expect(try #require(accounts.account("pQ8sTt2uVw9xYz0a")).aside == ["Blake"])
         let theirs = try #require(accounts.account("pQ8sTt2uVw9xYz0a"))
         #expect(theirs.standing == .withheld)
         #expect(theirs.kind == nil)
@@ -139,6 +143,32 @@ struct ScreenFixtureTests {
         #expect(entries[3].sides[1].waiting)
         #expect(!entries[4].isOwnTransfer)
         #expect(entries[4].sides[1].elsewhere)
+    }
+
+    @Test("the chips over a journal: those that leave anything, and no row of Everything alone")
+    func chips() {
+        let some = Journal.Counts(everything: 10, unreviewed: 2, transfers: 0, balanceChecks: 0)
+        #expect(Show.chips(some, chosen: .everything) == [.everything, .unreviewed])
+        #expect(Show.chips(some, chosen: .transfers) == [.everything, .unreviewed, .transfers])
+        let plain = Journal.Counts(everything: 10, unreviewed: 0, transfers: 0, balanceChecks: 0)
+        #expect(Show.chips(plain, chosen: .everything).isEmpty)
+    }
+
+    @Test("a balance check moves nothing: what it found is a balance, said beside it where no Balance column is")
+    func checkMovesNothing() throws {
+        let reply = try replyDecoder().decode(Reply<Journal>.self, from: fixture("transactions"))
+        guard case .ready(let journal) = reply.answer else {
+            Issue.record("the fixture is a ready answer")
+            return
+        }
+        let check = journal.entries[1]
+        let row = journal.entries[0]
+        let locale = Locale(identifier: "en_US")
+        #expect(!check.movesMoney)
+        #expect(row.movesMoney && journal.entries[2].movesMoney)
+        #expect(check.checkWords(balanceShown: true, locale: locale) == "Balance check")
+        #expect(check.checkWords(balanceShown: false, locale: locale) == "Balance check, 3,250.40")
+        #expect(row.checkWords(balanceShown: false, locale: locale) == nil)
     }
 
     @Test("a standing the app was never taught is an error, not a guess")

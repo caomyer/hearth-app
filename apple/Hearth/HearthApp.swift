@@ -65,7 +65,7 @@ struct HearthApp: App {
             let command = EngineCommand.bundled(
                 books, setup: setup, consent: consent, firstReview: DebugLaunch.firstReview,
                 sampleAsOf: DebugLaunch.sampleAsOf, sampleAs: DebugLaunch.sampleAs,
-                sampleMany: DebugLaunch.sampleMany,
+                sampleMany: DebugLaunch.sampleMany, sampleSetAside: DebugLaunch.sampleSetAside,
                 in: resources, home: home, temporary: NSTemporaryDirectory())
             return try Engine.launch(command)
         }

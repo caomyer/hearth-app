@@ -223,7 +223,9 @@ final class FirstLaunchTests: XCTestCase {
         app.buttons["review.typer"].click()
         let search = app.textFields["review.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10), "the search under the decision did not open")
-        // Return books the first category the member's own rows use, and moves on.
+        // A row with nothing suggested has nothing chosen for it: Down chooses the first
+        // category the member's own rows use, and Return books it and moves on.
+        search.typeKey(.downArrow, modifierFlags: [])
         search.typeText("\r")
         waitFor(remaining, toBegin: "\(waiting - 3) waiting")
         XCTAssertTrue(text(of: notice).hasPrefix("Booked Quill Bookshop as "), "\(text(of: notice)) is not what was decided")
@@ -431,7 +433,9 @@ final class FirstLaunchTests: XCTestCase {
     func testAnIncomeStatementCellOpensItsRowsAndBackReturns() {
         let app = sample(startingOn: "statements:income")
 
-        let cell = app.descendants(matching: .any)["statements.cell.Income.0"].firstMatch
+        // The latest month, November, the year's eleventh column: always drawn, where the
+        // oldest months are left out of a narrow window whole.
+        let cell = app.descendants(matching: .any)["statements.cell.Income.10"].firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 60), "the income statement did not show its income")
         let figure = text(of: cell)
         cell.click()

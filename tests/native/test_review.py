@@ -696,6 +696,15 @@ def test_a_rows_detail_tells_its_reviewer_its_history_by_name(kites: World) -> N
             "set": ["category"],
             "standing": True,
             "undoable": True,
+            "values": [
+                {
+                    "field": "category",
+                    "was": {"category": {"name": "Expenses:Kites", "label": "Kites"}},
+                    "now": {"category": {"name": "Expenses:Bunting", "label": "Bunting"}},
+                }
+            ],
+            "left_for": [],
+            "said": None,
         }
     ]
     decided(casey.act("undo", {"ruling": first.ruling}))

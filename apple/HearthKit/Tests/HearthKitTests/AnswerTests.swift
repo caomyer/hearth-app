@@ -54,13 +54,13 @@ struct AnswerTests {
         let waiting = overview.review
         #expect(
             ReviewWords.unreviewedSpending(waiting, withTax: false, month: "October", currency: "USD", locale: unitedStates)
-                == "$1,120 of October's spending is not reviewed yet.")
+                == "$1,120 of October's spending in the accounts you alone own is not reviewed yet.")
         #expect(
             ReviewWords.tax(waiting, withTax: false, currency: "USD", locale: unitedStates)
                 == "$910 of tax is not counted as spending, $300 of it not yet reviewed.")
         #expect(
             ReviewWords.unreviewedSpending(waiting, withTax: true, month: "October", currency: "USD", locale: unitedStates)
-                == "$1,420 of October's spending and tax is not reviewed yet.")
+                == "$1,420 of October's spending and tax in the accounts you alone own is not reviewed yet.")
         #expect(ReviewWords.tax(waiting, withTax: true, currency: "USD", locale: unitedStates) == nil)
         let refunded = Overview.Waiting(waiting: 1, tax: money("-300.00"))
         #expect(

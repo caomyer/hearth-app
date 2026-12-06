@@ -39,4 +39,21 @@ struct ChartTicksTests {
             #expect(ticks.allSatisfy { $0.day == 1 })
         }
     }
+
+    /// The price chart beside a holding is narrow: a long first label and the next must not
+    /// touch, so it draws fewer labels there than a wide chart over the same days.
+    @Test func labelsNeverTouch() {
+        var days: [Day] = []
+        for index in (2025 * 12 + 8)...(2026 * 12 + 10) {
+            let (year, month) = (index / 12, index % 12 + 1)
+            for day in 1...Day.days(inMonth: month, of: year) { days.append(Day(year: year, month: month, day: day)) }
+        }
+        let measure: (String) -> CGFloat = { CGFloat($0.count) * 7 }
+        let narrow = ChartTicks.spaced(days, most: 3, width: 175, measure: measure, locale: english)
+        #expect(narrow.count == 2)
+        #expect(ChartTicks.pick(days, most: 3).count == 3, "three would have been drawn before")
+        let wide = ChartTicks.spaced(days, most: 3, width: 600, measure: measure, locale: english)
+        #expect(wide.count == 3)
+        #expect(ChartTicks.spaced(days, most: 3, width: 40, measure: measure, locale: english).count == 1)
+    }
 }

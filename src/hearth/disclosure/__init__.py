@@ -739,6 +739,8 @@ class Disclosure:
                 if isinstance(e, Open) and e.currencies
             },
             may_move_to=self._gate.may_feed,
+            # A count's day and balance are told only with the account's balance history.
+            may_see_counts=self._gate.may_see_balance_history,
             names={m.id: m.display_name for m in self._members},
             # A count's check is the member's own word, not a bank's: rows may still go there.
             banks={
