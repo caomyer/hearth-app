@@ -160,6 +160,17 @@ enum DebugLaunch {
         #endif
     }
 
+    /// `-openAtOnce YES`: an inspector opens at once, as it does with the display asleep, a
+    /// snapshot being drawn or motion reduced, so a UI test with the display awake can see that
+    /// path keep the window's size too (`Motion.slides`).
+    static var openAtOnce: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "openAtOnce")
+        #else
+            false
+        #endif
+    }
+
     /// The size to draw the window at, its frame's, such as `1000x600` for the smallest.
     static var windowSize: CGSize? {
         #if DEBUG

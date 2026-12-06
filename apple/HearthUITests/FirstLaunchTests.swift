@@ -618,6 +618,38 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(panel.maxX, window.maxX, "the panel runs past the window: \(frames)")
     }
 
+    /// An inspector opened beside a screen, a row's editor, its review or a holding's price,
+    /// takes its room from the screen beside it: the window keeps the size it was given, whether
+    /// the inspector slides open or opens at once (as with the display asleep, a snapshot being
+    /// drawn or motion reduced), at the least size the window is drawn and a larger one.
+    @MainActor
+    func testAnInspectorKeepsTheWindowsSize() {
+        let inspectors = [
+            ("edit:Greenleaf Market", "editor.payee"),
+            ("transaction:Greenleaf Market", "review.decide"),
+            ("holding:BIDX", "price.source"),
+        ]
+        for size in ["1000x640", "1200x760"] {
+            let parts = size.split(separator: "x").compactMap { Double($0) }
+            for (screen, shown) in inspectors {
+                for atOnce in [false, true] {
+                    let app = sample(startingOn: screen, size: size, extra: ["-openAtOnce", atOnce ? "YES" : "NO"])
+                    let inspector = app.descendants(matching: .any)[shown].firstMatch
+                    let how = "\(screen) at \(size), \(atOnce ? "at once" : "sliding")"
+                    XCTAssertTrue(inspector.waitForExistence(timeout: 60), "no inspector: \(how)")
+                    // Past any slide, and past the window's own resizing, were it to resize.
+                    Thread.sleep(forTimeInterval: 1.5)
+                    let window = app.windows.firstMatch.frame
+                    XCTAssertEqual(window.width, parts[0], accuracy: 0.5, "the window's width changed: \(how)")
+                    XCTAssertEqual(window.height, parts[1], accuracy: 0.5, "the window's height changed: \(how)")
+                    XCTAssertGreaterThan(inspector.frame.minX, window.minX, "the inspector is not in the window: \(how)")
+                    XCTAssertLessThanOrEqual(inspector.frame.maxX, window.maxX + 1, "the inspector runs past the window: \(how)")
+                    app.terminate()
+                }
+            }
+        }
+    }
+
     /// The Go menu's keys move the window between places, and Back and Forward retrace every
     /// step, a click through a category among them, with the journal as it was at each.
     @MainActor

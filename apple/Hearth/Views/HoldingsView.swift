@@ -20,7 +20,7 @@ struct HoldingsView: View {
     var body: some View {
         content
             .task { await model.watch() }
-            .modifier(SettlesInspector(resting: $resting))
+            .modifier(SettlesInspector(resting: $resting, shown: selected != nil))
             .inspector(isPresented: inspecting) {
                 if let selected, let holdings = model.content, let found = holdings.find(selected) {
                     PriceDetail(

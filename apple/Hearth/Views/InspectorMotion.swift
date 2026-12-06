@@ -6,13 +6,14 @@ import SwiftUI
 /// where a slide could not be drawn or should not be (`Motion.slides`): the display asleep, a
 /// snapshot being drawn, or the person asking the Mac to reduce motion. A slide that the
 /// display stops halfway, by falling asleep as it runs, is shown again at once when the
-/// display wakes (`InspectorSettle`).
+/// display wakes (`InspectorSettle`). Either way the window keeps its size, and the list gives
+/// the inspector its room (`SettlesInspector`).
 @MainActor
 func openingInspector(_ change: () -> Void) {
     let slides = Motion.slides(
         displayAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0 && !DebugLaunch.forceSlide,
         drawingSnapshot: Snapshot.path != nil && !DebugLaunch.forceSlide,
-        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || DebugLaunch.openAtOnce)
     if slides {
         change()
         InspectorSettle.later()
@@ -52,6 +53,32 @@ enum InspectorSettle {
         }
     }
 
+    /// The window an inspector opens in: the books' one window.
+    static var window: NSWindow? {
+        NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow
+            ?? NSApplication.shared.windows.first { $0.isVisible && $0.styleMask.contains(.resizable) }
+    }
+
+    /// Keeps the window as wide as it is now, as an inspector is about to open or close, once
+    /// the split view has laid it out. Opened with nothing animated, the split view makes the
+    /// inspector's room by widening the window rather than taking it from the list beside it,
+    /// and closing, it narrows the window again: the window is put back at the width the person
+    /// gave it, its left edge where it was, and the list gives way (`InspectorFit`).
+    static func holdWindow() {
+        guard let window else { return }
+        let width = window.frame.width
+        for delay in [0.0, 0.1, 0.3, Motion.settleAfter] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                MainActor.assumeIsolated {
+                    var frame = window.frame
+                    guard frame.width != width else { return }
+                    frame.size.width = width
+                    window.setFrame(frame, display: true)
+                }
+            }
+        }
+    }
+
     static func later() {
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settleAfter) {
             MainActor.assumeIsolated { settle() }
@@ -82,19 +109,25 @@ enum InspectorSettle {
     }
 }
 
-/// Shows a screen's inspector again at once when one is found stuck (`InspectorSettle`):
-/// closed and opened in one moment with nothing animated, so it takes its column.
+/// A screen's inspector, kept in the window as the person sized it: the window keeps its width
+/// as it opens or closes, however it opens (`InspectorSettle.holdWindow`), and an inspector found
+/// stuck is shown again at once, closed and opened in one moment with nothing animated, so it
+/// takes its column.
 struct SettlesInspector: ViewModifier {
     @Binding var resting: Bool
+    /// Whether the screen's inspector is shown.
+    let shown: Bool
 
     func body(content: Content) -> some View {
-        content.onReceive(NotificationCenter.default.publisher(for: InspectorSettle.stuck)) { _ in
-            withTransaction(still) { resting = true }
-            // Shut long enough for the split view to fold the stuck column away, then opened
-            // at once.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                MainActor.assumeIsolated { withTransaction(still) { resting = false } }
+        content
+            .onChange(of: shown) { _, _ in InspectorSettle.holdWindow() }
+            .onReceive(NotificationCenter.default.publisher(for: InspectorSettle.stuck)) { _ in
+                withTransaction(still) { resting = true }
+                // Shut long enough for the split view to fold the stuck column away, then
+                // opened at once.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    MainActor.assumeIsolated { withTransaction(still) { resting = false } }
+                }
             }
-        }
     }
 }

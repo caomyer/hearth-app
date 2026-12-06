@@ -80,7 +80,7 @@ struct JournalView: View {
         }
         // An unreviewed row of the viewer's own opens its review beside the journal, decided
         // there as in Review.
-        .modifier(SettlesInspector(resting: $resting))
+        .modifier(SettlesInspector(resting: $resting, shown: review != nil || editing != nil))
         .inspector(isPresented: reviewing) {
             Group {
                 if let id = editing {
