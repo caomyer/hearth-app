@@ -566,6 +566,9 @@ public final class EntryEditor {
         /// It is not on the viewer's desk any more, or never was.
         case missing
         case stopped
+        /// The engine answered in a shape this app cannot read: the app and its engine are out
+        /// of step, which the person is told rather than shown an empty pane.
+        case unreadable
     }
 
     public private(set) var state: State = .opening
@@ -628,7 +631,13 @@ public final class EntryEditor {
     public func open() async {
         do {
             let asked: Given = newOn.map { ["account": .text($0.id)] } ?? ["id": .text(id)]
-            let answer = try await engine.ask("entry", with: asked, as: EntryScreen.self)
+            var answer = try await engine.ask("entry", with: asked, as: EntryScreen.self)
+            // While the books are worked out the engine has no entry to give: asked again once
+            // a second has passed, for as long as the editor is open, never left waiting.
+            while case .loading = answer, !Task.isCancelled {
+                try await Task.sleep(for: .seconds(1))
+                answer = try await engine.ask("entry", with: asked, as: EntryScreen.self)
+            }
             switch answer {
             case .ready(let found):
                 screen = found
@@ -646,6 +655,10 @@ public final class EntryEditor {
             case .missing, .failed, .signedOut:
                 state = .missing
             }
+        } catch is DecodingError {
+            state = .unreadable
+        } catch is CancellationError {
+            return
         } catch {
             state = .stopped
         }

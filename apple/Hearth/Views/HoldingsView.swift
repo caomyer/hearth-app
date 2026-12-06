@@ -13,11 +13,14 @@ struct HoldingsView: View {
     /// The holding beside the list, by its account and its symbol.
     @State private var selected: HoldingKey?
     @State private var openedStart = false
+    /// Whether the inspector is shut for a moment, to be shown again at once (`SettlesInspector`).
+    @State private var resting = false
     @AppStorage("holdings.atCost") private var atCost = false
 
     var body: some View {
         content
             .task { await model.watch() }
+            .modifier(SettlesInspector(resting: $resting))
             .inspector(isPresented: inspecting) {
                 if let selected, let holdings = model.content, let found = holdings.find(selected) {
                     PriceDetail(
@@ -28,7 +31,9 @@ struct HoldingsView: View {
                     // Opened at its narrowest, so that beside the list's narrowest fit and the
                     // sidebar it fits the smallest window: an inspector given more takes it from
                     // the sidebar, which is then cut. It can be drawn wider.
-                    .inspectorColumnWidth(min: 240, ideal: 240, max: 420)
+                    .inspectorColumnWidth(
+                        min: InspectorFit.holdings.least, ideal: InspectorFit.holdings.opens,
+                        max: InspectorFit.holdings.most)
                 }
             }
             .onChange(of: model.content) { _, holdings in
@@ -37,14 +42,16 @@ struct HoldingsView: View {
                 // A debug build asked to open on a holding opens it once it is listed.
                 guard !openedStart, let symbol = StartScreen.holding, let holdings else { return }
                 openedStart = true
-                selected = holdings.accounts.lazy.flatMap { account in
-                    account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
-                }.first { $0.symbol == symbol }
+                openingInspector {
+                    selected = holdings.accounts.lazy.flatMap { account in
+                        account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
+                    }.first { $0.symbol == symbol }
+                }
             }
     }
 
     private var inspecting: Binding<Bool> {
-        Binding(get: { selected != nil }, set: { shown in if !shown { selected = nil } })
+        Binding(get: { !resting && selected != nil }, set: { shown in if !shown { selected = nil } })
     }
 
     @ViewBuilder
@@ -110,7 +117,12 @@ private enum Fit: Comparable {
     }
 
     /// The narrowest the list is drawn, its margins included: a name beside a price and a value.
-    static let narrowest = Column.name + Column.price + Column.gain + 2 * Column.spacing + 16 + 56
+    static let narrowest: CGFloat = {
+        let narrowest = Column.name + Column.price + Column.gain + 2 * Column.spacing + 16 + 56
+        // Beside its price at the least window, with the sidebar at its widest.
+        assert(InspectorFit.fits(narrowest, beside: InspectorFit.holdings))
+        return narrowest
+    }()
 
     var unitsColumn: Bool { self == .wide }
     var gainColumn: Bool { self != .narrow }
@@ -429,7 +441,7 @@ private struct AccountHoldings: View {
                 HoldingRow(
                     held: held, currency: holdings.currency, atCost: atCost, chosen: selected == key
                 ) {
-                    selected = held.isCash ? nil : key
+                    openingInspector { selected = held.isCash ? nil : key }
                 }
                 Divider().overlay(Palette.line)
             }

@@ -36,6 +36,8 @@ struct JournalView: View {
     /// The row the editor is on: the chosen entry's own id (`Entry.entry`), whatever kind of
     /// row it is, while it is being edited.
     @State private var editing: String?
+    /// Whether the inspector is shut for a moment, to be shown again at once (`SettlesInspector`).
+    @State private var resting = false
     /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
     @State private var editStart = false
     @State private var text = ""
@@ -78,6 +80,7 @@ struct JournalView: View {
         }
         // An unreviewed row of the viewer's own opens its review beside the journal, decided
         // there as in Review.
+        .modifier(SettlesInspector(resting: $resting))
         .inspector(isPresented: reviewing) {
             Group {
                 if let id = editing {
@@ -93,16 +96,18 @@ struct JournalView: View {
                     }
                     .id("edit:\(id)")
                 } else if let id = review {
-                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { editing = editable }
+                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { openingInspector { editing = editable } }
                         .id(id)
                 }
             }
             .background(Palette.surface)
-            .inspectorColumnWidth(min: 300, ideal: 320, max: 440)
+            .inspectorColumnWidth(
+                min: InspectorFit.journal.least, ideal: InspectorFit.journal.opens,
+                max: InspectorFit.journal.most)
         }
         .background {
             // Command-E opens the chosen row's editor, whatever kind of row it is.
-            Button("Edit Transaction") { editing = editable }
+            Button("Edit Transaction") { openingInspector { editing = editable } }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(editable == nil)
                 .hidden()
@@ -111,10 +116,12 @@ struct JournalView: View {
             openStart(entries)
         }
         .onChange(of: selected) { _, selected in
-            review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
-            // A row nobody has checked opens its review; any other row the person may change
-            // opens its editor.
-            editing = review == nil || editStart ? editable : nil
+            openingInspector {
+                review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
+                // A row nobody has checked opens its review; any other row the person may change
+                // opens its editor.
+                editing = review == nil || editStart ? editable : nil
+            }
             editStart = false
         }
     }
@@ -170,7 +177,7 @@ struct JournalView: View {
 
     private var reviewing: Binding<Bool> {
         Binding(
-            get: { review != nil || editing != nil },
+            get: { !resting && (review != nil || editing != nil) },
             set: { shown in
                 if !shown {
                     selected = nil
@@ -200,7 +207,7 @@ struct JournalView: View {
                 EntryList(model: model, selected: $selected, identifier: identifier) {
                     // Return opens the chosen row in its editor, whatever kind of row it is.
                     guard let editable else { return false }
-                    editing = editable
+                    openingInspector { editing = editable }
                     return true
                 }
             }
@@ -423,7 +430,12 @@ enum JournalFit {
     static func accounts(pinned: Bool) -> CGFloat { pinned ? 0 : 220 }
 
     /// The narrowest the list is drawn: a date, a payee beside its amount.
-    static let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
+    static let narrowest: CGFloat = {
+        let narrowest = date + spacing + marker + spacing + payee + spacing + amount + insets
+        // Beside its editor at the least window, with the sidebar at its widest.
+        assert(InspectorFit.fits(narrowest, beside: InspectorFit.journal))
+        return narrowest
+    }()
 
     /// The amount column for `entries`: `amount`, or wider where an entry in a currency not
     /// the journal's says that currency after its figure ("\u{2212}12,345.67 EUR"), so the

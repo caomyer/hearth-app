@@ -10,12 +10,15 @@ struct HearthApp: App {
         DebugLaunch.applyAppearance()
         AccountsLaunch.forget()
         Snapshot.arrange()
+        // An inspector a slide left short, as the display fell asleep, is set at its width when
+        // the display wakes.
+        InspectorSettle.watch()
     }
 
     var body: some Scene {
         WindowGroup {
             RootView(session: session)
-                .frame(minWidth: 1000, minHeight: 560)
+                .frame(minWidth: InspectorFit.window, minHeight: 560)
                 .tint(Palette.accent)
         }
         .defaultSize(width: 1180, height: 740)

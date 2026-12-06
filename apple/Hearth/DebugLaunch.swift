@@ -149,6 +149,17 @@ enum DebugLaunch {
         #endif
     }
 
+    /// `-forceSlide YES`: an inspector slides open even with the display asleep or a snapshot
+    /// being drawn, so a snapshot can show that a slide the display stopped is set at its width
+    /// (`InspectorSettle`).
+    static var forceSlide: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "forceSlide")
+        #else
+            false
+        #endif
+    }
+
     /// The size to draw the window at, its frame's, such as `1000x600` for the smallest.
     static var windowSize: CGSize? {
         #if DEBUG

@@ -466,7 +466,7 @@ struct Sidebar: View {
     static let narrowest: CGFloat = 180
     /// The widest it may be dragged: the width every screen's narrowest fit was measured
     /// against at the smallest window.
-    static let widest: CGFloat = 240
+    static let widest: CGFloat = InspectorFit.sidebar
 
     /// Everything waiting on the viewer, those waiting to be told where their money went
     /// among them, as the pages' own count is.
