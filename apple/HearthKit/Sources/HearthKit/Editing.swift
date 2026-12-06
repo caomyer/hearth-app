@@ -125,7 +125,8 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
         public let putBack: Bool
     }
 
-    /// One change recorded on it: who made it, by name, "you" for the viewer, and what it set.
+    /// One change recorded on it: who made it, by name, "you" for the viewer, what it set, and
+    /// each field it changed, as it was and as it is after it, as far as the viewer may be told.
     public struct Change: Decodable, Sendable, Equatable, Identifiable {
         /// The change, as the viewer is told it: an opaque token, never a count.
         public let ruling: String
@@ -134,7 +135,45 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
         public let set: [String]
         public let standing: Bool
         public let undoable: Bool
+        /// Each field it changed; none for one told only as moved away or brought back.
+        public let values: [HistoryValue]
+        /// For a leave, who it was left for: by name to its author, "you" to whoever it is for.
+        public let leftFor: [String]
+        /// For a leave, the note left with it.
+        public let said: String?
         public var id: String { ruling }
+
+        public init(
+            ruling: String, by: String, at: Date, set: [String], standing: Bool, undoable: Bool,
+            values: [HistoryValue] = [], leftFor: [String] = [], said: String? = nil
+        ) {
+            self.ruling = ruling
+            self.by = by
+            self.at = at
+            self.set = set
+            self.standing = standing
+            self.undoable = undoable
+            self.values = values
+            self.leftFor = leftFor
+            self.said = said
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case ruling, by, at, set, standing, undoable, values, leftFor, said
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            ruling = try container.decode(String.self, forKey: .ruling)
+            by = try container.decode(String.self, forKey: .by)
+            at = try container.decode(Date.self, forKey: .at)
+            set = try container.decode([String].self, forKey: .set)
+            standing = try container.decode(Bool.self, forKey: .standing)
+            undoable = try container.decode(Bool.self, forKey: .undoable)
+            values = try container.decodeIfPresent([HistoryValue].self, forKey: .values) ?? []
+            leftFor = try container.decodeIfPresent([String].self, forKey: .leftFor) ?? []
+            said = try container.decodeIfPresent(String.self, forKey: .said)
+        }
     }
 
     /// A transaction not made yet, on one of the viewer's accounts kept by hand, dated `day`:

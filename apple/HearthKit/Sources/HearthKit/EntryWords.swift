@@ -23,10 +23,12 @@ public enum EntryWords {
     public static func change(_ change: EditableEntry.Change, calendar: Calendar = .current) -> String {
         let day = DateComponentsFormatterDay.day(change.at, calendar: calendar)
         let who = change.by == "you" ? "You" : change.by.isEmpty ? "Someone" : change.by
-        let said = "\(who) \(did(change.set)) · \(day)"
+        let done = change.set == ["left"] && !change.leftFor.isEmpty
+            ? "left it for \(joined(change.leftFor))" : did(change.set)
+        let said = "\(who) \(done) · \(day)"
         // An undo, or the row brought back into the person's accounts, is an event, never itself
         // taken back; anything else not standing was taken back, or set aside.
-        let events: Set<String> = ["taken back", "brought back", "moved away"]
+        let events: Set<String> = ["taken back", "brought back", "moved away", "leave taken back"]
         if change.standing || !events.isDisjoint(with: change.set) { return said }
         return "\(said) · no longer stands"
     }
@@ -38,6 +40,8 @@ public enum EntryWords {
             "accepted": "accepted it", "excluded": "excluded it", "split": "split it",
             "left out": "left it out", "put back": "put it back", "taken back": "took back a change",
             "brought back": "brought it back", "moved away": "moved it away",
+            "added": "added it", "counted": "counted it", "left": "left it",
+            "leave taken back": "took back leaving it",
         ]
         var done = set.compactMap { acts[$0] }
         let fields = set.filter { acts[$0] == nil }.map { "the \($0)" }

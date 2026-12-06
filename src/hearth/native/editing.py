@@ -80,7 +80,7 @@ from hearth.review.entrydesk import (
     OtherCurrency,
     Unbookable,
 )
-from hearth.review.history import Change
+from hearth.review.history import Change, Said
 from hearth.review.rulings import Facts, Part, Ruling
 
 type Owned = Any
@@ -233,7 +233,7 @@ def _bank_entry(desk: EntryDesk, reviewing: ReviewDesk, row: ItemView, around: A
         },
         "fixed": "count" if counted else "bank",
         "set_aside": [decision.reason] if row.unreviewed and decision.ruling else [],
-        "history": history(reviewing.history(item.review_id), around.teller),
+        "history": history(reviewing.history(item.review_id), around.teller, desk),
     }
 
 
@@ -366,24 +366,87 @@ def _entry(desk: EntryDesk, found: EntryView, around: Around) -> Answer:
         },
         "fixed": None if found.facts else _fixed(editable.entry),
         "set_aside": list(found.amended.reasons),
-        "history": history(desk.history(entry_id), around.teller),
+        "history": history(desk.history(entry_id), around.teller, desk),
     }
 
 
-def history(changes: Sequence[Change], viewer: Viewer) -> list[Answer]:
+def history(changes: Sequence[Change], viewer: Viewer, desk: EntryDesk) -> list[Answer]:
     """A row's or an entry's history, as both desks tell it: who made each change, "you" for
-    the viewer, and what it set."""
+    the viewer, what it set, and each field it changed, as it was and as it is after it. A
+    value is judged as of today: an account the viewer does not own today is "elsewhere",
+    whatever it is (`_place`), so a later change in who owns what never tells an older one.
+    A leave says who it was for, and its note."""
     return [
         {
-            "ruling": told(Numbered.RULING, change.ruling_id, viewer, change.at),
+            "ruling": told(
+                Numbered.LEAVE if change.leave else Numbered.RULING,
+                change.ruling_id,
+                viewer,
+                change.at,
+            ),
             "by": "you" if change.mine else change.by,
             "at": moment(change.at),
             "set": list(change.sets),
             "standing": change.standing,
-            "undoable": change.mine and change.standing,
+            "undoable": change.mine and change.standing and not change.leave,
+            "values": [
+                {
+                    "field": value.field,
+                    "was": _said(desk, value.field, value.was, change.currency),
+                    "now": _said(desk, value.field, value.now, change.currency),
+                }
+                for value in change.values
+            ],
+            # Who a leave was for, as Review tells a leave: its author is told whom, anyone
+            # it was for that it was for them.
+            "left_for": (list(change.left_for) if change.mine else ["you"]) if change.leave else [],
+            "said": change.said,
         }
         for change in changes
     ]
+
+
+def _said(desk: EntryDesk, field: str, said: Said, currency: str | None) -> Any:
+    """One value of a field, as the viewer may be told it today: a place, a split of places
+    and amounts, a text, a day, an amount in the row's own currency, exact (`row_amount`), or
+    whether it is left out."""
+    if said is None:
+        return None
+    if field in ("category", "account"):
+        if isinstance(said, tuple):
+            return {
+                "parts": [
+                    {**_place(desk, account), "amount": _exact(number, currency)}
+                    for account, number in said
+                ]
+            }
+        return _place(desk, str(said))
+    if field in ("amount", "balance") and isinstance(said, Decimal):
+        return _exact(said, currency)
+    if field == "date" and isinstance(said, date):
+        return day(said)
+    if isinstance(said, bool):
+        return said
+    return str(said)
+
+
+def _exact(number: Decimal, currency: str | None) -> str | None:
+    """An amount of the row's own, exact, in its own currency where it has one."""
+    return row_amount(number, currency) if currency is not None else row_amount(number)
+
+
+ELSEWHERE: Answer = {"elsewhere": True}
+"""Where a value is that the viewer may not be told: one of an account they do not own today,
+whether another member's, a joint one they left, or one named by hand, all said alike."""
+
+
+def _place(desk: EntryDesk, name: str) -> Answer:
+    """Where a value puts a row or a part of it: a category, or one of the viewer's own
+    accounts as they own it today; anything else is `ELSEWHERE`, never named."""
+    if name.split(":")[0] in HELD:
+        own = desk.own(name)
+        return {"account": _account(desk, own)} if own is not None else dict(ELSEWHERE)
+    return {"category": _category(name)}
 
 
 def _fixed(entry: Transaction) -> str:

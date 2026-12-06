@@ -294,6 +294,7 @@ def may_amend(member: MemberId, owners: Collection[Collection[MemberId]]) -> boo
 - An entry's id is told only to whoever may amend it: in `transactions`, beside `review`, and nowhere else.
 - The words of an entry are its transaction detail, shown to whoever may see its accounts' transactions, and never on a side that `access.may_name_other_side` keeps to its mover: the other owner of a joint account hearth does not see reads that side as today, its day, its amount and "Transfer from another account", without the note.
 - An entry's history, who changed it and when, is told only to those who may amend it; its other owners are told each other's names there, as they own it together.
+  Each change told whole says what it set, as it was before and after; each of those values is judged by what the member may see today, never by what they could see when the change was made, so a later change in sharing or ownership never reveals an older value (`docs/review.md`, "A row's history").
 
 ## How it meets the rest of hearth
 

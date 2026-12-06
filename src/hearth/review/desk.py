@@ -75,8 +75,8 @@ from hearth.review.decision import (
     postable,
     split,
 )
-from hearth.review.hand import DIFFERENCE
-from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change
+from hearth.review.hand import COUNTED, DIFFERENCE
+from hearth.review.history import BROUGHT_BACK, MOVED_AWAY, Change, Said, Value, changed
 from hearth.review.leaves import Leave
 from hearth.review.leaves import TakenBack as LeaveTakenBack
 from hearth.review.overlay import reviewed
@@ -776,8 +776,12 @@ class ReviewDesk:
         names: Mapping[MemberId, str] | None = None,
         currency: str | None = None,
         rates: Rates = _at_par,
+        may_see_counts: Callable[[Collection[MemberId]], bool] | None = None,
     ) -> None:
         self._member = member
+        # Whether the member may be told an account's counts, as its balance history tells
+        # them (``access.may_see_balance_history``): none, unless the policy says they may.
+        self._may_see_counts = may_see_counts
         # The books' currency, and what money in any other converts into it at (`summed`).
         self._currency = currency
         self._rates = rates
@@ -1213,19 +1217,17 @@ class ReviewDesk:
         (`MOVED_AWAY`, `BROUGHT_BACK`), never what else it set; nothing made while the row was
         wholly out of their accounts is. A ruling that decided nothing, its author not
         entitled to make it, is told to nobody. What stands is what the books hold: a ruling
-        they set aside does not stand."""
+        they set aside does not stand.
+
+        A change told whole carries each field it changed, as it was just before and just
+        after (`Value`); which of those values the member is shown is the doorway's to judge,
+        by what they may see today. A count of the account on the row's day, for what a count
+        and the books disagree by, is told as who counted what; a leave, and its undo, as who
+        left it for whom, with its note, to whoever owned the row when it was left."""
         item = self._row(review_id)
         formerly = self._rulings.formerly().get(item.account, ())
-        applied: list[Covered] = []
-        told: list[tuple[Covered, tuple[str, ...] | None]] = []
-        for covered, before, after in self._counting(item, formerly):
-            applied.append(covered)
-            if before and after:
-                told.append((covered, None))
-            elif before or after:
-                # It took the row out of the member's accounts, or brought it back into them:
-                # told as that alone, never what else it set.
-                told.append((covered, (MOVED_AWAY,) if before else (BROUGHT_BACK,)))
+        steps = self._counting(item, formerly)
+        applied = [step.covered for step in steps]
         kept, _ = standing(applied)
         stands = {c.ruling.id for c in kept}
         # What the books set aside of what the rulings decide (a carried account it would
@@ -1241,17 +1243,151 @@ class ReviewDesk:
             stands.discard(ours.ruling.id)
         if ours.worded is not None and (shown.worded is None or shown.worded.id != ours.worded.id):
             stands.discard(ours.worded.id)
-        return [
-            Change(
-                c.ruling.id,
-                self._names.get(c.ruling.member_id, ""),
-                c.ruling.member_id == self._member,
-                c.ruling.at,
-                _sets(c) if alone is None else alone,
-                c.ruling.id in stands,
+        told: list[tuple[int, Change]] = []
+        # A count covers what it and the books disagree by, but decides nothing of it: it is
+        # told as a count, by what the member may see of the account's balance (`_counts_told`).
+        counts = {s.covered.ruling.id for s in steps if s.covered.ruling.action is Action.COUNT}
+        for step in steps:
+            ruling = step.covered.ruling
+            if ruling.id in counts or ruling.withdraws in counts:
+                continue
+            if not (step.before or step.after):
+                continue
+            whole = step.before and step.after
+            alone = (MOVED_AWAY,) if step.before else (BROUGHT_BACK,)
+            told.append(
+                (
+                    ruling.id,
+                    Change(
+                        ruling.id,
+                        self._names.get(ruling.member_id, ""),
+                        ruling.member_id == self._member,
+                        ruling.at,
+                        _sets(step.covered) if whole else alone,
+                        ruling.id in stands,
+                        changed(self._state(item, step.was), self._state(item, step.now))
+                        if whole
+                        else (),
+                        item.currency,
+                    ),
+                )
             )
-            for c, alone in told
-        ]
+        if (
+            item.group == COUNTED
+            and self._may_see_counts is not None
+            and self._may_see_counts(self._owners_of(item.account))
+        ):
+            told += self._counts_told(item)
+        told += self._leaves_told(item, steps)
+        # A leave is placed after the newest ruling on record when it was made, a count by its
+        # own ruling: one order, by ruling, a leave after the ruling it followed.
+        return [change for _, change in sorted(told, key=lambda t: (t[0], t[1].leave))]
+
+    def _state(self, item: PileItem, decision: Decision) -> dict[str, Said]:
+        """The row as `decision` makes it, as a history tells it: where it is booked, a
+        category or an account or a split, each part in the row's own sign as the editor takes
+        and shows it, its words, and whether it is left out of the books."""
+        decision = guarded(item, decision, self._carried)
+        words = decision.words or {}
+        category: Said = (
+            tuple(decision.parts) if decision.parts else decision.account or item.proposed
+        )
+        return {
+            "category": category,
+            "payee": words.get("payee") or item.payee or None,
+            "description": words.get("narration") or item.narration or None,
+            "note": words.get("note"),
+            "excluded": decision.state is State.REJECTED,
+        }
+
+    def _counts_told(self, item: PileItem) -> list[tuple[int, Change]]:
+        """Each count of the row's account on its day, for what a count and the books
+        disagree by, and each undo of one: who counted, and the balance counted before and
+        after it, as the books take the latest count of a day that stands (``hand.counted``)."""
+        made = self._rulings.made()
+        counts = {
+            c.ruling.id
+            for c in made
+            if c.ruling.action is Action.COUNT
+            and c.facts is not None
+            and c.facts.account == item.account
+            and c.facts.day == item.date
+        }
+        ours = sorted(
+            (c for c in made if c.ruling.id in counts or c.ruling.withdraws in counts),
+            key=lambda c: c.ruling.id,
+        )
+        final, _ = standing(ours)
+        stands = {c.ruling.id for c in final}
+        told: list[tuple[int, Change]] = []
+        for at, covered in enumerate(ours):
+            ruling = covered.ruling
+            was, now = _counted_balance(ours[:at]), _counted_balance(ours[: at + 1])
+            told.append(
+                (
+                    ruling.id,
+                    Change(
+                        ruling.id,
+                        self._names.get(ruling.member_id, ""),
+                        ruling.member_id == self._member,
+                        ruling.at,
+                        ("taken back",) if ruling.withdraws is not None else ("counted",),
+                        ruling.id in stands,
+                        (Value("balance", was, now),) if was != now else (),
+                        item.currency,
+                    ),
+                )
+            )
+        return told
+
+    def _leaves_told(self, item: PileItem, steps: Sequence[_Counted]) -> list[tuple[int, Change]]:
+        """Each leave on the row, and each undo of one, told to whoever reviewed the row and
+        owned every account it was on when it was made, as the rulings before it decide the
+        row: by whom, for whom, and its note."""
+        found = self._rulings.leaves().on([item.review_id])
+        if not found:
+            return []
+        owners = self._owners(item)
+        withdrawn = {leave.withdraws for leave in found if leave.withdraws is not None}
+        by_id = {leave.id: leave for leave in found}
+        told: list[tuple[int, Change]] = []
+        for leave in found:
+            before = [s for s in steps if s.covered.ruling.id <= leave.after]
+            decision = before[-1].now if before else decide(item, [], ())
+            sides = self._other_side(item, decision)
+            if not (self._may_review(self._member, owners) and self._owns(item, sides)):
+                continue
+            left = by_id.get(leave.withdraws) if leave.withdraws is not None else leave
+            author = left.member_id if left is not None else leave.member_id
+            told.append(
+                (
+                    leave.after,
+                    Change(
+                        leave.id,
+                        self._names.get(leave.member_id, ""),
+                        leave.member_id == self._member,
+                        leave.at,
+                        ("leave taken back",) if leave.withdraws is not None else ("left",),
+                        leave.withdraws is None and leave.id not in withdrawn,
+                        (),
+                        item.currency,
+                        tuple(
+                            self._names.get(m, "")
+                            for m in sorted(owners)
+                            if m != author
+                            and self._may_review(m, owners)
+                            and self._owns(item, sides, m)
+                        ),
+                        # A leave taken back tells nobody its note any more: only that it was
+                        # left, and taken back.
+                        leave.note
+                        if leave.withdraws is None and leave.id not in withdrawn
+                        else None,
+                        leave=True,
+                    ),
+                )
+            )
+        return told
 
     def _other_side(self, item: PileItem, decision: Decision) -> list[str]:
         """The balance-sheet accounts `decision` books the row to beyond its bank's side, as
@@ -1273,12 +1409,10 @@ class ReviewDesk:
             [self._owners_of(a) for a in dict.fromkeys([item.account, *accounts])],
         )
 
-    def _counting(
-        self, item: PileItem, formerly: Iterable[str]
-    ) -> list[tuple[Covered, bool, bool]]:
+    def _counting(self, item: PileItem, formerly: Iterable[str]) -> list[_Counted]:
         """Every ruling that counted on the row, oldest first, by the very rule the books
-        decide it by (`applies`), each with whether the member owned every account the row was
-        on just before it and just after it."""
+        decide it by (`applies`), each with how the row was decided just before it and just
+        after, and whether the member owned every account the row was on then."""
         undecided = _told_apart_by_nothing([item], self._rulings)
         trusted = {k: v for k, v in lineage([item]).items() if k not in undecided}
         covering = sorted(
@@ -1286,9 +1420,9 @@ class ReviewDesk:
         )
         formerly = tuple(formerly)
         applied: list[Covered] = []
-        found: list[tuple[Covered, bool, bool]] = []
+        found: list[_Counted] = []
         for covered in covering:
-            before = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
+            was = decide(item, applied, formerly)
             counts = applies(
                 item,
                 covered,
@@ -1302,8 +1436,16 @@ class ReviewDesk:
             if not counts:
                 continue
             applied.append(covered)
-            after = self._owns(item, self._other_side(item, decide(item, applied, formerly)))
-            found.append((covered, before, after))
+            now = decide(item, applied, formerly)
+            found.append(
+                _Counted(
+                    covered,
+                    was,
+                    now,
+                    self._owns(item, self._other_side(item, was)),
+                    self._owns(item, self._other_side(item, now)),
+                )
+            )
         return found
 
     def may_leave(self, view: ItemView) -> bool:
@@ -1380,7 +1522,7 @@ class ReviewDesk:
         formerly = self._rulings.formerly().get(item.account, ())
         if latest.says not in item.said(formerly):
             return None
-        kept, _ = standing([c for c, _, _ in self._counting(item, formerly)])
+        kept, _ = standing([step.covered for step in self._counting(item, formerly)])
         if any(c.ruling.action in BOOKING and c.ruling.id > latest.after for c in kept):
             return None
         told = self._left_for(view, latest.member_id)
@@ -1439,7 +1581,7 @@ class ReviewDesk:
         wholly theirs."""
         found = self._row(review_id)
         if not self.may_change(review_id):
-            return max((change.ruling_id for change in self.history(review_id)), default=0)
+            return max((c.ruling_id for c in self.history(review_id) if not c.leave), default=0)
         covering = self._rulings.covering([found.review_id], lineage([found]))
         return max((c.ruling.id for c in covering), default=0)
 
@@ -1791,6 +1933,25 @@ def _imported(item: PileItem) -> Transaction:
             Posting(item.proposed or UNRESOLVED, -units, None, None, None, None),
         ],
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Counted:
+    """One ruling that counted on a row: how the row was decided just before it and just
+    after, and whether the member owned every account it was on then."""
+
+    covered: Covered
+    was: Decision
+    now: Decision
+    before: bool
+    after: bool
+
+
+def _counted_balance(counts: Sequence[Covered]) -> Said:
+    """The balance the latest of `counts` that stands says, or None for none."""
+    kept, _ = standing(counts)
+    facts = kept[-1].facts if kept else None
+    return facts.number if facts is not None else None
 
 
 def _sets(covered: Covered) -> tuple[str, ...]:
