@@ -13,11 +13,14 @@ struct HoldingsView: View {
     /// The holding beside the list, by its account and its symbol.
     @State private var selected: HoldingKey?
     @State private var openedStart = false
+    /// Whether the inspector is shut for a moment, to be shown again at once (`SettlesInspector`).
+    @State private var resting = false
     @AppStorage("holdings.atCost") private var atCost = false
 
     var body: some View {
         content
             .task { await model.watch() }
+            .modifier(SettlesInspector(resting: $resting))
             .inspector(isPresented: inspecting) {
                 if let selected, let holdings = model.content, let found = holdings.find(selected) {
                     PriceDetail(
@@ -39,7 +42,7 @@ struct HoldingsView: View {
                 // A debug build asked to open on a holding opens it once it is listed.
                 guard !openedStart, let symbol = StartScreen.holding, let holdings else { return }
                 openedStart = true
-                atOnce {
+                openingInspector {
                     selected = holdings.accounts.lazy.flatMap { account in
                         account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
                     }.first { $0.symbol == symbol }
@@ -48,7 +51,7 @@ struct HoldingsView: View {
     }
 
     private var inspecting: Binding<Bool> {
-        Binding(get: { selected != nil }, set: { shown in if !shown { selected = nil } })
+        Binding(get: { !resting && selected != nil }, set: { shown in if !shown { selected = nil } })
     }
 
     @ViewBuilder
@@ -438,7 +441,7 @@ private struct AccountHoldings: View {
                 HoldingRow(
                     held: held, currency: holdings.currency, atCost: atCost, chosen: selected == key
                 ) {
-                    atOnce { selected = held.isCash ? nil : key }
+                    openingInspector { selected = held.isCash ? nil : key }
                 }
                 Divider().overlay(Palette.line)
             }

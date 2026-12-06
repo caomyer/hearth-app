@@ -10,6 +10,9 @@ struct HearthApp: App {
         DebugLaunch.applyAppearance()
         AccountsLaunch.forget()
         Snapshot.arrange()
+        // An inspector a slide left short, as the display fell asleep, is set at its width when
+        // the display wakes.
+        InspectorSettle.watch()
     }
 
     var body: some Scene {

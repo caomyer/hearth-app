@@ -36,6 +36,8 @@ struct JournalView: View {
     /// The row the editor is on: the chosen entry's own id (`Entry.entry`), whatever kind of
     /// row it is, while it is being edited.
     @State private var editing: String?
+    /// Whether the inspector is shut for a moment, to be shown again at once (`SettlesInspector`).
+    @State private var resting = false
     /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
     @State private var editStart = false
     @State private var text = ""
@@ -78,6 +80,7 @@ struct JournalView: View {
         }
         // An unreviewed row of the viewer's own opens its review beside the journal, decided
         // there as in Review.
+        .modifier(SettlesInspector(resting: $resting))
         .inspector(isPresented: reviewing) {
             Group {
                 if let id = editing {
@@ -93,7 +96,7 @@ struct JournalView: View {
                     }
                     .id("edit:\(id)")
                 } else if let id = review {
-                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { atOnce { editing = editable } }
+                    ReviewInspector(desk: navigator.desk, id: id, edit: editable) { openingInspector { editing = editable } }
                         .id(id)
                 }
             }
@@ -104,7 +107,7 @@ struct JournalView: View {
         }
         .background {
             // Command-E opens the chosen row's editor, whatever kind of row it is.
-            Button("Edit Transaction") { atOnce { editing = editable } }
+            Button("Edit Transaction") { openingInspector { editing = editable } }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(editable == nil)
                 .hidden()
@@ -113,7 +116,7 @@ struct JournalView: View {
             openStart(entries)
         }
         .onChange(of: selected) { _, selected in
-            atOnce {
+            openingInspector {
                 review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
                 // A row nobody has checked opens its review; any other row the person may change
                 // opens its editor.
@@ -174,7 +177,7 @@ struct JournalView: View {
 
     private var reviewing: Binding<Bool> {
         Binding(
-            get: { review != nil || editing != nil },
+            get: { !resting && (review != nil || editing != nil) },
             set: { shown in
                 if !shown {
                     selected = nil
@@ -204,7 +207,7 @@ struct JournalView: View {
                 EntryList(model: model, selected: $selected, identifier: identifier) {
                     // Return opens the chosen row in its editor, whatever kind of row it is.
                     guard let editable else { return false }
-                    atOnce { editing = editable }
+                    openingInspector { editing = editable }
                     return true
                 }
             }
