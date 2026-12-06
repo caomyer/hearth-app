@@ -293,7 +293,7 @@ No connection is matched to an account with an entry made by hand or a count on 
 
 ### A row's history
 
-Every row on a member's desk has a history (`ReviewDesk.history`): each ruling recorded on it, oldest first, who made it, by name, and what it set (accepted, category, split, excluded, payee, description, note, put back, taken back, moved away or brought back), as an entry of the household's own ledger has one (`EntryDesk.history`).
+Every row on a member's desk has a history (`ReviewDesk.history`): each ruling recorded on it, oldest first, who made it, by name, and what it set (accepted, category, split, excluded, payee, description, note, put back, taken back, added, counted, left, leave taken back, moved away or brought back), as an entry of the household's own ledger has one (`EntryDesk.history`).
 A joint account's owners own its rows together, so each is told the other's changes by name, as the owner decided.
 A change is told if the member owned every account the row was on just before it or just after it: a move onto another member's own account is told, and the move back, and nothing done to the row while it was wholly on that account.
 Each move is told as that alone, by whom and when, never what else it set: the move away as "moved away", so a note set as the row left is not the other owner's to learn, and the move back as "brought back", as a category chosen in the same act is the row's present category, which the member sees anyway.
@@ -301,6 +301,13 @@ Who owned the row when is never worked out by replaying what each change did: it
 A change whose author was not entitled to make it decided nothing, and is told to nobody.
 A change stands while the books hold it: one taken back, or one the books set aside (a check it would break, a carried account it would land on), does not.
 An entry's history is told by the same rule (`EntryDesk.history`, over `entries.timeline`).
+
+A change told whole says what it set, field by field, as it was just before and just after (`history.Value`): the category or split, as each part's category or account and its amount in the row's own currency and sign, exactly as the editor takes and shows it; the payee, description and note; and, for an entry, its day, account and amount, and whether it is left out.
+A change told as "moved away" or "brought back" carries no value, and a member shown a row only by what its owner shares is told no history at all.
+Each value is judged by what the member may see today, never by what they could when the change was made, so a later change in who owns what or what is shared never tells an older value: an account they do not own today is "another account", in the same words whoever's it is, a member's own, one named by hand, or one nobody claims (`native.editing.ELSEWHERE`).
+An entry made by hand is told as added, with what it was made as.
+What a count and the books disagree by tells each count of its account on its day, and each undo of one, as who counted and the balance counted before and after it, only to a member who may see how the account's balance came to be (`access.may_see_balance_history`); to anyone else no count is told at all, not even its day, which is itself what only the balance history tells.
+A leave, and its undo, is told to whoever reviewed the row and owned every account it was on when it was left, with whom it was left for and its note, as Review tells a leave; a leave taken back tells only that it was left and taken back, by whom and when, and no note.
 
 ### A bank connected again
 

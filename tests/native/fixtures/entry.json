@@ -90,7 +90,55 @@
             "note"
           ],
           "standing": true,
-          "undoable": true
+          "undoable": true,
+          "values": [
+            {
+              "field": "category",
+              "was": {
+                "parts": [
+                  {
+                    "category": {
+                      "name": "Expenses:Zq:Groceries",
+                      "label": "Groceries"
+                    },
+                    "amount": "-15.00"
+                  },
+                  {
+                    "elsewhere": true,
+                    "amount": "-5.00"
+                  }
+                ]
+              },
+              "now": {
+                "category": {
+                  "name": "Expenses:Zq:Groceries",
+                  "label": "Groceries"
+                }
+              }
+            },
+            {
+              "field": "note",
+              "was": null,
+              "now": "Zq market run"
+            }
+          ],
+          "left_for": [],
+          "said": null
+        },
+        {
+          "ruling": "Q8MZT4KD2PXWRA6C",
+          "by": "Blake",
+          "at": "2026-11-04T10:00:00Z",
+          "set": [
+            "left"
+          ],
+          "standing": true,
+          "undoable": false,
+          "values": [],
+          "left_for": [
+            "you"
+          ],
+          "said": "Zq which shop was this?"
         }
       ]
     },
