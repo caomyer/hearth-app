@@ -208,9 +208,12 @@ def seed(
     now: datetime,
     first_review: bool = False,
     many: bool = False,
+    set_aside: int = SET_ASIDE_DAYS,
 ) -> dict[str, str]:
     """Create the demo household and its books, returning each member's password; with
-    `many`, with `many_accounts` too."""
+    `many`, with `many_accounts` too; with `set_aside`, the last that many days waiting for
+    review instead of the last week (`hearth demo --set-aside`), as a demonstration of Review
+    wants more of it than a week leaves."""
     ids: dict[str, MemberId] = {}
     chosen: dict[str, str] = {}
     for demo in MEMBERS:
@@ -238,7 +241,7 @@ def seed(
     store = PriceStore(conn)
     for quote in _quotes(prices, now):
         store.record(quote)
-    review_days = FIRST_REVIEW_DAYS if first_review else SET_ASIDE_DAYS
+    review_days = FIRST_REVIEW_DAYS if first_review else set_aside
     text = _ledger(today, prices, history, review_days)
     if many:
         text += "\n".join(_many_ledger(today - timedelta(days=history))) + "\n"

@@ -76,6 +76,14 @@ public enum Show: String, Decodable, Sendable, CaseIterable, Hashable {
     case transfers
     case balanceChecks = "balance_checks"
 
+    /// The chips drawn over a journal: Everything, the one chosen, and each that would leave
+    /// anything; none at all where that is Everything alone, as a row of one chip chooses
+    /// nothing.
+    public static func chips(_ counts: Journal.Counts, chosen: Show) -> [Show] {
+        let offered = allCases.filter { $0 == .everything || $0 == chosen || counts.count($0) > 0 }
+        return offered.count > 1 ? offered : []
+    }
+
     public var label: String {
         switch self {
         case .everything: "Everything"

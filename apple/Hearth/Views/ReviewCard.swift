@@ -135,7 +135,7 @@ struct ReviewCard: View {
                 .foregroundStyle(Palette.ink2)
                 .padding(.top, 8)
         } else if row.isReconciling {
-            Text(row.narration)
+            Text(ReviewWords.carriedDifference(row.narration, asOf: review.queue?.asOf))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)

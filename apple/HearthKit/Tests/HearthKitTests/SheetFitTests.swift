@@ -45,4 +45,16 @@ struct SheetFitTests {
         #expect(SheetFit.drawn(three, available: 510, names: 180, spacing: 10).columns == [.start, .end, .change])
         #expect(SheetFit.drawn(three, available: 509, names: 180, spacing: 10).columns == [.start, .end])
     }
+
+    @Test("an income statement draws whole periods only, newest first, never one cut at the edge")
+    func incomePeriods() {
+        // Names 180, total 100, each month 90, spacing 10: 290 before any month.
+        let months: [CGFloat] = Array(repeating: 90, count: 11)
+        #expect(SheetFit.periods(total: 100, periods: months, available: 1390, names: 180, spacing: 10) == 11)
+        #expect(SheetFit.periods(total: 100, periods: months, available: 690, names: 180, spacing: 10) == 4)
+        // One point short of a fifth month leaves it out whole.
+        #expect(SheetFit.periods(total: 100, periods: months, available: 789, names: 180, spacing: 10) == 4)
+        #expect(SheetFit.periods(total: 100, periods: months, available: 790, names: 180, spacing: 10) == 5)
+        #expect(SheetFit.periods(total: 100, periods: months, available: 300, names: 180, spacing: 10) == 0)
+    }
 }

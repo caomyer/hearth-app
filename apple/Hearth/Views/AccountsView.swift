@@ -519,7 +519,7 @@ private struct NameCell: View {
     /// its help, and its page's, the tree being its hierarchy already.
     private func second(_ row: AccountTree.Row) -> String? {
         guard let account = row.account else { return nil }
-        let parts = [account.whose, account.whereAbouts, account.unseenKind].compactMap { $0 }
+        let parts = account.aside + [account.unseenKind].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -929,7 +929,7 @@ private struct AccountHead: View {
     }
 
     private var about: String? {
-        let parts = [account.unseenKind ?? account.kind, account.whereAbouts, account.whose].compactMap { $0 }
+        let parts = [account.unseenKind ?? account.kind].compactMap { $0 } + account.aside
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

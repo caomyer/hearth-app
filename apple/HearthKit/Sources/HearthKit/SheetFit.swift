@@ -40,4 +40,21 @@ public enum SheetFit {
         let left = available - needs(kept)
         return Drawn(columns: kept.map(\.column), names: max(0, min(names, left)))
     }
+
+    /// How many of an income statement's period columns its table draws, newest first, in
+    /// `available` points: its total always, then each period whole while it fits beside names
+    /// `names` wide, so the table never cuts a column at its edge; those left out are the
+    /// oldest, and are said under it. `periods` are their widths in the order drawn.
+    public static func periods(
+        total: CGFloat, periods: [CGFloat], available: CGFloat, names: CGFloat, spacing: CGFloat
+    ) -> Int {
+        var used = names + total + spacing
+        var shown = 0
+        for width in periods {
+            used += width + spacing
+            guard used <= available else { break }
+            shown += 1
+        }
+        return shown
+    }
 }

@@ -1,11 +1,13 @@
 """The demo household, built by the same path `hearth demo` takes."""
 
+import hashlib
 import os
 import time as clock_time
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from beancount.core.data import Transaction
@@ -296,6 +298,77 @@ def test_the_demo_as_of_a_day_has_books_as_of_that_day(
     "argv", [["demo", "--as-of", "2026-11-22", "--from-zero"], ["demo", "--as-of", "22/11/2026"]]
 )
 def test_a_demo_as_of_a_day_is_a_day_of_the_invented_household(argv: list[str]) -> None:
+    from hearth import cli
+
+    with pytest.raises(SystemExit) as refused:
+        cli.main(argv)
+
+    assert refused.value.code == 2
+
+
+DEFAULT_LEDGER = "3934cd62941c7d3cf9951300e030e2b00b7c75ac6842d621faf8d53f2dfc14c4"
+"""The digest of the invented household's ledger as it stood at noon on Nov 20, 2026, with the
+last week set aside, before how much it sets aside became a choice: what the Mac app's tests of
+the default sample, its "2 waiting" among them, are drawn on."""
+
+
+@pytest.mark.parametrize("set_aside", [None, demo.SET_ASIDE_DAYS])
+def test_the_default_demo_is_byte_for_byte_what_it_was(
+    tmp_path: Path, set_aside: int | None
+) -> None:
+    ledger = tmp_path / "household.beancount"
+    db.initialise(tmp_path / "hearth.sqlite3")
+    conn = db.connect(tmp_path / "hearth.sqlite3")
+    noon = datetime(2026, 11, 20, 12, 0).astimezone()
+    try:
+        if set_aside is None:
+            demo.seed(conn, ledger, now=noon)
+        else:
+            demo.seed(conn, ledger, now=noon, set_aside=set_aside)
+    finally:
+        conn.close()
+
+    assert hashlib.sha256(ledger.read_bytes()).hexdigest() == DEFAULT_LEDGER
+
+
+def test_a_demo_with_three_weeks_set_aside_has_what_a_demonstration_of_review_needs() -> None:
+    """`hearth demo --set-aside 21`, as `docs/demo.md` starts the sample: Avery's Review holds a
+    group of several rows that is one decision, and a joint row Avery may leave for Blake."""
+    from hearth import cli
+    from hearth.native.doorway import Doorway
+
+    with cli._demo_household(
+        first_review=False, as_of=date(2026, 11, 20), set_aside=21
+    ) as household:
+        keeper = books.Bookkeeper(household.establish, household.clock)
+        keeper.recompute(wait=True)
+        assert keeper.status.failure is None
+        found = cast(
+            dict[str, Any],
+            Doorway(household.settings, keeper, "avery", clock=household.clock).answer(
+                "review", {"elsewhere": True}
+            ),
+        )
+
+    assert found["remaining"]["rows"] > 10
+    groups = [g for g in found["groups"] if g["one_decision"] and len(g["rows"]) > 1]
+    assert groups, "no group of several rows that one decision settles"
+    leavable = {row["payee"] for row in found["rows"] if row["may"]["leave"]}
+    # One joint row to leave for Blake that is no row of a group the walk accepts first.
+    grouped = {row["payee"] for row in found["rows"] if row["id"] in groups[0]["rows"]}
+    assert leavable - grouped
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["demo", "--set-aside", "0"],
+        ["demo", "--set-aside", "three"],
+        ["demo", "--set-aside", "21", "--first-review"],
+        ["demo", "--set-aside", "21", "--from-zero"],
+    ],
+)
+def test_a_demo_sets_aside_days_only_where_it_means_something(argv: list[str]) -> None:
     from hearth import cli
 
     with pytest.raises(SystemExit) as refused:

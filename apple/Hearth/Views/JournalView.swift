@@ -509,18 +509,22 @@ private struct JournalHead: View {
                 }
             }
             // As many to a line as fit, never one cut short. A chip that would leave nothing
-            // is not offered, unless it is the one chosen.
-            FlowChips(spacing: 6) {
-                ForEach(Show.allCases.filter(offered), id: \.self) { show in
-                    Chip(
-                        label: show.label, count: show == .everything ? nil : model.counts.count(show),
-                        on: model.filter.show == show
-                    ) {
-                        var filter = model.filter
-                        filter.show = show
-                        Task { await model.apply(filter) }
+            // is not offered, unless it is the one chosen, and a row of Everything alone is
+            // not drawn (`Show.chips`).
+            let chips = Show.chips(model.counts, chosen: model.filter.show)
+            if !chips.isEmpty {
+                FlowChips(spacing: 6) {
+                    ForEach(chips, id: \.self) { show in
+                        Chip(
+                            label: show.label, count: show == .everything ? nil : model.counts.count(show),
+                            on: model.filter.show == show
+                        ) {
+                            var filter = model.filter
+                            filter.show = show
+                            Task { await model.apply(filter) }
+                        }
+                        .accessibilityIdentifier("journal.show.\(show.rawValue)")
                     }
-                    .accessibilityIdentifier("journal.show.\(show.rawValue)")
                 }
             }
             if !tokens.isEmpty {
@@ -555,10 +559,6 @@ private struct JournalHead: View {
     private var search: some View {
         SearchBox(text: $text, prompt: "Payee or description", identifier: "journal.search")
             .frame(minWidth: 160, idealWidth: 240, maxWidth: 280)
-    }
-
-    private func offered(_ show: Show) -> Bool {
-        show == .everything || model.filter.show == show || model.counts.count(show) > 0
     }
 
     /// The filters the head does not show already: the period and the account are its menus,

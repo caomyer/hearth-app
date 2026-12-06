@@ -81,7 +81,7 @@ Flaws:
   Reproduce: `-startScreen overview`, then `-startScreen statements:summary`.
 - The review banner also says "$1,700 of tax is not counted as spending.", which has nothing to do with reviewing and reads as if tax waited for review.
   Reproduce: `-startScreen overview`.
-- The banner's "$20 of November's spending is not reviewed yet" and the income statement's "2 transactions not reviewed yet, $78 of spending" disagree to the eye; one is the viewer's own month, the other the statement's year with the joint accounts, and neither says which.
+- The banner's "$20 of November's spending is not reviewed yet" and the income statement's "2 transactions not reviewed yet, $78 of spending" disagree to the eye; one is the viewer's own month, the other the statement's year with the joint accounts, and neither said which; each now says its scope ("in the accounts you alone own", "in these accounts").
 - The chart's first point is not labelled and its last reads "Nov" with no year, so it is not plain that the line covers twelve months.
 
 ### Review

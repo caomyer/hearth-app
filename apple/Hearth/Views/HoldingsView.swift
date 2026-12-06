@@ -842,6 +842,8 @@ private struct Fact: View {
 private struct PriceChart: View {
     let history: PriceHistory
     let title: String
+    /// How wide the chart's plot is drawn, which decides how many dates its axis can say.
+    @State private var plotWidth: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -868,14 +870,20 @@ private struct PriceChart: View {
                     }
                 }
                 .chartXAxis {
-                    // Three labels in the panel's width, the year wherever one starts.
-                    let ticks = ChartTicks.pick(history.closes.map(\.day), most: 3)
+                    // At most three labels, the year wherever one starts, and only as many as
+                    // the plot's width holds without two touching.
+                    let ticks = ChartTicks.spaced(
+                        history.closes.map(\.day), most: 3, width: plotWidth, measure: AxisLabel.width)
                     AxisMarks(values: ticks.map { $0.date() }) { value in
                         AxisValueLabel(anchor: value.index == 0 ? .topLeading : .top) {
                             Text(ChartTicks.label(ticks[value.index], isFirst: value.index == 0))
                                 .foregroundStyle(Palette.ink3)
                         }
                     }
+                }
+                .chartOverlay { proxy in
+                    Color.clear
+                        .onGeometryChange(for: CGFloat.self) { _ in proxy.plotSize.width } action: { plotWidth = $0 }
                 }
                 .frame(height: 180)
                 .accessibilityLabel(title)
@@ -906,5 +914,14 @@ private struct PriceChart: View {
     /// A chart places marks by a binary number; the figures people read never pass through one.
     private func value(_ close: PriceHistory.Close) -> Double {
         NSDecimalNumber(decimal: close.price.amount).doubleValue
+    }
+}
+
+/// How wide a chart's axis draws a label of its dates, so `ChartTicks.spaced` can keep any two
+/// from touching: the axis's own small system font, with a point to spare.
+enum AxisLabel {
+    static func width(_ label: String) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        return ceil((label as NSString).size(withAttributes: [.font: font]).width) + 1
     }
 }
