@@ -10,11 +10,6 @@ public enum Motion {
     public static func slides(displayAsleep: Bool, drawingSnapshot: Bool, reduceMotion: Bool) -> Bool {
         !(displayAsleep || drawingSnapshot || reduceMotion)
     }
-
-    /// How long after an inspector opens or closes the window is held at the width it had:
-    /// longer than any slide takes, so a window the split view widens or narrows as it ends is
-    /// put back too.
-    public static let settleAfter = 0.6
 }
 
 extension InspectorFit {

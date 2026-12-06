@@ -6,19 +6,26 @@ import SwiftUI
 /// where a slide could not be drawn or should not be (`Motion.slides`): the display asleep, a
 /// snapshot being drawn, or the person asking the Mac to reduce motion. A slide that the
 /// display stops halfway, by falling asleep as it runs, is shown again at once when the
-/// display wakes (`InspectorSettle`). Either way the window keeps its size, and the list gives
-/// the inspector its room (`SettlesInspector`).
+/// display wakes (`InspectorSettle`). Either way the window keeps its size and the list gives
+/// the inspector its room: a slide by itself, an inspector opened at once by having the window
+/// put back as it was (`SettlesInspector`).
 @MainActor
 func openingInspector(_ change: () -> Void) {
-    let slides = Motion.slides(
-        displayAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0 && !DebugLaunch.forceSlide,
-        drawingSnapshot: Snapshot.path != nil && !DebugLaunch.forceSlide,
-        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || DebugLaunch.openAtOnce)
-    if slides {
+    if inspectorSlides {
         change()
     } else {
         withTransaction(still, change)
     }
+}
+
+/// Whether an inspector slides as it opens or closes now (`Motion.slides`), from what the Mac
+/// says of its display and its motion, and how a debug build was launched.
+@MainActor
+var inspectorSlides: Bool {
+    Motion.slides(
+        displayAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0 && !DebugLaunch.forceSlide,
+        drawingSnapshot: Snapshot.path != nil && !DebugLaunch.forceSlide,
+        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || DebugLaunch.openAtOnce)
 }
 
 /// A change made with nothing animated.
@@ -60,22 +67,27 @@ enum InspectorSettle {
             ?? NSApplication.shared.windows.first { $0.isVisible && $0.styleMask.contains(.resizable) }
     }
 
-    /// Keeps the window as wide as it is now, as an inspector is about to open or close, once
-    /// the split view has laid it out. Opened with nothing animated, the split view makes the
-    /// inspector's room by widening the window rather than taking it from the list beside it,
-    /// and closing, it narrows the window again: the window is put back at the width the person
-    /// gave it, its left edge where it was, and the list gives way (`InspectorFit`).
+    /// Keeps the window as wide as it is now, as an inspector is about to open or close at once,
+    /// once the split view has laid it out. Opened with nothing animated, the split view makes
+    /// the inspector's room by widening the window rather than taking it from the list beside
+    /// it, and closing, it narrows the window again: the window is put back at the width the
+    /// person gave it, its left edge where it was, and the list gives way (`InspectorFit`). A
+    /// slide is left to AppKit, which takes the room from the list itself.
+    ///
+    /// One step, as soon as the split view has laid the window out, is all it takes: it is the
+    /// split view's own, never the person's. It gives way to anything else: a window being
+    /// resized by hand, one in full screen or zoomed, is left as it is.
     static func holdWindow() {
         guard let window else { return }
         let width = window.frame.width
-        for delay in [0.0, 0.1, 0.3, Motion.settleAfter] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                MainActor.assumeIsolated {
-                    var frame = window.frame
-                    guard frame.width != width else { return }
-                    frame.size.width = width
-                    window.setFrame(frame, display: true)
-                }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard !window.inLiveResize, !window.styleMask.contains(.fullScreen), !window.isZoomed
+                else { return }
+                var frame = window.frame
+                guard frame.width != width else { return }
+                frame.size.width = width
+                window.setFrame(frame, display: true)
             }
         }
     }
@@ -115,7 +127,10 @@ struct SettlesInspector: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: shown) { _, _ in InspectorSettle.holdWindow() }
+            .onChange(of: shown) { _, _ in
+                // Opened or closed at once, the split view resizes the window; a slide it leaves.
+                if !inspectorSlides { InspectorSettle.holdWindow() }
+            }
             .onReceive(NotificationCenter.default.publisher(for: InspectorSettle.stuck)) { _ in
                 withTransaction(still) { resting = true }
                 // Shut long enough for the split view to fold the stuck column away, then
