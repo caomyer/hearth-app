@@ -28,10 +28,4 @@ struct MotionTests {
         #expect(!InspectorFit.stuck(width: 0, least: InspectorFit.journal.least, collapsed: true))
         #expect(!InspectorFit.stuck(width: 0, least: -1, collapsed: false))
     }
-
-    @Test("a slide is looked at again after it would have ended")
-    func settleAfter() {
-        #expect(Motion.settleAfter > 0.25)
-        #expect(Motion.settleAfter < 2)
-    }
 }

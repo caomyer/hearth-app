@@ -202,7 +202,20 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
                 print -u2 "$name at $size, $look: did not finish"
             fi
             wait $pid 2>/dev/null || true
-            [[ -f $file ]] && print $file
+            if [[ -f $file ]]; then
+                # Drawn at exactly the size asked, at any whole scale: a window that grew, as
+                # one did when an inspector opened beside a screen, is no picture of that size.
+                drawn=($(sips -g pixelWidth -g pixelHeight $file | awk '/pixel/ {print $2}'))
+                asked=(${(s:x:)size})
+                scale=$(( drawn[1] / asked[1] ))
+                if (( scale < 1 || drawn[1] != asked[1] * scale || drawn[2] != asked[2] * scale )); then
+                    print -u2 "$name at $size, $look: drawn ${drawn[1]}x${drawn[2]} pixels, not $size"
+                    wrong=1
+                fi
+                print $file
+            fi
         done
     done
 done
+# A picture not of the size it was asked at fails the run.
+exit ${wrong:-0}

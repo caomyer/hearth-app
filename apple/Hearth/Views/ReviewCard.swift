@@ -23,6 +23,8 @@ struct ReviewCard: View {
                     editor: front.editor, categories: categories, currency: review.queue?.currency ?? "USD",
                     decisions: desk.decisions
                 ) { ui.close() }
+                // Another row's editor is another view.
+                .id(ObjectIdentifier(front.editor))
             } else {
                 meta
                 title

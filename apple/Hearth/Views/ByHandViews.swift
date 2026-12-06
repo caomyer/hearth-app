@@ -54,6 +54,8 @@ private struct NewTransactionSheet: View {
                     EntryEditorView(
                         editor: editor, categories: categories, currency: kept.currency,
                         decisions: desk.decisions, close: close)
+                    // Another editor, for another account, is another view.
+                    .id(ObjectIdentifier(editor))
                 } else if kept.accounts.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("No account is kept by hand yet")

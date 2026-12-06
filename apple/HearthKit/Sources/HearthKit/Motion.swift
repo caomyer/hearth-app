@@ -10,11 +10,6 @@ public enum Motion {
     public static func slides(displayAsleep: Bool, drawingSnapshot: Bool, reduceMotion: Bool) -> Bool {
         !(displayAsleep || drawingSnapshot || reduceMotion)
     }
-
-    /// How long after a slide begins its inspector is looked at again (`InspectorFit.stuck`):
-    /// longer than any slide takes, so one the display stopped halfway, by falling asleep as it
-    /// ran, is found and set at its width.
-    public static let settleAfter = 0.6
 }
 
 extension InspectorFit {
