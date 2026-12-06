@@ -58,7 +58,7 @@ The notice says "Accepted 2 as Groceries." with Undo beside it, and the progress
 Choose a category:
 on Paws Clinic, press C, type "gif", and press Return to book it as Gifts.
 Typing narrows the categories by name or ledger path; Return books the row and moves on in one key.
-Do not press Return on the list before typing: the first line is the most used category, Coffee, not the suggestion.
+Opened on a row with a suggestion, the chooser's first, chosen line is that suggestion, so Return alone books what the card proposed; on a row with none, nothing is chosen until you type or press an arrow.
 
 Leave a row for the other owner:
 move to Valley Mortgage Co, on Joint checking, owned with Blake.

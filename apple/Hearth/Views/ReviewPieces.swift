@@ -41,7 +41,9 @@ struct SearchOption: Identifiable, Equatable {
 
 /// The search under the decision: typing narrows the categories by short name or ledger path,
 /// the household's most used first; a category the books close on the row's day is shown but
-/// not offered. Return books the one chosen, reviews the row and moves on, in one key.
+/// not offered. Return books the one chosen, reviews the row and moves on, in one key; the one
+/// chosen is the row's own suggestion, or what the person typed or moved to, never a most used
+/// category nobody chose (`Chooser`), and with none chosen Return does nothing.
 struct CategorySearch: View {
     let desk: Desk
     let ui: ReviewUI
@@ -66,14 +68,14 @@ struct CategorySearch: View {
                     .onSubmit { choose(found) }
                     .onExitCommand { ui.close() }
                     .onKeyPress(.downArrow) {
-                        ui.highlighted = min(ui.highlighted + 1, max(found.count - 1, 0))
+                        ui.highlighted = Chooser.moved(from: chosen(found), by: 1, count: found.count)
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
-                        ui.highlighted = max(ui.highlighted - 1, 0)
+                        ui.highlighted = Chooser.moved(from: chosen(found), by: -1, count: found.count)
                         return .handled
                     }
-                    .onChange(of: ui.typed) { ui.highlighted = 0 }
+                    .onChange(of: ui.typed) { ui.highlighted = nil }
                     .accessibilityIdentifier("review.search")
                     .plainTyping()
             }
@@ -123,7 +125,7 @@ struct CategorySearch: View {
                             .padding(.top, 6)
                             .padding(.bottom, 2)
                     }
-                    SearchRow(option: option, typed: ui.typed, on: index == ui.highlighted)
+                    SearchRow(option: option, typed: ui.typed, on: index == chosen(found))
                         .accessibilityIdentifier(option.identifier)
                         .onTapGesture {
                             ui.highlighted = index
@@ -142,7 +144,8 @@ struct CategorySearch: View {
                 }
                 HStack(spacing: 4) {
                     Keycap("Return")
-                    Text("book it and go on")
+                    // With nothing chosen, Return books nothing: the person types or chooses.
+                    Text(chosen(found) == nil ? "type or choose one first" : "book it and go on")
                 }
                 HStack(spacing: 4) {
                     Keycap("esc")
@@ -166,9 +169,19 @@ struct CategorySearch: View {
         .accessibilityIdentifier("review.results")
     }
 
+    /// The line chosen: where the person moved, else as `Chooser` says, never a most used
+    /// category nobody chose.
+    private func chosen(_ found: [SearchOption]) -> Int? {
+        Chooser.chosen(
+            picked: ui.highlighted, count: found.count, typed: ui.typed,
+            suggestionFirst: found.first?.section == Self.suggested)
+    }
+
+    private static let suggested = "Suggested"
+
     private func choose(_ found: [SearchOption]) {
-        guard found.indices.contains(ui.highlighted) else { return }
-        let option = found[ui.highlighted]
+        guard let index = chosen(found) else { return }
+        let option = found[index]
         guard let destination = option.destination else {
             review.say(refusal: ReviewWords.closedCategory(option.label, on: Figures.day(row.date, asOf: review.queue?.asOf)))
             ui.close()
@@ -191,6 +204,18 @@ struct CategorySearch: View {
                 found = accounts(words)
             case .elsewhere(let mine):
                 found = mine ? elsewhereAccounts(words) : elsewhereCategories(words)
+            }
+        }
+        // With nothing typed, the row's own suggestion first, under its own heading, and chosen.
+        if ui.open == .search(.categories), let suggested = row.suggested?.name {
+            let paths = found.map(\.path)
+            if Chooser.leadsWithSuggestion(paths, suggested: suggested, typed: words) {
+                let order = Chooser.arranged(paths, suggested: suggested, typed: words)
+                found = order.map { found[$0] }
+                let first = found[0]
+                found[0] = SearchOption(
+                    kind: first.kind, label: first.label, path: first.path, hint: first.hint,
+                    closed: first.closed, section: Self.suggested)
             }
         }
         if words.contains(":"), !found.contains(where: { $0.path.lowercased() == words }),
