@@ -42,7 +42,7 @@ Click: Review in the sidebar, or the Overview's Review button.
 The viewer sees one row in front, large, the queue beside it ("Up next"), and "0 of 24 reviewed" above them, which counts up as the walk goes.
 
 Accept a row by its history:
-the first row is Greenleaf Market on Joint checking, "Asked plainly, Nothing suggested", with "Booked before as 1 Groceries" and its last four rows below.
+the first row is Greenleaf Market on Joint checking, "Asked plainly", "Nothing suggested", with the line "Booked before as" and beside it a chip, its key 1 and "Groceries", and its last four rows below.
 Press 1.
 It is booked as Groceries and the next row comes in front.
 Say: Hearth suggests from what this household decided before, shows the reason, and never accepts anything by itself.
