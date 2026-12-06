@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   check:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -23,6 +24,7 @@ jobs:
       - run: uv run pytest
 
   zones:
+    if: false
     # Every figure takes "today" as the local calendar day of its clock, and the runner's own
     # zone is UTC, where that day and the UTC one never differ. The whole suite again, side by
     # side with the check above, at both ends of the clock: there a day taken in UTC, or a test
@@ -44,6 +46,7 @@ jobs:
       - run: uv run pytest
 
   apple:
+    if: false
     # The Mac app (apple/README.md): its Swift core, the Python engine it carries, and the app
     # itself, in the configuration that ships as well as the one tests run in.
     runs-on: xcode-27
@@ -128,3 +131,39 @@ jobs:
           name: apple-environmental
           path: ${{ runner.temp }}/evidence/environmental
           if-no-files-found: ignore
+
+  hunt:
+    # Temporary, on a draft PR never merged: the keyboard test alone, again and again, until it
+    # fails, in five shards at once, for a real rate and a failure's key record.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    name: hunt (${{ matrix.shard }})
+    runs-on: xcode-27
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: brew install xcodegen
+      - name: Generate the project
+        run: xcodegen generate --spec apple/project.yml
+      - name: A probe of the window server that is not Hearth, for when the UI tests stall
+        run: |
+          swiftc -O apple/scripts/window-server-probe.swift -o "$RUNNER_TEMP/window-server-probe"
+          "$RUNNER_TEMP/window-server-probe"
+      - name: The keyboard test, 40 times or until it fails
+        timeout-minutes: 65
+        run: >
+          apple/scripts/ui-tests.sh "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/window-server-probe" --
+          xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI
+          -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+          -only-testing:HearthUITests/FirstLaunchTests/testTheQueueIsWorkedFromTheKeyboard
+          -test-iterations 40 -run-tests-until-failure
+      - name: When the app stopped answering, what it was doing
+        if: failure() || cancelled()
+        run: apple/scripts/hang-evidence.sh "$RUNNER_TEMP/evidence"
