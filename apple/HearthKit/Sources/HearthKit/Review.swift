@@ -62,15 +62,13 @@ public struct ReviewQueue: Screen {
         }
     }
 
-    /// Where the viewer is in the whole queue (`progress`).
+    /// How much of the whole queue is done (`progress`): rows decided of rows decided and
+    /// waiting, so `of` less `reviewed` is what the sidebar and the queue's foot say wait.
     public struct Progress: Decodable, Sendable, Equatable {
-        /// The place of the row in front: one after those done, never past the last.
-        public let at: Int
         public let of: Int
         public let reviewed: Int
 
-        public init(at: Int, of: Int, reviewed: Int) {
-            self.at = at
+        public init(of: Int, reviewed: Int) {
             self.of = of
             self.reviewed = reviewed
         }

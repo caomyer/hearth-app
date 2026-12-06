@@ -452,6 +452,12 @@ struct SetupTests {
         ])
         #expect(sample.arguments.suffix(2) == ["demo", "--bridge"])
         #expect(sample.environment["HEARTH_DATA_DIR"] == nil)
+        // A sample with three weeks set aside, as a demonstration starts it; the default asks
+        // for nothing, so the engine's own default, a week, stands.
+        let demo = EngineCommand.bundled(
+            .sample, setup: setup, sampleSetAside: 21, in: resources, home: "/Users/someone", temporary: "/tmp/x")
+        #expect(demo.arguments.suffix(4) == ["demo", "--bridge", "--set-aside", "21"])
+        #expect(!sample.arguments.contains("--set-aside"))
     }
 
     @Test("an engine is started approved for exactly the switches that are on")

@@ -9,7 +9,8 @@ import os
 /// the width it opens at, or `-sidebarWidth <points>`),
 /// `-appearance light|dark`, `-firstReview YES` for a sample none of whose two years is
 /// reviewed yet, `-sampleAsOf YYYY-MM-DD` for the sample as it stood that day, `-sampleAs <username>` to see
-/// it as another of its members, `-sampleMany YES` for a sample of a hundred accounts more, and, for a
+/// it as another of its members, `-sampleMany YES` for a sample of a hundred accounts more,
+/// `-sampleSetAside <days>` for a sample with that many last days waiting for review, and, for a
 /// household's own books, `-signInAs <username>` with the password in the environment's
 /// `HEARTH_SIGN_IN_PASSWORD`; `-ledgerSheet <step>` with `-ledgerFile <path>` (see
 /// `LedgerLaunch`); `-askAboutLedger NO`. A Release build reads none of them.
@@ -43,6 +44,17 @@ enum DebugLaunch {
             UserDefaults.standard.bool(forKey: "firstReview")
         #else
             false
+        #endif
+    }
+
+    /// How many of the sample's last days wait for review, instead of its last week (`hearth
+    /// demo --set-aside`), as a demonstration of Review wants more of it: `-sampleSetAside 21`.
+    static var sampleSetAside: Int? {
+        #if DEBUG
+            let days = UserDefaults.standard.integer(forKey: "sampleSetAside")
+            return days > 0 ? days : nil
+        #else
+            nil
         #endif
     }
 

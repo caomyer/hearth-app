@@ -51,6 +51,17 @@ DATA = "data"
 """The household's data directory as the code before left it, its base among it."""
 LEFT = ("books.beancount", "hearth.log", "signing.key", ".*.lock")
 """What a recompute writes and never reads, a session's signing key and a lock: not kept."""
+REWORDED = (
+    (
+        re.compile(
+            r'("The imported ledger and [^"\n]* disagree by this much as of [^"\n]*?)(?<!\.)"'
+        ),
+        r'\1."',
+    ),
+)
+"""Words the books have said differently since a household was made, each as a pattern of what
+the code before wrote and what the code now writes in its place: a reconciling entry's sentence
+gained its full stop. Words bind nothing, so the books may differ by them alone."""
 
 
 def rule(settings: Settings, status: Status, clock: FakeClock, username: str) -> None:
@@ -393,7 +404,9 @@ def test_every_ruling_binds_after_the_upgrade_as_before(
         assert decision.parts is not None
         assert Decimal("0.505") in {share for _, share in decision.parts}
     # The books say the same, amounts written as their values: only how they are written may
-    # differ, padded to their currency's places.
+    # differ, padded to their currency's places, and words reworded since (`REWORDED`).
+    for was, now in REWORDED:
+        before["books"] = was.sub(now, before["books"])
     assert after["books"] == before["books"]
     actions = {row[4] for row in after["rulings"]}
     assert {"account", "split"} <= actions or name == "upgrade_reconnect"

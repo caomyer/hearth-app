@@ -644,6 +644,8 @@ private struct IncomeTab: View {
     @State private var closed: Set<String> = []
     /// The row chosen with a click or the arrow keys, whose rows Return opens.
     @State private var chosen: String?
+    /// The table's own width, which decides how many periods it draws (`SheetFit.periods`).
+    @State private var tableWidth: CGFloat = 0
 
     private struct ColumnRef: Identifiable {
         let id: Int
@@ -677,12 +679,12 @@ private struct IncomeTab: View {
                 }
                 .width(width(nil, totalTitle))
                 .alignment(.trailing)
-                TableColumnForEach(refs.reversed()) { ref in
-                    let title = StatementWords.column(ref.column, by: statement.columnsBy, withYear: spansYears)
-                    TableColumn(title) { row in
+                TableColumnForEach(drawnRefs) { ref in
+                    let heading = title(ref)
+                    TableColumn(heading) { row in
                         cell(row, index: ref.id)
                     }
-                    .width(width(ref.id, title))
+                    .width(width(ref.id, heading))
                     .alignment(.trailing)
                 }
             }
@@ -703,10 +705,13 @@ private struct IncomeTab: View {
                 default: _ = openChosen()
                 }
             })
-            // Its columns scroll within it; they never widen the window. Its first column's
-            // heading lines up with the page's margin.
+            // It draws only the periods that fit whole, and never widens the window. Its first
+            // column's heading and its last column's figures line up with the page's margins,
+            // as the balance sheet's do.
             .padding(.leading, 8)
+            .padding(.trailing, 12)
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
             .accessibilityIdentifier("statements.income")
             Notes(lines: footer, wraps: false)
                 .padding(.horizontal, 28)
@@ -718,6 +723,25 @@ private struct IncomeTab: View {
         var text = Figures.span(from: statement.period.from, to: statement.period.to)
         text += " · " + StatementWords.scope(statement.scope)
         return text
+    }
+
+    private func title(_ ref: ColumnRef) -> String {
+        StatementWords.column(ref.column, by: statement.columnsBy, withYear: spansYears)
+    }
+
+    /// The periods drawn, newest first: every one that fits whole beside the total, the oldest
+    /// left out first (`SheetFit.periods`), and all of them before the table is measured.
+    private var drawnRefs: [ColumnRef] {
+        let newest = Array(refs.reversed())
+        guard tableWidth > 0 else { return newest }
+        let shown = SheetFit.periods(
+            total: width(nil, totalTitle), periods: newest.map { width($0.id, title($0)) },
+            // The width measured holds the 8 and 12 points that line the table up with the page.
+            // Each of its many columns is drawn a few points wider than the balance sheet's few
+            // are measured at, so each is given its cell's inset again, never to cut the last.
+            available: tableWidth - 20 - FigureWidth.insets, names: FigureWidth.names,
+            spacing: FigureWidth.spacing + FigureWidth.padding)
+        return Array(newest.prefix(shown))
     }
 
     /// A column as wide as the widest figure it shows, so no figure is cut.
@@ -851,8 +875,10 @@ private struct IncomeTab: View {
 
     /// What of each column rests on rows not reviewed or placed yet.
     private var footer: [String] {
-        StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
-            + [StatementWords.later(statement.later)].compactMap(\.self)
+        let drawn = Set(drawnRefs.map(\.id))
+        let hidden = refs.filter { !drawn.contains($0.id) }.map(title)
+        return StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
+            + [StatementWords.later(statement.later), StatementWords.hidden(hidden)].compactMap(\.self)
     }
 }
 

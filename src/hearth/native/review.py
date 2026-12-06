@@ -285,9 +285,10 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         "filtered": found.filter.active,
         "reviewed": found.reviewed,
         "total": found.total,
-        # Where the viewer is in the whole queue: the next row is the one after those done.
+        # How much of the whole queue is done: rows decided of rows decided and waiting, so what
+        # is left is what the sidebar and the queue's foot say wait; never a place in the queue,
+        # which the row in front need not hold.
         "progress": {
-            "at": min(found.reviewed + 1, found.total),
             "of": found.total,
             "reviewed": found.reviewed,
         },
@@ -454,14 +455,15 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
             split += 1
         if entry.entry == found.item.review_id or len(rows) >= HISTORY_ROWS:
             continue
+        amount = _on_rows_account(entry, found)
         rows.append(
             {
                 "date": day(entry.date),
                 # As the journal tells it: in the books' currency, or, where nothing converts
                 # its money, as it is with its own currency beside it (`Entry.currency`).
-                "amount": row_amount(entry.amount, entry.currency)
+                "amount": row_amount(amount, entry.currency)
                 if entry.currency
-                else row_amount(entry.amount),
+                else row_amount(amount),
                 "currency": entry.currency,
                 "booked": label,
                 "category": _category(category),
@@ -481,6 +483,18 @@ def merchant_history(view: Disclosure, desk: ReviewDesk, found: ItemView) -> Ans
         # Every one of them, in Transactions: the same rows, by the same rule.
         "all": {"merchant_of": found.item.review_id, "from": day(_FIRST_DAY)},
     }
+
+
+def _on_rows_account(entry: JournalEntry, found: ItemView) -> Decimal:
+    """What one of the merchant's rows moved, read from the side the row it is shown under
+    sits on: a move between two of the viewer's own accounts is told by the journal as what
+    moved, unsigned, so it is said instead as what it did to the row's account, money out of
+    it negative, as the row itself is; any other row as the journal tells it."""
+    if entry.kind is not Kind.TRANSFER or found.account is None:
+        return entry.amount
+    account = found.account.id
+    mine = [s.amount for s in entry.sides if s.account is not None and s.account.id == account]
+    return sum(mine, Decimal(0)) if mine else entry.amount
 
 
 def _booked_as(entry: JournalEntry) -> tuple[str, str | None]:
