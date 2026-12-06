@@ -53,7 +53,9 @@ def test_one_queue_takes_in_where_did_it_go_and_counts_it_in_its_progress(
     assert "casey-where-1" not in rows_of(apart)
     assert one["elsewhere"]["rows"] == 0
     assert one["remaining"]["rows"] == apart["remaining"]["rows"] + apart["elsewhere"]["rows"]
-    assert one["progress"] == {"at": 2, "of": 6, "reviewed": 1}
+    assert one["progress"] == {"of": 6, "reviewed": 1}
+    # What is left of it is what waits, as the sidebar and the queue's foot count it.
+    assert one["progress"]["of"] - one["progress"]["reviewed"] == one["remaining"]["rows"]
     where_row = rows_of(one)["casey-where-1"]
     assert where_row["elsewhere"] is True
     (group,) = [g for g in one["groups"] if g["where"] is not None]

@@ -207,8 +207,8 @@ public final class ReviewModel {
         return group.oneDecision ? group : nil
     }
 
-    /// The place of the row in front in the whole queue, and how many there are, as the desk
-    /// counts them.
+    /// How many rows of the whole queue are decided, of how many decided and waiting, as the
+    /// desk counts them.
     public var progress: ReviewQueue.Progress? { queue?.progress }
 
     // Asking

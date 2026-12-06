@@ -351,13 +351,16 @@ struct ReviewDecisionBox: View {
                 PrimaryKeyButton(title: "Accept", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             } else {
-                CategoryName(label: "Nothing suggested", path: "Waiting against \(ReviewWords.unresolved)", none: true)
+                CategoryName(label: Self.nothingSuggested, path: "Waiting against \(ReviewWords.unresolved)", none: true)
                 PrimaryKeyButton(title: "Choose", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             }
         }
         .padding(.top, 6)
-        WhyLine(text: why)
+        // Said once: a reason that only repeats the title above it is left out.
+        if row.suggested != nil || why.caseInsensitiveCompare(Self.nothingSuggested) != .orderedSame {
+            WhyLine(text: why)
+        }
         if row.suggested == nil, let ways = detail?.before?.ways, !ways.isEmpty {
             HStack(spacing: 6) {
                 Text("Booked before as")
@@ -371,6 +374,8 @@ struct ReviewDecisionBox: View {
         }
         typer(prompt: "Something else? Type a category")
     }
+
+    private static let nothingSuggested = "Nothing suggested"
 
     private var why: String {
         if row.suggested == nil, let said = detail?.before?.said, !(detail?.before?.ways.isEmpty ?? true) {

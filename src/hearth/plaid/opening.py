@@ -381,7 +381,7 @@ class Carrying:
             booking.FLAGGED,
             None,
             f"The imported ledger and {self.institution} disagree by this much as of"
-            f" {_day(self.cut_over)}{self._unseen()}",
+            f" {_day(self.cut_over)}{self._unseen()}.",
             EMPTY_SET,
             EMPTY_SET,
             [

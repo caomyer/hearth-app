@@ -141,6 +141,23 @@ struct ScreenFixtureTests {
         #expect(entries[4].sides[1].elsewhere)
     }
 
+    @Test("a balance check moves nothing: what it found is a balance, said beside it where no Balance column is")
+    func checkMovesNothing() throws {
+        let reply = try replyDecoder().decode(Reply<Journal>.self, from: fixture("transactions"))
+        guard case .ready(let journal) = reply.answer else {
+            Issue.record("the fixture is a ready answer")
+            return
+        }
+        let check = journal.entries[1]
+        let row = journal.entries[0]
+        let locale = Locale(identifier: "en_US")
+        #expect(!check.movesMoney)
+        #expect(row.movesMoney && journal.entries[2].movesMoney)
+        #expect(check.checkWords(balanceShown: true, locale: locale) == "Balance check")
+        #expect(check.checkWords(balanceShown: false, locale: locale) == "Balance check, 3,250.40")
+        #expect(row.checkWords(balanceShown: false, locale: locale) == nil)
+    }
+
     @Test("a standing the app was never taught is an error, not a guess")
     func unknownStanding() {
         #expect(throws: DecodingError.self) {

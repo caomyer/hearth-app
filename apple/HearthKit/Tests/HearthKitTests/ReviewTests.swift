@@ -274,7 +274,7 @@ struct ReviewShapeTests {
             Issue.record("the examples are ready answers")
             return
         }
-        #expect(found.progress == ReviewQueue.Progress(at: 4, of: 8, reviewed: 3))
+        #expect(found.progress == ReviewQueue.Progress(of: 8, reviewed: 3))
         #expect(found.left?.said == "Blake left one transaction for you.")
         let left = try #require(found.row("7a1c9e04b2")?.left)
         #expect(left.by == "Blake" && left.for == ["you"] && !left.undoable)

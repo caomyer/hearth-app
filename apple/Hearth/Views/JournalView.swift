@@ -797,17 +797,23 @@ private struct EntryRow: View {
                 .accessibilityIdentifier("journal.amount")
             if runs {
                 // Blank on a day nobody holds, or before a carried account's running balance
-                // starts, never a figure made up for it.
-                Text(entry.balance.map { Figures.amount($0, signed: false) } ?? "")
+                // starts, never a figure made up for it; a check's is always what it found.
+                Text(shownBalance.map { Figures.amount($0, signed: false) } ?? "")
                     .monospacedDigit()
                     .foregroundStyle(Palette.ink2)
                     .frame(width: JournalFit.balance, alignment: .trailing)
                     .help("What the account held after this")
-                    .accessibilityLabel(entry.balance.map { "Balance \(Figures.amount($0, signed: false))" } ?? "No balance told")
+                    .accessibilityLabel(shownBalance.map { "Balance \(Figures.amount($0, signed: false))" } ?? "No balance told")
                     .accessibilityIdentifier("journal.balance")
             }
         }
         .font(.system(size: 13))
+    }
+
+    /// What the account held after this: for a check, the balance it found, which is its
+    /// figure, as it moves nothing.
+    private var shownBalance: Money? {
+        entry.balance ?? (entry.movesMoney ? nil : entry.amount)
     }
 
     /// Whether the accounts cell says anything: on an account's own page, never, as a
@@ -852,7 +858,9 @@ private struct EntryRow: View {
             return Figures.amount(moved, in: entry.currency)
         }
         return switch entry.kind {
-        case .balance: Figures.amount(entry.amount, in: entry.currency, signed: false)
+        // A check moves nothing: what it found is a balance, in the Balance column, or said
+        // where its category would be.
+        case .balance: ""
         case .transfer where entry.isOwnTransfer:
             Figures.amount(entry.amount, in: entry.currency, signed: false)
         // Opened from a statement's line, the part of a split row that line adds up.
@@ -899,6 +907,8 @@ private struct CategoryCell: View {
     let entry: Entry
     let pinned: AccountRef?
     let open: () -> Void
+    /// Whether a Balance column beside it says what a check found.
+    @Environment(\.journalRuns) private var runs
 
     var body: some View {
         HStack(spacing: 4) {
@@ -940,8 +950,9 @@ private struct CategoryCell: View {
     }
 
     private var words: String {
-        switch (entry.kind, entry.waiting) {
-        case (.balance, _): entry.checked == .count ? "Count" : "Balance check"
+        if let check = entry.checkWords(balanceShown: runs) { return check }
+        return switch (entry.kind, entry.waiting) {
+        case (.balance, _): ""
         case (_, .difference): "To confirm in Review"
         case (_, .category): "Uncategorized"
         case (_, .transfer): "Transfer, other side not found"

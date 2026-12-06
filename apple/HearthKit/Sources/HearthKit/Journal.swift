@@ -183,6 +183,20 @@ public struct Entry: Decodable, Sendable, Equatable, Identifiable {
     /// Whether the entry moved money between two of the viewer's own accounts, shown once.
     public var isOwnTransfer: Bool { kind == .transfer && accounts.count > 1 }
 
+    /// Whether it moved any money: a balance check, or a count, moves nothing, so its Amount
+    /// is left empty, and what it found is a balance, said where a balance is.
+    public var movesMoney: Bool { kind != .balance }
+
+    /// What a balance check or a count says where a category would be: which it is, and,
+    /// where no Balance column beside it says what it found, that balance too ("Balance check,
+    /// 3,250.40"). Nil for an entry that moves money.
+    public func checkWords(balanceShown: Bool, locale: Locale = .current) -> String? {
+        guard kind == .balance else { return nil }
+        let words = checked == .count ? "Count" : "Balance check"
+        if balanceShown { return words }
+        return "\(words), \(Figures.amount(balance ?? amount, in: currency, signed: false, locale: locale))"
+    }
+
     /// What it moved one account by, in the ledger's signs: on that account's own page, a
     /// transfer between two of the viewer's accounts is money out of it or into it, as its
     /// running balance steps. Nil when it moved nothing there.

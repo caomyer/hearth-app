@@ -21,7 +21,7 @@ struct ReviewFocusPane: View {
                     .tracking(-0.2)
                     .foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
-                ReviewProgress(review: review, queue: queue, ended: review.selectedRow == nil)
+                ReviewProgress(review: review, queue: queue)
             }
             .padding(.horizontal, 32)
             .padding(.top, compact ? 14 : 18)
@@ -117,12 +117,12 @@ struct ReviewFocusPane: View {
     }
 }
 
-/// Where the person is: the row in front's place in the whole queue, and a bar of how much of
-/// it is done; with the queue narrowed to one merchant, how many of theirs are left.
+/// How much of the whole queue is done, in words and as a bar: rows decided of rows decided and
+/// waiting, so what is left is what the sidebar and the queue's foot say wait, wherever in the
+/// queue the row in front is; with the queue narrowed to one merchant, how many of theirs are left.
 struct ReviewProgress: View {
     let review: ReviewModel
     let queue: ReviewQueue
-    var ended = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -148,7 +148,7 @@ struct ReviewProgress: View {
     }
 
     private var progress: ReviewQueue.Progress {
-        queue.progress ?? ReviewQueue.Progress(at: min(queue.reviewed + 1, queue.total), of: queue.total, reviewed: queue.reviewed)
+        queue.progress ?? ReviewQueue.Progress(of: queue.total, reviewed: queue.reviewed)
     }
 
     private var fraction: CGFloat {
@@ -159,17 +159,13 @@ struct ReviewProgress: View {
     private var label: some View {
         if review.query.merchantOf != nil, let row = review.selectedRow {
             Text("\(review.ahead.count.formatted()) left from \(row.title)")
-        } else if ended {
-            Text("\(Text(progress.reviewed.formatted()).fontWeight(.semibold).foregroundStyle(Palette.ink)) of \(progress.of.formatted()) reviewed")
         } else {
-            Text("\(Text(progress.at.formatted()).fontWeight(.semibold).foregroundStyle(Palette.ink)) of \(progress.of.formatted())")
+            Text("\(Text(progress.reviewed.formatted()).fontWeight(.semibold).foregroundStyle(Palette.ink)) of \(progress.of.formatted()) reviewed")
         }
     }
 
     private var spoken: String {
-        ended
-            ? "\(progress.reviewed) of \(progress.of) reviewed"
-            : "\(progress.at) of \(progress.of)"
+        "\(progress.reviewed) of \(progress.of) reviewed"
     }
 }
 
@@ -237,8 +233,16 @@ struct ReviewLegend: View {
             ]
         }
         let first: Key = (["\u{21A9}"], ReviewSays.returnSays(for: row, review: review))
-        let middle: Key = row.elsewhere ? (["1", "2", "3"], "Answer") : (["C"], "Category")
-        return [first, middle, (["A"], "Group"), (["J", "K"], "Move"), (["S"], "Skip"), (["U"], "Undo")]
+        // Only the keys the row in front takes, as the Review menu enables them: as many numbers
+        // as it offers answers, C where a category may be chosen, A where there is a group.
+        var middle: [Key] = []
+        if row.elsewhere {
+            middle = [(ReviewAnswers.elsewhere(row, review: review).indices.map { String($0 + 1) }, "Answer")]
+        } else if review.canChooseForSelected {
+            middle = [(["C"], "Category")]
+        }
+        let group: [Key] = review.offer != nil ? [(["A"], "Group")] : []
+        return [first] + middle + group + [(["J", "K"], "Move"), (["S"], "Skip"), (["U"], "Undo")]
     }
 
     private var trailing: [Key] {

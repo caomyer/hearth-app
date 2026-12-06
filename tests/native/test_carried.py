@@ -87,6 +87,9 @@ def test_a_difference_is_its_own_kind_of_row_in_the_apps_review(differing: House
     assert row["narration"].startswith(
         "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026"
     )
+    # A sentence, said beneath its title as its siblings are, so it ends as one.
+    assert row["narration"].endswith(".")
+    assert not row["narration"].endswith("..")
     assert row["reason"] == RECONCILING_REASON
     assert row["suggested"]["name"] == LEDGER_BANK
     # Its account's balance is its bank's, so it is never left out.

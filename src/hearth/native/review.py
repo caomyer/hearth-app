@@ -284,9 +284,10 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         "filtered": found.filter.active,
         "reviewed": found.reviewed,
         "total": found.total,
-        # Where the viewer is in the whole queue: the next row is the one after those done.
+        # How much of the whole queue is done: rows decided of rows decided and waiting, so what
+        # is left is what the sidebar and the queue's foot say wait; never a place in the queue,
+        # which the row in front need not hold.
         "progress": {
-            "at": min(found.reviewed + 1, found.total),
             "of": found.total,
             "reviewed": found.reviewed,
         },
