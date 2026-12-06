@@ -272,6 +272,9 @@ public final class Decisions {
         }
         notice = words(result)
         answered += 1
+        // The engine has answered: the decision is no longer with it, so its Undo, shown from
+        // now on, takes it back at once, while the screens beside the queue are asked again.
+        isDeciding = false
         for listener in listeners {
             await listener()
         }

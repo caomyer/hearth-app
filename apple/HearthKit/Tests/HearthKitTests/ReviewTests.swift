@@ -613,6 +613,36 @@ struct ReviewModelTests {
         #expect(desk.decisions.notice?.text == "Hearth is still working out your books. Try that again in a moment.")
     }
 
+    @Test("Undo asked as soon as a decision is said, while what follows it still loads, takes it back")
+    func undoWhileTheDecisionsFollowUpLoads() async throws {
+        let accepted = #"{"ruling":"R11","leave":null,"said":"Accepted Payee k1 as Kites","rows":1,"at":"2026-10-15T11:58:00Z","undoable":true}"#
+        let sitting = #"{"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,"starts":{"since":"AAAAAAAAAAAAAAAA","since_leave":"BBBBBBBBBBBBBBBB"},"steps":[\#(accepted)]}"#
+        let engine = ScriptedReview(
+            ["review": [full], "overview": [], "review_sitting": [emptySitting, sitting]],
+            results: [ActResult(outcome: .accepted, ruling: "R11", rows: 1), ActResult(outcome: .undone, rows: 1)])
+        let (review, desk) = model(engine)
+        await review.sitting.begin()
+        await review.reload()
+        // What follows a decision, the screens beside the queue asked again, still loading.
+        let (loading, loaded) = AsyncStream<Void>.makeStream()
+        var first = true
+        desk.decisions.whenDecided {
+            guard first else { return }
+            first = false
+            for await _ in loading { break }
+        }
+
+        let deciding = Task { await review.accept(review.queue!.row("k1")!) }
+        while desk.decisions.notice == nil { await Task.yield() }
+        // The person sees what was done, and takes it back at once.
+        await review.undo()
+        loaded.yield()
+        await deciding.value
+
+        #expect(await engine.acted.map(\.0) == ["accept", "undo"], "the Undo was dropped")
+        #expect(desk.decisions.notice?.text == "Taken back. That transaction is waiting for review again.")
+    }
+
     @Test("F leaves a joint row for the other owner, and Undo takes the leave back")
     func leaves() async throws {
         let joint = row("j1", group: "Joint", may: (leave: true, scope: true))
