@@ -164,7 +164,7 @@ struct EditingTests {
         }
         let (changed, left) = (entry.history[0], entry.history[1])
         #expect(HistoryWords.lines(changed) == [
-            "Category: Groceries 15.00, another account 5.00 \u{2192} Groceries",
+            "Category: Groceries \u{2212}15.00, another account \u{2212}5.00 \u{2192} Groceries",
             "Note: \u{201C}Zq market run\u{201D}",
         ])
         #expect(left.leftFor == ["you"])

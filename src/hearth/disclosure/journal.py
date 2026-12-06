@@ -1175,7 +1175,8 @@ class _Reader:
         return review_id if entry.postings[0].account in self._reviews else None
 
     def _moved(self, entry: Transaction, posting: Posting, amount: Decimal) -> Entry:
-        """A side on an account hearth does not see, on its own: which way money moved."""
+        """A side on an account hearth does not see, on its own: which way money moved, and,
+        to whoever may change it, its id, which opens it and its history (`_entry_id`)."""
         return Entry(
             kind=Kind.TRANSFER,
             date=entry.date,
@@ -1189,6 +1190,7 @@ class _Reader:
                 Side(amount, account=self._ref(posting.account)),
                 Side(-amount, elsewhere=True),
             ),
+            entry=self._entry_id(entry),
         )
 
     def check(self, entry: Balance) -> Entry | None:

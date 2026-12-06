@@ -55,7 +55,7 @@ def name(fresh: FirstDay, ledger_account: str, title: str, *owners: str) -> str:
     return account_id(fresh, ledger_account)
 
 
-def amend(fresh: FirstDay, viewer: str, entry_id: str, **change: object) -> None:
+def amend(fresh: FirstDay, viewer: str, entry_id: str, **change: object) -> Any:
     shown = entry(fresh, viewer, entry_id)
     done = acted(
         fresh,
@@ -68,6 +68,7 @@ def amend(fresh: FirstDay, viewer: str, entry_id: str, **change: object) -> None
     )
     assert done.outcome is Acted.AMENDED, done
     recompute(fresh)
+    return done.ruling
 
 
 def enter(fresh: FirstDay, viewer: str, account: str, payee: str = "Zq Corner Cart") -> str:
@@ -168,8 +169,8 @@ def test_a_split_is_told_part_by_part_in_the_rows_own_amounts(
     (value,) = split["values"]
     assert value["now"] == {
         "parts": [
-            {**category("Expenses:Zq:Snacks", "Snacks"), "amount": "4.00"},
-            {**category("Expenses:Zq:Coffee", "Coffee"), "amount": "2.50"},
+            {**category("Expenses:Zq:Snacks", "Snacks"), "amount": "-4.00"},
+            {**category("Expenses:Zq:Coffee", "Coffee"), "amount": "-2.50"},
         ]
     }
 
@@ -208,6 +209,125 @@ def test_a_leave_is_told_with_its_note_to_whom_it_was_left_for(
             "Zq yours?",
             False,
         )
+
+
+def leave(fresh: FirstDay, review: str, note: str) -> Any:
+    row = ask(fresh, "avery", "review_row", {"id": review})
+    done = acted(fresh, "avery", "leave", row=review, says=row["row"]["says"], note=note)
+    assert done.outcome is Acted.LEFT, done
+    return done.leave
+
+
+def test_a_leave_taken_back_tells_that_it_was_left_and_no_note(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """Taken back, a leave tells nobody anything more of what it said: its history says it
+    was left and taken back, by whom and when, and no note."""
+    cash = account_id(wallet, CASH)
+    enter(wallet, "avery", cash)
+    review = counted(wallet, cash, "80.00")
+    token = leave(wallet, review, "Zq yours?")
+    done = acted(wallet, "avery", "undo_leave", leave=token)
+    assert done.outcome is Acted.UNDONE, done
+    for viewer in ("avery", "blake"):
+        history = ask(wallet, viewer, "review_row", {"id": review})["history"]
+        leaves = [(c["set"], c["said"]) for c in history if c["set"][0].startswith("le")]
+        assert leaves == [(["left"], None), (["leave taken back"], None)], viewer
+
+
+def test_a_bank_rows_split_and_words_are_told_as_the_editor_takes_them(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """A row on the review desk, what a count and the books disagree by: its payee and its
+    split, each part in the row's own sign, as typed; and a leave made between two changes is
+    told between them."""
+    cash = account_id(wallet, CASH)
+    enter(wallet, "avery", cash)
+    review = counted(wallet, cash, "80.00")
+    said = amend(wallet, "avery", review, payee="Zq Till")
+    # Saving words reviews the row; taken back, it waits again, and may be left.
+    assert acted(wallet, "avery", "undo", ruling=said).outcome is Acted.UNDONE
+    recompute(wallet)
+    leave(wallet, review, "Zq yours?")
+    amend(
+        wallet,
+        "blake",
+        review,
+        parts=[
+            {"category": "Expenses:Zq:Snacks", "amount": "-12.00"},
+            {"category": "Expenses:Zq:Coffee", "rest": True},
+        ],
+    )
+    history = ask(wallet, "avery", "review_row", {"id": review})["history"]
+    assert [(c["by"], c["set"]) for c in history if c["set"] != ["counted"]] == [
+        ("you", ["accepted", "payee"]),
+        ("you", ["taken back"]),
+        ("you", ["left"]),
+        ("Blake", ["split"]),
+    ]
+    (payee,) = [c for c in history if c["set"] == ["accepted", "payee"]]
+    assert payee["values"] == [{"field": "payee", "was": None, "now": "Zq Till"}]
+    (split,) = [c for c in history if c["set"] == ["split"]]
+    (value,) = split["values"]
+    assert value["now"] == {
+        "parts": [
+            {**category("Expenses:Zq:Snacks", "Snacks"), "amount": "-12.00"},
+            {**category("Expenses:Zq:Coffee", "Coffee"), "amount": "-8.00"},
+        ]
+    }
+
+
+def test_a_leave_is_told_to_nobody_who_did_not_own_the_row_when_it_was_left(
+    wallet: FirstDay,  # noqa: F811
+) -> None:
+    """A leave on record from while the row was on Avery's jar alone, recorded round the desk
+    as nothing it refuses ever is, is not Blake's to be told once the row is back."""
+    cash = account_id(wallet, CASH)
+    jar = name(wallet, JAR, "Jar", "avery")
+    enter(wallet, "avery", cash)
+    enter(wallet, "avery", jar)
+    review = counted(wallet, cash, "80.00")
+    book(wallet, review, account=jar)
+    conn = wallet.connect()
+    try:
+        store = RulingStore(conn).leaves()
+        says = ask(wallet, "avery", "review_row", {"id": review})["row"]["says"]
+        store.record(
+            member_id=wallet.member_ids["avery"],
+            review_id=review,
+            says=says,
+            note="Zq mine alone",
+            at=wallet.clock(),
+        )
+    finally:
+        conn.close()
+    amend(wallet, "avery", review, category="Expenses:Zq:Snacks")
+    history = ask(wallet, "blake", "review_row", {"id": review})["history"]
+    assert [c["set"] for c in history if c["set"] != ["counted"]] == [
+        ["moved away"],
+        ["brought back"],
+    ]
+    assert "left" in [
+        c["set"][0] for c in ask(wallet, "avery", "review_row", {"id": review})["history"]
+    ]
+
+
+def test_the_journal_gives_an_entry_made_by_hand_its_id_only_to_its_owners(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """An entry made by hand on an account Hearth does not see opens from its journal, and
+    so its history, for each of its owners; whoever is only shown it, by any way it is
+    shared, is given no id."""
+    fresh = first_day(tmp_path, clock)
+    cash = name(fresh, CASH, "Cash", "avery", "blake")
+    jar = name(fresh, JAR, "Jar", "avery")
+    shared = enter(fresh, "avery", cash)
+    mine = enter(fresh, "avery", jar)
+    for way in bd.WAYS.values():
+        bd.sharing(fresh)(way)
+        for viewer, ids in (("avery", {shared, mine}), ("blake", {shared})):
+            rows = ask(fresh, viewer, "transactions", {"from": "2000-01-01"})["entries"]
+            assert {r["entry"] for r in rows if r["entry"]} == ids, (viewer, way)
 
 
 # Pairs of households: the same but for one value nobody may tell the viewer.

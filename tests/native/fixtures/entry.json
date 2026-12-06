@@ -101,11 +101,11 @@
                       "name": "Expenses:Zq:Groceries",
                       "label": "Groceries"
                     },
-                    "amount": "15.00"
+                    "amount": "-15.00"
                   },
                   {
                     "elsewhere": true,
-                    "amount": "5.00"
+                    "amount": "-5.00"
                   }
                 ]
               },

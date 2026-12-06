@@ -1285,14 +1285,12 @@ class ReviewDesk:
 
     def _state(self, item: PileItem, decision: Decision) -> dict[str, Said]:
         """The row as `decision` makes it, as a history tells it: where it is booked, a
-        category or an account or a split, as the row shows its other side, its words, and
-        whether it is left out of the books."""
+        category or an account or a split, each part in the row's own sign as the editor takes
+        and shows it, its words, and whether it is left out of the books."""
         decision = guarded(item, decision, self._carried)
         words = decision.words or {}
         category: Said = (
-            tuple((account, -share) for account, share in decision.parts)
-            if decision.parts
-            else decision.account or item.proposed
+            tuple(decision.parts) if decision.parts else decision.account or item.proposed
         )
         return {
             "category": category,
@@ -1380,7 +1378,11 @@ class ReviewDesk:
                             and self._may_review(m, owners)
                             and self._owns(item, sides, m)
                         ),
-                        leave.note if leave.withdraws is None else None,
+                        # A leave taken back tells nobody its note any more: only that it was
+                        # left, and taken back.
+                        leave.note
+                        if leave.withdraws is None and leave.id not in withdrawn
+                        else None,
                         leave=True,
                     ),
                 )

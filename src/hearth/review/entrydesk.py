@@ -415,8 +415,10 @@ class EntryDesk:
         if len(categories) == 1:
             category = categories[0].account
         elif categories:
+            # Each part in the sign of the entry's balance-sheet side, as the editor takes and
+            # shows a split: what a person typed is what its history says.
             category = tuple(
-                (p.account, p.units.number)
+                (p.account, -p.units.number)
                 for p in categories
                 if isinstance(p.units, Amount) and p.units.number is not None
             )

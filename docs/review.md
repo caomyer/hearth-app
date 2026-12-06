@@ -302,12 +302,12 @@ A change whose author was not entitled to make it decided nothing, and is told t
 A change stands while the books hold it: one taken back, or one the books set aside (a check it would break, a carried account it would land on), does not.
 An entry's history is told by the same rule (`EntryDesk.history`, over `entries.timeline`).
 
-A change told whole says what it set, field by field, as it was just before and just after (`history.Value`): the category or split, as each part's category or account and its amount in the row's own currency, exact; the payee, description and note; and, for an entry, its day, account and amount, and whether it is left out.
+A change told whole says what it set, field by field, as it was just before and just after (`history.Value`): the category or split, as each part's category or account and its amount in the row's own currency and sign, exactly as the editor takes and shows it; the payee, description and note; and, for an entry, its day, account and amount, and whether it is left out.
 A change told as "moved away" or "brought back" carries no value, and a member shown a row only by what its owner shares is told no history at all.
 Each value is judged by what the member may see today, never by what they could when the change was made, so a later change in who owns what or what is shared never tells an older value: an account they do not own today is "another account", in the same words whoever's it is, a member's own, one named by hand, or one nobody claims (`native.editing.ELSEWHERE`).
 An entry made by hand is told as added, with what it was made as.
 What a count and the books disagree by tells each count of its account on its day, and each undo of one, as who counted and the balance counted before and after it, only to a member who may see how the account's balance came to be (`access.may_see_balance_history`); to anyone else no count is told at all, not even its day, which is itself what only the balance history tells.
-A leave, and its undo, is told to whoever reviewed the row and owned every account it was on when it was left, with whom it was left for and its note, as Review tells a leave.
+A leave, and its undo, is told to whoever reviewed the row and owned every account it was on when it was left, with whom it was left for and its note, as Review tells a leave; a leave taken back tells only that it was left and taken back, by whom and when, and no note.
 
 ### A bank connected again
 

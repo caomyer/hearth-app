@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 type Parts = tuple[tuple[str, Decimal], ...]
-"""A split, as a history tells it: each part's account and its amount, as the row shows it."""
+"""A split, as a history tells it: each part's account and its amount, in the row's own sign."""
 
 type Said = str | Decimal | date | bool | Parts | None
 """One field of a row or an entry, as it stood: what each field holds is said by its name
