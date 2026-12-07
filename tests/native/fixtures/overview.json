@@ -1,6 +1,7 @@
 {
   "id": 1,
   "answer": {
+    "you": "Avery",
     "state": "ready",
     "computed_at": "2026-10-15T12:00:00Z",
     "as_of": "2026-10-15",
@@ -42,6 +43,80 @@
           ],
           "by": "difference"
         }
+      },
+      "made_of": {
+        "leads": {
+          "total": {
+            "of": [
+              "/net_worth/made_of/groups/0/value",
+              "/net_worth/made_of/groups/1/value",
+              "/net_worth/made_of/groups/2/value",
+              "/net_worth/made_of/shared/0/value"
+            ]
+          }
+        },
+        "groups": [
+          {
+            "leads": {
+              "value": {
+                "sheet": {
+                  "from": "2026-10-15",
+                  "to": "2026-10-15",
+                  "valuation": "market"
+                },
+                "at": "end",
+                "group": "Cash"
+              }
+            },
+            "label": "Cash",
+            "value": "20841.26",
+            "is_floor": false
+          },
+          {
+            "leads": {
+              "value": {
+                "sheet": {
+                  "from": "2026-10-15",
+                  "to": "2026-10-15",
+                  "valuation": "market"
+                },
+                "at": "end",
+                "group": "Investments"
+              }
+            },
+            "label": "Investments",
+            "value": "285994.55",
+            "is_floor": false
+          },
+          {
+            "leads": {
+              "value": {
+                "sheet": {
+                  "from": "2026-10-15",
+                  "to": "2026-10-15",
+                  "valuation": "market"
+                },
+                "at": "end",
+                "group": "Credit"
+              }
+            },
+            "label": "Credit",
+            "value": "-1342.18",
+            "is_floor": false
+          }
+        ],
+        "shared": [
+          {
+            "leads": {
+              "value": {
+                "why": "shared_total"
+              }
+            },
+            "name": "Blake",
+            "value": "48612.00"
+          }
+        ],
+        "total": "354105.63"
       }
     },
     "history": [
@@ -102,6 +177,75 @@
     "asks": [
       {
         "show": "review"
+      }
+    ],
+    "latest": [
+      {
+        "position": 2,
+        "kind": "transaction",
+        "date": "2026-10-10",
+        "payee": "Quill Bookshop",
+        "narration": "Two maps and a notebook",
+        "accounts": [
+          {
+            "id": "eDUVDA9IScyfzS3o",
+            "name": "Rewards card"
+          }
+        ],
+        "category": {
+          "name": "Expenses:Shopping:Books",
+          "label": "Books"
+        },
+        "unreviewed": true,
+        "suggested": true,
+        "waiting": null,
+        "checked": null,
+        "reason": "Books twice before",
+        "currency": null,
+        "amount": "-41.90",
+        "sides": [
+          {
+            "amount": "-41.90",
+            "way": "from",
+            "moved": "41.90",
+            "account": {
+              "id": "eDUVDA9IScyfzS3o",
+              "name": "Rewards card"
+            },
+            "category": null,
+            "waiting": false,
+            "elsewhere": false
+          },
+          {
+            "amount": "41.90",
+            "way": "to",
+            "moved": "41.90",
+            "account": null,
+            "category": {
+              "name": "Expenses:Shopping:Books",
+              "label": "Books"
+            },
+            "waiting": false,
+            "elsewhere": false
+          }
+        ],
+        "review": "5f0c2a9e1d",
+        "entry": null,
+        "part": null,
+        "balance": null
+      }
+    ],
+    "stale": [
+      {
+        "account": {
+          "id": "Wn4bYs2HuJ6oDfGi",
+          "name": "Brokerage"
+        },
+        "symbol": "ZQINTX",
+        "ticker": "INTX",
+        "name": "International Index",
+        "day": "2026-10-08",
+        "age": 7
       }
     ]
   }

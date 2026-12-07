@@ -355,8 +355,12 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
     figures = _Worth.of(view, household)
     asks = leads.Asks()
     return {
+        # What the viewer is called, as every page names them.
+        "you": view.viewer_name,
         "connected": household.connected,
         "net_worth": {
+            # What it is made of, for Home's inspector: null while it is not known.
+            "made_of": _made_of(view, headline),
             **leads.told(figures.headline(headline)),
             "value": _money(headline.value),
             "is_known": headline.is_known,
@@ -386,11 +390,105 @@ def overview(view: Disclosure, _asked: object, around: Around) -> Answer:
             for point in household.history
         ],
         "review": review.waiting(view, around, asks),
+        # Each stale price by the holding it values, of holdings the viewer may see.
+        "stale": _stale(view, headline),
+        # The newest rows of the viewer's journal, each where it opens.
+        "latest": _latest(view, around),
         # Whether the viewer's statements hold any tax, so counting it as spending changes
         # anything: judged on what their statements read, and nothing else.
         "taxed": view.statements_taxed(),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
+    }
+
+
+LATEST = 5
+"""How many of the newest rows Home lists."""
+
+
+def _latest(view: Disclosure, around: Around) -> list[Answer]:
+    """The newest rows of the viewer's journal, as the journal tells them, each at its own
+    `position` of the journal of its own day (`date`), which opens it there."""
+    found = view.latest(LATEST, rulings=around.rulings, clock=around.clock)
+    why = review.reasons(view, around, {e.review for e, _ in found if e.review is not None})
+    currency = view.books.currency if view.books is not None else CURRENCY
+    return [
+        _entry(at, e, why.get(e.review) if e.review is not None else None, currency)
+        for e, at in found
+    ]
+
+
+def _stale(view: Disclosure, headline: Headline) -> list[Answer]:
+    """Each holding behind net worth valued at a stale price, of the investment accounts the
+    viewer may see the holdings of (`Disclosure.holdings`): its account, what it is, and the
+    day and age of its price. They are exactly what `stale_prices` counts: holdings of the
+    parts net worth adds up whose balances the viewer may see."""
+    behind = {part.name for part in headline.parts}
+    return [
+        {
+            "account": {"id": account.id, "name": account.name},
+            "symbol": held.commodity,
+            "ticker": held.ticker,
+            "name": held.name,
+            "day": _day(held.price.day),
+            "age": held.price.age,
+        }
+        for account in view.holdings().accounts
+        if account.part.name in behind
+        for held in account.held
+        if held.is_stale and held.price is not None
+    ]
+
+
+def _made_of(view: Disclosure, headline: Headline) -> Answer | None:
+    """What the household's net worth is made of: the groups of accounts of the parts the
+    viewer's statements read in full, as their balance sheet of the day groups them (Cash,
+    Investments, Credit and the rest), and each other part whose net worth is shared with
+    them as one figure of no parts. Every figure is a sum of leaves as written, and they add
+    up to net worth exactly; nothing here is told that Overview and Accounts do not."""
+    books = view.books
+    if books is None or not headline.is_known:
+        return None
+    whole = view.statement_parts()
+    inside = [value for part, value in headline.worths if part.name in whole]
+    shared = [(part, value) for part, value in headline.worths if part.name not in whole]
+    groups: list[tuple[str, Decimal, bool]] = []
+    if inside:
+        sheet = view.balance_sheet(books.as_of, books.as_of, market=True)
+        for side in (sheet.assets, sheet.liabilities):
+            for group in side.children:
+                if group.end is None:
+                    return None
+                groups.append((group.label, group.end.value(True), group.end.is_floor(True)))
+        if sum((v for _, v, _ in groups), Decimal(0)) != sum(inside, Decimal(0)):
+            return None
+    at = [leads.pointer("net_worth", "made_of", "groups", i, "value") for i in range(len(groups))]
+    at += [leads.pointer("net_worth", "made_of", "shared", i, "value") for i in range(len(shared))]
+    total = sum((v for _, v, _ in groups), Decimal(0)) + sum((v for _, v in shared), Decimal(0))
+    return {
+        "leads": {"total": leads.of(*at)},
+        "groups": [
+            {
+                "leads": {
+                    "value": leads.sheet(
+                        books.as_of, books.as_of, market=True, at="end", group=label
+                    )
+                },
+                "label": label,
+                "value": _money(value),
+                "is_floor": floor,
+            }
+            for label, value, floor in groups
+        ],
+        "shared": [
+            {
+                "leads": {"value": leads.why(leads.Why.SHARED_TOTAL)},
+                "name": part.name,
+                "value": _money(value),
+            }
+            for part, value in shared
+        ],
+        "total": _money(total),
     }
 
 
@@ -1193,6 +1291,8 @@ def _bank(bank: Bank) -> Answer:
         "needs_sign_in": bank.needs_sign_in,
         "added": answered.added if answered is not None else None,
         "trouble": answered.trouble.value if answered and answered.trouble else None,
+        # The accounts it feeds that the viewer may see, by name, as Accounts lists them.
+        "accounts": [{"id": a.id, "name": a.name} for a in bank.accounts],
     }
 
 

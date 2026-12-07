@@ -70,6 +70,9 @@ class Headline:
     the rest add up to, and says it is without them."""
     counted: bool = True
     """Whether any account behind the total is one hearth sees (`Worth.counted`)."""
+    worths: tuple[tuple[PartRef, Decimal], ...] = ()
+    """What each part of `parts` adds to the total, in its order: the net worth its owners
+    share with the viewer, which `value` is the sum of."""
 
     @property
     def is_known(self) -> bool:
@@ -422,6 +425,7 @@ def headline(h: Household, parts: Sequence[Part]) -> Headline:
             LeftOut(h.part_ref(part), worth.unseen) for part, worth in visible if worth.leaves_out
         ),
         counted=not visible or any(worth.counted for _, worth in visible),
+        worths=tuple((h.part_ref(part), worth.value) for part, worth in visible),
         since_month_start=_change(h, [p for p, _ in visible], h.month_start_valuation),
         over_year=_change(h, [p for p, _ in visible], h.books.month_ends[0]),
         month_start=h.month_start_valuation.as_of,
