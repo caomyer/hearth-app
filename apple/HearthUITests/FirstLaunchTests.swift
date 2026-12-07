@@ -1350,6 +1350,19 @@ final class FirstLaunchTests: XCTestCase {
         for (index, payee) in payees.enumerated() {
             let row = app.buttons["overview.latest.row.\(index)"]
             XCTAssertTrue(row.waitForExistence(timeout: 30), "Back did not return to Home's latest rows")
+            // The page scrolled until the row is wholly above the footnote, as a person would
+            // scroll to it in a window too short to show it.
+            let page = app.scrollViews.containing(.button, identifier: "overview.latest.row.0").firstMatch
+            let foot = app.staticTexts["overview.freshness"].firstMatch
+            var tries = 0
+            var step: CGFloat = -80
+            while foot.exists, row.frame.maxY > foot.frame.minY - 4, tries < 12 {
+                let before = row.frame.maxY
+                page.scroll(byDeltaX: 0, deltaY: step)
+                // Whichever way a wheel's sign scrolls here, the row is to move up.
+                if row.frame.maxY > before { step = -step }
+                tries += 1
+            }
             row.click()
             let chosen = app.descendants(matching: .any)["transactions.list"].firstMatch
                 .descendants(matching: .any)
@@ -1369,8 +1382,12 @@ final class FirstLaunchTests: XCTestCase {
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews["inspector.scroll"].firstMatch
         var tries = 0
+        var step: CGFloat = -80
         while !element.isHittable, scroll.exists, tries < 12 {
-            scroll.scroll(byDeltaX: 0, deltaY: -80)
+            let before = element.frame.minY
+            scroll.scroll(byDeltaX: 0, deltaY: step)
+            // Whichever way a wheel's sign scrolls here, the element is to move up.
+            if element.frame.minY > before { step = -step }
             tries += 1
         }
     }
