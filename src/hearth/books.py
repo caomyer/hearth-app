@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 from beancount import loader
-from beancount.core.account import is_valid as is_valid_account
 from beancount.core.data import (
     Balance,
     Commodity,
@@ -47,19 +46,21 @@ from beancount.ops import validation
 from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
-from hearth import base, carrying, categories, db, ownbooks
+from hearth import base, carrying, categories, db, ownbooks, runlog
 from hearth.accounts import Account, all_accounts
 from hearth.amounts import written
 from hearth.base import Base, BaseError
 from hearth.carrying import Carry
+from hearth.catalogue import BOOKS_STANDING, CatalogueStore
 from hearth.categories import Kind
 from hearth.clock import Clock
 from hearth.config import Settings
 from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
+from hearth.names import is_account
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
-from hearth.proposals import MayLearn, Rule, learn_nothing
+from hearth.proposals import Forgets, MayLearn, Rule, learn_nothing
 from hearth.reports import statements
 from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
@@ -1501,6 +1502,48 @@ type Rulings = Callable[[sqlite3.Connection], Ruled]
 (``hearth.disclosure``)."""
 
 
+NEWER = "This household's data was last opened by a newer hearth. Update hearth to open it."
+"""What a person is told when the app database was written by a newer hearth (`db.Newer`)."""
+
+UNWRITABLE = (
+    "Hearth could not change this household's data to bring it up to date, as another program"
+    " is using it or it cannot be written to, so nothing was changed and nothing was lost."
+    " The figures shown are the last ones worked out."
+)
+"""What a person is told when the app database cannot be written to upgrade it: read only,
+or held by another writer for longer than hearth waits (`db.BUSY_FOR`)."""
+
+NOT_UPGRADED = (
+    "Hearth could not bring this household's data up to date, so nothing was changed."
+    " The figures shown are the last ones worked out."
+)
+"""What a person is told when a migration failed: it rolled back whole (`db.migrate`)."""
+
+
+def up_to_date(conn: sqlite3.Connection) -> None:
+    """Bring the app database up to date for a recompute about to read it: nothing but one
+    read when it is current, else every migration it lacks (`db.migrate`, each in a
+    transaction of its own, waiting for another writer as long as `db.BUSY_FOR`). A database
+    that cannot be brought up to date is refused in a sentence a person can act on
+    (`LedgerError`), its details in ``hearth.log`` and never a path, table or schema number in
+    what a person reads; nothing was changed by the migration that failed."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS):
+        return
+    try:
+        db.migrate(conn)
+    except db.Newer as error:
+        _log.warning("the app database is newer than this hearth: %s", type(error).__name__)
+        raise LedgerError(NEWER) from error
+    except sqlite3.Error as error:
+        found = getattr(error, "sqlite_errorname", None)
+        _log.warning("bringing the app database up to date failed: %s", runlog.code(found))
+        if found is not None and found.startswith(
+            ("SQLITE_READONLY", "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CANTOPEN", "SQLITE_PERM")
+        ):
+            raise LedgerError(UNWRITABLE) from error
+        raise LedgerError(NOT_UPGRADED) from error
+
+
 def from_household(
     settings: Settings,
     *,
@@ -1526,7 +1569,14 @@ def from_household(
         synced = synced_through(known)
         conn = db.connect(settings.database)
         try:
+            # Every way hearth starts brings the app database up to date before its first
+            # recompute; a recompute does too, so one never reads a household that code before
+            # left behind its own schema, whoever started it (`up_to_date`).
+            up_to_date(conn)
             ruled = rulings(conn)
+            # The acts on the household's categories that change the books: each kind a person
+            # set, and each rule forgotten (``hearth.catalogue``), read once for this recompute.
+            facts = CatalogueStore(conn).read()
             made = ruled.hand()
             # An account a member named opens by the first day of the entries made by hand
             # and counts on it that stand. Whether one stands rests on the books, which rest on
@@ -1538,7 +1588,11 @@ def from_household(
             for _ in range(2):
                 days = by_hands.made_on(made, without)
                 household = household_entries(
-                    settings, now.astimezone().date(), learns=learns, made_on=days
+                    settings,
+                    now.astimezone().date(),
+                    learns=learns,
+                    made_on=days,
+                    forgets=facts.forgets,
                 )
                 noted = synced
                 if household.frozen is not None:
@@ -1561,7 +1615,7 @@ def from_household(
                     unfed=household.unfed,
                     carried=household.carried,
                     held_back=household.held_back,
-                    kinds=categories.stored(conn),
+                    kinds={a: Kind(k) for a, k in facts.kinds.items()},
                     price_sources=sources,
                     learned=household.learned,
                     reviewers=ruled.reviewers,
@@ -1615,7 +1669,7 @@ def standing(settings: Settings) -> Hashable:
                 "SELECT max(id) FROM review_rulings",
                 "SELECT max(id) FROM statement_uploads",
                 "SELECT id, before, after FROM carried_over ORDER BY id",
-                "SELECT account, kind FROM category_kinds ORDER BY account",
+                BOOKS_STANDING,
             )
         )
     finally:
@@ -1745,6 +1799,7 @@ def household_entries(
     *,
     learns: MayLearn = learn_nothing,
     made_on: Mapping[str, date] | None = None,
+    forgets: Forgets | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1786,6 +1841,7 @@ def household_entries(
                 base=held,
                 today=today,
                 learns=learns,
+                forgets=forgets,
                 opens=opens_of(theirs),
                 made_on=made_on,
                 currency=CURRENCY,
@@ -1799,8 +1855,9 @@ def household_entries(
         theirs = _named_entries(theirs, ledger)
     entries = tuple(sorted((*theirs, *own), key=entry_sortkey))
     if own:
-        # Beancount checks a name's spelling only as it parses a file, which these never were.
-        misnamed = sorted({n for entry in own for n in _names(entry) if not is_valid_account(n)})
+        # Beancount checks a name's spelling only as it parses a file, which these never were:
+        # each is asked of its parser (`names.is_account`), so books.beancount reads back.
+        misnamed = sorted({n for entry in own for n in _names(entry) if not is_account(n)})
         problems = misnamed or validation.validate(list(entries), options_map)  # type: ignore[no-untyped-call]
         if problems:
             count = len(problems)

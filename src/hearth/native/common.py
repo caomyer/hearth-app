@@ -273,7 +273,6 @@ def only(given: Given, keys: frozenset[str]) -> None:
 
 
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-CATEGORY = re.compile(r"(Expenses|Income)(:[^\s:]+)*")
 
 
 def money(value: Decimal | None, currency: str = CURRENCY) -> str | None:

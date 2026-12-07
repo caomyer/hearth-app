@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.naming import Checked, Draft, NotTheirs, Wrong
+from hearth.names import SAID, NewName, Unlike
 from hearth.plaid.mapping import Problem
 from hearth.review.desk import ItemView, NotOpen, ReviewDesk
 from hearth.review.desk import NotTheirs as NotTheirsRow
@@ -57,6 +58,7 @@ OUTCOMES = {
     "undone": "Taken back. Those transactions are waiting for an answer again.",
     "checked": "Some of those were left waiting: your ledger checks the balance of an account"
     " answering them so would change. The rest were saved.",
+    **{f"new-name-{why.value}": f"That was not saved. {said}" for why, said in SAID.items()},
 }
 """Fixed messages for what an answer did; the query names one, it never carries text."""
 
@@ -199,6 +201,8 @@ def move(
         moved = desk.move_group(title.strip()[:200] or "Where did it go?", target, shown)
     except NotOpen:
         return _to("not-open", focus=group)
+    except NewName as error:
+        return _to(f"new-name-{error.why.value}", focus=group)
     except NotTheirsRow, ValueError:
         return _to("not-yours", focus=group)
     if moved.accepted:
@@ -297,6 +301,8 @@ def answer_row(
         ruling = _set_one(desk, shown, target)
     except NotOpen:
         return _back(desk, group, "not-open", None)
+    except NewName as error:
+        return _back(desk, group, f"new-name-{error.why.value}", None)
     except NotTheirsRow, ValueError:
         return _back(desk, group, "not-yours", None)
     if ruling is None:
@@ -404,6 +410,9 @@ PROBLEMS = {
     Problem.UNDER_ASSETS: "This kind of account goes under Assets.",
     Problem.UNDER_LIABILITIES: "This kind of account goes under Liabilities.",
     Problem.IN_USE: "That name is not available. Choose another.",
+    Problem.UNSEEN: SAID[Unlike.UNSEEN],
+    Problem.MIXED: SAID[Unlike.MIXED],
+    Problem.READS_LIKE: SAID[Unlike.TAKEN],
 }
 """What a ledger name refused says. One sentence for every account a name could collide with,
 whoever owns it (``docs/privacy-boundary.md``)."""

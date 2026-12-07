@@ -1,0 +1,7087 @@
+{
+ "avery/spending": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "month": "2026-06",
+  "period": {
+   "from": "2026-06-01",
+   "to": "2026-06-20"
+  },
+  "so_far": true,
+  "through": 20,
+  "covered": true,
+  "scope": {
+   "parts": [
+    "Avery"
+   ],
+   "without": [
+    "Blake"
+   ],
+   "leaves_out": "1 account hearth does not see",
+   "awaiting": 0,
+   "taxed": true
+  },
+  "pay_label": "Take-home pay",
+  "leads": {
+   "spending": {
+    "rows": 0,
+    "negated": true
+   },
+   "income": {
+    "rows": 1
+   },
+   "pay": {
+    "of": []
+   },
+   "tax": {
+    "rows": 2,
+    "negated": true
+   },
+   "saved": {
+    "of": [
+     "/pay",
+     "/tax",
+     "/spending"
+    ],
+    "by": "difference"
+   }
+  },
+  "spending": "80.00",
+  "income": "120.00",
+  "pay": "0.00",
+  "tax": "260.00",
+  "saved": "-340.00",
+  "later": 0,
+  "usual": {
+   "leads": {
+    "month": {
+     "of": [
+      "/categories/0/usual",
+      "/categories/1/usual"
+     ]
+    },
+    "by_day": {
+     "of": [
+      "/categories/0/usual_by_day",
+      "/categories/1/usual_by_day"
+     ]
+    }
+   },
+   "months": 5,
+   "month": "80.00",
+   "by_day": "80.00"
+  },
+  "categories": [
+   {
+    "leads": {
+     "amount": {
+      "rows": 3,
+      "negated": true
+     },
+     "rows": {
+      "rows": 3,
+      "negated": true
+     },
+     "months": {
+      "rows": 3,
+      "days": "column",
+      "negated": true
+     },
+     "share": {
+      "of": [
+       "0/amount",
+       "/spending"
+      ],
+      "by": "ratio"
+     },
+     "usual": {
+      "of": [
+       "0/months/6",
+       "0/months/7",
+       "0/months/8",
+       "0/months/9",
+       "0/months/10"
+      ],
+      "by": "mean"
+     },
+     "usual_by_day": {
+      "of": [
+       "/columns/6/by_day_categories/0/amount",
+       "/columns/7/by_day_categories/0/amount",
+       "/columns/8/by_day_categories/0/amount",
+       "/columns/9/by_day_categories/0/amount",
+       "/columns/10/by_day_categories/0/amount"
+      ],
+      "by": "mean"
+     }
+    },
+    "name": "Expenses:Zq:Café",
+    "label": "Café",
+    "parent": "Expenses:Zq",
+    "depth": 1,
+    "amount": "70.00",
+    "share": "0.875",
+    "usual": "70.00",
+    "usual_by_day": "70.00",
+    "rows": 1,
+    "months": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "70.00",
+     "70.00",
+     "70.00",
+     "70.00",
+     "70.00",
+     "70.00"
+    ],
+    "unreviewed": {
+     "leads": {
+      "amount": {
+       "rows": 4,
+       "negated": true
+      },
+      "rows": {
+       "rows": 4,
+       "negated": true
+      }
+     },
+     "amount": "0.00",
+     "rows": 0
+    }
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 5,
+      "negated": true
+     },
+     "rows": {
+      "rows": 5,
+      "negated": true
+     },
+     "months": {
+      "rows": 5,
+      "days": "column",
+      "negated": true
+     },
+     "share": {
+      "of": [
+       "0/amount",
+       "/spending"
+      ],
+      "by": "ratio"
+     },
+     "usual": {
+      "of": [
+       "0/months/6",
+       "0/months/7",
+       "0/months/8",
+       "0/months/9",
+       "0/months/10"
+      ],
+      "by": "mean"
+     },
+     "usual_by_day": {
+      "of": [
+       "/columns/6/by_day_categories/1/amount",
+       "/columns/7/by_day_categories/1/amount",
+       "/columns/8/by_day_categories/1/amount",
+       "/columns/9/by_day_categories/1/amount",
+       "/columns/10/by_day_categories/1/amount"
+      ],
+      "by": "mean"
+     }
+    },
+    "name": "Expenses:Zq:Groceries",
+    "label": "Groceries",
+    "parent": "Expenses:Zq",
+    "depth": 1,
+    "amount": "10.00",
+    "share": "0.125",
+    "usual": "10.00",
+    "usual_by_day": "10.00",
+    "rows": 1,
+    "months": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "10.00",
+     "10.00",
+     "10.00",
+     "10.00",
+     "10.00",
+     "10.00"
+    ],
+    "unreviewed": {
+     "leads": {
+      "amount": {
+       "rows": 6,
+       "negated": true
+      },
+      "rows": {
+       "rows": 6,
+       "negated": true
+      }
+     },
+     "amount": "0.00",
+     "rows": 0
+    }
+   }
+  ],
+  "groups": [
+   {
+    "leads": {
+     "amount": {
+      "of": [
+       "/categories/0/amount",
+       "/categories/1/amount"
+      ]
+     },
+     "months": {
+      "of": [
+       "/categories/0/months",
+       "/categories/1/months"
+      ]
+     },
+     "usual": {
+      "of": [
+       "/categories/0/usual",
+       "/categories/1/usual"
+      ]
+     }
+    },
+    "name": "Expenses:Zq",
+    "label": "Zq",
+    "made": false,
+    "amount": "80.00",
+    "usual": "80.00",
+    "months": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00"
+    ],
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   }
+  ],
+  "not_counted": [
+   {
+    "leads": {
+     "amount": {
+      "rows": 2,
+      "negated": true
+     },
+     "rows": {
+      "rows": 2,
+      "negated": true
+     }
+    },
+    "key": "tax",
+    "label": "Tax",
+    "amount": "260.00",
+    "rows": 4
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 9,
+      "negated": true
+     },
+     "rows": {
+      "rows": 9,
+      "negated": true
+     }
+    },
+    "key": "not_spending",
+    "label": "Saving and investing",
+    "amount": "320.00",
+    "rows": 5
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 7
+     },
+     "rows": {
+      "rows": 7
+     }
+    },
+    "key": "moved",
+    "label": "Between your accounts",
+    "amount": "0.00",
+    "rows": 0,
+    "left_out": []
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 8,
+      "negated": true
+     },
+     "rows": {
+      "rows": 8,
+      "negated": true
+     }
+    },
+    "key": "unplaced",
+    "label": "No category yet",
+    "amount": "0.00",
+    "rows": 0
+   }
+  ],
+  "columns": [
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-07-01",
+       "to": "2025-07-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-07",
+    "from": "2025-07-01",
+    "to": "2025-07-31",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-07-01",
+         "to": "2025-07-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-07-01",
+         "to": "2025-07-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-08-01",
+       "to": "2025-08-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-08",
+    "from": "2025-08-01",
+    "to": "2025-08-31",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-08-01",
+         "to": "2025-08-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-08-01",
+         "to": "2025-08-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-09-01",
+       "to": "2025-09-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-09",
+    "from": "2025-09-01",
+    "to": "2025-09-30",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-09-01",
+         "to": "2025-09-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-09-01",
+         "to": "2025-09-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-10-01",
+       "to": "2025-10-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-10",
+    "from": "2025-10-01",
+    "to": "2025-10-31",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-10-01",
+         "to": "2025-10-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-10-01",
+         "to": "2025-10-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-11-01",
+       "to": "2025-11-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-11",
+    "from": "2025-11-01",
+    "to": "2025-11-30",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-11-01",
+         "to": "2025-11-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-11-01",
+         "to": "2025-11-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2025-12-01",
+       "to": "2025-12-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2025-12",
+    "from": "2025-12-01",
+    "to": "2025-12-31",
+    "partial": false,
+    "covered": false,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2025-12-01",
+         "to": "2025-12-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "0.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2025-12-01",
+         "to": "2025-12-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "0.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-01-01",
+       "to": "2026-01-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-01",
+    "from": "2026-01-01",
+    "to": "2026-01-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-01-01",
+         "to": "2026-01-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-01-01",
+         "to": "2026-01-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-02-01",
+       "to": "2026-02-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-02",
+    "from": "2026-02-01",
+    "to": "2026-02-28",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-02-01",
+         "to": "2026-02-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-02-01",
+         "to": "2026-02-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-03-01",
+       "to": "2026-03-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-03",
+    "from": "2026-03-01",
+    "to": "2026-03-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-03-01",
+         "to": "2026-03-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-03-01",
+         "to": "2026-03-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-04-01",
+       "to": "2026-04-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-04",
+    "from": "2026-04-01",
+    "to": "2026-04-30",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-04-01",
+         "to": "2026-04-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-04-01",
+         "to": "2026-04-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-05-01",
+       "to": "2026-05-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-05",
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-05-01",
+         "to": "2026-05-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-05-01",
+         "to": "2026-05-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "rows": 0,
+      "days": "column",
+      "negated": true
+     },
+     "income": {
+      "rows": 1,
+      "days": "column"
+     },
+     "by_day": {
+      "rows": 0,
+      "days": {
+       "from": "2026-06-01",
+       "to": "2026-06-20"
+      },
+      "negated": true
+     }
+    },
+    "month": "2026-06",
+    "from": "2026-06-01",
+    "to": "2026-06-20",
+    "partial": true,
+    "covered": true,
+    "usual": false,
+    "spending": "80.00",
+    "income": "120.00",
+    "by_day": "80.00",
+    "by_day_categories": [
+     {
+      "leads": {
+       "amount": {
+        "rows": 3,
+        "days": {
+         "from": "2026-06-01",
+         "to": "2026-06-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Café",
+      "amount": "70.00"
+     },
+     {
+      "leads": {
+       "amount": {
+        "rows": 5,
+        "days": {
+         "from": "2026-06-01",
+         "to": "2026-06-20"
+        },
+        "negated": true
+       }
+      },
+      "name": "Expenses:Zq:Groceries",
+      "amount": "10.00"
+     }
+    ],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 10,
+       "days": "column"
+      },
+      "income": {
+       "rows": 11,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 12,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 13,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 15,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 16,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 17,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 18,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   }
+  ],
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 10
+    },
+    "income": {
+     "rows": 11
+    },
+    "expenses": {
+     "rows": 12,
+     "negated": true
+    },
+    "spending": {
+     "rows": 13,
+     "negated": true
+    },
+    "tax": {
+     "rows": 14,
+     "negated": true
+    },
+    "spending_with_tax": {
+     "rows": 15,
+     "negated": true
+    },
+    "not_spending": {
+     "rows": 16,
+     "negated": true
+    },
+    "unplaced": {
+     "rows": 17
+    },
+    "unplaced_out": {
+     "rows": 8,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 18
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "asks": [
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "moved"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   }
+  ]
+ },
+ "avery/income_statement": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "period": {
+   "from": "2026-01-01",
+   "to": "2026-06-20"
+  },
+  "columns_by": "month",
+  "covered": true,
+  "scope": {
+   "parts": [
+    "Avery"
+   ],
+   "without": [
+    "Blake"
+   ],
+   "leaves_out": "1 account hearth does not see",
+   "awaiting": 0,
+   "taxed": true
+  },
+  "columns": [
+   {
+    "from": "2026-01-01",
+    "to": "2026-01-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-02-01",
+    "to": "2026-02-28",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-03-01",
+    "to": "2026-03-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-04-01",
+    "to": "2026-04-30",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-06-01",
+    "to": "2026-06-20",
+    "partial": true,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "rows": 3,
+       "days": "column",
+       "negated": true
+      },
+      "tax": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "spending_with_tax": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "not_spending": {
+       "rows": 6,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced": {
+       "rows": 7,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 8,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 9,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   }
+  ],
+  "usual": {
+   "months": [
+    {
+     "from": "2026-01-01",
+     "to": "2026-01-31"
+    },
+    {
+     "from": "2026-02-01",
+     "to": "2026-02-28"
+    },
+    {
+     "from": "2026-03-01",
+     "to": "2026-03-31"
+    },
+    {
+     "from": "2026-04-01",
+     "to": "2026-04-30"
+    },
+    {
+     "from": "2026-05-01",
+     "to": "2026-05-31"
+    }
+   ]
+  },
+  "income": {
+   "name": "Income",
+   "label": "Income",
+   "kind": null,
+   "cells": [
+    "120.00",
+    "120.00",
+    "120.00",
+    "120.00",
+    "120.00",
+    "120.00"
+   ],
+   "total": "720.00",
+   "usual": "120.00",
+   "own_usual": null,
+   "own_months": [],
+   "children": [
+    {
+     "name": "Income:Zq",
+     "label": "Zq",
+     "kind": null,
+     "cells": [
+      "120.00",
+      "120.00",
+      "120.00",
+      "120.00",
+      "120.00",
+      "120.00"
+     ],
+     "total": "720.00",
+     "usual": "120.00",
+     "own_usual": null,
+     "own_months": [],
+     "children": [
+      {
+       "name": "Income:Zq:Ärzte",
+       "label": "Ärzte",
+       "kind": "other-income",
+       "cells": [
+        "120.00",
+        "120.00",
+        "120.00",
+        "120.00",
+        "120.00",
+        "120.00"
+       ],
+       "total": "720.00",
+       "usual": "120.00",
+       "own_usual": "120.00",
+       "own_months": [
+        "120.00",
+        "120.00",
+        "120.00",
+        "120.00",
+        "120.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 12,
+         "days": "column"
+        },
+        "total": {
+         "rows": 12
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 29,
+         "days": "usual"
+        }
+       }
+      }
+     ],
+     "leads": {
+      "cells": {
+       "rows": 11,
+       "days": "column"
+      },
+      "total": {
+       "rows": 11
+      },
+      "usual": {
+       "of": [
+        "0/children/0/usual"
+       ]
+      }
+     }
+    }
+   ],
+   "leads": {
+    "cells": {
+     "rows": 10,
+     "days": "column"
+    },
+    "total": {
+     "rows": 10
+    },
+    "usual": {
+     "of": [
+      "0/children/0/usual"
+     ]
+    }
+   }
+  },
+  "expenses": {
+   "name": "Expenses",
+   "label": "Expenses",
+   "kind": null,
+   "cells": [
+    "660.00",
+    "660.00",
+    "660.00",
+    "660.00",
+    "660.00",
+    "660.00"
+   ],
+   "total": "3960.00",
+   "usual": "660.00",
+   "own_usual": null,
+   "own_months": [],
+   "children": [
+    {
+     "name": "Expenses:Zq",
+     "label": "Zq",
+     "kind": null,
+     "cells": [
+      "660.00",
+      "660.00",
+      "660.00",
+      "660.00",
+      "660.00",
+      "660.00"
+     ],
+     "total": "3960.00",
+     "usual": "660.00",
+     "own_usual": null,
+     "own_months": [],
+     "children": [
+      {
+       "name": "Expenses:Zq:Spende‏2",
+       "label": "Spende‏2",
+       "kind": "not-spending",
+       "cells": [
+        "110.00",
+        "110.00",
+        "110.00",
+        "110.00",
+        "110.00",
+        "110.00"
+       ],
+       "total": "660.00",
+       "usual": "110.00",
+       "own_usual": "110.00",
+       "own_months": [
+        "110.00",
+        "110.00",
+        "110.00",
+        "110.00",
+        "110.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 15,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 15,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 31,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Ge​schenk",
+       "label": "Ge​schenk",
+       "kind": "tax",
+       "cells": [
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00"
+       ],
+       "total": "600.00",
+       "usual": "100.00",
+       "own_usual": "100.00",
+       "own_months": [
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 16,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 16,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 32,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Ⅳ-Fonds",
+       "label": "Ⅳ-Fonds",
+       "kind": "not-spending",
+       "cells": [
+        "90.00",
+        "90.00",
+        "90.00",
+        "90.00",
+        "90.00",
+        "90.00"
+       ],
+       "total": "540.00",
+       "usual": "90.00",
+       "own_usual": "90.00",
+       "own_months": [
+        "90.00",
+        "90.00",
+        "90.00",
+        "90.00",
+        "90.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 17,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 17,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 33,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:ǅemal",
+       "label": "ǅemal",
+       "kind": "tax",
+       "cells": [
+        "80.00",
+        "80.00",
+        "80.00",
+        "80.00",
+        "80.00",
+        "80.00"
+       ],
+       "total": "480.00",
+       "usual": "80.00",
+       "own_usual": "80.00",
+       "own_months": [
+        "80.00",
+        "80.00",
+        "80.00",
+        "80.00",
+        "80.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 18,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 18,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 34,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Café",
+       "label": "Café",
+       "kind": "spending",
+       "cells": [
+        "70.00",
+        "70.00",
+        "70.00",
+        "70.00",
+        "70.00",
+        "70.00"
+       ],
+       "total": "420.00",
+       "usual": "70.00",
+       "own_usual": "70.00",
+       "own_months": [
+        "70.00",
+        "70.00",
+        "70.00",
+        "70.00",
+        "70.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 19,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 19,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 35,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Café",
+       "label": "Café",
+       "kind": "not-spending",
+       "cells": [
+        "60.00",
+        "60.00",
+        "60.00",
+        "60.00",
+        "60.00",
+        "60.00"
+       ],
+       "total": "360.00",
+       "usual": "60.00",
+       "own_usual": "60.00",
+       "own_months": [
+        "60.00",
+        "60.00",
+        "60.00",
+        "60.00",
+        "60.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 20,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 20,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 36,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:खाना-पीना",
+       "label": "खाना-पीना",
+       "kind": "tax",
+       "cells": [
+        "50.00",
+        "50.00",
+        "50.00",
+        "50.00",
+        "50.00",
+        "50.00"
+       ],
+       "total": "300.00",
+       "usual": "50.00",
+       "own_usual": "50.00",
+       "own_months": [
+        "50.00",
+        "50.00",
+        "50.00",
+        "50.00",
+        "50.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 21,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 21,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 37,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:กินข้าว",
+       "label": "กินข้าว",
+       "kind": "not-spending",
+       "cells": [
+        "40.00",
+        "40.00",
+        "40.00",
+        "40.00",
+        "40.00",
+        "40.00"
+       ],
+       "total": "240.00",
+       "usual": "40.00",
+       "own_usual": "40.00",
+       "own_months": [
+        "40.00",
+        "40.00",
+        "40.00",
+        "40.00",
+        "40.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 22,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 22,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 38,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:食費",
+       "label": "食費",
+       "kind": "tax",
+       "cells": [
+        "30.00",
+        "30.00",
+        "30.00",
+        "30.00",
+        "30.00",
+        "30.00"
+       ],
+       "total": "180.00",
+       "usual": "30.00",
+       "own_usual": "30.00",
+       "own_months": [
+        "30.00",
+        "30.00",
+        "30.00",
+        "30.00",
+        "30.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 23,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 23,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 39,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Fund",
+       "label": "Fund",
+       "kind": "not-spending",
+       "cells": [
+        "20.00",
+        "20.00",
+        "20.00",
+        "20.00",
+        "20.00",
+        "20.00"
+       ],
+       "total": "120.00",
+       "usual": "20.00",
+       "own_usual": "20.00",
+       "own_months": [
+        "20.00",
+        "20.00",
+        "20.00",
+        "20.00",
+        "20.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 24,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 24,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 40,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      },
+      {
+       "name": "Expenses:Zq:Groceries",
+       "label": "Groceries",
+       "kind": "spending",
+       "cells": [
+        "10.00",
+        "10.00",
+        "10.00",
+        "10.00",
+        "10.00",
+        "10.00"
+       ],
+       "total": "60.00",
+       "usual": "10.00",
+       "own_usual": "10.00",
+       "own_months": [
+        "10.00",
+        "10.00",
+        "10.00",
+        "10.00",
+        "10.00"
+       ],
+       "children": [],
+       "leads": {
+        "cells": {
+         "rows": 25,
+         "days": "column",
+         "negated": true
+        },
+        "total": {
+         "rows": 25,
+         "negated": true
+        },
+        "usual": {
+         "of": [
+          "0/own_usual"
+         ]
+        },
+        "own_usual": {
+         "of": [
+          "0/own_months/0",
+          "0/own_months/1",
+          "0/own_months/2",
+          "0/own_months/3",
+          "0/own_months/4"
+         ],
+         "by": "mean"
+        },
+        "own_months": {
+         "rows": 41,
+         "days": "usual",
+         "negated": true
+        }
+       }
+      }
+     ],
+     "leads": {
+      "cells": {
+       "rows": 14,
+       "days": "column",
+       "negated": true
+      },
+      "total": {
+       "rows": 14,
+       "negated": true
+      },
+      "usual": {
+       "of": [
+        "0/children/0/usual",
+        "0/children/1/usual",
+        "0/children/2/usual",
+        "0/children/3/usual",
+        "0/children/4/usual",
+        "0/children/5/usual",
+        "0/children/6/usual",
+        "0/children/7/usual",
+        "0/children/8/usual",
+        "0/children/9/usual",
+        "0/children/10/usual"
+       ]
+      }
+     }
+    }
+   ],
+   "leads": {
+    "cells": {
+     "rows": 13,
+     "days": "column",
+     "negated": true
+    },
+    "total": {
+     "rows": 13,
+     "negated": true
+    },
+    "usual": {
+     "of": [
+      "0/children/0/usual"
+     ]
+    }
+   }
+  },
+  "net": {
+   "cells": [
+    "-540.00",
+    "-540.00",
+    "-540.00",
+    "-540.00",
+    "-540.00",
+    "-540.00"
+   ],
+   "total": "-3240.00",
+   "leads": {
+    "cells": {
+     "of": [
+      "/income/cells",
+      "/expenses/cells"
+     ],
+     "by": "difference"
+    },
+    "total": {
+     "of": [
+      "/income/total",
+      "/expenses/total"
+     ],
+     "by": "difference"
+    }
+   }
+  },
+  "totals": [
+   {
+    "key": "spending",
+    "label": "Spending",
+    "cells": [
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00"
+    ],
+    "total": "480.00",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ],
+    "leads": {
+     "cells": {
+      "rows": 26,
+      "days": "column",
+      "negated": true
+     },
+     "total": {
+      "rows": 26,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "tax",
+    "label": "Tax",
+    "cells": [
+     "260.00",
+     "260.00",
+     "260.00",
+     "260.00",
+     "260.00",
+     "260.00"
+    ],
+    "total": "1560.00",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "leads": {
+     "cells": {
+      "rows": 27,
+      "days": "column",
+      "negated": true
+     },
+     "total": {
+      "rows": 27,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "spending_with_tax",
+    "label": "Spending and tax",
+    "cells": [
+     "340.00",
+     "340.00",
+     "340.00",
+     "340.00",
+     "340.00",
+     "340.00"
+    ],
+    "total": "2040.00",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "leads": {
+     "cells": {
+      "rows": 28,
+      "days": "column",
+      "negated": true
+     },
+     "total": {
+      "rows": 28,
+      "negated": true
+     }
+    }
+   }
+  ],
+  "groups": [
+   {
+    "leads": {
+     "cells": {
+      "rows": 26,
+      "days": "column",
+      "negated": true
+     },
+     "total": {
+      "rows": 26,
+      "negated": true
+     }
+    },
+    "section": "spending",
+    "name": "Expenses:Zq",
+    "label": "Zq",
+    "made": false,
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ],
+    "cells": [
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00",
+     "80.00"
+    ],
+    "total": "480.00"
+   },
+   {
+    "leads": {
+     "cells": {
+      "rows": 29,
+      "days": "column"
+     },
+     "total": {
+      "rows": 29
+     }
+    },
+    "section": "income",
+    "name": "Income:Zq",
+    "label": "Zq",
+    "made": false,
+    "categories": [
+     "Income:Zq:Ärzte"
+    ],
+    "cells": [
+     "120.00",
+     "120.00",
+     "120.00",
+     "120.00",
+     "120.00",
+     "120.00"
+    ],
+    "total": "720.00"
+   },
+   {
+    "leads": {
+     "cells": {
+      "rows": 30,
+      "days": "column",
+      "negated": true
+     },
+     "total": {
+      "rows": 30,
+      "negated": true
+     }
+    },
+    "section": "not_spending",
+    "name": "Expenses:Zq",
+    "label": "Zq",
+    "made": false,
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds",
+     "Expenses:Zq:食費"
+    ],
+    "cells": [
+     "580.00",
+     "580.00",
+     "580.00",
+     "580.00",
+     "580.00",
+     "580.00"
+    ],
+    "total": "3480.00"
+   }
+  ],
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 0
+    },
+    "income": {
+     "rows": 1
+    },
+    "expenses": {
+     "rows": 2,
+     "negated": true
+    },
+    "spending": {
+     "rows": 3,
+     "negated": true
+    },
+    "tax": {
+     "rows": 4,
+     "negated": true
+    },
+    "spending_with_tax": {
+     "rows": 5,
+     "negated": true
+    },
+    "not_spending": {
+     "rows": 6,
+     "negated": true
+    },
+    "unplaced": {
+     "rows": 7
+    },
+    "unplaced_out": {
+     "rows": 8,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 9
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "later": 0,
+  "asks": [
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:Ⅳ-Fonds",
+     "Expenses:Zq:Café",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Fund"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   },
+   {
+    "category": "Income",
+    "within": "statements"
+   },
+   {
+    "category": "Income:Zq",
+    "within": "statements"
+   },
+   {
+    "category": "Income:Zq:Ärzte",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Spende‏2",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Ge​schenk",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Ⅳ-Fonds",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:ǅemal",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Café",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Café",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:खाना-पीना",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:กินข้าว",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:食費",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Fund",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses:Zq:Groceries",
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Income:Zq:Ärzte"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds",
+     "Expenses:Zq:食費"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Spende‏2"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Ge​schenk"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Ⅳ-Fonds"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:ǅemal"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Café"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Café"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:खाना-पीना"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:กินข้าว"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:食費"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Fund"
+    ],
+    "within": "statements"
+   },
+   {
+    "categories": [
+     "Expenses:Zq:Groceries"
+    ],
+    "within": "statements"
+   }
+  ]
+ },
+ "avery/statement_summary": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "period": {
+   "from": "2026-01-01",
+   "to": "2026-06-20"
+  },
+  "against": {
+   "from": "2025-01-01",
+   "to": "2025-06-20"
+  },
+  "valuation": "market",
+  "covered": true,
+  "against_covered": false,
+  "scope": {
+   "parts": [
+    "Avery"
+   ],
+   "without": [
+    "Blake"
+   ],
+   "leaves_out": "1 account hearth does not see",
+   "awaiting": 0,
+   "taxed": true
+  },
+  "net_worth": {
+   "key": "net_worth",
+   "label": "Net worth",
+   "now": "16760.00",
+   "before": "0.00",
+   "change": "16760.00",
+   "share": null,
+   "tone": "favourable",
+   "categories": [],
+   "total": false,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "end"
+    },
+    "before": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "start"
+    },
+    "change": {
+     "of": [
+      "/net_worth/now",
+      "/net_worth/before"
+     ],
+     "by": "difference"
+    }
+   }
+  },
+  "savings_rate": {
+   "key": "savings_rate",
+   "label": "Savings rate, after tax",
+   "now": null,
+   "before": null,
+   "change": null,
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": false,
+   "depth": 0,
+   "leads": {}
+  },
+  "spending": {
+   "key": "spending",
+   "label": "Spending",
+   "now": "480.00",
+   "before": null,
+   "change": null,
+   "share": null,
+   "tone": "quiet",
+   "categories": [
+    "Expenses:Zq:Café",
+    "Expenses:Zq:Groceries"
+   ],
+   "total": false,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "of": [
+      "/lines/2/now"
+     ]
+    }
+   }
+  },
+  "saved": {
+   "key": "saved",
+   "label": "Saved from work",
+   "now": "-2040.00",
+   "before": null,
+   "change": null,
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": true,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "of": [
+      "/lines/4/now"
+     ]
+    }
+   }
+  },
+  "market": "0.00",
+  "lines": [
+   {
+    "key": "pay",
+    "label": "Take-home pay",
+    "now": "0.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     }
+    }
+   },
+   {
+    "key": "tax",
+    "label": "Tax",
+    "now": "1560.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "rows": 0,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "spending",
+    "label": "Spending",
+    "now": "480.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ],
+    "total": true,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "rows": 1,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "spending:Expenses:Zq",
+    "label": "Zq",
+    "now": "480.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ],
+    "total": false,
+    "depth": 1,
+    "leads": {
+     "now": {
+      "rows": 1,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "saved",
+    "label": "Saved from work",
+    "now": "-2040.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": true,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "rows": 2
+     }
+    }
+   },
+   {
+    "key": "savings_rate",
+    "label": "Savings rate, after tax",
+    "now": null,
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {}
+   },
+   {
+    "key": "not_spending",
+    "label": "Not counted as spending",
+    "now": "1920.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds"
+    ],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "rows": 3,
+      "negated": true
+     }
+    }
+   },
+   {
+    "key": "investment_income",
+    "label": "Investment income",
+    "now": "0.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     }
+    }
+   },
+   {
+    "key": "other_income",
+    "label": "Other income",
+    "now": "720.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Income:Zq:Ärzte"
+    ],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "rows": 4
+     }
+    }
+   }
+  ],
+  "with_tax": {
+   "spending": {
+    "key": "spending",
+    "label": "Spending and tax",
+    "now": "2040.00",
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": [
+       "/with_tax/lines/1/now"
+      ]
+     }
+    }
+   },
+   "savings_rate": {
+    "key": "savings_rate",
+    "label": "Savings rate, with tax",
+    "now": null,
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {}
+   },
+   "lines": [
+    {
+     "key": "pay",
+     "label": "Take-home pay",
+     "now": "0.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [],
+     "total": false,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "of": []
+      }
+     }
+    },
+    {
+     "key": "spending",
+     "label": "Spending and tax",
+     "now": "2040.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [
+      "Expenses:Zq:Café",
+      "Expenses:Zq:Ge​schenk",
+      "Expenses:Zq:Groceries",
+      "Expenses:Zq:ǅemal",
+      "Expenses:Zq:खाना-पीना",
+      "Expenses:Zq:食費"
+     ],
+     "total": true,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "rows": 2,
+       "negated": true
+      }
+     }
+    },
+    {
+     "key": "tax",
+     "label": "Tax",
+     "now": "1560.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [
+      "Expenses:Zq:Ge​schenk",
+      "Expenses:Zq:ǅemal",
+      "Expenses:Zq:खाना-पीना",
+      "Expenses:Zq:食費"
+     ],
+     "total": false,
+     "depth": 1,
+     "leads": {
+      "now": {
+       "rows": 0,
+       "negated": true
+      }
+     }
+    },
+    {
+     "key": "spending:Expenses:Zq",
+     "label": "Zq",
+     "now": "480.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [
+      "Expenses:Zq:Café",
+      "Expenses:Zq:Groceries"
+     ],
+     "total": false,
+     "depth": 1,
+     "leads": {
+      "now": {
+       "rows": 1,
+       "negated": true
+      }
+     }
+    },
+    {
+     "key": "saved",
+     "label": "Saved from work",
+     "now": "-2040.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [],
+     "total": true,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "rows": 2
+      }
+     }
+    },
+    {
+     "key": "savings_rate",
+     "label": "Savings rate, with tax",
+     "now": null,
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [],
+     "total": false,
+     "depth": 0,
+     "leads": {}
+    },
+    {
+     "key": "not_spending",
+     "label": "Not counted as spending",
+     "now": "1920.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [
+      "Expenses:Zq:Café",
+      "Expenses:Zq:Fund",
+      "Expenses:Zq:Spende‏2",
+      "Expenses:Zq:กินข้าว",
+      "Expenses:Zq:Ⅳ-Fonds"
+     ],
+     "total": false,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "rows": 3,
+       "negated": true
+      }
+     }
+    },
+    {
+     "key": "investment_income",
+     "label": "Investment income",
+     "now": "0.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [],
+     "total": false,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "of": []
+      }
+     }
+    },
+    {
+     "key": "other_income",
+     "label": "Other income",
+     "now": "720.00",
+     "before": null,
+     "change": null,
+     "share": null,
+     "tone": "quiet",
+     "categories": [
+      "Income:Zq:Ärzte"
+     ],
+     "total": false,
+     "depth": 0,
+     "leads": {
+      "now": {
+       "rows": 4
+      }
+     }
+    }
+   ]
+  },
+  "why": {
+   "leads": {
+    "start": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "start"
+    },
+    "end": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "end"
+    },
+    "first_valued": {
+     "of": []
+    },
+    "market": {
+     "why": "prices"
+    },
+    "saved": {
+     "rows": 2
+    },
+    "investment_income": {
+     "of": []
+    },
+    "other": {
+     "of": [
+      "/why/others/0/amount",
+      "/why/others/1/amount",
+      "/why/others/2/amount",
+      "/why/others/3/amount",
+      "/why/others/4/amount",
+      "/why/others/5/amount",
+      "/why/others/6/amount",
+      "/why/others/7/amount",
+      "/why/others/8/amount",
+      "/why/others/9/amount"
+     ]
+    },
+    "difference": {
+     "of": [
+      "/why/end",
+      "/why/start",
+      "/why/first_valued",
+      "/why/saved",
+      "/why/investment_income",
+      "/why/market",
+      "/why/other"
+     ],
+     "by": "difference"
+    }
+   },
+   "start": "0.00",
+   "first_valued": "0.00",
+   "saved": "-2040.00",
+   "investment_income": "0.00",
+   "market": "0.00",
+   "other": "18800.00",
+   "others": [
+    {
+     "key": "other_income",
+     "label": "Other income",
+     "amount": "720.00",
+     "leads": {
+      "amount": {
+       "rows": 4
+      }
+     }
+    },
+    {
+     "key": "not_spending",
+     "label": "Not counted as spending",
+     "amount": "-1920.00",
+     "leads": {
+      "amount": {
+       "rows": 3
+      }
+     }
+    },
+    {
+     "key": "opening",
+     "label": "Opening balances and adjustments",
+     "amount": "0.00",
+     "opened": "0.00",
+     "moved": "0.00",
+     "leads": {
+      "amount": {
+       "of": [
+        "0/opened",
+        "0/moved"
+       ]
+      },
+      "opened": {
+       "why": "opening"
+      },
+      "moved": {
+       "rows": 5
+      }
+     }
+    },
+    {
+     "key": "unplaced",
+     "label": "Not placed yet",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "rows": 6
+      }
+     }
+    },
+    {
+     "key": "outside",
+     "label": "Moved to or from accounts outside the statement",
+     "amount": "20000.00",
+     "opened": "20000.00",
+     "moved": "0.00",
+     "leads": {
+      "amount": {
+       "of": [
+        "0/opened",
+        "0/moved"
+       ]
+      },
+      "opened": {
+       "why": "opening"
+      },
+      "moved": {
+       "rows": 7
+      }
+     }
+    },
+    {
+     "key": "taken",
+     "label": "Gains already counted in value, booked as income",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "unpriced",
+     "label": "Holdings with no price, not valued",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "realised",
+     "label": "Gains not booked as income",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "rounding",
+     "label": "Rounding the books allow",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "rounding"
+      }
+     }
+    },
+    {
+     "key": "before_valued",
+     "label": "Before it was first valued",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "of": []
+      }
+     }
+    }
+   ],
+   "end": "16760.00",
+   "difference": "0.00"
+  },
+  "shared": [
+   {
+    "name": "Blake",
+    "change": null
+   }
+  ],
+  "valuing": {
+   "priced_on": null,
+   "unpriced": [],
+   "unvalued": [],
+   "stale": 0,
+   "later": 0
+  },
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 8
+    },
+    "income": {
+     "rows": 9
+    },
+    "expenses": {
+     "rows": 10,
+     "negated": true
+    },
+    "spending": {
+     "rows": 11,
+     "negated": true
+    },
+    "tax": {
+     "rows": 12,
+     "negated": true
+    },
+    "spending_with_tax": {
+     "rows": 13,
+     "negated": true
+    },
+    "not_spending": {
+     "rows": 14,
+     "negated": true
+    },
+    "unplaced": {
+     "rows": 6
+    },
+    "unplaced_out": {
+     "rows": 15,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 16
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "is_floor": false,
+  "late": [],
+  "valued_from": [],
+  "leads": {
+   "market": {
+    "why": "prices"
+   }
+  },
+  "asks": [
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds"
+    ]
+   },
+   {
+    "within": "statements",
+    "categories": [
+     "Income:Zq:Ärzte"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "adjustments"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "across",
+    "valuation": "market"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Groceries"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Ge​schenk",
+     "Expenses:Zq:Groceries",
+     "Expenses:Zq:ǅemal",
+     "Expenses:Zq:खाना-पीना",
+     "Expenses:Zq:食費"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "categories": [
+     "Expenses:Zq:Café",
+     "Expenses:Zq:Fund",
+     "Expenses:Zq:Spende‏2",
+     "Expenses:Zq:กินข้าว",
+     "Expenses:Zq:Ⅳ-Fonds"
+    ]
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   }
+  ]
+ },
+ "avery/categories": {
+  "Expenses:Zq:Café": [
+   "spending",
+   "70.00",
+   "spending"
+  ],
+  "Expenses:Zq:Groceries": [
+   "spending",
+   "10.00",
+   "spending"
+  ],
+  "Income:Zq:Ärzte": [
+   "other-income",
+   "120.00",
+   "income"
+  ],
+  "Expenses:Zq:Café": [
+   "not-spending",
+   "60.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:Fund": [
+   "not-spending",
+   "20.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:Ge​schenk": [
+   "tax",
+   "100.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:Spende‏2": [
+   "not-spending",
+   "110.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:ǅemal": [
+   "tax",
+   "80.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:खाना-पीना": [
+   "tax",
+   "50.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:กินข้าว": [
+   "not-spending",
+   "40.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:Ⅳ-Fonds": [
+   "not-spending",
+   "90.00",
+   "not_spending"
+  ],
+  "Expenses:Zq:食費": [
+   "tax",
+   "30.00",
+   "not_spending"
+  ]
+ },
+ "blake/spending": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "month": "2026-06",
+  "period": {
+   "from": "2026-06-01",
+   "to": "2026-06-20"
+  },
+  "so_far": true,
+  "through": 20,
+  "covered": true,
+  "scope": {
+   "parts": [
+    "Blake"
+   ],
+   "without": [
+    "Avery"
+   ],
+   "leaves_out": null,
+   "awaiting": 0,
+   "taxed": false
+  },
+  "pay_label": "Take-home pay",
+  "leads": {
+   "spending": {
+    "of": []
+   },
+   "income": {
+    "rows": 0
+   },
+   "pay": {
+    "of": []
+   },
+   "tax": {
+    "of": []
+   },
+   "saved": {
+    "of": [
+     "/pay",
+     "/tax",
+     "/spending"
+    ],
+    "by": "difference"
+   }
+  },
+  "spending": "0.00",
+  "income": "0.00",
+  "pay": "0.00",
+  "tax": "0.00",
+  "saved": "0.00",
+  "later": 0,
+  "usual": {
+   "leads": {
+    "month": {
+     "of": []
+    },
+    "by_day": {
+     "of": []
+    }
+   },
+   "months": 11,
+   "month": "0.00",
+   "by_day": "0.00"
+  },
+  "categories": [],
+  "groups": [],
+  "not_counted": [
+   {
+    "leads": {
+     "amount": {
+      "of": []
+     },
+     "rows": {
+      "of": []
+     }
+    },
+    "key": "tax",
+    "label": "Tax",
+    "amount": "0.00",
+    "rows": 0
+   },
+   {
+    "leads": {
+     "amount": {
+      "of": []
+     },
+     "rows": {
+      "of": []
+     }
+    },
+    "key": "not_spending",
+    "label": "Saving and investing",
+    "amount": "0.00",
+    "rows": 0
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 1
+     },
+     "rows": {
+      "rows": 1
+     }
+    },
+    "key": "moved",
+    "label": "Between your accounts",
+    "amount": "0.00",
+    "rows": 0,
+    "left_out": []
+   },
+   {
+    "leads": {
+     "amount": {
+      "rows": 2,
+      "negated": true
+     },
+     "rows": {
+      "rows": 2,
+      "negated": true
+     }
+    },
+    "key": "unplaced",
+    "label": "No category yet",
+    "amount": "0.00",
+    "rows": 0
+   }
+  ],
+  "columns": [
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-07",
+    "from": "2025-07-01",
+    "to": "2025-07-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-08",
+    "from": "2025-08-01",
+    "to": "2025-08-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-09",
+    "from": "2025-09-01",
+    "to": "2025-09-30",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-10",
+    "from": "2025-10-01",
+    "to": "2025-10-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-11",
+    "from": "2025-11-01",
+    "to": "2025-11-30",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2025-12",
+    "from": "2025-12-01",
+    "to": "2025-12-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-01",
+    "from": "2026-01-01",
+    "to": "2026-01-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-02",
+    "from": "2026-02-01",
+    "to": "2026-02-28",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-03",
+    "from": "2026-03-01",
+    "to": "2026-03-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-04",
+    "from": "2026-04-01",
+    "to": "2026-04-30",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-05",
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "partial": false,
+    "covered": true,
+    "usual": true,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "leads": {
+     "spending": {
+      "of": []
+     },
+     "income": {
+      "rows": 0,
+      "days": "column"
+     },
+     "by_day": {
+      "of": []
+     }
+    },
+    "month": "2026-06",
+    "from": "2026-06-01",
+    "to": "2026-06-20",
+    "partial": true,
+    "covered": true,
+    "usual": false,
+    "spending": "0.00",
+    "income": "0.00",
+    "by_day": "0.00",
+    "by_day_categories": [],
+    "later": 0,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 3,
+       "days": "column"
+      },
+      "income": {
+       "rows": 4,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 5,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 6,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 7,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   }
+  ],
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 3
+    },
+    "income": {
+     "rows": 4
+    },
+    "expenses": {
+     "rows": 5,
+     "negated": true
+    },
+    "spending": {
+     "of": []
+    },
+    "tax": {
+     "of": []
+    },
+    "spending_with_tax": {
+     "of": []
+    },
+    "not_spending": {
+     "of": []
+    },
+    "unplaced": {
+     "rows": 6
+    },
+    "unplaced_out": {
+     "rows": 2,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 7
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "asks": [
+   {
+    "within": "statements",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "moved"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   }
+  ]
+ },
+ "blake/income_statement": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "period": {
+   "from": "2026-01-01",
+   "to": "2026-06-20"
+  },
+  "columns_by": "month",
+  "covered": true,
+  "scope": {
+   "parts": [
+    "Blake"
+   ],
+   "without": [
+    "Avery"
+   ],
+   "leaves_out": null,
+   "awaiting": 0,
+   "taxed": false
+  },
+  "columns": [
+   {
+    "from": "2026-01-01",
+    "to": "2026-01-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-02-01",
+    "to": "2026-02-28",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-03-01",
+    "to": "2026-03-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-04-01",
+    "to": "2026-04-30",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-05-01",
+    "to": "2026-05-31",
+    "partial": false,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   },
+   {
+    "from": "2026-06-01",
+    "to": "2026-06-20",
+    "partial": true,
+    "unreviewed": {
+     "leads": {
+      "rows": {
+       "rows": 0,
+       "days": "column"
+      },
+      "income": {
+       "rows": 1,
+       "days": "column"
+      },
+      "expenses": {
+       "rows": 2,
+       "days": "column",
+       "negated": true
+      },
+      "spending": {
+       "of": []
+      },
+      "tax": {
+       "of": []
+      },
+      "spending_with_tax": {
+       "of": []
+      },
+      "not_spending": {
+       "of": []
+      },
+      "unplaced": {
+       "rows": 3,
+       "days": "column"
+      },
+      "unplaced_out": {
+       "rows": 4,
+       "days": "column",
+       "negated": true
+      },
+      "unplaced_in": {
+       "rows": 5,
+       "days": "column"
+      }
+     },
+     "rows": 0,
+     "income": "0.00",
+     "expenses": "0.00",
+     "spending": "0.00",
+     "tax": "0.00",
+     "spending_with_tax": "0.00",
+     "not_spending": "0.00",
+     "unplaced": 0,
+     "unplaced_out": "0.00",
+     "unplaced_in": "0.00",
+     "unplaced_left_out": []
+    }
+   }
+  ],
+  "usual": {
+   "months": [
+    {
+     "from": "2025-07-01",
+     "to": "2025-07-31"
+    },
+    {
+     "from": "2025-08-01",
+     "to": "2025-08-31"
+    },
+    {
+     "from": "2025-09-01",
+     "to": "2025-09-30"
+    },
+    {
+     "from": "2025-10-01",
+     "to": "2025-10-31"
+    },
+    {
+     "from": "2025-11-01",
+     "to": "2025-11-30"
+    },
+    {
+     "from": "2025-12-01",
+     "to": "2025-12-31"
+    },
+    {
+     "from": "2026-01-01",
+     "to": "2026-01-31"
+    },
+    {
+     "from": "2026-02-01",
+     "to": "2026-02-28"
+    },
+    {
+     "from": "2026-03-01",
+     "to": "2026-03-31"
+    },
+    {
+     "from": "2026-04-01",
+     "to": "2026-04-30"
+    },
+    {
+     "from": "2026-05-01",
+     "to": "2026-05-31"
+    }
+   ]
+  },
+  "income": {
+   "name": "Income",
+   "label": "Income",
+   "kind": null,
+   "cells": [
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00"
+   ],
+   "total": "0.00",
+   "usual": "0.00",
+   "own_usual": null,
+   "own_months": [],
+   "children": [],
+   "leads": {
+    "cells": {
+     "rows": 6,
+     "days": "column"
+    },
+    "total": {
+     "rows": 6
+    },
+    "usual": {
+     "of": []
+    }
+   }
+  },
+  "expenses": {
+   "name": "Expenses",
+   "label": "Expenses",
+   "kind": null,
+   "cells": [
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00"
+   ],
+   "total": "0.00",
+   "usual": "0.00",
+   "own_usual": null,
+   "own_months": [],
+   "children": [],
+   "leads": {
+    "cells": {
+     "rows": 7,
+     "days": "column",
+     "negated": true
+    },
+    "total": {
+     "rows": 7,
+     "negated": true
+    },
+    "usual": {
+     "of": []
+    }
+   }
+  },
+  "net": {
+   "cells": [
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00",
+    "0.00"
+   ],
+   "total": "0.00",
+   "leads": {
+    "cells": {
+     "of": [
+      "/income/cells",
+      "/expenses/cells"
+     ],
+     "by": "difference"
+    },
+    "total": {
+     "of": [
+      "/income/total",
+      "/expenses/total"
+     ],
+     "by": "difference"
+    }
+   }
+  },
+  "totals": [
+   {
+    "key": "spending",
+    "label": "Spending",
+    "cells": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00"
+    ],
+    "total": "0.00",
+    "categories": [],
+    "leads": {
+     "cells": {
+      "of": []
+     },
+     "total": {
+      "of": []
+     }
+    }
+   },
+   {
+    "key": "tax",
+    "label": "Tax",
+    "cells": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00"
+    ],
+    "total": "0.00",
+    "categories": [],
+    "leads": {
+     "cells": {
+      "of": []
+     },
+     "total": {
+      "of": []
+     }
+    }
+   },
+   {
+    "key": "spending_with_tax",
+    "label": "Spending and tax",
+    "cells": [
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00",
+     "0.00"
+    ],
+    "total": "0.00",
+    "categories": [],
+    "leads": {
+     "cells": {
+      "of": []
+     },
+     "total": {
+      "of": []
+     }
+    }
+   }
+  ],
+  "groups": [],
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 0
+    },
+    "income": {
+     "rows": 1
+    },
+    "expenses": {
+     "rows": 2,
+     "negated": true
+    },
+    "spending": {
+     "of": []
+    },
+    "tax": {
+     "of": []
+    },
+    "spending_with_tax": {
+     "of": []
+    },
+    "not_spending": {
+     "of": []
+    },
+    "unplaced": {
+     "rows": 3
+    },
+    "unplaced_out": {
+     "rows": 4,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 5
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "later": 0,
+  "asks": [
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   },
+   {
+    "category": "Income",
+    "within": "statements"
+   },
+   {
+    "category": "Expenses",
+    "within": "statements"
+   }
+  ]
+ },
+ "blake/statement_summary": {
+  "state": "ready",
+  "as_of": "2026-06-20",
+  "currency": "USD",
+  "recomputing": false,
+  "period": {
+   "from": "2026-01-01",
+   "to": "2026-06-20"
+  },
+  "against": {
+   "from": "2025-01-01",
+   "to": "2025-06-20"
+  },
+  "valuation": "market",
+  "covered": true,
+  "against_covered": true,
+  "scope": {
+   "parts": [
+    "Blake"
+   ],
+   "without": [
+    "Avery"
+   ],
+   "leaves_out": null,
+   "awaiting": 0,
+   "taxed": false
+  },
+  "net_worth": {
+   "key": "net_worth",
+   "label": "Net worth",
+   "now": "500.00",
+   "before": "0.00",
+   "change": "500.00",
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": false,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "end"
+    },
+    "before": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "start"
+    },
+    "change": {
+     "of": [
+      "/net_worth/now",
+      "/net_worth/before"
+     ],
+     "by": "difference"
+    }
+   }
+  },
+  "savings_rate": {
+   "key": "savings_rate",
+   "label": "Savings rate",
+   "now": null,
+   "before": null,
+   "change": null,
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": false,
+   "depth": 0,
+   "leads": {}
+  },
+  "spending": {
+   "key": "spending",
+   "label": "Spending",
+   "now": "0.00",
+   "before": "0.00",
+   "change": "0.00",
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": false,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "of": [
+      "/lines/1/now"
+     ]
+    },
+    "before": {
+     "of": [
+      "/lines/1/before"
+     ]
+    },
+    "change": {
+     "of": [
+      "/lines/1/change"
+     ]
+    }
+   }
+  },
+  "saved": {
+   "key": "saved",
+   "label": "Saved from work",
+   "now": "0.00",
+   "before": "0.00",
+   "change": "0.00",
+   "share": null,
+   "tone": "quiet",
+   "categories": [],
+   "total": true,
+   "depth": 0,
+   "leads": {
+    "now": {
+     "of": [
+      "/lines/2/now"
+     ]
+    },
+    "before": {
+     "of": [
+      "/lines/2/before"
+     ]
+    },
+    "change": {
+     "of": [
+      "/lines/2/change"
+     ]
+    }
+   }
+  },
+  "market": "0.00",
+  "lines": [
+   {
+    "key": "pay",
+    "label": "Take-home pay",
+    "now": "0.00",
+    "before": "0.00",
+    "change": "0.00",
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     },
+     "before": {
+      "of": []
+     },
+     "change": {
+      "of": [
+       "/lines/0/now",
+       "/lines/0/before"
+      ],
+      "by": "difference"
+     }
+    }
+   },
+   {
+    "key": "spending",
+    "label": "Spending",
+    "now": "0.00",
+    "before": "0.00",
+    "change": "0.00",
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": true,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     },
+     "before": {
+      "of": []
+     },
+     "change": {
+      "of": [
+       "/lines/1/now",
+       "/lines/1/before"
+      ],
+      "by": "difference"
+     }
+    }
+   },
+   {
+    "key": "saved",
+    "label": "Saved from work",
+    "now": "0.00",
+    "before": "0.00",
+    "change": "0.00",
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": true,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     },
+     "before": {
+      "of": []
+     },
+     "change": {
+      "of": [
+       "/lines/2/now",
+       "/lines/2/before"
+      ],
+      "by": "difference"
+     }
+    }
+   },
+   {
+    "key": "savings_rate",
+    "label": "Savings rate",
+    "now": null,
+    "before": null,
+    "change": null,
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {}
+   },
+   {
+    "key": "investment_income",
+    "label": "Investment income",
+    "now": "0.00",
+    "before": "0.00",
+    "change": "0.00",
+    "share": null,
+    "tone": "quiet",
+    "categories": [],
+    "total": false,
+    "depth": 0,
+    "leads": {
+     "now": {
+      "of": []
+     },
+     "before": {
+      "of": []
+     },
+     "change": {
+      "of": [
+       "/lines/4/now",
+       "/lines/4/before"
+      ],
+      "by": "difference"
+     }
+    }
+   }
+  ],
+  "with_tax": null,
+  "why": {
+   "leads": {
+    "start": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "start"
+    },
+    "end": {
+     "sheet": {
+      "from": "2026-01-01",
+      "to": "2026-06-20",
+      "valuation": "market"
+     },
+     "at": "end"
+    },
+    "first_valued": {
+     "of": []
+    },
+    "market": {
+     "why": "prices"
+    },
+    "saved": {
+     "of": []
+    },
+    "investment_income": {
+     "of": []
+    },
+    "other": {
+     "of": [
+      "/why/others/0/amount",
+      "/why/others/1/amount",
+      "/why/others/2/amount",
+      "/why/others/3/amount",
+      "/why/others/4/amount",
+      "/why/others/5/amount",
+      "/why/others/6/amount",
+      "/why/others/7/amount",
+      "/why/others/8/amount",
+      "/why/others/9/amount"
+     ]
+    },
+    "difference": {
+     "of": [
+      "/why/end",
+      "/why/start",
+      "/why/first_valued",
+      "/why/saved",
+      "/why/investment_income",
+      "/why/market",
+      "/why/other"
+     ],
+     "by": "difference"
+    }
+   },
+   "start": "0.00",
+   "first_valued": "0.00",
+   "saved": "0.00",
+   "investment_income": "0.00",
+   "market": "0.00",
+   "other": "500.00",
+   "others": [
+    {
+     "key": "other_income",
+     "label": "Other income",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "of": []
+      }
+     }
+    },
+    {
+     "key": "not_spending",
+     "label": "Not counted as spending",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "of": []
+      }
+     }
+    },
+    {
+     "key": "opening",
+     "label": "Opening balances and adjustments",
+     "amount": "0.00",
+     "opened": "0.00",
+     "moved": "0.00",
+     "leads": {
+      "amount": {
+       "of": [
+        "0/opened",
+        "0/moved"
+       ]
+      },
+      "opened": {
+       "why": "opening"
+      },
+      "moved": {
+       "rows": 0
+      }
+     }
+    },
+    {
+     "key": "unplaced",
+     "label": "Not placed yet",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "rows": 1
+      }
+     }
+    },
+    {
+     "key": "outside",
+     "label": "Moved to or from accounts outside the statement",
+     "amount": "500.00",
+     "opened": "500.00",
+     "moved": "0.00",
+     "leads": {
+      "amount": {
+       "of": [
+        "0/opened",
+        "0/moved"
+       ]
+      },
+      "opened": {
+       "why": "opening"
+      },
+      "moved": {
+       "rows": 2
+      }
+     }
+    },
+    {
+     "key": "taken",
+     "label": "Gains already counted in value, booked as income",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "unpriced",
+     "label": "Holdings with no price, not valued",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "realised",
+     "label": "Gains not booked as income",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "prices"
+      }
+     }
+    },
+    {
+     "key": "rounding",
+     "label": "Rounding the books allow",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "why": "rounding"
+      }
+     }
+    },
+    {
+     "key": "before_valued",
+     "label": "Before it was first valued",
+     "amount": "0.00",
+     "leads": {
+      "amount": {
+       "of": []
+      }
+     }
+    }
+   ],
+   "end": "500.00",
+   "difference": "0.00"
+  },
+  "shared": [
+   {
+    "name": "Avery",
+    "change": null
+   }
+  ],
+  "valuing": {
+   "priced_on": null,
+   "unpriced": [],
+   "unvalued": [],
+   "stale": 0,
+   "later": 0
+  },
+  "unreviewed": {
+   "leads": {
+    "rows": {
+     "rows": 3
+    },
+    "income": {
+     "rows": 4
+    },
+    "expenses": {
+     "rows": 5,
+     "negated": true
+    },
+    "spending": {
+     "of": []
+    },
+    "tax": {
+     "of": []
+    },
+    "spending_with_tax": {
+     "of": []
+    },
+    "not_spending": {
+     "of": []
+    },
+    "unplaced": {
+     "rows": 1
+    },
+    "unplaced_out": {
+     "rows": 6,
+     "negated": true
+    },
+    "unplaced_in": {
+     "rows": 7
+    }
+   },
+   "rows": 0,
+   "income": "0.00",
+   "expenses": "0.00",
+   "spending": "0.00",
+   "tax": "0.00",
+   "spending_with_tax": "0.00",
+   "not_spending": "0.00",
+   "unplaced": 0,
+   "unplaced_out": "0.00",
+   "unplaced_in": "0.00",
+   "unplaced_left_out": []
+  },
+  "is_floor": false,
+  "late": [],
+  "valued_from": [],
+  "leads": {
+   "market": {
+    "why": "prices"
+   }
+  },
+  "asks": [
+   {
+    "within": "statements",
+    "show": "adjustments"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced"
+   },
+   {
+    "within": "across",
+    "valuation": "market"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Income"
+   },
+   {
+    "within": "statements",
+    "show": "unreviewed",
+    "category": "Expenses"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_out"
+   },
+   {
+    "within": "statements",
+    "show": "unplaced_in"
+   }
+  ]
+ },
+ "blake/categories": {}
+}

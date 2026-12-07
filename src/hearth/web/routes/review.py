@@ -20,6 +20,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from hearth.disclosure import Concealed
+from hearth.names import SAID, NewName
 from hearth.review import cadence
 from hearth.review.desk import (
     FREE,
@@ -86,6 +87,7 @@ OUTCOMES = {
     "not-one-decision": "That group is not one kind of transaction, so it cannot be accepted"
     " all at once. Its transactions are waiting for a look one by one.",
     "undone": "Taken back. Those transactions are as they were before that decision.",
+    **{f"new-name-{why.value}": f"That row was not booked. {said}" for why, said in SAID.items()},
 }
 """Fixed messages for what a review action did; the query names one, it never carries text."""
 
@@ -317,6 +319,8 @@ def book_row(
         return _to(where, "not-open", review_id)
     except Checked:
         return _to(where, "checked", review_id)
+    except NewName as error:
+        return _to(where, f"new-name-{error.why.value}", review_id)
     except ValueError:
         return _to(where, "not-an-account", review_id)
     _ruled(app)

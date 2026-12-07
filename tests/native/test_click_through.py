@@ -436,7 +436,7 @@ def footed_categories(answer: dict[str, Any]) -> None:
             assert Decimal(section["months"][i]) == each, (screen, section["key"], i)
         for group in groups:
             listed = group["categories"]
-            assert listed, (screen, group["name"])
+            assert listed or group["made"], (screen, group["name"])
             total = sum((Decimal(c["amount"]) for c in listed), Decimal(0))
             assert Decimal(group["amount"]) == total, (screen, group["name"])
             usual_summed(group["usual"], listed, screen, group["name"])

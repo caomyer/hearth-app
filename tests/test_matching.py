@@ -441,6 +441,13 @@ def test_a_match_can_be_changed_until_carrying_begins(
         (["blakes=Assets:Zq:Blake:Savings"], "Assets:Zq:Blake:Savings is not avery's"),
         (["chk=Liabilities:Zq:Card"], "Liabilities:Zq:Card is not under Assets"),
         (["chk=Assets:Zq:Nowhere"], "The imported ledger opens no account Assets:Zq:Nowhere."),
+        # A match names an account the base holds, by its exact name: one that only reads as
+        # it, by case or a character that shows nothing, is no account of the base.
+        (["chk=Assets:Zq:CHECKING"], "The imported ledger opens no account Assets:Zq:CHECKING."),
+        (
+            ["chk=Assets:Zq:Check\u200bing"],
+            "The imported ledger opens no account Assets:Zq:Check\u200bing.",
+        ),
         (["twin"], "Nothing is proposed for"),
         (["chk", "chk"], "is named twice"),
         (["chk", "union=Assets:Zq:Checking"], "Assets:Zq:Checking is named for two"),
