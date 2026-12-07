@@ -13,7 +13,7 @@ password and not a one-time one, then ``auth.sign_in`` signing them in exactly a
 does; the reply is ``signed_in``, and from then on the bridge is a bridge over the household.
 
 Founding is whole or nothing. Every write before the one transaction that adds the founder (the
-data directory, its signing key, the app database's schema) leaves a directory with no member,
+data directory, 0700, and the app database's schema, 0600) leaves a directory with no member,
 which holds no household, so the next ``--found`` takes it up where it stopped; that
 transaction asks that no member exists before it adds one (``create_member``, ``first``), so
 of two bridges founding one directory at once exactly one does, and the other is told the
@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hearth import auth, db, passwords
+from hearth import auth, datadir, db, passwords
 from hearth.clock import Clock
 from hearth.config import DATABASE_FILE, Settings
 from hearth.native.bridge import SIGNED_OUT, Bridge, Outcome
@@ -38,9 +38,14 @@ from hearth.passwords import PasswordRejectedError
 
 __all__ = ["FOUND_REFUSALS", "Founder"]
 
-FOUND_REFUSALS = ("household", "username", "name", "password")
-"""Why a household was not founded, by the engine's word: one is there already, or the
-username, the name or the password is one the rules refuse."""
+FOUND_REFUSALS = ("household", "username", "name", "password", "not_empty", "not_ours")
+"""Why a household was not founded, by the engine's word: one is there already; the
+username, the name or the password is one the rules refuse; the folder holds hearth data
+but no household, more than an interrupted founding leaves (``datadir.foundable``); or it
+belongs to another user of the Mac."""
+
+NOT_EMPTY = Settled(Kept.REFUSED, ("not_empty", datadir.NOT_EMPTY_SAID))
+NOT_OURS = Settled(Kept.REFUSED, ("not_ours", datadir.NOT_OURS_SAID))
 
 _SIGNED = {Outcome.SIGNED_IN: Kept.SIGNED_IN, Outcome.THROTTLED: Kept.THROTTLED}
 
@@ -69,9 +74,21 @@ class Founder:
                 refusal = ("password", str(error))
         if refusal is not None:
             return Settled(Kept.REFUSED, refusal)
-        settings = self.settings()
-        db.initialise(settings.database)
-        conn = db.connect(settings.database)
+        database = self.data_dir / DATABASE_FILE
+        if not datadir.foundable(self.data_dir):
+            if not db.holds_household(database):
+                # Somebody's hearth data, but no household: never a founder's to inherit.
+                return NOT_EMPTY
+            return self._founded_by_another()
+        # Nothing but the app database is written before the transaction that founds, so an
+        # interrupted founding leaves no more than the next one takes up (`foundable`).
+        self.data_dir.mkdir(mode=datadir.PRIVATE_DIRECTORY, parents=True, exist_ok=True)
+        try:
+            datadir.keep_private(self.data_dir)
+        except datadir.NotOurs:
+            return NOT_OURS
+        db.initialise(database)
+        conn = db.connect(database)
         try:
             auth.create_member(
                 conn,
@@ -84,17 +101,21 @@ class Founder:
                 first=True,
             )
         except auth.HouseholdExists:
-            # Another founded it first: this is a bridge over their household now, which the
-            # app signs in to as to any other.
-            self._bridge = self.open_bridge(settings)
-            return HOUSEHOLD
+            return self._founded_by_another()
         finally:
             conn.close()
-        self._bridge = self.open_bridge(settings)
+        # Founded: only now its settings, which write its signing key, and a bridge over it.
+        self._bridge = self.open_bridge(self.settings())
         # The founder was made with this very password a moment ago, so the one thing that can
         # keep them out is the throttle, which a sign-in then waits out.
         signed = self._bridge.sign_in(username, password)
         return Settled(_SIGNED.get(signed, Kept.THROTTLED))
+
+    def _founded_by_another(self) -> Settled:
+        """Another founded it first: this is a bridge over their household now, which the app
+        signs in to as to any other."""
+        self._bridge = self.open_bridge(self.settings())
+        return HOUSEHOLD
 
     def sign_in(self, username: str, password: str) -> Outcome:
         if self._bridge is None and db.holds_household(self.data_dir / DATABASE_FILE):

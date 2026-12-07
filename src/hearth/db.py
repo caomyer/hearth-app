@@ -9,10 +9,11 @@ because a price is a fact about the market on a day, not about the household.
 Schema changes are append-only migrations keyed by SQLite's ``user_version``.
 """
 
+import os
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 MIGRATIONS: tuple[str, ...] = (
@@ -757,8 +758,17 @@ def holds_household(path: Path) -> bool:
         conn.close()
 
 
+def create_private(path: Path) -> None:
+    """Make an empty file for a database at `path`, readable and writable by its owner alone,
+    unless one is there: SQLite makes its log and shared-memory files beside a database with
+    the database's own permissions, so they are the owner's alone too."""
+    with suppress(FileExistsError):
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+
+
 def initialise(path: Path) -> None:
-    """Create the database if needed and bring its schema up to date."""
+    """Create the database if needed, its owner's alone, and bring its schema up to date."""
+    create_private(path)
     conn = connect(path)
     try:
         use_wal(conn)

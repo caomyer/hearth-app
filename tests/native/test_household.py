@@ -14,13 +14,14 @@ from typing import Any
 
 import pytest
 
-from hearth import audit, books, members, passwords
+from hearth import audit, auth, books, members, passwords
 from hearth.audit import EventKind
 from hearth.native.bridge import SIGNED_OUT, Acted, Bridge, Outcome
 from hearth.native.common import Kept, Settled
 from hearth.plaid.client import Environment
 from hearth.plaid.credentials import HOUSEHOLD, CredentialStore, personal
-from tests.conftest import World, link, password_of
+from hearth.vault.secret import Secret
+from tests.conftest import FakeClock, World, build_world, link, password_of
 from tests.native.test_doorway import differences
 from tests.plaid.linking import add_dana, form
 
@@ -426,3 +427,55 @@ def test_what_the_screens_show_never_opens_the_vaults_keys(world: World) -> None
 
     assert screen(door, "setup")["keys"] is True
     assert screen(door, "plaid")["own"]["environment"] == "demo"
+
+
+def test_what_another_member_holds_changes_no_screen_of_the_household_the_viewer_is_told(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Two households alike but for what is Blake's own: another connection, another
+    allowance on Blake's own Plaid account, Blake an admin, and a fourth member who can sign
+    in in one and cannot in the other. Every other member's `setup` and `plaid` are the same,
+    byte for byte."""
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "other").mkdir()
+    plain = build_world(tmp_path / "plain", clock)
+    other = build_world(tmp_path / "other", FakeClock(clock()))
+    for world, chosen in ((plain, None), (other, "dana's invented passphrase")):
+        conn = world.connect()
+        try:
+            auth.create_member(
+                conn,
+                actor=None,
+                username="dana",
+                display_name="Dana",
+                is_admin=False,
+                password=chosen,
+                now=world.clock(),
+            )
+        finally:
+            conn.close()
+    link(other, "blake", "ins_casey")
+    with other.connector("blake") as connector:
+        connector.save_credentials(
+            household=False,
+            client_id=Secret("client-blake"),
+            secret=Secret("secret-blake"),
+            environment="demo",
+            item_limit="25",
+            used_elsewhere="9",
+        )
+    conn = other.connect()
+    try:
+        conn.execute("UPDATE members SET is_admin = 1 WHERE username = 'blake'")
+    finally:
+        conn.close()
+
+    for viewer in ("avery", "casey"):
+        told = [
+            json.dumps([screen(bridge(world, viewer), ask) for ask in ("setup", "plaid")])
+            for world in (plain, other)
+        ]
+        assert told[0] == told[1], viewer
+    # And the difference is real: Blake is told their own.
+    blake = [screen(bridge(world, "blake"), "setup") for world in (plain, other)]
+    assert (blake[0]["connections"], blake[1]["connections"]) == (1, 2)

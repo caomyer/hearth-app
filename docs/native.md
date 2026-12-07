@@ -42,8 +42,13 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, 
 - `hearth bridge` reads the household in the data directory (`HEARTH_DATA_DIR`, or `~/.local/share/hearth`), and refuses to start where there is none rather than make an empty one.
   A data directory holds a household when its app database holds a member (`db.holds_household`): no database, an empty one, or one nobody was ever added to is none, as nobody could sign in to it.
   It recomputes as `hearth serve` does: at start-up, every morning, and whenever another process changes what the books are computed from.
-- `hearth bridge --found` is the opposite: it starts only where no household is, and founds one over the wire (see "Founding a household").
-  So exactly one of the two starts on any data directory, and the other exits with a sentence on standard error and nothing on standard output.
+- `hearth bridge --found` is the opposite: it starts only where no household is and nothing is in the way of founding one, and founds one over the wire (see "Founding a household").
+  So at most one of the two starts on any data directory, and the other exits with a sentence on standard error and nothing on standard output.
+- `hearth bridge --which` starts neither and says, on one line of standard output with exit 0, which the data directory needs: `found`, `sign-in`, or `refused` and why, `not_ours` (another user owns it), `not_empty` (it holds hearth data but no household), `newer`, `not_household` or `no_key` (`hearth.datadir.start_for`).
+  It reads nothing of a household but whether it has a member; the app asks it before every start, and starts what it says, so the app's choice and the engine's can never disagree (`apple/README.md`).
+- Every start that opens a household keeps its folder its owner's alone: the folder 0700, and the app database, the feed, their log files, the signing key, the books file and the log 0600 (`hearth.datadir.keep_private`, from `hearth.runlog.configure`).
+  A database is made 0600 from the start, and SQLite makes its files beside it alike.
+  Any that are looser, as a household before this kept them, where only the folder kept others out, are tightened at the next start, and `hearth.log` says how many, never where; a folder or a file another user owns is refused in words and left as it is.
 - `hearth demo --bridge` is the same bridge over the invented household, already signed in as its first member with that member's password. The app's sample runs it.
   Every connection of that household is to hearth's stand-in for Plaid (`hearth.plaid.fake`), so nothing it syncs reaches Plaid or a bank.
 - `hearth demo --bridge --from-zero` is a founding bridge over a throwaway directory where no household is yet, with the stand-in's invented banks to connect and its own `demo` environment for a Plaid account: the app's whole first run, founding included, against invented data.
@@ -77,7 +82,9 @@ If the engine refuses them they are forgotten and the member is asked again; "Si
 
 A new person has no household and no terminal, so the app founds one through the engine, never by writing anything itself (`hearth.native.founding`).
 
-- The app starts `hearth bridge --found`, approved as any bridge is by `--approve-plaid`, only where no household is; anywhere else it refuses to start.
+- The app starts `hearth bridge --found`, approved as any bridge is by `--approve-plaid`, only where `--which` says `found`: the folder is absent, empty, or holds no more than an interrupted founding leaves; anywhere else it refuses to start.
+  What an interrupted founding leaves is exactly: the folder, and in it at most the app database with SQLite's own `-wal`, `-shm` and `-journal` beside it, of this schema or an older one, with no row in any table but the household's key, which its schema makes by itself (`hearth.datadir.foundable`).
+  It is judged by what the files hold, not their names alone: a feed, a signing key, a ledger base, any file hearth does not know, or a row in any other table of the database (credentials, a vault's identity, anything) is somebody's hearth data, which a founder must never inherit, so it is refused, "This folder already holds hearth data but no household. Choose an empty folder.", and nothing is touched.
 - Until it founds, it answers exactly as a bridge nobody has signed in to: every ask `{"state": "signed_out"}`, every act `signed_out`, and a `sign_in` `rejected`, as nobody is a member to sign in as.
   It writes nothing at all meanwhile, not even the data directory: a founding bridge closed before it founds leaves the Mac as it was.
 - It takes one request more than a bridge, `found`, with exactly three texts:
@@ -90,18 +97,19 @@ A new person has no household and no terminal, so the app founds one through the
   Founding is `auth.create_member`, the very call `hearth add-member` and `/admin/members` make, making the founder the household's first member and an admin with the password they chose, not a one-time one; then `auth.sign_in` signs them in exactly as `sign_in` does, its session a page's.
   From then on the bridge is a bridge over the household, as if started without `--found`.
 - The rules are every way in's: a username of 2 to 32 characters, lower-case letters, digits, `-` and `_`, starting with a letter, taken less spaces at either end and in lower case (`members.check_username`); a name of 1 to 64 characters (`members.check_display_name`); and a password of 12 to 256 characters (`passwords.check_acceptable`), the rule every password is held to, the pages' change of password included; `hearth add-member` gives a one-time password, which meets it, instead of taking one.
+  A password is taken as it is sent, never Unicode-normalised, as everywhere in hearth: one typed with a composed é and one with e and a combining accent are different passwords, and its length is counted in code points.
 - What it is told:
 
   | Outcome | Meaning |
   |---|---|
   | `signed_in` | The household is founded and the founder signed in. |
   | `throttled` | The household is founded, but the throttle kept the founder from signing in: they sign in, as to any household. |
-  | `refused` | Nothing was written, for the reason in `refused`: `{"why", "said"}`, the engine's word and a sentence in the app's words. `why` is `household` (one is there already, whoever founded it), `username`, `name` or `password`; `said` is the rule broken. |
+  | `refused` | Nothing was written, for the reason in `refused`: `{"why", "said"}`, the engine's word and a sentence in the app's words. `why` is `household` (one is there already, whoever founded it), `username`, `name` or `password`, with the rule broken; `not_empty`, the folder came to hold hearth data that is no household since the bridge started; or `not_ours`, it belongs to another user of the Mac. |
 
   Every other bridge, signed in or not, tells `found` `refused` with `household`, and writes nothing: a bridge is only ever over a household.
 - Founding is whole or nothing.
   The one write that makes a data directory a household's is one transaction that asks whether any member exists and adds the founder only if none does, with the audit record of it (`create_member` with `first`).
-  Everything written before it, the data directory (0700), its signing key, written whole and linked into place, and the app database's schema, leaves a directory with no member, which holds no household, so the next `--found` takes it up where it stopped and brings the schema up to date; everything after it is a sign-in, which signing in again does again, with the password the founder chose.
+  Everything written before it, the data directory (0700) and the app database's schema (0600), leaves a directory with no member, which holds no household, so the next `--found` takes it up where it stopped and brings the schema up to date; everything after it, the household's signing key (written whole and linked into place), its feed and its log among it, is the household's own and a sign-in, which signing in again does again, with the password the founder chose.
   So a crash at any write leaves either no household or a whole one, and never anything a recompute fails on (`tests/native/test_founding.py` copies the directory before every statement founding sends and starts each copy again).
 - Of two bridges founding one directory at once, SQLite's own lock on that transaction lets exactly one add its founder; the other is told `refused`, `household`, and is from then on a bridge over that household, which its person signs in to.
 - The password is used once to make the founder and once to sign them in, and is never kept, logged, written to an argument or a variable of the environment, or told back; a line holding one that is no request is refused without repeating it, and an error nobody expected while founding is answered `failed` and logged by its kind alone, as every request's is.

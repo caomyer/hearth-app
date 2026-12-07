@@ -21,10 +21,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hearth import audit, auth, books, cli, db, members
+from hearth import audit, auth, books, cli, datadir, db, members
 from hearth.app import create_app
 from hearth.audit import EventKind
 from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE, LEDGER_VARIABLE, Settings
+from hearth.datadir import Start
 from hearth.disclosure import may_learn, rulings_in
 from hearth.native import doorway as asks
 from hearth.native import stdio
@@ -62,6 +63,13 @@ def founding(data_dir: Path, clock: FakeClock) -> Iterator[Founder]:
         yield Founder(
             data_dir, lambda: Settings.in_directory(data_dir), opener(clock, running), clock
         )
+
+
+def interrupted(data_dir: Path) -> None:
+    """What a founding stopped just before its one transaction leaves: the folder and an app
+    database whose schema is whole, and nothing else."""
+    data_dir.mkdir(mode=0o700)
+    db.initialise(data_dir / DATABASE_FILE)
 
 
 def member_count(data_dir: Path) -> int:
@@ -194,9 +202,10 @@ def test_a_household_that_is_founded_and_nothing_more_is_computed_without_fail(
 ) -> None:
     """No accounts, no keys, no ledger, and before that no member at all: a recompute holds."""
     data = tmp_path / "data"
-    settings = Settings.in_directory(data)
-    db.initialise(settings.database)
-    assert recompute(data, clock).failure is None
+    interrupted(data)
+    memberless = tmp_path / "memberless"
+    shutil.copytree(data, memberless)
+    assert recompute(memberless, clock).failure is None
     with founding(data, clock) as door:
         assert door.found(NAME, USERNAME, PASSWORD) == Settled(Kept.SIGNED_IN)
 
@@ -348,7 +357,10 @@ def test_a_founding_stopped_at_any_write_leaves_what_the_next_start_takes_up(
     seen: set[tuple[object, ...]] = set()
     founded = 0
     for stop in every:
+        # The app asks which start each needs (`hearth bridge --which`): never a third answer.
+        start = datadir.start_for(stop)
         holds = db.holds_household(stop / DATABASE_FILE)
+        assert start == ((Start.SIGN_IN if holds else Start.FOUND), None), stop.name
         founded += holds
         state = (holds, *_versions(stop))
         if state in seen:
@@ -504,12 +516,11 @@ def test_founding_starts_only_where_no_household_is(
 def test_a_folder_with_no_member_is_no_household_for_a_bridge_to_sign_in_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """What a founding stopped before its transaction leaves, or ``hearth serve`` run once
-    where nobody was ever added: a bridge would answer it forever with nobody to sign in as,
-    so it refuses, and a founding bridge takes it up instead."""
+    """What a founding stopped before its transaction leaves: a bridge would answer it
+    forever with nobody to sign in as, so it refuses, and a founding bridge takes it up."""
     data = tmp_path / "data"
     monkeypatch.setenv(DATA_DIR_VARIABLE, str(data))
-    db.initialise(Settings.in_directory(data).database)
+    interrupted(data)
     monkeypatch.setattr("sys.stdin", _wire({"id": 1, "ask": "overview"}))
 
     with pytest.raises(SystemExit, match="there is no household in"):

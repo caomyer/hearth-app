@@ -40,6 +40,7 @@ from hearth import (
     books,
     categories,
     comparison,
+    datadir,
     db,
     demo,
     ledger_import,
@@ -51,6 +52,7 @@ from hearth.accounts import AccountRejectedError
 from hearth.app import create_app
 from hearth.clock import Clock, system_clock
 from hearth.config import DATABASE_FILE, FEED_FILE, Settings, data_dir_from_environment
+from hearth.datadir import Start
 from hearth.disclosure import may_learn, rulings_in
 from hearth.members import MemberRejectedError, normalise_username
 from hearth.native import stdio
@@ -324,8 +326,21 @@ def main(argv: list[str] | None = None) -> None:
         " wire with its first member, an admin with the password they chose; refused where a"
         " household is",
     )
+    bridge.add_argument(
+        "--which",
+        action="store_true",
+        help="say which start the data directory needs and start none: found, sign-in, or"
+        " refused and why (not_ours, not_empty, newer, not_household, no_key)",
+    )
 
     arguments = parser.parse_args(argv)
+    if arguments.command == "bridge" and arguments.which:
+        if arguments.found or arguments.approve_plaid:
+            parser.error("--which goes with nothing else")
+        # Asked before anything is opened: which start the folder needs, and nothing more.
+        start, why = datadir.start_for(data_dir_from_environment())
+        print(start.value if why is None else f"{start.value} {why}", flush=True)
+        return
     try:
         if arguments.command != "demo":
             # A household a newer hearth wrote is refused whole, in words, before anything is
@@ -356,7 +371,7 @@ def main(argv: list[str] | None = None) -> None:
             if arguments.command != "bridge":
                 raise
             stdio.serve_refused(sys.stdin, _write_reply, stdio.NO_KEY, db.NO_KEY_SAID)
-    except (db.Newer, db.NotHousehold, db.KeyMissing) as refused:
+    except (db.Newer, db.NotHousehold, db.KeyMissing, datadir.NotOurs) as refused:
         sys.exit(str(refused))
 
 
@@ -932,15 +947,19 @@ def _bridge(approval: Approval, *, found: bool = False) -> None:
     Exactly one of the two starts on any data directory: a bridge only where a household is,
     one that founds only where none is (``db.holds_household``)."""
     data_dir = data_dir_from_environment()
-    holds = db.holds_household(data_dir / DATABASE_FILE)
+    start, why = datadir.start_for(data_dir)
     plaid = PlaidSetup(approval=approval)
+    if why == "not_ours":
+        raise datadir.NotOurs(data_dir)
     if found:
-        if holds:
+        if start is Start.SIGN_IN:
             # Founding where a household is would make a second founder of it.
             sys.exit(f"hearth: there is a household in {data_dir} already; sign in to it.")
+        if why == "not_empty":
+            sys.exit(f"hearth: {data_dir} already holds hearth data but no household.")
         _found_and_answer(data_dir, Settings.from_environment, plaid)
         return
-    if not holds:
+    if start is not Start.SIGN_IN:
         # Signing in to a household that is not there must not make an empty one.
         sys.exit(f"hearth: there is no household in {data_dir}.")
     settings = Settings.from_environment()

@@ -1,18 +1,22 @@
 {
   "start": {
+    "which": ["bridge", "--which"],
+    "which_says": ["found", "sign-in", "refused not_ours", "refused not_empty", "refused newer", "refused not_household", "refused no_key"],
     "founding": ["bridge", "--found"],
     "sample_founding": ["demo", "--bridge", "--from-zero"]
   },
   "found": {
     "request": {"id": 1, "found": {"name": "Avery Quill", "username": "avery", "password": "an invented passphrase"}},
     "outcomes": ["signed_in", "throttled", "refused"],
-    "refused": ["household", "username", "name", "password"],
+    "refused": ["household", "username", "name", "password", "not_empty", "not_ours"],
     "replies": [
       {"id": 1, "outcome": "signed_in"},
       {"id": 1, "outcome": "refused", "refused": {"why": "household", "said": "This folder holds a household already. Sign in to it instead."}},
       {"id": 1, "outcome": "refused", "refused": {"why": "username", "said": "Usernames are 2 to 32 characters: lower-case letters, digits, '-' and '_', starting with a letter."}},
       {"id": 1, "outcome": "refused", "refused": {"why": "name", "said": "Display names are 1 to 64 characters."}},
-      {"id": 1, "outcome": "refused", "refused": {"why": "password", "said": "Use at least 12 characters."}}
+      {"id": 1, "outcome": "refused", "refused": {"why": "password", "said": "Use at least 12 characters."}},
+      {"id": 1, "outcome": "refused", "refused": {"why": "not_empty", "said": "This folder already holds hearth data but no household. Choose an empty folder."}},
+      {"id": 1, "outcome": "refused", "refused": {"why": "not_ours", "said": "This folder belongs to another user of this Mac, so Hearth cannot keep it private. Choose a folder of your own."}}
     ]
   },
   "add_member": {
