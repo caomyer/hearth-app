@@ -11,7 +11,7 @@ answer, must be the same either way.
 
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -21,7 +21,9 @@ import pytest
 
 from hearth import auth
 from hearth.accounts import claim
+from hearth.native.common import Acted
 from hearth.native.doorway import SCREENS, Doorway
+from hearth.plaid.fake import FakeAccount, FakeInstitution, FakeTransaction
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock, password_of
 from tests.firstday import FirstDay, first_day
@@ -498,3 +500,160 @@ def test_a_narrowed_journal_reads_no_more_of_the_books_than_its_own_part(
             )
             assert narrowed["state"] == "ready"
             assert ran < whole * 2.5, (screen, given, choice["label"], whole, ran)
+
+
+GROCERIES = "FOOD_AND_DRINK_GROCERIES"
+OWN_WAY = "Expenses:DiningOut"
+JOINT_WAY = "Expenses:Dining-Out"
+"""Two categories whose names read alike, so their rows share one review group, "Dining out"
+(``proposals.group_of``)."""
+
+TWO_PARTS = FakeInstitution(
+    "ins_zq_two_parts",
+    "Zq Two Parts Bank",
+    (
+        FakeAccount(
+            "own",
+            "ZQ OWN",
+            "0101",
+            "depository",
+            "checking",
+            D("2000.00"),
+            transactions=tuple(
+                FakeTransaction("Zq Kiosk", D(f"1{n}.00"), date(2026, 10, n), GROCERIES)
+                for n in (2, 3)
+            ),
+        ),
+        FakeAccount(
+            "joint",
+            "ZQ JOINT",
+            "0303",
+            "depository",
+            "checking",
+            D("900.00"),
+            transactions=tuple(
+                FakeTransaction("Zq Kiosk", D(f"2{n}.00"), date(2026, 10, n), GROCERIES)
+                for n in (2, 3)
+            ),
+        ),
+    ),
+)
+"""One bank: Avery's own checking and a checking Avery holds with Blake, the kiosk's rows on
+both."""
+
+LATER = (("own", "15.00", 15), ("own", "16.00", 16), ("joint", "24.00", 14))
+"""The kiosk's rows that arrive after Avery decided: two on the own checking, one joint."""
+
+
+def recomputed(fresh: FirstDay) -> None:
+    fresh.clock.advance(timedelta(seconds=1))
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+
+
+def act(fresh: FirstDay, action: str, **given: object) -> Any:
+    # On the household's own clock, so a ruling is made when the rows say it was.
+    done = Doorway(fresh.settings, fresh.bookkeeper, "avery", clock=fresh.clock).act(action, given)
+    return done.value if isinstance(done, Acted) else done.wire()
+
+
+def two_parts(tmp_path: Path) -> FirstDay:
+    """Avery claims the own checking alone and the other with Blake, books the kiosk's rows
+    on the own checking to `OWN_WAY` and those on the joint one to `JOINT_WAY`, and then more
+    of the kiosk's rows arrive. What is learned is learned per exact owners (``may_learn``),
+    so each new row suggests what was decided on its own part's accounts: one review group,
+    "Dining out", holding two suggestions (``docs/review.md``, "Suggestions, and why")."""
+    fresh = first_day(tmp_path, FakeClock(noon(TODAY)), institutions=(TWO_PARTS,))
+    fresh.link("avery", TWO_PARTS.id)
+    recomputed(fresh)
+    given = []
+    for found in ask(fresh, "whose")["accounts"]:
+        label = "Just Avery" if found["mask"] == "0101" else "Joint with Blake"
+        (key,) = [c["key"] for c in found["choices"] if c["label"] == label]
+        given.append({"id": found["id"], "owners": key, "name": ""})
+    act(fresh, "claim_accounts", accounts=given)
+    recomputed(fresh)
+    first = [r for r in ask(fresh, "review")["rows"] if r["payee"] == "Zq Kiosk"]
+    assert len(first) == 4, first
+    for row in first:
+        way = OWN_WAY if row["amount"] in ("-12.00", "-13.00") else JOINT_WAY
+        booked = act(fresh, "book", row=row["id"], says=row["says"], category=way)
+        assert booked["outcome"] == "booked", booked
+        recomputed(fresh)
+    fresh.clock.advance(timedelta(hours=1))
+    (item,) = fresh.plaid.items()
+    for account, amount, day in LATER:
+        later = FakeTransaction("Zq Kiosk", D(amount), date(2026, 10, day), GROCERIES)
+        fresh.plaid.change(item, "added", later, account)
+    client = fresh.signed_in("avery")
+    synced = client.post(f"/connect/items/{item}/sync", data={"csrf": fresh.csrf(client)})
+    assert synced.status_code == 303
+    recomputed(fresh)
+    return fresh
+
+
+def test_a_group_one_decision_under_a_narrowing_is_accepted_and_decides_only_its_rows(
+    tmp_path: Path,
+) -> None:
+    """The group "Dining out" holds rows of two parts suggested two ways. Under everything it
+    is no one decision and offers no accept, and an accept of all of it is refused. Under Mine
+    and under Joint it is one, so the app offers an accept of the rows it shows: the accept
+    succeeds, and decides exactly those rows, never one outside the part."""
+    fresh = two_parts(tmp_path)
+    whole = ask(fresh, "review")
+    (group,) = [g for g in whole["groups"] if g["name"] == "Dining out"]
+    assert group["one_decision"] is False
+    suggested: dict[str, str] = {r["id"]: r["suggested"]["name"] for r in whole["rows"]}
+    assert sorted(suggested[i] for i in group["rows"]) == [JOINT_WAY, OWN_WAY, OWN_WAY]
+    everything = {i: suggested[i] for i in group["rows"]}
+    assert act(fresh, "accept_group", group="Dining out", rows=everything)["outcome"] == (
+        "not_one_decision"
+    )
+    offered = {c["kind"]: c["key"] for c in choices(fresh)}
+    decided: set[str] = set()
+    for kind, way in (("yours", OWN_WAY), ("joint", JOINT_WAY)):
+        narrowed = ask(fresh, "review", whose=offered[kind])
+        (part,) = [g for g in narrowed["groups"] if g["name"] == "Dining out"]
+        assert part["one_decision"] is True, (kind, part)
+        shown = {i: suggested[i] for i in part["rows"]}
+        assert set(shown.values()) == {way}
+        # The app sends the choice it was shown the group under.
+        accepted = act(fresh, "accept_group", group="Dining out", rows=shown, whose=offered[kind])
+        assert accepted["outcome"] == "accepted", (kind, accepted)
+        assert accepted["rows"] == len(shown)
+        recomputed(fresh)
+        # Exactly the rows shown left the queue; nothing outside the part was decided.
+        waiting = {r["id"] for r in ask(fresh, "review")["rows"]}
+        assert not set(shown) & waiting
+        assert set(group["rows"]) - decided - set(shown) <= waiting
+        decided |= set(shown)
+    assert decided == set(group["rows"])
+
+
+def test_a_group_accepted_under_a_choice_decides_nothing_outside_it(tmp_path: Path) -> None:
+    """Asked of everything, a group's accept is decided over the whole group, whatever rows it
+    names, as it always was: rows of one part of a group of two suggestions are refused. Asked
+    under a choice, a row it names outside the chosen part is left as it is and counted as
+    changed, as a row no longer shown is; and a choice that is no longer the viewer's, or never
+    was, is missing."""
+    fresh = two_parts(tmp_path)
+    whole = ask(fresh, "review")
+    (group,) = [g for g in whole["groups"] if g["name"] == "Dining out"]
+    suggested: dict[str, str] = {r["id"]: r["suggested"]["name"] for r in whole["rows"]}
+    own = {i: suggested[i] for i in group["rows"] if suggested[i] == OWN_WAY}
+    (joint,) = [i for i in group["rows"] if suggested[i] == JOINT_WAY]
+    assert act(fresh, "accept_group", group="Dining out", rows=own)["outcome"] == (
+        "not_one_decision"
+    )
+    mine = token(fresh, "yours")
+    for forged in ("AAAAAAAAAAAAAAAA", "not a token"):
+        asked = {"group": "Dining out", "rows": own, "whose": forged}
+        assert act(fresh, "accept_group", **asked) == "missing"
+    accepted = act(
+        fresh, "accept_group", group="Dining out", rows={**own, joint: JOINT_WAY}, whose=mine
+    )
+    assert (accepted["outcome"], accepted["rows"], accepted["changed"]) == ("changed", 2, 1)
+    recomputed(fresh)
+    waiting = {r["id"] for r in ask(fresh, "review")["rows"]}
+    assert joint in waiting
+    assert not set(own) & waiting

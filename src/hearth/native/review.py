@@ -954,6 +954,14 @@ def _undo_leave(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     return Decided(Acted.UNDONE)
 
 
+NARROWING = frozenset({"accept_group"})
+"""The decisions that take `whose`, the choice of whose money the queue they were offered on
+showed (``docs/native.md``, "Whose money"): a group's accept is one decision over the group's
+rows on the desk, and narrowed, that desk holds the chosen part's rows alone, as its queue did.
+What is learned is learned per exact owners, so a group can be one decision on one part's rows
+and not on the whole of it."""
+
+
 DECISIONS: Mapping[str, Decision] = {
     "accept": Decision(_read_accept, _accept),
     "accept_group": Decision(_read_accept_group, _accept_group),

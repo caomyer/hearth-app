@@ -258,8 +258,12 @@ class Doorway:
         decision = review.DECISIONS.get(action)
         if decision is None:
             return Acted.MISSING
+        whose: str | None = None
         try:
-            asked = decision.read(given or {})
+            given = given or {}
+            if action in review.NARROWING:
+                given, whose = narrowing.read(given)
+            asked = decision.read(given)
         except Malformed:
             return Acted.MISSING
         conn = db.connect(self.settings.database)
@@ -270,6 +274,9 @@ class Doorway:
             view = Disclosure.load(conn, member, self.bookkeeper.status)
             try:
                 teller = Viewer.of(conn, member.id)
+                if action in review.NARROWING:
+                    # Decided on the desk of the queue it was offered on, narrowed alike.
+                    view, _ = narrowing.narrow(view, whose, teller)
                 desk = view.review_desk(RulingStore(conn), self.clock)
                 done = decision.make(desk, asked, teller)
             except Concealed:

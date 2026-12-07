@@ -219,7 +219,7 @@ A decision that recorded or took back a ruling starts a recompute in the backgro
 | Action | Takes | Does |
 |---|---|---|
 | `accept` | `row`, `shown` | Accepts one row as suggested, while it still proposes `shown` (`ReviewDesk.accept`). |
-| `accept_group` | `group`, `rows` | Accepts the rows shown of a group that is one decision, each as the account it was shown with (`ReviewDesk.accept_group`). |
+| `accept_group` | `group`, `rows`, `whose` | Accepts the rows shown of a group that is one decision, each as the account it was shown with (`ReviewDesk.accept_group`), on the desk of the choice of whose money the queue was shown under (`whose`, "Whose money"). |
 | `book` | `row`, `says`, and `category` or `account` | Books one row against a category or another account by its full name, or one of the viewer's own accounts by its id (`ReviewDesk.book_shown`). |
 | `exclude` | `row`, `says` | Rules one row not a transaction (`ReviewDesk.reject_shown`). |
 | `move_group` | `title`, `rows`, and `category` or `account` | Answers one group of "Where did it go?": every row shown onto one of the viewer's own accounts hearth does not see, or a category (`ReviewDesk.move_group`). |
@@ -805,7 +805,7 @@ Under every choice but `all` such a part is in no figure and is not named, as th
 So the choices are made only from what the viewer's statements already tell them, and whether another member has private accounts, rows or connections changes none of them.
 
 Each choice is told as a token of the viewer's own, `told.told_name("whose", key, viewer)`, where `key` is `all` or the part's owners, never a member's number and never a household-wide count.
-The app sends it back as `whose` in an ask's `with`; an ask without `whose` is `all`.
+The app sends it back as `whose` in an ask's `with`, and in an `accept_group` it offers from a narrowed queue (`review.NARROWING`); one without `whose` is `all`.
 The engine resolves it against the viewer's choices now (`told.resolve_name`), never decoding it: a forged token, another member's, or one for a part no longer offered (its sharing withdrawn, its last account gone) names nothing, and the ask is `missing`, exactly like a screen that is not there.
 A token stays the same while the part is offered, so the app may keep the choice across launches.
 The day it no longer resolves, its sharing changed or its accounts closed, the ask is `missing` and nothing in the answer says why; the app then asks again without `whose`, which is `all`, and shows that.
@@ -835,7 +835,7 @@ Its totals are new sums, one part's alone, which the whole view may never write 
 | `statement_summary`, `income_statement`, `balance_sheet`, `year_by_year` | The statements over the chosen part alone (below). |
 | `spending` | The month over the chosen part alone, usual month and twelve months included, as its statements read it. |
 | `categories` | The same categories, labelled, grouped and ordered as for `all`, each with the Spending screen's figures under the narrowing, null where the chosen part books nothing to it. |
-| `review` | The rows on the viewer's desk whose account is one of the chosen part's, grouped, counted and summed as the `account` filter already narrows them; a part the viewer does not review has an empty queue. |
+| `review` | The rows on the viewer's desk whose account is one of the chosen part's, grouped, counted and summed as the `account` filter already narrows them; a part the viewer does not review has an empty queue. A group's `one_decision` is of the part's rows alone: what is learned is learned per exact owners, so a group can hold one suggestion on Mine's rows and another on a joint row, and be one decision under each choice and not under `all`. So the app sends `accept_group` the `whose` it showed the group under, and the desk it is decided on holds the chosen part's rows alone, as the queue did: the group is accepted part by part, never all at once, a row named outside the part is left as it is and counted as changed, and asked without `whose`, an accept is decided over the whole group as it always was. |
 
 `account`, `review_row`, `review_sitting`, `where`, `entry`, `kept`, `price_history`, `banks` and every first-run and ledger screen do not take `whose`: each is one thing already, or not of the books, and is `missing` when asked with it.
 
