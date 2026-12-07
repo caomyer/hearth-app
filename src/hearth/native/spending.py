@@ -298,12 +298,14 @@ def _column(found: Spending, index: int, column: Column, asks: _Asks) -> Answer:
     if column.by_day is not None:
         early = column.by_day.period
         figures["by_day"] = asks.spent(leads.days(early.start, early.end))
+    # A month's own unreviewed figures lead by the categories of each kind any of the twelve
+    # months books to: a category of tax only this column's month books to among them.
     rows = UnreviewedRows(
         asks.asks,
         leads.COLUMN,
         found.spending_categories,
-        found.tax.categories,
-        found.not_spending.categories,
+        found.tax_categories,
+        found.not_spending_categories,
     )
     return {
         **leads.told(figures),

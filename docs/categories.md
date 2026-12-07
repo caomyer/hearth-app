@@ -40,7 +40,8 @@ The only people who can type a name are the household's own members, so such a n
 
 The screen reads exactly what the viewer's statements read (`docs/reports.md`, "Statements"; `docs/privacy-boundary.md`, "Statements"), as the Spending screen does (`docs/spending.md`).
 That is the parts of the household the viewer may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares every facet.
-It lists every category those parts book to, at any time, whatever it comes to (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
+It lists every category those parts book to, at any time, whatever it comes to, one booked only in a currency nothing converts among them (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
+The desk acts on exactly `told_of`, and the screen lists exactly `told_of` but a category merged away that none of the viewer's rows stay on (`listed`, below, "Merging"): one definition, so a category a member is shown is one every act reaches.
 So a category that only another member's rows name, or only rows of a part shared short of everything, is never named, counted or given a figure, and that part is named in `scope.without`.
 `tests/native/test_categories.py` proves it on a pair of households, one where Blake spends and is paid from an account of Blake's own and one where Blake does not: whatever Blake shares short of everything, every field of every month Avery can ask for is the same in both, and Blake's own category is never in it.
 A category booked only before the twelve months is still listed, at nothing in each of them.
@@ -211,14 +212,55 @@ While it stands, its owners' decisions on the merchant up to that ruling teach n
 It never changes a ruling, so an accepted row books what it was accepted as (`review.decision`); it changes only what an unruled row suggests, at the next recompute.
 Each forget that stands of a rule of the viewer's owners is listed in `forgotten`, with the token Undo takes where the viewer made it.
 
-No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing.
+No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing; a merge that cannot hold is set aside (below, "Merging").
+
+## Merging
+
+A member merges one category into another (`merge_category`, A into B), both ones they are told of and under the same root; any member may, as for every act on the household's categories.
+A merge is the third act that changes the books (`catalogue.BOOKS`, part of `books.standing`), laid at every recompute by `hearth.merging` in `books.compute`, after the rulings, the amendments, the entries made by hand and the counts, and before the balance checks run.
+The base, every ledger file and every ruling stay exactly as they are; Undo by its maker gives back the books exactly, `books.beancount` byte for byte and every answer but each category's history, which tells the merge and its Undo.
+
+A ledger has one namespace, so a merge reaches every member's rows on A, those there now and those that arrive later, Blake's private rows as well as Avery's.
+That is why a merge declares both A and B, exactly as a display act declares its category: both names are the household's from then on, told to every member with their labels and history, the merge among it, by its author and when, and the act says so before it is made (each category's `declared` says whether it is the household's already, so the app shows the notice it shows before a first rename).
+Figures stay each viewer's own scope: Avery is told that Blake merged two of his categories, and her figures hold none of his rows.
+Before a merge the member is told so plainly (`merge_notice` in the Categories answer): both names, their labels, how each counts and their whole history, earlier kind acts with their authors and times among it, become the household's from then on, and any member may then change them; Undo of the merge leaves both declared, as Undo of a rename does.
+
+**Each posting is decided on its own** (`merging.Reach`, the one function the suggestions, the import and the books all read): a posting on A moves to B exactly when B could take it by B's own directives, open on the posting's day (opened by then, not yet closed) and taking its currency.
+It then carries `merged-from: "A"`, so `books.beancount` traces it; a posting B cannot take stays on A, untouched, with no `merged-from`.
+So folding the bank's own category, which hearth opens taking every currency, into the household's ledger category kept in dollars moves every row in dollars and leaves a row in euros where it was.
+
+**A merge stands** whenever both are categories under the same root, the books open B, it closes no loop, and no balance is checked on A, on B, or on any account above either short of the branch they share; otherwise it is refused at the desk, and one on record that stops standing is set aside at the recompute with its reason, never failing it (`merging.standing`, `Books.merged.aside`).
+A balance check on an income or expense account can only be in the household's own ledger, which no member's private part is: hearth's own counts are only on accounts kept by hand, never a category, so the check reveals nobody's rows.
+Nothing is refused or set aside for a day or a currency, and no row arriving later can set a merge aside: a row B cannot take simply stays on A.
+So each member's result rests only on the directives and their own rows: Blake's private rows on A or B change nothing Avery is told and nothing about whether her merge stands.
+
+What it means for everything else:
+
+- **Figures**: what moved is B's, so every screen reads it as B's: Spending, Categories, the statements and Home, B's twelve months, usual month and row count among them, and every figure leads to rows that foot, the journal narrowed to B holding the rows that moved.
+  The journal narrowed to A holds what stayed on it.
+- **A itself**: it stays a category for whatever remains on it, and every act on it works as on any declared category.
+  For each viewer it is listed exactly when the rows their own statements read still have something on it (`categories.listed`); B's `merged_from` names it either way.
+  Its own entry says where it was merged (`merged_into`) and what stays, from B's directives alone, never anyone's rows (`stays`: rows `before` the day B opens, `after` the day B closes, and, where B takes only some currencies, rows in any currency but those `only_in` it); the app draws from these "merged into Groceries; rows in EUR stay here, as Groceries is kept in USD".
+  Its label, group, place and hiding stay its own; its kind decides how what stays on it counts, and B's kind how what moved does.
+- **A split across A and B**, once merged, shows two sides on B, one for each posting, the one moved saying `merged-from`: they are two postings, and the row's history says so, so they stay two rather than read as one side made up for the screen.
+- **Rulings**: unchanged, each still deciding exactly the rows it decided (`review.decision` runs first); a row booked to A, before the merge or after it, keeps a ruling that says A and lands on B if B can take it, visibly, by `merged-from`, else stays on A.
+  An accepted row changes category only by the merge, and back with its Undo.
+- **Suggestions**: every category a decision or an entry names is read through the merges for the row being suggested (`Proposer.merges`, by `merging.Reach`), so decisions that booked A agree with those that booked B, a suggestion of A reads as B where B could take the row, and a rule learned of A is B's (`docs/review.md`).
+  This changes only what an unruled row suggests; a merge set aside steers nothing anywhere.
+- **A kind changed after a merge**: B's kind, set afterwards, decides how the rows that moved count; A's decides how what stays on A counts.
+- **A forget after a merge**: a row waiting in Review suggested as A by its owners' decisions is suggested as B once A is merged, and the rule reads as B's.
+  Forgotten, the row is suggested neither; Undo of the merge leaves it so, as the forget stands; Undo of the forget suggests A again, or B while the merge stands.
+- **Chains**: A into B, then B into C, takes each hop by the same test: a posting of A's moves to B if B takes it, and on to C if C takes it too, stopping at the last category that can; a merge into a category already merged goes on from there; a merge of A again replaces its first.
+  A merge into itself, or into anything that resolves to it, would close a loop and is refused.
+- **Who may**: a category the actor is not told of answers as missing, either side of a merge, so nobody merges into or out of a category they cannot see.
+- **Cents**: a merge changes what a leaf is (`docs/amounts.md`): A's and B's money under a line over a period were two leaves, each rounded, and merged are one, so a household total can move by a cent for each pair of merged leaves in a period, and the screens stay consistent with each other.
+- **Elsewhere**: the web pages read the same books, so their figures follow the merge; `hearth export` holds the bank's rows and no category, so a merge changes nothing in it.
 
 ## Not answered yet
 
 Later steps add, each on its own:
 
 - a monthly target, each member's own;
-- merging one category into another, in the books;
 - the household's own map of the bank's categories, and starter sets at first run;
 - choosing from the household's own ledger at first run which of its categories to share.
 

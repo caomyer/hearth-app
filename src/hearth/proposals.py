@@ -47,6 +47,8 @@ from typing import NamedTuple
 
 from hearth.carrying import BaseEntry
 from hearth.members import MemberId
+from hearth.merging import NOTHING as NO_MERGES
+from hearth.merging import Merged, Reach
 from hearth.names import is_category, readable
 from hearth.review.reasons import Reason, Why
 from hearth.review.rulings import BOOKING, Action, Covered, Scope, standing
@@ -202,8 +204,28 @@ class Proposer:
     forgets: Forgets = field(default_factory=dict)
     """What members forgot (`Forgets`): it only ever makes an unruled row suggest less, never
     changes a ruling or what an accepted row books (``review.decision``)."""
+    merges: Merged = NO_MERGES
+    """Each category merged, with where its postings now are (``hearth.merging``): every
+    category a decision or an entry names is read through it, so decisions that booked a
+    category merged agree with those that booked where it went, and a suggestion names where
+    it went. It changes what an unruled row suggests, never a ruling."""
+
+    def _laid(self, entry: BaseEntry) -> str | None:
+        """Where the books lay `entry`'s one category under the merges, hop by hop as for any
+        row (``merging.Reach``), by its own day and currency."""
+        if entry.category is None:
+            return None
+        if entry.currency is None:
+            return entry.category
+        return self._reach(entry.category, entry.day, entry.currency)
+
+    def _for(self, account: str, row: Target) -> str:
+        """Where `account` lands for `row` under the merges: as far along its chain as each
+        next category could take the row by its own directives (``merging.Reach``)."""
+        return self._reach(account, row.day, row.currency)
 
     def __post_init__(self) -> None:
+        self._reach = Reach(self.merges, self.opens)
         self._ruled: defaultdict[str, list[Ruled]] = defaultdict(list)
         for row in self.ruled:
             if row.merchant is not None:
@@ -229,9 +251,12 @@ class Proposer:
                 found.add(learned)
         if self._uses_ledger(row):
             mapped = self._map(row.owners).get(row.category or "")
+            if mapped is not None:
+                # Where the books lay the row's own posting from there, on its day.
+                mapped = self._for(mapped, row)
             if mapped is not None and self.usable(mapped, row):
                 return Proposal(mapped, self._bank(row))
-        default = row.default
+        default = self._for(row.default, row) if row.default is not None else None
         if (
             default is not None
             and (not self._uses_ledger(row) or default in self._categories(row.owners))
@@ -323,7 +348,7 @@ class Proposer:
         booked = self._as_booked(row)
         if isinstance(booked, Proposal) and booked.account is not None:
             account, latest = booked.account, min(LATEST, len(entries))
-            in_all = sum(1 for e in entries if e.category == account)
+            in_all = sum(1 for e in entries if e.category and self._for(e.category, row) == account)
             return Rule(
                 row.owners,
                 Source.LEDGER,
@@ -343,7 +368,9 @@ class Proposer:
             )
         if booked is Found.DISAGREE:
             listed = entries[:LATEST]
-            among = tuple(sorted({e.category for e in listed if e.category is not None}))
+            among = tuple(
+                sorted({self._for(e.category, row) for e in listed if e.category is not None})
+            )
             return Rule(
                 row.owners, Source.LEDGER, merchant, written, None, among, len(listed), 0, 0
             )
@@ -402,6 +429,8 @@ class Proposer:
             found = decided_as(before)
             if found is not None and found[0] > forgot:
                 ruling_id, account = found
+                if isinstance(account, str):
+                    account = self._for(account, row)
                 decided.append(_Decision(ruling_id, source.day, source.review_id, account, source))
         decided.sort(key=lambda d: (d.ruling, d.day, d.review_id), reverse=True)
         return decided
@@ -413,7 +442,9 @@ class Proposer:
         found = self._booked_as(row)
         if not found:
             return None
-        agreed = _agreed([e.category or NO_CATEGORY for e in found[:LATEST]])
+        agreed = _agreed(
+            [self._for(e.category, row) if e.category else NO_CATEGORY for e in found[:LATEST]]
+        )
         if not isinstance(agreed, str):
             return agreed
         if not self.usable(agreed, row):
@@ -458,7 +489,7 @@ class Proposer:
             for category, number in self.ledger.held:
                 entry = self._by_number.get(number)
                 if entry is not None and self._theirs(entry, owners):
-                    counted[category][entry.category] += 1
+                    counted[category][self._laid(entry)] += 1
         found: dict[str, tuple[str, int, int]] = {}
         for category, booked in counted.items():
             held = sum(booked.values())
@@ -472,9 +503,9 @@ class Proposer:
         """The categories the ledger books on accounts with exactly `owners`."""
         if owners not in self._booked:
             self._booked[owners] = frozenset(
-                e.category
+                laid
                 for e in self._by_number.values()
-                if e.category is not None and self._theirs(e, owners)
+                if self._theirs(e, owners) and (laid := self._laid(e)) is not None
             )
         return self._booked[owners]
 

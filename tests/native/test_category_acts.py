@@ -618,12 +618,14 @@ def test_every_act_is_taken_back_whole_by_its_maker_alone_and_once(
     assert act(fresh, "avery", "undo_category", act=done["act"]) == "missing"
 
     def shown(answer: Any) -> Any:
-        """An answer without the history, which now holds the act and its undo."""
+        """An answer without the history, which now holds the act and its undo, and without
+        whether each category is declared, which an act makes it from then on, Undo or not."""
         found = json.loads(json.dumps(answer))
         for section in found["sections"]:
             for group in section["groups"]:
                 for category in group["categories"]:
                     category["history"] = []
+                    category.pop("declared", None)
         return found
 
     for viewer, answer in before.items():

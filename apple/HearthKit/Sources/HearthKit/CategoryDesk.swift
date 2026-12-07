@@ -15,10 +15,11 @@ public enum CategoryActed: Equatable, Sendable {
     case failed
 }
 
-/// The viewer's own desk of categories: how a category or a group reads, which group a
-/// category is in, their order, and hiding when unused, each display alone, never a figure and
-/// never a recompute (`hearth.native.categories.ACTS`, `docs/categories.md`). After each act
-/// saved or taken back, every screen that reads a category's label asks again.
+/// The viewer's own desk of categories (`hearth.native.categories.ACTS`, `docs/categories.md`):
+/// how a category or a group reads, which group a category is in, their order, and hiding when
+/// unused, each display alone; and the two acts that change the books, a category's kind and
+/// forgetting a rule, which the engine works out again behind the app. After each act saved or
+/// taken back, every screen on hand asks again, and keeps asking while the books are worked out.
 @MainActor
 @Observable
 public final class CategoryDesk {
@@ -71,6 +72,18 @@ public final class CategoryDesk {
 
     public func order(groups: [String]) async -> CategoryActed {
         await act("order_groups", ["groups": .list(groups)])
+    }
+
+    /// Says what kind of money a category is, one its root takes; nil, as its name says again.
+    /// It changes the books, which the engine works out again.
+    public func setKind(_ category: String, _ kind: String?) async -> CategoryActed {
+        await act("set_kind", ["category": .text(category), "kind": kind.map(Asked.text) ?? .nothing])
+    }
+
+    /// Has hearth forget a rule of the viewer's own owner sets, by the token its `forget` gave:
+    /// what was decided so far teaches nothing, and what is decided next teaches again.
+    public func forget(rule token: String) async -> CategoryActed {
+        await act("forget_rule", ["rule": .text(token)])
     }
 
     /// Takes back one of the viewer's own acts, whole.

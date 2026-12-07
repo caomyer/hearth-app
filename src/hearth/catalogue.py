@@ -28,7 +28,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -82,24 +82,28 @@ class Action(StrEnum):
     """A rule forgotten: the newest ruling then, every decision up to which teaches the rule's
     owners nothing more of its merchant; or, for what the ledger taught, "0"; with no value,
     remembered again."""
+    MERGE = "merge"
+    """A category merged into another, its value: every posting on it is laid on that one at
+    each recompute (``hearth.merging``); with no value, merged into none again."""
 
 
 ACTIONS: Mapping[Subject, frozenset[Action]] = {
     Subject.CATEGORY: frozenset(
-        {Action.LABEL, Action.GROUP, Action.POSITION, Action.HIDE, Action.KIND}
+        {Action.LABEL, Action.GROUP, Action.POSITION, Action.HIDE, Action.KIND, Action.MERGE}
     ),
     Subject.GROUP: frozenset({Action.DECLARE, Action.LABEL, Action.POSITION, Action.SECTION}),
     Subject.RULE: frozenset({Action.FORGET}),
 }
 """What may be done to each subject."""
 
-BOOKS = frozenset({Action.KIND, Action.FORGET})
+BOOKS = frozenset({Action.KIND, Action.FORGET, Action.MERGE})
 """The acts that change the books, which every recompute reads (`BOOKS_STANDING`): every other
 act is display alone, read by no recompute and part of no ``books.standing``."""
 
 BOOKS_STANDING = (
-    "SELECT max(id), count(*) FROM category_acts WHERE action IN ('kind', 'forget')"
-    " OR withdraws IN (SELECT id FROM category_acts WHERE action IN ('kind', 'forget'))"
+    "SELECT max(id), count(*) FROM category_acts WHERE action IN ('kind', 'forget', 'merge')"
+    " OR withdraws IN"
+    " (SELECT id FROM category_acts WHERE action IN ('kind', 'forget', 'merge'))"
 )
 """Where the acts that change the books stand, for ``books.standing``: every one, and every
 undo of one, by the log's own order, so an act made in another process, as by
@@ -233,6 +237,9 @@ class Catalogue:
     forgets: Mapping[tuple[str, frozenset[int], str], int] = field(default_factory=dict)
     """Each rule forgotten that stands, by source, owners and merchant, with the newest
     ruling then (0 for the ledger's)."""
+    merges: tuple[tuple[str, str], ...] = ()
+    """Each merge that stands, as the category merged and the one it was merged into, in the
+    log's own order, which decides how a chain resolves (``hearth.merging``)."""
 
     @classmethod
     def read(cls, rows: Iterable[sqlite3.Row]) -> Catalogue:
@@ -290,10 +297,17 @@ class Catalogue:
             batches.setdefault(act.batch, []).append(act)
             if act.subject is Subject.CATEGORY:
                 on.setdefault(act.name, []).append(act)
+                if act.action is Action.MERGE and act.value is not None:
+                    # A merge is told in the history of the category it went into too.
+                    on.setdefault(act.value, []).append(act)
                 if act.member_id is not None and act.action not in BOOKS:
                     # How it reads makes it the household's; its kind, which changes figures
                     # its members are told already, does not.
                     declared.add(act.name)
+                if act.action is Action.MERGE and act.value is not None:
+                    # A merge reaches every member's rows on it, now and later: it makes both
+                    # names the household's, as a display act makes one.
+                    declared.update((act.name, act.value))
             if act.batch not in withdrawn:
                 standing[act.subject, act.name, act.action] = act.value
         made = tuple(
@@ -327,6 +341,7 @@ class Catalogue:
                 and value is not None
                 and (rule := read_rule(name)) is not None
             },
+            _merges(acts.values(), withdrawn),
         )
 
     def value(self, subject: Subject, name: str, action: Action) -> str | None:
@@ -382,6 +397,20 @@ class Catalogue:
             for head, found in sorted(self.batches.items(), reverse=True)
             if found[0].member_id == member and head not in self.withdrawn
         ]
+
+
+def _merges(acts: Iterable[Act], withdrawn: Collection[int]) -> tuple[tuple[str, str], ...]:
+    """Each category's latest standing merge, in the log's order: a merge with no value, or
+    one taken back, leaves the category merged as its latest before it said, or not at all."""
+    latest: dict[str, Act] = {}
+    for act in acts:
+        if act.action is Action.MERGE and act.batch not in withdrawn:
+            latest[act.name] = act
+    return tuple(
+        (act.name, act.value)
+        for act in sorted(latest.values(), key=lambda a: a.id)
+        if act.value is not None
+    )
 
 
 def _act(row: sqlite3.Row) -> Act | None:
@@ -450,6 +479,10 @@ def _readable(action: Action, value: str | None, name: str = "") -> bool:
             )
         case Action.HIDE:
             return value in ("0", "1")
+        case Action.MERGE:
+            return value is None or (
+                is_category(value) and value != name and root(value) == root(name)
+            )
         case Action.SECTION:
             return value in SECTIONS
         case Action.UNDO:

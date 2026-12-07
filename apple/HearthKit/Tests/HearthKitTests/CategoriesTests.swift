@@ -85,6 +85,55 @@ struct CategoriesTests {
         #expect(sent[1].given["section"] == .text("spending"))
     }
 
+    @Test("a category says how it counts, who decided, the kinds its root takes, and what can be forgotten")
+    func kindsAndRules() throws {
+        let categories = try answer()
+        #expect(categories.kinds(for: "Expenses:Zq:Home").map(\.label) == ["Spending", "Tax", "Not spending"])
+        #expect(categories.kinds(for: "Income:Zq:Salary").map(\.kind) == ["pay", "investment-income", "other-income"])
+        let shop = try #require(categories.category("Expenses:Zq:Food:Groceries"))
+        #expect(shop.kindSet == true)
+        #expect(CategoriesWords.kindSet(shop) == "Set by a member")
+        let home = try #require(categories.category("Expenses:Zq:Home"))
+        #expect(CategoriesWords.kindSet(home) == "As its name says")
+        #expect(shop.rules.first?.forget == "ZQINVENTEDTOKEN2")
+        let forgotten = try #require(categories.forgotten?.first)
+        #expect(forgotten.act == "ZQINVENTEDTOKEN3")
+        #expect(CategoriesWords.forgotten(forgotten, asOf: categories.asOf, locale: unitedStates).hasPrefix("Zq Bistro, forgotten by Avery"))
+        #expect(CategoriesWords.refused("kind", said: "") == "A category of its kind of money cannot count that way.")
+    }
+
+    @Test("a kind and a forget are sent as the engine reads them, a kind cleared as null")
+    @MainActor
+    func bookActs() async throws {
+        let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
+        func result(_ key: String) throws -> ActResult {
+            try replyDecoder().decode(ActResult.self, from: JSONSerialization.data(withJSONObject: replies[key] as Any))
+        }
+        let engine = Acts(results: [try result("set_kind"), try result("forget_rule"), try result("set_kind")])
+        let desk = CategoryDesk(engine: engine)
+        #expect(await desk.setKind("Expenses:Zq:Home", "tax") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        #expect(await desk.forget(rule: "ZQINVENTEDTOKEN2") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        _ = await desk.setKind("Expenses:Zq:Home", nil)
+        let sent = await engine.sent
+        #expect(sent.map(\.action) == ["set_kind", "forget_rule", "set_kind"])
+        #expect(sent[0].given["kind"] == .text("tax"))
+        #expect(sent[1].given["rule"] == .text("ZQINVENTEDTOKEN2"))
+        #expect(sent[2].given["kind"] == .nothing)
+    }
+
+    @Test("while the books are worked out again, every footnote says its figures are from before")
+    func recomputing() throws {
+        let data = try fixture("categories")
+        var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        var answer = object["answer"] as? [String: Any] ?? [:]
+        answer["recomputing"] = true
+        object["answer"] = answer
+        let reply = try replyDecoder().decode(Reply<Categories>.self, from: JSONSerialization.data(withJSONObject: object))
+        guard case .ready(let categories) = reply.answer else { throw Unready() }
+        let said = CategoriesWords.footnote(categories, locale: unitedStates)
+        #expect(said.contains { $0.kind == .caveat && $0.text == CategoriesWords.recomputing })
+    }
+
     @Test("a label set back to its name, and a category back in its guess, send null")
     @MainActor
     func nulls() async throws {

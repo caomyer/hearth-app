@@ -742,6 +742,17 @@ class _Signature:
     def others(self) -> list[str]:
         return [key[1] for key in self.sums if key[0] == "o"]
 
+    @property
+    def booked(self) -> set[str]:
+        """Every account its entries post to beside the balance sheet: each one an amount was
+        weighed on (`others`), and each a row books to whatever it comes to, one in a currency
+        nothing converts among them (``("n", flag, *booked)``, `Ledger._count`)."""
+        found = set(self.others)
+        for key in self.sums:
+            if key[0] == "n":
+                found.update(key[2:])
+        return found
+
 
 @dataclass(slots=True)
 class _Position:
@@ -1099,13 +1110,14 @@ class Ledger:
 
     def books_to(self, scope: Collection[str]) -> frozenset[str]:
         """Every income and expense account that an entry read in full over `scope` posts to,
-        at any time and whatever it comes to: one refunded to nothing is still booked to."""
+        at any time and whatever it comes to: one refunded to nothing is still booked to, and
+        so is one in a currency nothing converts."""
         inside = frozenset(scope)
         return frozenset(
             other
             for accounts, signature in self._signatures.items()
             if accounts and accounts <= inside
-            for other in signature.others
+            for other in signature.booked
             if root(other) in ("Income", "Expenses")
         )
 

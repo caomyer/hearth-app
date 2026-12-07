@@ -212,6 +212,10 @@ class Side:
     category: str | None = None
     waiting: bool = False
     elsewhere: bool = False
+    currency: str | None = None
+    """The currency of its amount where nothing converts it into the journal's: a part of a
+    row on a category its journal is narrowed to, told as it is and in no sum
+    (`_Reader.unconverted_on`); None for every side in the journal's own."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +277,11 @@ class Entry:
 
     def categories(self) -> tuple[str, ...]:
         return tuple(s.category for s in self.sides if s.category is not None)
+
+    @property
+    def left(self) -> frozenset[str]:
+        """Each currency nothing converts that one of its sides is told in."""
+        return frozenset(s.currency for s in self.sides if s.currency is not None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,6 +380,7 @@ def journal(
     # One account's own journal is in its own currency; any other, the books'.
     shown_in = kept_in(books, account.ledger_account) if one and account else books.currency
     reader = _Reader(h, accounts, changes, None if shown_in == books.currency else shown_in)
+    reader.narrowed = narrowed
     found: list[tuple[tuple[date, int, int], Entry]] = []
     last = end + timedelta(days=1)
     places = _places(books, account, start, last) if one else _seen(books, reader.sees, start, last)
@@ -422,8 +432,15 @@ def journal(
             e if balance is None else _ran(e, balance(key[0], key[2])) for key, e in window
         ),
         sum=sum((_moved_by(e, narrowed) for _, e in shown), Decimal(0)),
+        # Every listed row whose money is wholly in a currency nothing converts, and every
+        # one with a side told in such a currency, once for each currency: with `sum` and
+        # `total`, accounting for every row listed.
         left_out=tuple(
-            sorted(Counter(e.currency for _, e in shown if e.currency is not None).items())
+            sorted(
+                Counter(
+                    c for _, e in shown for c in ({e.currency} if e.currency else set()) | e.left
+                ).items()
+            )
         ),
     )
 
@@ -497,6 +514,7 @@ def newest(
     start = narrowed.start or date(books.as_of.year, 1, 1)
     end = narrowed.end or books.as_of
     reader = _Reader(h, accounts)
+    reader.narrowed = narrowed
     places = (
         reversed(_places(books, account, start, end))
         if account is not None
@@ -790,6 +808,12 @@ def _unplaced(narrowed: Filter) -> bool:
     return narrowed.show in UNPLACED
 
 
+def _number_of(posting: Posting) -> Decimal:
+    """A posting's own units' number, or nothing where it has none."""
+    found = posting.units.number if posting.units is not None else None
+    return found if found is not None else Decimal(0)
+
+
 def _wanted(category: str | None, narrowed: Filter) -> bool:
     """Whether a side booked to `category` is one `narrowed` asks for: one of its categories
     where it names some, and its category or one beneath it where it names one, both where it
@@ -815,7 +839,10 @@ def _part(entry: Entry, narrowed: Filter) -> Entry:
         return replace(entry, part=-(entry.adjusts or Decimal(0)))
     if narrowed.show is Show.MOVED:
         return replace(entry, part=abs(entry.amount))
-    mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
+    mine = sum(
+        (s.amount for s in entry.sides if _wanted(s.category, narrowed) and s.currency is None),
+        Decimal(0),
+    )
     return replace(entry, part=-mine)
 
 
@@ -956,6 +983,62 @@ class _Reader:
                 found[id(p)] = held.number
         return found
 
+    narrowed: Filter | None = None
+    """What the journal asks for, where it narrows to categories: the parts of a row on them
+    in a currency nothing converts are told too (`unconverted_on`)."""
+
+    def unconverted_on(
+        self, entry: Transaction, told: Entry, money: Mapping[int, Decimal]
+    ) -> Entry:
+        """`told`, the row of `entry` as the journal shows it, with every part of it on a
+        category the journal is narrowed to that is in a currency nothing converts told as a
+        side in its own currency, with the legs that paid it in that currency: each on an
+        account the viewer sees as that account, and every other as one side elsewhere, as a
+        side in the journal's currency is. Nothing of it is in `part` or any sum; the journal
+        counts the row once for each such currency (`Journal.left_out`). Only narrowed to
+        categories, so every other journal reads each row as it always did."""
+        narrowed = self.narrowed
+        if narrowed is None or not (narrowed.categories or narrowed.category is not None):
+            return told
+        parts = [
+            p
+            for p in entry.postings
+            if id(p) not in money
+            and p.units is not None
+            and root(p.account) in CATEGORY_ROOTS
+            and _wanted(p.account, narrowed)
+        ]
+        if not parts:
+            return told
+        added: list[Side] = []
+        for currency in sorted({p.units.currency for p in parts if p.units is not None}):
+            legs = [
+                p
+                for p in entry.postings
+                if id(p) not in money
+                and is_balance_sheet(p.account)
+                and p.units is not None
+                and p.units.currency == currency
+            ]
+            seen = [p for p in legs if p.account in self._sees and p.account not in self._unseen]
+            added += [
+                Side(_number_of(p), account=self._ref(p.account), currency=currency)
+                for p in seen
+                if p.units is not None
+            ]
+            rest = sum(
+                (_number_of(p) for p in legs if p not in seen and p.units is not None),
+                Decimal(0),
+            )
+            if rest:
+                added.append(Side(rest, elsewhere=True, currency=currency))
+            added += [
+                Side(_number_of(p), category=p.account, currency=currency)
+                for p in parts
+                if p.units is not None and p.units.currency == currency
+            ]
+        return replace(told, sides=(*told.sides, *added))
+
     def _unconverted(self, entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
         """For an entry no balance-sheet posting of which is money the journal's currency
         holds, the one other currency its money is in (`statements.unconverted`)."""
@@ -991,6 +1074,8 @@ class _Reader:
         ]
         named = [p for p in mine if not any(p is q for q in apart)]
         found = [self._entry(entry, legs, named, money, currency)] if named else []
+        if found and currency is None and self.narrowed is not None:
+            found[0] = self.unconverted_on(entry, found[0], money)
         if entry.flag == PADDED:
             found = [replace(e, payee=ADJUSTED, narration="", entry=None) for e in found]
         if reconciling(entry):

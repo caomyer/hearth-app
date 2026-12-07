@@ -13,15 +13,34 @@ other difference `compare` prints is a change in what a screen tells.
 """
 
 import json
-import re
 import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-RANDOM = re.compile(r"[0-9a-f]{10}|[A-Za-z0-9_-]{16}|[A-Z2-7]{16}")
-"""Ids and tokens two households, however alike, make each their own at random."""
+MADE = frozenset(
+    {
+        "id",
+        "act",
+        "forget",
+        "ruling",
+        "version",
+        "leave",
+        "entry",
+        "undo",
+        "account",
+        "review",
+        "merchant_of",
+    }
+)
+"""The keys whose value is an id or a token two households, however alike, each make their own
+at random: scrubbed by key, never by how a value looks, so a real value of the same shape, a
+payee of sixteen letters say, is compared as it is."""
+
+MADE_LISTS = frozenset({"accounts", "rows"})
+"""The keys whose value, where it is a list of text, is a list of such ids; where it is a list
+of choices, each choice's `value` is one."""
 
 EVERY = ("overview", "accounts", "banks", "review", "where", "statement_summary")
 """The screens asked with nothing given."""
@@ -44,17 +63,30 @@ GIVEN: tuple[tuple[str, dict[str, Any]], ...] = (
 
 
 def scrub(value: Any) -> Any:
-    if isinstance(value, str) and RANDOM.fullmatch(value):
-        return "X"
     if isinstance(value, dict):
-        return {
-            k: ("X" if k in {"id", "act", "forget", "ruling", "version"} else scrub(v))
-            for k, v in value.items()
-            if k != "computed_at"
-        }
+        return {k: _scrubbed(k, v) for k, v in value.items() if k != "computed_at"}
     if isinstance(value, list):
         return [scrub(v) for v in value]
     return value
+
+
+MADE_WITHIN = frozenset({"starts"})
+"""The keys whose value is a set of tokens, each of its text values one."""
+
+
+def _scrubbed(key: str, value: Any) -> Any:
+    if key in MADE and isinstance(value, str):
+        return "X"
+    if key in MADE_WITHIN and isinstance(value, dict):
+        return {k: "X" if isinstance(v, str) else scrub(v) for k, v in value.items()}
+    if key in MADE_LISTS and isinstance(value, list):
+        if all(isinstance(v, str) for v in value):
+            return ["X" for _ in value]
+        return [
+            {**scrub(v), "value": "X"} if isinstance(v, dict) and "value" in v else scrub(v)
+            for v in value
+        ]
+    return scrub(value)
 
 
 def _households(root: Path) -> Iterator[tuple[str, Any]]:

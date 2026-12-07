@@ -117,6 +117,11 @@ class Spending:
     pay_categories: tuple[str, ...]
     tax: Kept
     not_spending: Kept
+    tax_categories: tuple[str, ...] = ()
+    """Every tax category of the twelve months, as `spending_categories` is: what each month's
+    figures of tax lead to, whichever month books to which."""
+    not_spending_categories: tuple[str, ...] = ()
+    """Every category of the twelve months not counted as spending, as `tax_categories`."""
     groups: tuple[Placed, ...] = ()
     """Its spending categories by the household's groups and order (``disclosure.grouping``),
     where the household's acts were read; each group's money is its categories' as written."""
@@ -300,4 +305,6 @@ def spending(h: Household, month: Month | None) -> Spending:
         pay_categories=of_kind(Kind.PAY, month_booked),
         tax=kept(Kind.TAX, flows.tax),
         not_spending=kept(Kind.NOT_SPENDING, flows.not_spending),
+        tax_categories=of_kind(Kind.TAX, booked),
+        not_spending_categories=of_kind(Kind.NOT_SPENDING, booked),
     )
