@@ -23,6 +23,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
+from beancount.core.data import Transaction
+
+from hearth import merging
 from hearth.accounts import Account
 from hearth.catalogue import (
     BOOKS,
@@ -46,7 +49,7 @@ from hearth.catalogue import (
     skeleton,
     tidy,
 )
-from hearth.categories import Kind, check
+from hearth.categories import Kind, check, root
 from hearth.clock import Clock
 from hearth.disclosure.common import Household, MemberRef
 from hearth.disclosure.gate import Concealed
@@ -61,9 +64,11 @@ from hearth.disclosure.spending import USUAL_MONTHS, Spending, first_day
 from hearth.disclosure.spending import Category as Booked
 from hearth.disclosure.statements import ledger, scope
 from hearth.members import MemberId
+from hearth.merging import MERGED_FROM
 from hearth.months import Month
 from hearth.names import category_label
 from hearth.proposals import Owners, Rule, Source
+from hearth.reports.common import is_balance_sheet
 from hearth.reports.statements import Period
 
 __all__ = [
@@ -131,6 +136,9 @@ class Category:
     """Whether it is hidden: it hides when unused, and the viewer's twelve months book nothing
     to it, judged over what the viewer may see alone."""
     history: tuple[Told, ...] = ()
+    merged_from: tuple[str, ...] = ()
+    """Each category merged into it that holds and that the viewer is told of
+    (`merged_told`): its rows are this one's now."""
 
     @property
     def name(self) -> str:
@@ -177,6 +185,9 @@ class Categories:
     """The acts every label, group and place was read from, for saying what each did."""
     forgotten: tuple[Forgotten, ...] = ()
     """Every rule the viewer's owner sets forgot that stands, newest first."""
+    named: frozenset[str] = frozenset()
+    """Every category the viewer is told of, those merged away among them (`merged_told`),
+    which a history may name; any other is said as a category, never by its name."""
 
     def group_label(self, key: str) -> str:
         """How group `key` reads: as a member labelled it, or as the ledger names it."""
@@ -222,8 +233,34 @@ def shown_branches(h: Household, catalogue: Catalogue) -> frozenset[str]:
 def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
     """Every category the viewer is told of: each the parts their statements read book to, at
     any time (`own`), and each any member acted on, which the act made the household's.
-    Nothing else, so no category only another member's private rows name is ever among them."""
-    return own(h) | catalogue.declared
+    Nothing else, so no category only another member's private rows name is ever among them.
+    Never one merged into another while that merge holds: its rows are the other's, and Undo
+    of the merge is the way back to it."""
+    return (own(h) | catalogue.declared) - h.books.merged.into.keys()
+
+
+def merged_told(h: Household, catalogue: Catalogue) -> frozenset[str]:
+    """Every category merged away that holds and the viewer is told of: one a member declared,
+    or one a posting the viewer's statements read in full was merged from (``merging``),
+    exactly as `own` tells a category by the rows that book to it. Never one only another
+    member's private rows were merged from."""
+    into = h.books.merged.into
+    if not into:
+        return frozenset()
+    inside = set(scope(h).ledger)
+    found = {name for name in into if name in catalogue.declared}
+    for entry in h.books.entries:
+        if not isinstance(entry, Transaction):
+            continue
+        merged = {
+            str(p.meta[MERGED_FROM]) for p in entry.postings if p.meta and MERGED_FROM in p.meta
+        }
+        if not merged or merged <= found:
+            continue
+        held = {p.account for p in entry.postings if is_balance_sheet(p.account)}
+        if held and held <= inside:
+            found |= merged & into.keys()
+    return frozenset(found)
 
 
 def categories(h: Household, found: Spending, catalogue: Catalogue | None = None) -> Categories:
@@ -242,6 +279,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
         every[name] = Booked(name, category_label(name), parent, zero, 0, zero, 0, months)
     rules = _rules(h, every)
     used = {c.name for c in found.every}
+    merged = merged_told(h, catalogue)
     by_section: dict[Sections, list[Category]] = {key: [] for key in Sections}
     for name in sorted(every):
         kind = h.books.kind(name)
@@ -258,6 +296,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
                 hides,
                 hides and name not in used,
                 _history(h, catalogue, name),
+                tuple(sorted(a for a in merged if h.books.merged.into[a] == name)),
             )
         )
     sections = tuple(
@@ -274,7 +313,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
         for f in forgotten
         if f.owners not in on
     }
-    return Categories(found, sections, on, catalogue, forgotten)
+    return Categories(found, sections, on, catalogue, forgotten, frozenset({*every, *merged}))
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +431,30 @@ class NotSaved(Exception):  # noqa: N818 - it names an outcome, as `Concealed` d
 NOT_A_KIND = "kind"
 """A kind no category of its root may be: spending, tax or not spending for an expense; pay,
 investment income or other income for income."""
+
+MERGE_SAME = "merge_same"
+"""A category merged into itself, or into one that is merged into it: a loop."""
+
+MERGE_ROOTS = "merge_roots"
+"""A spending category merged into an income one, or the reverse."""
+
+MERGE_NOT_OPEN = "merge_not_open"
+"""What it would be merged into is not open on the day of a row it would take, or does not
+take its currency."""
+
+MERGE_CHECKED = "merge_checked"
+"""The household's ledger checks a balance the merge would change."""
+
+MERGE_REFUSALS: Mapping[merging.Why, str] = {
+    merging.Why.SAME: MERGE_SAME,
+    merging.Why.ROOTS: MERGE_ROOTS,
+    merging.Why.NOT_CATEGORY: MERGE_ROOTS,
+    merging.Why.NOT_HELD: MERGE_NOT_OPEN,
+    merging.Why.NOT_OPEN: MERGE_NOT_OPEN,
+    merging.Why.CURRENCY: MERGE_NOT_OPEN,
+    merging.Why.CHECKED: MERGE_CHECKED,
+}
+"""Each reason a merge could not hold, as the desk refuses it."""
 
 OTHER_SECTION = "other_section"
 """A category goes into a group of its own section only: moving it out of its section is
@@ -555,6 +618,29 @@ class CategoryDesk:
             except ValueError:
                 raise NotSaved(NOT_A_KIND) from None
         return self._record(Change(Subject.CATEGORY, name, Action.KIND, kind))
+
+    def merge(self, name: str, into: str) -> Act:
+        """Merge category `name` into `into`, both ones the member is told of, under the same
+        root: every posting on `name` is laid on `into` at each recompute, the ledger
+        untouched (``hearth.merging``). Refused, in the engine's word, where it could not
+        hold: into itself or into what resolves to it, between roots, into what is not open on
+        the day of a posting it would take or does not take its currency, or where the
+        household's ledger checks a balance it would change."""
+        self._category(name)
+        self._category(into)
+        if name == into:
+            raise NotSaved(MERGE_SAME)
+        if root(name) != root(into):
+            raise NotSaved(MERGE_ROOTS)
+        merges = (*self._catalogue.merges, (name, into))
+        resolved = merging.resolve(merges)
+        if name in resolved.aside:
+            raise NotSaved(MERGE_SAME if resolved.aside[name] is merging.Why.SAME else MERGE_ROOTS)
+        _, laid = merging.lay(self._h.books.entries, [(name, resolved.into[name])])
+        why = laid.aside.get(name)
+        if why is not None:
+            raise NotSaved(MERGE_REFUSALS.get(why, MERGE_SAME))
+        return self._record(Change(Subject.CATEGORY, name, Action.MERGE, into))
 
     def rules(self) -> dict[str, Rule]:
         """Every rule the member may forget, by its name in the log (`catalogue.rule_name`):

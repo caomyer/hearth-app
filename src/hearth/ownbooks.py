@@ -124,6 +124,7 @@ def derive(
     made_on: Mapping[str, date] | None = None,
     currency: str = CURRENCY,
     forgets: Forgets | None = None,
+    merges: Mapping[str, str] | None = None,
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -187,6 +188,7 @@ def derive(
         opens=opens,
         currency=currency,
         forgets=forgets or {},
+        merges=merges or {},
     )
     openings = opening.derive(registry, feed, booked)
     proved = opening.carried(registry, feed, booked)

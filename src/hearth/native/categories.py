@@ -21,6 +21,10 @@ from hearth.db import storable
 from hearth.disclosure import Disclosure
 from hearth.disclosure.categories import (
     LONGEST_LABEL,
+    MERGE_CHECKED,
+    MERGE_NOT_OPEN,
+    MERGE_ROOTS,
+    MERGE_SAME,
     MOST_ORDERED,
     NOT_A_KIND,
     OTHER_SECTION,
@@ -229,6 +233,8 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         "rows": booked.rows,
         "rules": [_rule(found, rule, asks.teller) for rule in category.rules],
         "history": [_told(found, told, asks.teller) for told in category.history],
+        # Each category merged into it that the viewer is told of: its rows are this one's.
+        "merged_from": [{"name": n, "label": labelled(n)} for n in category.merged_from],
     }
 
 
@@ -272,6 +278,12 @@ def _did(found: Categories, act: Act) -> str:
             if value is None:
                 return "Counted it as its name suggests again"
             return f"Counted it as {Kind(value).label}"
+        case Action.MERGE:
+            # A category is named only to whoever is told of it, merged away or not.
+            merged = labelled(act.name) if act.name in found.named else "a category"
+            if value is None:
+                return f"Stopped merging {merged}"
+            return f"Merged {merged} into {labelled(value)}"
         case _:
             return ""
 
@@ -363,6 +375,13 @@ REFUSALS: Mapping[str, str] = {
         "A category goes in a group of its own section; what counts as spending is its kind."
     ),
     NOT_A_KIND: "That is no kind a category of its kind of money may be.",
+    MERGE_SAME: "A category cannot be merged into itself, or into one merged into it.",
+    MERGE_ROOTS: "Spending merges only into spending, and income only into income.",
+    MERGE_NOT_OPEN: (
+        "That category is not open for every transaction this would move into it, or keeps"
+        " another currency, so nothing was merged."
+    ),
+    MERGE_CHECKED: "Your ledger checks a balance this merge would change, so nothing was merged.",
 }
 """Why an act on a category was not saved, by the engine's word, in the app's words."""
 
@@ -462,6 +481,11 @@ def read_set_kind(given: Given) -> object:
     return _name_in(given, "category"), kind
 
 
+def read_merge_category(given: Given) -> object:
+    only(given, frozenset({"category", "into"}))
+    return _name_in(given, "category"), _name_in(given, "into")
+
+
 def read_forget_rule(given: Given) -> object:
     only(given, frozenset({"rule"}))
     return token_in(given, "rule")
@@ -530,6 +554,13 @@ def set_kind(view: Disclosure, asked: object, around: Around) -> Decided:
     return _saved(_desk(view, around).set_kind(name, kind), around)
 
 
+def merge_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Merge one category into another, both ones the viewer is told of: a change of the
+    books, which the doorway then recomputes behind the app (``hearth.merging``)."""
+    name, into = _pair(asked)
+    return _saved(_desk(view, around).merge(name, into), around)
+
+
 def forget_rule(view: Disclosure, asked: object, around: Around) -> Decided:
     """Forget one of the viewer's own rules, named by the token they were told of it, resolved
     against their own rules alone (``hearth.told``): anything else is missing."""
@@ -571,11 +602,12 @@ ACTS: Mapping[str, Shape] = {
     "order_groups": Shape(read_order_groups, order_groups),
     "set_kind": Shape(read_set_kind, set_kind),
     "forget_rule": Shape(read_forget_rule, forget_rule),
+    "merge_category": Shape(read_merge_category, merge_category),
     "undo_category": Shape(read_undo, undo),
 }
 """Every act the app may make on the household's categories, by the name it asks with. Only
-`set_kind` and `forget_rule` change the books (``catalogue.BOOKS``), and so start a recompute,
-as does an Undo of one; every other is display alone."""
+`set_kind`, `forget_rule` and `merge_category` change the books (``catalogue.BOOKS``), and so
+start a recompute, as does an Undo of one; every other is display alone."""
 
 
 def shape(view: Disclosure, action: str, given: Given, around: Around) -> Done:

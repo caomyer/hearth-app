@@ -46,7 +46,7 @@ from beancount.ops import validation
 from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
-from hearth import base, carrying, categories, db, ownbooks, runlog
+from hearth import base, carrying, categories, db, merging, ownbooks, runlog
 from hearth.accounts import Account, all_accounts
 from hearth.amounts import written
 from hearth.base import Base, BaseError
@@ -250,6 +250,9 @@ class Books:
     """Every count on record its author may make, before any was proved: what a desk proves a
     new count beside, as the recompute does (``review.hand.counted``)."""
     learned: tuple[Rule, ...] = field(default=(), compare=False)
+    merged: merging.Merged = field(default_factory=merging.Merged, compare=False)
+    """What every merge on record did: each category merged that holds, with where its
+    postings now are, and each set aside, with why (``hearth.merging``)."""
     """What every set of owners has taught the suggestions, as a row of theirs arriving now
     would be suggested (``Proposer.rules``): told to nobody but those owners
     (``hearth.disclosure.categories``), and never read to suggest or decide anything."""
@@ -528,6 +531,7 @@ def compute(
     price_sources: Sequence[str] = PRICE_SOURCES,
     learned: tuple[Rule, ...] = (),
     reviewers: Callable[[str], frozenset[str]] | None = None,
+    merges: Sequence[tuple[str, str]] = (),
 ) -> Books:
     """Lay the rulings over the ledger, check it, and value the household today and at each
     recent month end. `synced` is each fed ledger account's connection and its last successful
@@ -627,6 +631,9 @@ def compute(
             sorted((*entries, *reviewed(derived, counted_decided, every)), key=entry_sortkey)
         )
         pile = (*pile, *count_pile)
+    # Every merge on record that holds, laid once everything else is, before the checks: a
+    # merge never touches a checked balance, so it never makes one disagree (``hearth.merging``).
+    entries, merged = merging.lay(entries, merges)
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -726,6 +733,7 @@ def compute(
         decisions=_by_id(decided),
         decided_at=dict(decided),
         learned=learned,
+        merged=merged,
         fixed=fixed,
         counted=dict(counts.first),
         count_waits=by_hands.unsettled(entries),
@@ -1593,6 +1601,7 @@ def from_household(
                     learns=learns,
                     made_on=days,
                     forgets=facts.forgets,
+                    merges=merging.resolve(facts.merges).into,
                 )
                 noted = synced
                 if household.frozen is not None:
@@ -1619,6 +1628,7 @@ def from_household(
                     price_sources=sources,
                     learned=household.learned,
                     reviewers=ruled.reviewers,
+                    merges=facts.merges,
                 )
                 dropped = {made_id for made_id in books.by_hand if made_id not in without}
                 if by_hands.made_on(made, without | dropped) == days:
@@ -1800,6 +1810,7 @@ def household_entries(
     learns: MayLearn = learn_nothing,
     made_on: Mapping[str, date] | None = None,
     forgets: Forgets | None = None,
+    merges: Mapping[str, str] | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1842,6 +1853,7 @@ def household_entries(
                 today=today,
                 learns=learns,
                 forgets=forgets,
+                merges=merges,
                 opens=opens_of(theirs),
                 made_on=made_on,
                 currency=CURRENCY,

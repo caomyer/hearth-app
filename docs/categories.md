@@ -211,14 +211,40 @@ While it stands, its owners' decisions on the merchant up to that ruling teach n
 It never changes a ruling, so an accepted row books what it was accepted as (`review.decision`); it changes only what an unruled row suggests, at the next recompute.
 Each forget that stands of a rule of the viewer's owners is listed in `forgotten`, with the token Undo takes where the viewer made it.
 
-No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing.
+No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing; a merge that cannot hold is set aside (below, "Merging").
+
+## Merging
+
+A member merges one category into another (`merge_category`, A into B), both ones they are told of and under the same root; any member may, as for every act on the household's categories.
+A merge is the third act that changes the books (`catalogue.BOOKS`, part of `books.standing`), laid at every recompute by `hearth.merging` in `books.compute`, after the rulings, the amendments, the entries made by hand and the counts, and before the balance checks run.
+Every posting on A, whoever's, is posted to B instead and carries `merged-from: "A"` as posting metadata, so `books.beancount` traces it; the base, every ledger file and every ruling stay exactly as they are.
+A merge is of the whole history, every month; Undo by its maker gives back the books exactly, `books.beancount` byte for byte and every answer but each category's history, which tells the merge and its Undo.
+
+What it means for everything else:
+
+- **Figures**: A's rows are B's, so every screen reads them as B's: Spending, Categories, the statements and Home, B's twelve months, usual month and row count among them, and every figure leads to rows that foot, the journal narrowed to B holding A's rows.
+  The journal narrowed to A holds nothing while the merge stands, as the books hold nothing on A.
+- **A itself**: it is listed nowhere while the merge holds; its label, group, place, hiding and kind stay on record unused and return with Undo.
+  B's kind decides how A's rows count.
+  B lists, as `merged_from`, each category merged into it that the viewer is told of.
+- **Rulings**: unchanged, each still deciding exactly the rows it decided (`review.decision` runs first); a row booked to A, before the merge or after it, keeps a ruling that says A and is booked to B while the merge stands, visibly, by `merged-from`.
+  An accepted row changes category only by the merge, and back with its Undo.
+- **Suggestions**: every category a decision or an entry names is read through the merges (`Proposer.merges`), so decisions that booked A agree with those that booked B, a suggestion of A reads as B, and a rule learned of A is B's.
+  This changes only what an unruled row suggests.
+- **Chains**: A into B, then B into C, lays A's and B's rows on C; a merge into a category already merged goes on to where that one went; a merge of A again replaces its first.
+  A merge into itself, or into anything that resolves to it, would close a loop and is refused.
+- **Refused at the desk, and set aside at the recompute should one on record stop holding**, with its reason and never failing a recompute (`Books.merged.aside`): A into itself or a loop; the two under different roots, or either no category; B not open on the day of every posting it would take, or not taking its currency; or a balance checked on A, on B, or on any account above either short of the branch they share.
+  A merge set aside changes nothing; what was merged through it stops where it would have gone from.
+- **Who is told**: a merge declares neither category, as a kind does not, so a merge by Blake of two categories only his own rows use changes nothing Avery is told.
+  A category the actor is not told of answers as missing, either side of a merge.
+  Its author and time are told as a kind's are: to its author, and to members for whom B is declared; a history names A only to a viewer told of it (declared, or merged from a row the viewer's statements read), and to anyone else says "a category".
+- **Elsewhere**: the web pages read the same books, so their figures follow the merge; `hearth export` holds the bank's rows and no category, so a merge changes nothing in it.
 
 ## Not answered yet
 
 Later steps add, each on its own:
 
 - a monthly target, each member's own;
-- merging one category into another, in the books;
 - the household's own map of the bank's categories, and starter sets at first run;
 - choosing from the household's own ledger at first run which of its categories to share.
 

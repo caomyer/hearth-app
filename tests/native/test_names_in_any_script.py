@@ -188,6 +188,28 @@ def test_the_books_own_check_takes_what_main_took_and_every_name_the_parser_read
         ]
         name = ":".join(parts)
         assert is_account(name) == on_main(name), name
+    # Beyond ASCII: letters of many scripts, combining signs, marks that show nothing, other
+    # spaces and line ends. Every name main took the head takes, and the head takes exactly
+    # what beancount's loader reads back as one account of that very name.
+    wide = (
+        string.ascii_letters
+        + string.digits
+        + '-:_ ;\n\t"\u00e9\u00c9\u00df\u0301\u0416\u0436\u03a8\u98df\u8cbb\u0e01\u0e34'
+        + "\u0916\u093e\u01c5\u2163\u0663\u200b\u200f\u2028\u0085\u00a0\uff21\u034f\ufe00"
+    )
+    for _ in range(5_000):
+        parts = [rng.choice(sorted(ROOTS))]
+        parts += [
+            "".join(rng.choice(wide) for _ in range(rng.randint(0, 5)))
+            for _ in range(rng.randint(0, 3))
+        ]
+        name = ":".join(parts)
+        found = is_account(name)
+        if on_main(name):
+            assert found, name
+        entries, errors, _ = loader.load_string(f"2000-01-01 open {name}\n")
+        reads = not errors and [getattr(e, "account", None) for e in entries] == [name]
+        assert found == reads, name
     both = ("Expenses:Zq:Groceries", "Assets:Zq:401k", "Income:Zq:Pay-Day", "Expenses:Zq:A-")
     for name in (*both, CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS):
         assert (is_account(name), on_main(name)) == (True, True), name
@@ -566,6 +588,7 @@ def test_a_command_never_crashes_on_a_name(
 
 def test_every_earlier_schema_migrates_forward_keeping_its_kinds(tmp_path: Path) -> None:
     (kinds,) = [n for n, m in enumerate(db.MIGRATIONS) if "CREATE TABLE category_kinds" in m]
+    (moved,) = [n for n, m in enumerate(db.MIGRATIONS) if "category_acts_v2" in m]
     for upto in range(1, len(db.MIGRATIONS)):
         path = tmp_path / f"{upto}.sqlite3"
         conn = db.connect(path)
@@ -574,16 +597,25 @@ def test_every_earlier_schema_migrates_forward_keeping_its_kinds(tmp_path: Path)
             has = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE name = 'category_kinds'"
             ).fetchone()
+            logged = upto > moved
             if has:
                 conn.execute(
                     "INSERT INTO category_kinds (account, kind, set_at)"
                     " VALUES (?, 'tax', '2026-01-02T00:00:00+00:00')",
                     (CAFE,),
                 )
+            elif logged:
+                # Kept in the log already: every later migration keeps it as it is.
+                conn.execute(
+                    "INSERT INTO category_acts (member_id, at, subject, name, action, said)"
+                    " VALUES (NULL, '2026-01-02T00:00:00+00:00', 'category', ?, 'kind', 'tax')",
+                    (CAFE,),
+                )
             db.migrate(conn)
             assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
-            assert categories.stored(conn) == ({CAFE: Kind.TAX} if has else {}), upto
-            assert (upto > kinds) == bool(has), upto
+            kept = {CAFE: Kind.TAX} if has or logged else {}
+            assert categories.stored(conn) == kept, upto
+            assert (kinds < upto <= moved) == bool(has), upto
         finally:
             conn.close()
 
@@ -753,11 +785,23 @@ def test_every_page_reads_the_kind_the_log_holds(tmp_path: Path) -> None:
             found[path] = response.text
         return found
 
+    from decimal import Decimal
+
+    from hearth.web.templating import hero
+
+    def figure() -> str:
+        """The doorway's spending this month, as the page draws its hero figure."""
+        return str(hero(Decimal(door(fresh).answer("spending", {})["spending"])))
+
     before = read()
     spent = door(fresh).answer("spending", {})
+    # Each page's spending figure is the doorway's, before and after: one source.
+    assert figure() in before["/you"]
     done = act(fresh, "set_kind", category=groceries, kind="tax")
     recomputed(fresh)
     after = read()
+    assert figure() in after["/you"]
+    assert figure() not in before["/you"]
 
     assert fresh.bookkeeper.status.books is not None
     assert fresh.bookkeeper.status.books.kind(groceries) is Kind.TAX
