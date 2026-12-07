@@ -137,12 +137,19 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     """Which start `data_dir` needs, and, when it is none, why, in the engine's word:
     `not_ours`, `not_empty`, `newer`, `not_household` or `no_key`.
 
-    Reads nothing of a household but whether it has a member, and writes nothing at all: the
-    app database is read as the next process to open it will find it, from its file as it
-    stands where a member is in it (``db.as_it_stands``), else from a copy whose log and any
-    transaction a crash left undone are recovered as that process would recover them
-    (``db.snapshot``), so what it says is what ``hearth bridge`` and ``hearth bridge --found``
-    then do. A household is never copied: its members are in its file."""
+    Reads nothing of a household but whether it has a member and its key, and writes nothing
+    at all. Where its file as it stands has a member (``db.as_it_stands``), that is what it
+    goes by, without the write-ahead log, which an immutable read ignores: a household is never
+    copied. Only otherwise does it read a copy whose log and any transaction a crash left undone
+    are recovered as the next opening would (``db.snapshot``).
+
+    So it is a forecast, not the authority: what a household's log holds since its file was
+    last written to can make it wrong, and a moment later another process can change the
+    folder. The start it names decides again from the database opened as it opens it, and a
+    wrong forecast fails closed, in words: founding asks in its own transaction that nobody is
+    a member (``auth.found_household``), so it never makes a second household or loses one,
+    and a bridge refuses a household it finds with no member (``db.opened_with_member``) or no
+    key (``db.initialise``)."""
     for path in (data_dir, *(data_dir / name for name in KEPT)):
         if path.exists() and path.stat().st_uid != os.getuid():
             return Start.REFUSED, "not_ours"

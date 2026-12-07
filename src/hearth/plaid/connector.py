@@ -612,6 +612,16 @@ class Connector:
         with Feed.open(self._feed_path) as feed:
             return self._item_view(found, feed)
 
+    def unused_path(self, proposal: str, mask: str | None) -> str:
+        """`proposal`, or the nearest name to it that a new account may take beside every
+        account the books know (``mapping.unused``), whoever owns it: for a new account whose
+        name the member is never shown, as the Mac app files one (``claim_accounts``), so a
+        proposal the household's ledger already opens is never a refusal nobody can answer.
+        It tells no more than the mapping page's refusal of a name in use does
+        (``Problem.IN_USE``): that the name is in use, never whose."""
+        existing = {*self._ledger_accounts, *(a.ledger_account for a in self._accounts)}
+        return mapping.unused(proposal, existing, mask)
+
     def mapping(self, drafts: Sequence[Mapping] = ()) -> MappingView:
         """The mapping form, as hearth proposes it or, given `drafts`, as the member sent it.
 
@@ -1027,11 +1037,29 @@ class Connector:
             if owners is None or not self._policy.may_feed(owners):
                 raise Refused(Refusal.NOT_UNDERSTOOD)
             owned.append((row, owners))
-        # A new account comes to be owned the one way any does, claimed and audited, all at
-        # once (``accounts.claim_all``); one claimed meanwhile is a target taken.
+        # A new account comes to be owned the one way any does (``accounts.claim_all``), and
+        # every Plaid account is filed with it in the claim's one transaction, so a failure of
+        # any row leaves nothing: never an account owned that nothing feeds, which, as owners
+        # are never changed, could not be undone. Filing is not audited: an admin reads the
+        # whole log, and a line there would tell one who shares nothing with its owners that
+        # the account exists (``docs/privacy-boundary.md``). One claimed meanwhile is a
+        # target taken.
         new = [(row, owners) for row, owners in owned if row.chosen.account is None]
+        now = self._clock()
+
+        def file(claimed: list[hearth_accounts.Account]) -> None:
+            made = {
+                row.account.account_id: account
+                for (row, _), account in zip(new, claimed, strict=True)
+            }
+            for row, _owners in owned:
+                account = row.chosen.account or made[row.account.account_id]
+                self._registry.confirm_within(
+                    row.account.account_id, account.id, by=self._viewer.id, now=now
+                )
+
         try:
-            claimed = hearth_accounts.claim_all(
+            hearth_accounts.claim_all(
                 self._db,
                 [
                     hearth_accounts.Claim(
@@ -1041,19 +1069,13 @@ class Connector:
                     )
                     for row, owners in new
                 ],
-                now=self._clock(),
+                now=now,
+                audited=False,
                 by=self._viewer.id,
+                along=file,
             )
         except hearth_accounts.AccountRejectedError as error:
             raise Refused(Refusal.TARGET_TAKEN) from error
-        made = {
-            row.account.account_id: account for (row, _), account in zip(new, claimed, strict=True)
-        }
-        for row, _owners in owned:
-            account = row.chosen.account or made[row.account.account_id]
-            self._registry.confirm(
-                row.account.account_id, account.id, by=self._viewer.id, now=self._clock()
-            )
         return len(owned)
 
     def upload_statement(self, account_id: str, filename: str, data: bytes) -> None:

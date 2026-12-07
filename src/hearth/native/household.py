@@ -240,7 +240,9 @@ def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
                 target=NEW if target.is_new else target.ledger_account,
                 owners=key,
                 confirm=True,
-                path=target.ledger_account if target.is_new else "",
+                path=connector.unused_path(target.ledger_account, row.account.mask)
+                if target.is_new
+                else "",
                 name=name.strip() if target.is_new else "",
             )
         )

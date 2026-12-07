@@ -395,11 +395,18 @@ def test_a_household_founded_has_a_signing_key_of_its_own(
 # Asking which start writes nothing, and says what the bridges then do.
 
 
-def _held(data: Path, write: Callable[[sqlite3.Connection], object], *, shm: bool) -> None:
+def _held(
+    data: Path,
+    write: Callable[[sqlite3.Connection], object],
+    *,
+    shm: bool,
+    start: Callable[[Path], object] = memberless,
+) -> None:
     """`data` as a process killed while it had the database open leaves it: what `write`
-    committed in the write-ahead log alone, its shared-memory file there or not."""
+    committed in the write-ahead log alone, its shared-memory file there or not, over the
+    folder `start` makes."""
     staging = data.with_name(f"{data.name}-staging")
-    memberless(staging)
+    start(staging)
     conn = db.connect(staging / DATABASE_FILE)
     try:
         conn.execute("PRAGMA wal_autocheckpoint = 0")
@@ -591,6 +598,91 @@ def test_which_starts_nothing_and_reads_no_household(
     with pytest.raises(SystemExit) as refused:
         cli.main(["bridge", "--which", "--found"])
     assert refused.value.code == 2
+
+
+def _members_gone(conn: sqlite3.Connection) -> None:
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("DELETE FROM members")
+
+
+def _key_gone(conn: sqlite3.Connection) -> None:
+    conn.execute(f"DELETE FROM {db.KEY_TABLE}")  # noqa: S608 - a literal
+
+
+STALE: dict[str, tuple[Callable[[Path], object], str]] = {
+    # The file as it stands still has its member and its key; the log says otherwise.
+    "its members gone in its log": (
+        lambda d: _held(d, _members_gone, shm=True, start=_founded),
+        "stopped: hearth: there is no household in",
+    ),
+    "its members gone in its log, no shared memory": (
+        lambda d: _held(d, _members_gone, shm=False, start=_founded),
+        "stopped: hearth: there is no household in",
+    ),
+    "its key gone in its log": (
+        lambda d: _held(d, _key_gone, shm=True, start=_founded),
+        "no_key",
+    ),
+}
+
+
+@pytest.mark.parametrize("state", STALE)
+def test_a_forecast_of_sign_in_the_log_made_stale_is_refused_in_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, state: str
+) -> None:
+    """`--which` reads the file as it stands, without its log, so it may forecast `sign-in`
+    for a household the log has since left with no member or no key. The bridge it names
+    decides again from the database opened as it opens it: a refusal in words, never a
+    sign-in, never an empty household made; and founding is refused there too."""
+    made, refused = STALE[state]
+    data = tmp_path / "data"
+    made(data)
+    before = picture(data)
+
+    assert which(data, monkeypatch, capsys) == "sign-in"
+    assert picture(data) == before
+
+    sign_in = {"sign_in": {"username": USERNAME, "password": PASSWORD}}
+    assert _started(data, [], sign_in, monkeypatch, capsys).startswith(refused)
+    found = _started(data, ["--found"], {"found": FOUND}, monkeypatch, capsys)
+    assert "already; sign in to it" in found
+
+
+def _members(data: Path) -> list[tuple[object, ...]]:
+    """Every member the household holds, read as the next opening finds it."""
+    with db.snapshot(data / DATABASE_FILE) as conn:
+        assert conn is not None
+        return [tuple(row) for row in conn.execute("SELECT * FROM members ORDER BY id")]
+
+
+HOUSEHOLDS: dict[str, Callable[[Path], object]] = {
+    "founded": _founded,
+    "a member in its log alone": lambda d: _held(d, _founded_in_log, shm=True),
+    "a member in its log alone, no shared memory": lambda d: _held(d, _founded_in_log, shm=False),
+    "a hot journal": _hot_journal,
+}
+
+
+@pytest.mark.parametrize("state", HOUSEHOLDS)
+def test_a_forecast_of_found_over_a_household_founds_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, state: str
+) -> None:
+    """However wrong the forecast, a checkpoint caught halfway or another process's founding
+    included, founding over a household is refused by founding's own transaction, which asks
+    of the database it opened that nobody is a member: never a second founder, and nothing of
+    the household lost. Here the forecast and the folder check are made to say `found`."""
+    data = tmp_path / "data"
+    HOUSEHOLDS[state](data)
+    members = _members(data)
+    monkeypatch.setattr(datadir, "start_for", lambda _: (Start.FOUND, None))
+    monkeypatch.setattr(datadir, "foundable", lambda _: True)
+    someone = {"name": "Zq Other", "username": "zqother", "password": "zq-other-password-1"}
+
+    told = _started(data, ["--found"], {"found": someone}, monkeypatch, capsys)
+
+    assert told == "refused"
+    founded_in = data.with_name(f"{data.name}-found")
+    assert _members(founded_in) == members
 
 
 def test_a_household_is_never_copied_to_be_read(

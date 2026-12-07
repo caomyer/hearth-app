@@ -438,7 +438,7 @@ class LedgerDesk:
             claims.append(Claim(account, household_name(account), frozenset(owners)))
         conn = db.connect(self._settings.database)
         try:
-            claim_all(conn, claims, now=self._clock(), by=self._viewer.id)
+            claim_all(conn, claims, now=self._clock(), audited=True, by=self._viewer.id)
         except AccountRejectedError:
             return False
         finally:

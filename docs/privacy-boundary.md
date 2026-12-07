@@ -119,7 +119,7 @@ Accounts hearth does not see add three more (`docs/books.md`, `docs/review.md`):
   A member who wants it kept to its owners simply does not share that facet.
   Its ledger name is the accepted name probe above, with one refusal for every collision.
   Naming one is deliberately not recorded in the audit log, unlike claiming an account from the command line.
-  Admins read the whole log (`access.may_read_event`), so a line saying a member named an account would tell an admin its owners share nothing with that the account exists, which sharing is what decides; filing a connection's account is not audited for the same reason.
+  Admins read the whole log (`access.may_read_event`), so a line saying a member named an account would tell an admin its owners share nothing with that the account exists, which sharing is what decides; filing a connection's account is not audited for the same reason, on `/connect/map` and in the Mac app alike, though it claims a new account through `accounts.claim_all` as the command line does: each caller says at the call whether its claim is audited (`audited=`), and only the command line's and an admin's are.
   Do not add an audit event here for consistency with `ACCOUNT_CLAIMED`.
 - The accounts a member may answer "where did it go?" with, and every proposal, are accounts they may move rows to, from their own desk, so another member's account is never offered or proposed, not even on a joint account's row.
 - A row one owner moves from their own account into a joint account hearth does not see is shown to the other owner as the joint account's side alone: its day, its amount, and "Transfer from another account" (`access.may_name_other_side`).

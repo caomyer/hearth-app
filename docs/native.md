@@ -45,12 +45,12 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, 
 - `hearth bridge --found` is the opposite: it starts only where no household is and nothing is in the way of founding one, and founds one over the wire (see "Founding a household").
   So at most one of the two starts on any data directory, and the other exits with a sentence on standard error and nothing on standard output.
 - `hearth bridge --which` starts neither and says, on one line of standard output with exit 0, which the data directory needs: `found`, `sign-in`, or `refused` and why, `not_ours` (another user owns it), `not_empty` (it holds hearth data but no household), `newer`, `not_household` or `no_key` (`hearth.datadir.start_for`).
-  It reads nothing of a household but whether it has a member; the app asks it before every start, and starts what it says, so the app's choice and the engine's can never disagree (`apple/README.md`).
+  It reads nothing of a household but whether it has a member and its key; the app asks it before every start, and starts what it says (`apple/README.md`).
   It writes nothing at all, not a byte and not a file: SQLite opening the database, even read only, may make its shared-memory file, write its log back and delete it, or roll back a transaction a crash left undone.
-  So it reads the database file as it stands, `immutable` (`db.as_it_stands`), which is enough wherever a member is in it, as a household's members are written back into its file within moments of being added.
+  So it reads the database file as it stands, `immutable` (`db.as_it_stands`), which ignores the write-ahead log, and goes by it wherever a member is in that file.
   Only a folder whose file holds no member, one nobody has used or one founded a moment ago, is read from a copy, which it recovers as the next start would recover the database (`db.snapshot`): the copy is in a folder its owner alone may open, 0700, removed on every way out, an error included, and a household's finances are never copied.
-  Every other start decides from the database it opens itself.
-  What it says is therefore what `hearth bridge` and `hearth bridge --found` then do, a member held only in the log or a journal to roll back included.
+  What it says is a forecast, and the start it names is the authority: that start decides again from the database it opens itself, log and all.
+  A forecast the log has made stale, or a folder another process changed meanwhile, fails closed, in words, never founding over a household and never losing one: founding asks in its own transaction that nobody is a member (`auth.found_household`), and answers as over a household another founded; a bridge over a household it finds with no member exits with "there is no household", and one with no key answers `no_key` (`tests/native/test_datadir.py`).
 - Every start that opens a household keeps its folder its owner's alone: the folder 0700, and the app database, the feed, their log files, the signing key, the books file and the log 0600 (`hearth.datadir.keep_private`, from `hearth.runlog.configure`).
   A database is made 0600 from the start, and SQLite makes its files beside it alike.
   Any that are looser, as a household before this kept them, where only the folder kept others out, are tightened at the next start, and `hearth.log` says how many, never where; a folder or a file another user owns is refused in words and left as it is.
@@ -180,7 +180,7 @@ None asks anything of Plaid, so none needs the bridge approved for anything; `cl
 |---|---|---|
 | `add_member` | `name`, `username` | Adds a member by name, for an admin alone, as `/admin/members` adds one (`Disclosure.add_member`, `auth.create_member`), so that an account may be theirs and the viewer's, Joint. |
 | `plaid_keys` | `client_id`, `secret`, `environment`, and optionally `scope`, `allowance`, `used_elsewhere` | Seals a Plaid account's client id and secret in the vault, as `/connect/credentials` does, through the same `Connector.save_credentials`: the viewer's own account, or with `scope` `household` the household's, for an admin alone. |
-| `claim_accounts` | `accounts`: each `{"id", "owners", "name"}` | Says whose each of the viewer's own connected accounts named is, and what the household calls it, all at once or none, as `/connect/map` does, through the same `Connector.confirm`: each becomes a new account of the household's, claimed through `accounts.claim_all` and audited, owned by the viewer and whoever else the choice names. |
+| `claim_accounts` | `accounts`: each `{"id", "owners", "name"}` | Says whose each of the viewer's own connected accounts named is, and what the household calls it, all at once or none, as `/connect/map` does, through the same `Connector.confirm`: each becomes a new account of the household's, claimed through `accounts.claim_all`, owned by the viewer and whoever else the choice names, and every Plaid account filed into it, in one transaction. |
 
 - A member added is given a one-time password that is let go at once: it is in no reply, no screen, no log and no file in the clear, so nobody, the admin who added them included, can sign in as them.
   A bridge never signs in with a one-time password anyway (`must_change_password`).
@@ -193,7 +193,10 @@ None asks anything of Plaid, so none needs the bridge approved for anything; `cl
 - `claim_accounts` names each account by the `id` the `whose` screen gives it, its `owners` by the `key` of one of the choices `whose` offered it, and its `name` as the household will call it, empty for the one proposed.
   A choice's key is a token of the viewer's own (`hearth.told`), never a member's number: a key told to another member, or one from before a member was added, names nobody and is refused `changed`.
   Where the books keep the account is hearth's proposal, never shown and never sent: the app shows no ledger names.
+  So a proposal the household's ledger already opens, which the mapping page refuses as in use, is never a refusal nobody could answer: the account is kept under the nearest name nothing uses (`Connector.unused_path`), and the ledger's own account stays as it is.
   Owners said once are never said again; there is no way to change them here, as there is none anywhere.
+  The claim and every account's filing are one transaction, so a failure of any of them, a crash or a database busy included, leaves nothing, never an account owned that nothing feeds, and the next try lands on the same names.
+  Filing a connection's account is not in the audit log, here or on `/connect/map`: an admin reads the whole log, and a line there would tell one who shares nothing with its owners that the account exists (`docs/privacy-boundary.md`).
 
 | Outcome | Meaning |
 |---|---|

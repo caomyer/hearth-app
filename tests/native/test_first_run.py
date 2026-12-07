@@ -2,9 +2,10 @@
 each connected account is (`whose`, `claim_accounts`), which steps are done and what is next
 (`setup`), and what the books hold once they are set up (`ready`).
 
-Every account comes to be owned through ``accounts.claim_all``, audited, and never changes
-owners; every answer is the viewer's own, the same whatever another member did; and no answer
-tells a member by a number of a household-wide sequence.
+Every account comes to be owned through ``accounts.claim_all``, never audited for filing a
+connection's account (``tests/native/test_filing.py``), and never changes owners; every
+answer is the viewer's own, the same whatever another member did; and no answer tells a
+member by a number of a household-wide sequence.
 """
 
 import json
@@ -118,11 +119,8 @@ def test_claiming_says_whose_each_account_is_all_at_once_through_claim_all(
     conn = world.connect()
     try:
         claimed = [e for e in audit.all_events(conn) if e.kind is EventKind.ACCOUNT_CLAIMED]
-        avery = members.find(conn, "avery")
-        assert avery is not None
-        # One record per owner: Avery's account, and the joint one for each of its two.
-        assert len(claimed) == 3
-        assert {e.actor_id for e in claimed} == {avery.id}
+        # Filing a connection's account is never in the log an admin reads whole.
+        assert claimed == []
     finally:
         conn.close()
     # Blake now sees the joint account among the books, never Avery's own.

@@ -783,6 +783,20 @@ def holds_household(path: Path) -> bool:
         return conn is not None and has_member(conn)
 
 
+def opened_with_member(path: Path) -> bool:
+    """Whether the app database at `path`, opened as hearth opens it, its log and any journal
+    recovered, has a member: what a bridge goes by once it is started, whatever ``hearth bridge
+    --which`` read beforehand (``datadir.start_for``). It opens the household itself, as the
+    bridge is about to, so it is for a start that goes on to open it, never for `--which`."""
+    if not path.is_file():
+        return False
+    conn = connect(path)
+    try:
+        return has_member(conn)
+    finally:
+        conn.close()
+
+
 def member_as_it_stands(path: Path) -> bool:
     """Whether the database file at `path`, as it stands, has a member, read without its log
     or journal (`as_it_stands`). A household's members are written back into its file within
