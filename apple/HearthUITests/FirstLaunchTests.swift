@@ -146,6 +146,9 @@ final class FirstLaunchTests: XCTestCase {
         let status = app.buttons["sync.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
         XCTAssertEqual(status.label, "Not asking your banks")
+        // Opened straight onto its books, nothing has clicked the window yet: a click in it
+        // would first make it the key window, as on any Mac, rather than press what it is on.
+        app.activate()
         status.click()
         let settings = app.buttons["sync.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Banks panel did not open")
