@@ -18,7 +18,7 @@ struct TransactionsView: View {
                 JournalFilters(model: model, accounts: accounts, text: $text)
             }
         } content: {
-            JournalView(model: model, accounts: accounts, identifier: "transactions", text: $text, filtersInScope: true)
+            JournalView(model: model, accounts: accounts, identifier: "transactions", text: $text)
                 .footnote(JournalSummary.footnote(model))
         }
     }
@@ -27,8 +27,9 @@ struct TransactionsView: View {
 /// The journal's search, its account and its chips, on the scope bar's row: as many of them as
 /// the row has room for beside the period, the search always, so the bar never asks the window
 /// for more room than it has beside an inspector. A chip on narrows the journal to it; on
-/// again, it shows everything.
-private struct JournalFilters: View {
+/// again, it shows everything. Transactions and an account's own page share it, so both say
+/// the same in the same place.
+struct JournalFilters: View {
     let model: JournalModel
     let accounts: Accounts?
     @Binding var text: String

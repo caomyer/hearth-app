@@ -681,8 +681,13 @@ struct StandingLine: View {
 /// One account's own page: its balance, what that rests on, and its transactions.
 struct AccountView: View {
     let screen: AccountScreen
-    /// The words its journal is narrowed to, as typed above it.
+    /// The words its journal is narrowed to, as typed on the scope bar.
     @State private var words = ""
+
+    /// Whether its transactions are the viewer's to see, so its journal is shown.
+    private var transactions: Bool { screen.account.content?.account.transactions == true }
+    /// Whether it is a brokerage, whose journal may hold nothing but what it holds.
+    private var invested: Bool { screen.account.content?.account.kind == "Investments" }
     /// How tall the page is given: where its line over time would have to go under its head
     /// and leave its journal no room, it is left out, so the page never asks the window for
     /// more height than it has.
@@ -692,11 +697,17 @@ struct AccountView: View {
         ScreenFrame {
             ScopeBar {
                 // The period is its journal's, where its transactions are shown.
-                if screen.account.content?.account.transactions == true {
+                if transactions {
                     PeriodMenu(model: screen.journal)
                 } else {
                     ScopeGreyed(symbol: "calendar", text: "As of today")
                         .accessibilityIdentifier("scope.period")
+                }
+            } extra: {
+                // Its journal's search and chips, where Transactions has them and as it has
+                // them; none where its journal holds nothing to narrow.
+                if transactions, !JournalView.bare(screen.journal, invested: invested) {
+                    JournalFilters(model: screen.journal, accounts: nil, text: $words)
                 }
             }
         } content: {
@@ -733,7 +744,7 @@ struct AccountView: View {
                 if page.account.transactions {
                     JournalView(
                         model: screen.journal, accounts: nil, identifier: "account.journal", text: $words,
-                        invested: page.account.kind == "Investments", held: page.held,
+                        invested: invested, held: page.held,
                         currency: page.currency)
                 } else if let held = page.held {
                     // What a brokerage holds is told with its balance, its trades with its
