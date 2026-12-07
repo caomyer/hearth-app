@@ -46,7 +46,7 @@ from beancount.ops import validation
 from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
-from hearth import base, carrying, categories, db, ownbooks
+from hearth import base, carrying, categories, db, ownbooks, runlog
 from hearth.accounts import Account, all_accounts
 from hearth.amounts import written
 from hearth.base import Base, BaseError
@@ -1502,6 +1502,48 @@ type Rulings = Callable[[sqlite3.Connection], Ruled]
 (``hearth.disclosure``)."""
 
 
+NEWER = "This household's data was last opened by a newer hearth. Update hearth to open it."
+"""What a person is told when the app database was written by a newer hearth (`db.Newer`)."""
+
+UNWRITABLE = (
+    "Hearth could not change this household's data to bring it up to date, as another program"
+    " is using it or it cannot be written to, so nothing was changed and nothing was lost."
+    " The figures shown are the last ones worked out."
+)
+"""What a person is told when the app database cannot be written to upgrade it: read only,
+or held by another writer for longer than hearth waits (`db.BUSY_FOR`)."""
+
+NOT_UPGRADED = (
+    "Hearth could not bring this household's data up to date, so nothing was changed."
+    " The figures shown are the last ones worked out."
+)
+"""What a person is told when a migration failed: it rolled back whole (`db.migrate`)."""
+
+
+def up_to_date(conn: sqlite3.Connection) -> None:
+    """Bring the app database up to date for a recompute about to read it: nothing but one
+    read when it is current, else every migration it lacks (`db.migrate`, each in a
+    transaction of its own, waiting for another writer as long as `db.BUSY_FOR`). A database
+    that cannot be brought up to date is refused in a sentence a person can act on
+    (`LedgerError`), its details in ``hearth.log`` and never a path, table or schema number in
+    what a person reads; nothing was changed by the migration that failed."""
+    if conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS):
+        return
+    try:
+        db.migrate(conn)
+    except db.Newer as error:
+        _log.warning("the app database is newer than this hearth: %s", type(error).__name__)
+        raise LedgerError(NEWER) from error
+    except sqlite3.Error as error:
+        found = getattr(error, "sqlite_errorname", None)
+        _log.warning("bringing the app database up to date failed: %s", runlog.code(found))
+        if found is not None and found.startswith(
+            ("SQLITE_READONLY", "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CANTOPEN", "SQLITE_PERM")
+        ):
+            raise LedgerError(UNWRITABLE) from error
+        raise LedgerError(NOT_UPGRADED) from error
+
+
 def from_household(
     settings: Settings,
     *,
@@ -1529,10 +1571,8 @@ def from_household(
         try:
             # Every way hearth starts brings the app database up to date before its first
             # recompute; a recompute does too, so one never reads a household that code before
-            # left behind its own schema, whoever started it (`db.migrate`), and takes no lock
-            # to learn that it is current.
-            if conn.execute("PRAGMA user_version").fetchone()[0] != len(db.MIGRATIONS):
-                db.migrate(conn)
+            # left behind its own schema, whoever started it (`up_to_date`).
+            up_to_date(conn)
             ruled = rulings(conn)
             # The acts on the household's categories that change the books: each kind a person
             # set, and each rule forgotten (``hearth.catalogue``), read once for this recompute.
