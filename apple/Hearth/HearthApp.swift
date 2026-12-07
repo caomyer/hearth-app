@@ -7,6 +7,8 @@ struct HearthApp: App {
     @State private var session = HearthApp.session()
 
     init() {
+        // The theme the person chose, unless a debug build is asked to draw one way.
+        Theme.applySaved()
         DebugLaunch.applyAppearance()
         AccountsLaunch.forget()
         Snapshot.arrange()

@@ -851,18 +851,33 @@ struct SittingPopover: View {
 struct ReviewEnd: View {
     let review: ReviewModel
     let queue: ReviewQueue
+    /// Whether the rows Review cannot hold are listed here, as the queue is not beside it to
+    /// list them under.
+    var listsNotHeld = true
+
+    /// What Review cannot hold: while there is any, the end never says everything is done.
+    private var unheld: [ReviewQueue.NotHeld] { queue.unheld }
 
     var body: some View {
         let later = review.later
         let left = review.leftForOthers.count
         VStack(spacing: 0) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Palette.favourable)
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(Palette.favourable.opacity(0.12)))
-                .padding(.bottom, 14)
-            Text(queue.total > 0 ? "All caught up" : "Nothing to review")
+            Group {
+                if unheld.isEmpty {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Palette.favourable)
+                        .background(Circle().fill(Palette.favourable.opacity(0.12)).frame(width: 56, height: 56))
+                } else {
+                    Image(systemName: "tray")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Palette.ink2)
+                        .background(Circle().fill(Palette.sunk).frame(width: 56, height: 56))
+                }
+            }
+            .frame(width: 56, height: 56)
+            .padding(.bottom, 14)
+            Text(!unheld.isEmpty ? ReviewWords.nothingToAsk : queue.total > 0 ? "All caught up" : "Nothing to review")
                 .font(.system(size: 24, weight: .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(Palette.ink)
@@ -916,6 +931,13 @@ struct ReviewEnd: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
                 .padding(.top, 22)
             }
+            if listsNotHeld, !unheld.isEmpty {
+                NotHeldList(rows: unheld, books: queue.currency, asOf: queue.asOf)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 4)
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+                    .padding(.top, 22)
+            }
             Text("New transactions wait here until you look at them; until then they count at their suggested category.")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
@@ -938,6 +960,11 @@ struct ReviewEnd: View {
     }
 
     private var said: String {
+        if !unheld.isEmpty {
+            let decided = review.sitting.decided
+            let sitting = decided > 0 ? "You decided \(ReviewWords.transactions(decided)) this sitting. " : ""
+            return sitting + ReviewWords.notHeldSaid(unheld.count, listedBelow: listsNotHeld)
+        }
         let decided = review.sitting.decided
         guard decided > 0 else {
             return "Every row in your accounts has been looked at, except what you left on purpose."

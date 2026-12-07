@@ -79,7 +79,7 @@ struct ReviewFocusPane: View {
             .frame(maxHeight: .infinity)
         } else {
             ScrollView {
-                ReviewEnd(review: review, queue: queue)
+                ReviewEnd(review: review, queue: queue, listsNotHeld: !(ui.railShown && !ui.listing))
                     .frame(maxWidth: 520)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 56)

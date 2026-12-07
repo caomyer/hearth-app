@@ -63,7 +63,7 @@ struct ReviewView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is nothing for you to review here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready:
             if let queue = review.queue {
                 GeometryReader { proxy in

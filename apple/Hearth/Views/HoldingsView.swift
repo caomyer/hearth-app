@@ -9,8 +9,8 @@ import SwiftUI
 /// member's positions are one locked line. Choosing a holding shows where its price came from,
 /// and its history, in the one inspector. Read-only: no price or lot is changed here.
 ///
-/// The mock's allocation by asset class waits on an answer the engine does not give yet, and
-/// is left out rather than worked out here.
+/// Above the holdings, what they are worth by class of asset, as the engine adds them up
+/// (`AllocationSection`).
 struct HoldingsView: View {
     let model: ScreenModel<Holdings>
 
@@ -200,10 +200,14 @@ private struct HoldingsList: View {
     @Binding var selected: HoldingKey?
 
     var body: some View {
-        Measured { _ in
+        Measured { fit in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     HoldingsHead(holdings: holdings, atCost: atCost)
+                    if let allocation = holdings.allocation, !allocation.classes.isEmpty || (allocation.unpriced ?? 0) > 0 {
+                        AllocationSection(allocation: allocation, currency: holdings.currency, columns: fit == .wide ? 4 : 2)
+                            .padding(.top, 20)
+                    }
                     SectionHead(title: "Holdings", sub: "By account")
                         .padding(.top, 26)
                         .padding(.bottom, 6)
@@ -220,7 +224,7 @@ private struct HoldingsList: View {
                         TotalLine(holdings: holdings, atCost: atCost)
                     }
                     ForEach(holdings.withheld) { withheld in
-                        WithheldLine(withheld: withheld)
+                        LockedLine(text: withheld.sentence, identifier: "holdings.withheld")
                     }
                 }
                 .font(.system(size: 13))
@@ -434,7 +438,10 @@ private struct NotKnown: View {
                         Text("Hearth is not reading what your brokerages hold. You can let it in Settings.")
                             .foregroundStyle(Palette.ink3)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Settings") { openSettings() }
+                        Button("Open Settings") {
+                            SettingsRoute.shared.pane = .banks
+                            openSettings()
+                        }
                             .buttonStyle(SmallButtonStyle())
                     }
                     .font(.system(size: 12))
@@ -592,29 +599,6 @@ private struct TrailingGlyph: LabelStyle {
     }
 }
 
-/// Someone's positions the viewer may not see: one locked line.
-private struct WithheldLine: View {
-    let withheld: Holdings.Withheld
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "lock")
-                .font(.system(size: 11))
-                .foregroundStyle(Palette.privacy)
-                .accessibilityHidden(true)
-            Text(withheld.sentence)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(withheld.sentence)
-        }
-        .rowStyle(.row)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("holdings.withheld")
-    }
-}
-
 /// Where a holding's price came from and when, every price Hearth holds of it, and what its
 /// gain is made of, in the one inspector.
 private struct PriceDetail: View {
@@ -645,6 +629,7 @@ private struct PriceDetail: View {
         ) {
             history
             source
+            lots
             gain
         }
         .font(.system(size: 13))
@@ -673,6 +658,15 @@ private struct PriceDetail: View {
                 Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
                     .padding(.top, 6)
             }
+        }
+    }
+
+    /// Its lots in this account, as the engine tells them; nothing while they are asked for,
+    /// or where it tells none of this account.
+    @ViewBuilder
+    private var lots: some View {
+        if !held.isCash, let found = model.content?.lots?.first(where: { $0.account.id == account.id }) {
+            HoldingLots(lots: found, held: held, currency: currency)
         }
     }
 

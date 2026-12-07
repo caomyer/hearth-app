@@ -164,6 +164,45 @@ public struct StatementSummary: Screen {
     public let late: [String]
     /// The day each account of `late` was first valued.
     public let valuedFrom: [ValuedFrom]
+    /// Saved from work: pay less spending and tax; nil from an engine that does not say.
+    public var saved: StatementLine? = nil
+    /// Each part the statement is without whose total its owners share with the viewer, and
+    /// what that total changed by over the period; nil from an engine that does not say.
+    public var shared: [Shared]? = nil
+
+    /// A part of the household read only as a total its owners share: its name, and what the
+    /// total changed by, which no row of the viewer's makes up (`shared_total`); nil where it
+    /// is not known over the period.
+    public struct Shared: Decodable, Sendable, Equatable, Identifiable {
+        public let name: String
+        public var change: Money? = nil
+        /// Why the change leads nowhere, as the engine says it: `shared_total`.
+        public var why: String? = nil
+
+        public var id: String { name }
+
+        public init(name: String, change: Money? = nil, why: String? = nil) {
+            self.name = name
+            self.change = change
+            self.why = why
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case name, change, leads
+        }
+
+        private struct Leads: Decodable {
+            struct Change: Decodable { var why: String? }
+            var change: Change?
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = try container.decode(String.self, forKey: .name)
+            change = try container.decodeIfPresent(Money.self, forKey: .change)
+            why = (try? container.decodeIfPresent(Leads.self, forKey: .leads))??.change?.why
+        }
+    }
 
     public struct ValuedFrom: Decodable, Sendable, Equatable {
         public let account: String
@@ -233,6 +272,13 @@ public struct IncomeStatement: Screen {
     public let totals: [Total]
     /// The journal asks its figures' `rows` leads name, each once (`Lead.journal`).
     public let asks: [Given]?
+    /// The months a usual month is the mean of, by the spending screen's one definition, of
+    /// the month the period ends in; nil from an engine that does not say.
+    public var usual: Usual? = nil
+
+    public struct Usual: Decodable, Sendable, Equatable {
+        public var months: [StatementPeriod] = []
+    }
 
     /// A figure by kind: a cell per column, the period's total, and the categories whose rows
     /// it adds up.
@@ -277,6 +323,11 @@ public struct IncomeStatement: Screen {
         /// What its cells and its total are made of (`Lead`): the rows booked to it or beneath
         /// it, over each column's days and the period's.
         public let leads: [String: Lead]?
+        /// Its usual month, its own and its children's added up, by the spending screen's one
+        /// definition; nil while there is no usual month, and from an engine that does not say.
+        public var usual: Money? = nil
+        /// Its own account's usual month alone, without its children's.
+        public var ownUsual: Money? = nil
 
         public var id: String { name }
 

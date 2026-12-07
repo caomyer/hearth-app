@@ -538,10 +538,10 @@ private struct ElsewhereOption: View {
     private var detail: String {
         switch answer {
         case .account(_, let like):
-            let kind = asks.map(ReviewWords.unseenAccount) ?? "an account of yours Hearth does not see"
+            let kind = asks.map(ReviewWords.unseenAccount) ?? "an account of yours hearth does not see"
             guard let like else { return kind.prefix(1).uppercased() + kind.dropFirst() }
             return "Like \(like.formatted()) past \(like == 1 ? "decision" : "decisions") · \(kind)"
-        case .another: return "One Hearth sees, or one you named before"
+        case .another: return "One hearth sees, or one you named before"
         case .someoneElse: return "It was spending; choose a category"
         }
     }

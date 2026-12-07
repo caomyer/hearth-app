@@ -17,8 +17,17 @@ struct AccountsView: View {
             }
         } content: {
             content
-                .footnote(model.content.map { [FootnoteLine(text: "Balances as of \(Figures.moment($0.computedAt)).", identifier: "accounts.asOf")] } ?? [])
+                .footnote(model.content.map(Self.footnote) ?? [])
         }
+    }
+
+    /// When the balances are of, then what the total leaves out.
+    private static func footnote(_ accounts: Accounts) -> [FootnoteLine] {
+        var lines = [FootnoteLine(text: "Balances as of \(Figures.moment(accounts.computedAt)).", identifier: "accounts.asOf")]
+        if let left = AccountsWords.leavesOut(accounts.total) {
+            lines.append(FootnoteLine(text: left, identifier: "accounts.leavesOut"))
+        }
+        return lines
     }
 
     @ViewBuilder
@@ -106,6 +115,11 @@ private struct AccountList: View {
             } else {
                 table(tree, outline)
             }
+            // Its figure ends where the tree's balances do, a few points inside the margin, the
+            // outline keeping its cells' own inset there.
+            AccountsFoot(accounts: accounts, narrowed: narrowed)
+                .padding(.leading, FrameMetrics.margin)
+                .padding(.trailing, FrameMetrics.margin - 2)
         }
         .font(.system(size: 13))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -294,7 +308,31 @@ private struct AccountList: View {
 
     private func head(_ tree: AccountTree) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The screen's name is the toolbar's; what can be done here stands at the right.
+            // The headline, what the balances listed add up to, with what can be done here at
+            // its right, as the mock heads the screen.
+            HStack(alignment: .top, spacing: 12) {
+                AccountsHeadline(accounts: accounts)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Button { navigator.byHand = .name } label: {
+                        Label("Add an account by hand", systemImage: "plus")
+                    }
+                    .buttonStyle(SmallButtonStyle())
+                    .help("Add an account Hearth does not see, such as cash or a loan between family, to keep by hand")
+                    .accessibilityIdentifier("accounts.name")
+                    Button {
+                        SettingsRoute.shared.pane = .banks
+                        openSettings()
+                    } label: {
+                        Label("Connect a bank", systemImage: "plus")
+                    }
+                    .buttonStyle(SmallPrimaryButtonStyle())
+                    .help("Connecting a bank is in Settings, Banks")
+                    .accessibilityIdentifier("accounts.connect")
+                }
+                .padding(.top, 18)
+            }
+            .padding(.bottom, 18)
             HStack(spacing: 12) {
                 FilterField(text: $filter, focused: $filtering) {
                     // Down, from the filter, into the outline, on its first account, which
@@ -310,18 +348,6 @@ private struct AccountList: View {
                 .frame(minWidth: 120, idealWidth: 220, maxWidth: 220)
                 Spacer(minLength: 0)
                 QuietToggle(count: tree.quietCount, shows: $showsQuiet)
-                Button { navigator.byHand = .name } label: {
-                    Label("Add an account by hand", systemImage: "plus")
-                }
-                .buttonStyle(SmallButtonStyle())
-                .help("Add an account Hearth does not see, such as cash or a loan between family, to keep by hand")
-                .accessibilityIdentifier("accounts.name")
-                Button { openSettings() } label: {
-                    Label("Connect a bank", systemImage: "plus")
-                }
-                .buttonStyle(SmallPrimaryButtonStyle())
-                .help("Connecting a bank is in Settings, Banks")
-                .accessibilityIdentifier("accounts.connect")
             }
             if narrowed {
                 Text("Totals are of everything, not only what is shown.")
@@ -857,6 +883,23 @@ private struct AccountHead: View {
             }
             .padding(.top, 2)
             .accessibilityIdentifier("account.balance")
+            // Its one comparison, the engine's: what its balance changed by since the month
+            // began; nothing where it sends none.
+            if account.known != nil, let since = page.changes?.sinceMonthStart {
+                let tone = HeadlineComparison.Tone.of(since)
+                HStack(spacing: 6) {
+                    Text(AccountsWords.change(since, currency: page.currency))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(tone.colour)
+                        .monospacedDigit()
+                    Text("since \(FrameWords.monthStart(page.asOf))")
+                        .foregroundStyle(Palette.ink2)
+                }
+                .font(.system(size: 13))
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("account.change")
+            }
             // What its balance rests on, where a headline says its one comparison.
             Group {
                 if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting) {

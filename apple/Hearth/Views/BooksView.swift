@@ -154,6 +154,12 @@ final class Navigator {
         narrow(to: JournalFilter(period: period, category: category))
     }
 
+    /// The journal, narrowed to one account's rows of one day, and to the words given: where a
+    /// row named by those alone, as one Review cannot hold, is found.
+    func show(rowsOf account: AccountRef, on day: Day, words: String?) {
+        narrow(to: JournalFilter(period: .range(from: day, to: day), account: account, text: words ?? ""))
+    }
+
     /// The journal, narrowed to exactly the rows a statement's figure adds up, over its days.
     func show(_ rows: JournalFilter.StatementRows, from: Day, to: Day) {
         narrow(to: JournalFilter(period: .range(from: from, to: to), statement: rows))
@@ -383,8 +389,9 @@ struct BooksView: View {
             if StartScreen.settings { openSettings() }
         }
         .onChange(of: navigator.settingsAsked) {
-            // Settings, as the Banks panel asked, opened from the books' own window; then the
-            // panel goes away.
+            // Settings, as the Banks panel asked, opened from the books' own window on Banks;
+            // then the panel goes away.
+            SettingsRoute.shared.pane = .banks
             openSettings()
             navigator.banksShown = false
         }
@@ -624,6 +631,8 @@ private struct SidebarFoot: View {
 
     var body: some View {
         Button {
+            // The member's own: who is in the household, and what they see.
+            SettingsRoute.shared.pane = .household
             openSettings()
         } label: {
             HStack(spacing: 9) {
@@ -657,12 +666,22 @@ private struct SidebarFoot: View {
     }
 }
 
-/// The toolbar's Banks status item, on the toolbar's own capsule as Back and Forward are.
+/// The toolbar's Banks status item, on the toolbar's own capsule as Back and Forward are;
+/// when a bank needs the person, on its own amber capsule instead, never one inside the other,
+/// whose two outlines would run side by side at its ends.
 private struct BanksItem: ToolbarContent {
     @Bindable var navigator: Navigator
     let isSample: Bool
 
     var body: some ToolbarContent {
+        if #available(macOS 26, *) {
+            item.sharedBackgroundVisibility(navigator.desk.sync.needsAttention(sample: isSample) ? .hidden : .automatic)
+        } else {
+            item
+        }
+    }
+
+    private var item: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             SyncControl(
                 model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown,

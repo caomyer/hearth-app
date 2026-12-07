@@ -64,6 +64,10 @@ public struct EditableEntry: Decodable, Sendable, Equatable {
     /// What of it the books set aside, in the engine's words.
     public let setAside: [String]
     public let history: [Change]
+    /// The bank that set a bank's row's day, amount and words, as Accounts names its account's,
+    /// told only to the row's reviewers; nil on every other entry, and from an engine that does
+    /// not say.
+    public var setBy: String? = nil
 
     public enum From: String, Decodable, Sendable {
         /// A bank's row; a card payment hearth booked from both banks' rows; an entry of the

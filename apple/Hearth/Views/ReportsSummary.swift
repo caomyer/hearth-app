@@ -76,11 +76,7 @@ struct SummaryTab: View {
                 tone: summary.netWorth.tone, identifier: "statements.netWorth",
                 note: summary.netWorth.change == nil ? nil : "since \(Figures.day(summary.period.from))",
                 open: sheet, opens: "The balance sheet it is"),
-            FigureCell(
-                label: shown.savingsRate.label,
-                figure: StatementWords.figure(shown.savingsRate.now, rate: true, currency: currency),
-                change: nil, tone: .quiet, identifier: "statements.savingsRate",
-                note: shown.savingsRate.before.map { "\(StatementWords.rate($0)) a year before" }),
+            savedCell,
             FigureCell(
                 label: shown.spending.label,
                 figure: StatementWords.figure(shown.spending.now, rate: false, currency: currency),
@@ -94,6 +90,26 @@ struct SummaryTab: View {
                 change: nil, tone: .quiet, identifier: "statements.market",
                 note: "What prices did to what was held"),
         ]
+    }
+
+    /// Saved, the engine's: pay less spending and tax, with the savings rate it makes as its
+    /// note; the savings rate alone from an engine that does not say what was saved.
+    private var savedCell: FigureCell {
+        let rate = shown.savingsRate.now.map { StatementWords.rate($0) }
+        guard let saved = summary.saved else {
+            return FigureCell(
+                label: shown.savingsRate.label,
+                figure: StatementWords.figure(shown.savingsRate.now, rate: true, currency: currency),
+                change: nil, tone: .quiet, identifier: "statements.savingsRate",
+                note: shown.savingsRate.before.map { "\(StatementWords.rate($0)) a year before" })
+        }
+        return FigureCell(
+            label: "Saved",
+            figure: StatementWords.figure(saved.now, rate: false, currency: currency),
+            change: StatementWords.change(saved, currency: currency),
+            tone: saved.tone, identifier: "statements.saved",
+            note: saved.change != nil ? "against a year before" : rate.map { "\($0) savings rate" },
+            open: rows(saved))
     }
 
     /// A headline figure's rows: those of the line below it of the same key, which its lead
@@ -285,6 +301,11 @@ private struct WhyList: View {
                 }
                 line("Net worth, \(Figures.day(summary.period.to, asOf: summary.asOf))", total(why.end), bold: true)
                     .rowStyle(.total)
+                // Each part read only as a total its owners share: outside the change, which is of
+                // the accounts read in full, and leading nowhere, the engine's reason its help.
+                ForEach(summary.shared ?? []) { part in
+                    shared(part)
+                }
                 adds(why)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, 8)
@@ -295,6 +316,31 @@ private struct WhyList: View {
                     .rowStyle(.row)
             }
         }
+    }
+
+    private func shared(_ part: StatementSummary.Shared) -> some View {
+        HStack(spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "lock")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.privacy)
+                    .accessibilityHidden(true)
+                Text(StatementWords.sharedLine(part.name))
+                    .foregroundStyle(Palette.ink2)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: Self.bars, height: 1)
+            Text(part.change.map(signed) ?? "Not known")
+                .monospacedDigit()
+                .foregroundStyle(part.change == nil ? Palette.ink3 : Palette.ink2)
+                .frame(minWidth: 96, alignment: .trailing)
+        }
+        .font(.system(size: 13))
+        .rowStyle(.row)
+        .help(StatementWords.leadsNowhere(part.why, name: part.name))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("statements.why.shared.\(part.name)")
     }
 
     private var legend: some View {

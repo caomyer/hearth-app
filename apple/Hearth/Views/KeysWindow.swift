@@ -11,6 +11,19 @@ struct KeysWindow: View {
         Place.overview, .review, .transactions, .holdings, .statements, .accounts,
     ].map { ($0.name, $0) }
 
+    /// The keys that matter most, as Settings lists them beside its way to every key: each one
+    /// a key the app answers to, said as the menus say what it does.
+    static let essentials: [(keys: String, does: String)] = [
+        ("\u{2318}1 to \u{2318}\(places.count)", "Each place, as the Go menu has them"),
+        ("\u{2318}[ and \u{2318}]", "Back and forward"),
+        ("\u{2318}F", "Filter accounts, or find a merchant"),
+        ("\u{2318},", "Settings"),
+        ("Return", "Accept, in Review"),
+        ("C", "Type a category, in Review"),
+        ("J and K", "Next and previous, in Review"),
+        ("U or \u{2318}Z", "Undo the last decision, in Review"),
+    ]
+
     private struct Group: Identifiable {
         let title: String
         let keys: [(keys: String, does: String)]

@@ -41,6 +41,9 @@ public struct Bank: Decodable, Sendable, Equatable, Identifiable {
     public let added: Int?
     /// What went wrong the last time the engine asked it.
     public let trouble: Trouble?
+    /// The accounts it feeds that the viewer may see, as Accounts lists them; nil from an
+    /// engine that does not say.
+    public var accounts: [AccountRef]? = nil
 
     public var id: String { institution }
 
