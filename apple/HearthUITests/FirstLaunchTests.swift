@@ -545,10 +545,10 @@ final class FirstLaunchTests: XCTestCase {
 
         // The lots the sample bought, at what they cost, whatever the prices did since.
         app.radioButtons["Cost"].click()
-        waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Positions you can see, at cost")
+        waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Investments you can see, at cost")
         XCTAssertEqual(text(of: total), "$235,860")
         app.radioButtons["Market value"].click()
-        waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Positions you can see")
+        waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Investments you can see, at market value")
 
         app.descendants(matching: .any)["holdings.row.BIDX"].firstMatch.click()
         let source = app.descendants(matching: .any)["price.source"].firstMatch
@@ -557,9 +557,10 @@ final class FirstLaunchTests: XCTestCase {
             app.descendants(matching: .any)["price.chart"].firstMatch.waitForExistence(timeout: 30),
             "the price's history was not drawn")
         XCTAssertEqual(text(of: app.staticTexts["price.title"]), "Bond Index")
-        // Its value made up again: units at the price that values them.
+        // Its value made up again under it: units at the price that values them.
+        XCTAssertTrue(text(of: app.staticTexts["price.value"]).hasPrefix("$"), "the holding's value is not its figure")
         let made = text(of: app.staticTexts["price.madeOf"])
-        XCTAssertTrue(made.hasPrefix("Worth $") && made.contains(" units at $"), "\(made) does not make the value up")
+        XCTAssertTrue(made.contains(" units at $") && made.hasSuffix(" close"), "\(made) does not make the value up")
 
         app.buttons["holdings.account.Joint brokerage"].click()
         let name = app.staticTexts["account.name"]
@@ -1110,7 +1111,8 @@ final class FirstLaunchTests: XCTestCase {
         let name = app.staticTexts["account.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 30), "Return did not open the account")
         waitFor(name, toSay: "Avery Property Lot8")
-        XCTAssertEqual(text(of: app.staticTexts["account.ledger"]), "Assets:Avery:Property:Lot8")
+        // Where the ledger keeps it is never shown on its page, only offered in its name's help.
+        XCTAssertFalse(app.staticTexts["account.ledger"].exists, "a ledger path is shown on the account's page")
 
         // Back: the whole tree, as it was left open, on the account it was left from, far
         // down, brought into view.

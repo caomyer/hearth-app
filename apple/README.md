@@ -65,12 +65,12 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 ## Investments
 
-- Investments lists what the investment accounts the member may see hold, by account: each holding's units, the price it is valued at with that price's close, its value, what it cost and what it has gained and not realised, with totals for each account and for all of them, at market value or at cost.
-- Every absence is said in words: a holding with no price is not counted and makes every total that includes it "at least"; an old price says its day and age and its value "may be off"; a cost the books do not hold has no gain; a brokerage that has not said what it holds says so, and to its owner why; another member's positions are named as private, and inside the household's net worth only where they share their total (`docs/native.md`, "Holdings").
-- Choosing a holding shows beside the list where its price came from (its source, the day it is the close of, when it was fetched) and every close Hearth holds of it, drawn as a line.
+- Investments heads what the member may see with its total, at market value or at cost as the scope bar says, and its gain not yet realised; under it, the holdings by account in the one row style: each holding's units, the price it is valued at and the day that price is of, its value, and its gain, with each account's totals and the total of all of them (`InvestmentsWords`).
+- Every absence is said: an old price is marked on its own row, its day in amber, or a clock beside the price where that column has given way, and said once in the footnote, its value "may be off"; a holding with no price is marked "None" and makes every total that includes it "at least"; a cost the books do not hold has no gain; a brokerage that has not said what it holds says so, and to its owner why; another member's positions are one locked line, inside the household's net worth only where they share their total (`docs/native.md`, "Holdings").
+- Choosing a holding opens it in the one inspector: its value made up of its units and price, every close Hearth holds of it drawn as a line, where its price came from and when it was fetched, and its gain as its value less its cost.
 - An account's name opens it.
   Nothing here changes a price or a lot: a price is entered by hand in Hearth in the browser.
-- The list fits the window it is given: narrower, the units go under each name, then the gain under the value.
+- The list fits the window it is given: narrower, the day a price is of goes first, then the units, which the inspector says; the price, the value and the gain always stay.
 
 ## Reports
 

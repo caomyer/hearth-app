@@ -577,7 +577,8 @@ struct OwnerPill: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            HStack(spacing: -9) {
+            // Overlapping, as the mock's, each mark still read as its own.
+            HStack(spacing: -5) {
                 ForEach(Array(owners.prefix(2).enumerated()), id: \.offset) { index, owner in
                     Circle()
                         .fill(colour(owner, at: index))
@@ -612,9 +613,19 @@ struct OwnerPill: View {
 struct InspectorShell<Body: View>: View {
     let eyebrow: String
     var title: String?
+    /// Said in grey after the title: a holding's ticker.
+    var titleAside: String? = nil
     var figure: String?
     var sub: String?
+    /// What accessibility knows the title, the figure and the line under it by.
+    var identifiers = Identifiers()
     let close: () -> Void
+
+    struct Identifiers {
+        var title: String? = nil
+        var figure: String? = nil
+        var sub: String? = nil
+    }
     @ViewBuilder let content: Body
 
     var body: some View {
@@ -626,12 +637,23 @@ struct InspectorShell<Body: View>: View {
                     .lineLimit(1)
                     .padding(.trailing, 28)
                 if let title {
-                    Text(title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .padding(.top, 3)
-                        .padding(.trailing, 20)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(title)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                            .help(title)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier(identifiers.title ?? "inspector.title")
+                        if let titleAside {
+                            Text(titleAside)
+                                .font(.system(size: 16))
+                                .foregroundStyle(Palette.ink3)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.top, 3)
+                    .padding(.trailing, 20)
                 }
                 if let figure {
                     Text(figure)
@@ -640,12 +662,20 @@ struct InspectorShell<Body: View>: View {
                         .monospacedDigit()
                         .foregroundStyle(Palette.ink)
                         .padding(.top, 4)
+                        .accessibilityIdentifier(identifiers.figure ?? "inspector.figure")
                 }
                 if let sub {
+                    // Two lines at most, its whole in its help: above the part that scrolls, a
+                    // line that wraps freely is measured as a word to a line when the window
+                    // works out how short it may be, and would make the window taller than
+                    // itself.
                     Text(sub)
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
+                        .lineLimit(2)
+                        .help(sub)
                         .padding(.top, 3)
+                        .accessibilityIdentifier(identifiers.sub ?? "inspector.sub")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
