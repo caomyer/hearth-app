@@ -116,7 +116,7 @@ struct SignInView: View {
         case .throttled:
             "Too many attempts. Wait a few minutes, then try again."
         case .mustChangePassword:
-            "That is a one-time password. Choose your own in Hearth in the browser, then sign in here with it."
+            "That is a one-time password. Choose your own in hearth in the browser, then sign in here with it."
         case .savedSignInFailed:
             "The password saved on this Mac no longer works. Sign in again."
         }

@@ -354,7 +354,7 @@ enum StartScreen {
         switch given {
         case "overview", "settings", "settings:ledger": .overview
         case let named? where named == "spending" || named.hasPrefix("spending:"): .spending
-        case "categories": .categories
+        case let named? where named == "categories" || named.hasPrefix("categories:"): .categories
         case let named? where named.hasPrefix("review"): .review
         case let named? where named.hasPrefix("transaction"): .transactions
         case let named? where named.hasPrefix("edit:"): .transactions
@@ -364,6 +364,9 @@ enum StartScreen {
         default: nil
         }
     }
+
+    /// Whether Home opens with what its net worth is made of beside it: `home:networth`.
+    static var homeNetWorth: Bool { given == "overview:networth" }
 
     /// Whether the Settings window opens over the books.
     static var settings: Bool { given == "settings" || given == "settings:ledger" }
@@ -435,6 +438,10 @@ enum StartScreen {
     /// The category Spending opens beside its list once it is in, by its name: `spending:<category>`.
     static var spendingCategory: String? { named("spending:") }
 
+    /// The category Categories opens beside its list once it is in, by its label:
+    /// `categories:<category>`.
+    static var categoriesCategory: String? { named("categories:") }
+
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }
 
@@ -448,6 +455,38 @@ enum StartScreen {
     static var reviewState: String? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "reviewState")
+        #else
+            nil
+        #endif
+    }
+
+    /// What Categories does as it opens, as a person would, so a group can be looked at on the
+    /// sample, which has none: `-categoriesState group:<Group>:<Category>,<Category>,...`, a
+    /// group of spending made and those categories, by label, put in it. Underscores are
+    /// spaces.
+    static var categoriesState: (group: String, categories: [String])? {
+        #if DEBUG
+            guard let state = UserDefaults.standard.string(forKey: "categoriesState"), state.hasPrefix("group:")
+            else { return nil }
+            let parts = state.dropFirst("group:".count).split(separator: ":", maxSplits: 1).map {
+                $0.replacingOccurrences(of: "_", with: " ")
+            }
+            guard parts.count == 2 else { return nil }
+            return (parts[0], parts[1].split(separator: ",").map(String.init))
+        #else
+            nil
+        #endif
+    }
+
+    /// `-categoriesRename <Category>:<Name>[:undo]`: Categories, as it opens, renames that
+    /// category, by label, and with `undo` takes the rename back from its history, as a person
+    /// would. Underscores are spaces.
+    static var categoriesRename: (category: String, name: String, undo: Bool)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesRename") else { return nil }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: ":").map(String.init)
+            guard parts.count >= 2 else { return nil }
+            return (parts[0], parts[1], parts.count > 2 && parts[2] == "undo")
         #else
             nil
         #endif

@@ -61,9 +61,9 @@ extension Banks {
         for bank in banksToSignIn {
             if sample {
                 say(
-                    "\(bank.institution) needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in Hearth in the browser.")
+                    "\(bank.institution) needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in hearth in the browser.")
             } else {
-                say("\(bank.institution) needs you to sign in again. Do that in Hearth in the browser.")
+                say("\(bank.institution) needs you to sign in again. Do that in hearth in the browser.")
             }
         }
         if let stopped {
@@ -110,7 +110,7 @@ extension Banks {
     private static func sentence(for trouble: Trouble, at institution: String?) -> String {
         switch trouble {
         case .signIn:
-            "\(institution ?? "A bank") needs you to sign in again. Do that in Hearth in the browser."
+            "\(institution ?? "A bank") needs you to sign in again. Do that in hearth in the browser."
         case .unreachable:
             "Plaid could not be reached. Hearth tries again in the morning."
         case .keys:

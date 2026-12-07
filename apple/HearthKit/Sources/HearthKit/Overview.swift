@@ -21,6 +21,11 @@ public struct Overview: Decodable, Sendable, Equatable {
     /// Whether the viewer's statements hold any tax, so counting it as spending changes
     /// anything: the switch to count it so is offered, and applies here, only then.
     public let taxed: Bool
+    /// What the viewer is called, as every page names them; nil from an older engine.
+    public var you: String? = nil
+    /// The newest five rows of the viewer's journal, balance checks aside, each as the journal
+    /// tells it, opening at its `position` of the journal of its own day.
+    public var latest: [Entry]? = nil
 
     /// What waits for the viewer in Review: their own rows nobody has checked, and how much of
     /// their own spending this month rests on them, when any does. Each figure is absent when
@@ -88,6 +93,30 @@ public struct Overview: Decodable, Sendable, Equatable {
         /// The day the prices behind the total are from.
         public let pricedOn: Day?
         public let stalePrices: Int
+        /// What it is made of, nil while it is not known or from an older engine.
+        public var madeOf: MadeOf? = nil
+
+        /// Net worth by the balance sheet's groups of the parts read in full, and each other
+        /// part whose total its owners share, adding up to `total`, which is net worth exactly.
+        public struct MadeOf: Decodable, Sendable, Equatable {
+            public let groups: [Line]
+            public let shared: [Line]
+            public let total: Money
+            public var leads: [String: Lead]? = nil
+
+            public struct Line: Decodable, Sendable, Equatable, Identifiable {
+                /// A group's label, as the balance sheet names it.
+                public var label: String? = nil
+                /// A member whose total is shared, by name.
+                public var name: String? = nil
+                public let value: Money
+                public var isFloor: Bool? = nil
+                public var leads: [String: Lead]? = nil
+
+                public var id: String { label ?? name ?? "" }
+                public var title: String { label ?? name ?? "" }
+            }
+        }
 
         /// A part of the household the total adds up: the viewer's own accounts, the joint
         /// accounts, or another member's, whose total they share.
