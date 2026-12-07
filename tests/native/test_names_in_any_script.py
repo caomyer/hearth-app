@@ -12,6 +12,8 @@ log's reader. Every name here is invented.
 import hashlib
 import json
 import os
+import random
+import string
 import subprocess
 import sys
 import threading
@@ -29,7 +31,7 @@ from hearth import books, categories, db
 from hearth.catalogue import Catalogue, CatalogueStore, rule_name
 from hearth.categories import Kind
 from hearth.config import DATA_DIR_VARIABLE, LEDGER_VARIABLE
-from hearth.names import is_account, is_category, is_typed_account
+from hearth.names import ROOTS, is_account, is_category, is_typed_account
 from hearth.native.common import Acted
 from hearth.native.doorway import Doorway
 from tests.conftest import FakeClock
@@ -163,6 +165,34 @@ def test_one_rule_for_a_name_is_beancounts() -> None:
         assert is_typed_account(name), name
     for name in (UNSEEN, TURNED, "Assets:Zq:\u0421ard", "Assets:Zq:A\u00adB", "Expenses:食費"):
         assert not is_typed_account(name), name
+
+
+def test_the_books_own_check_takes_what_main_took_and_every_name_the_parser_reads() -> None:
+    """`books.py` checks every name of hearth's own entries, which beancount never parsed. On
+    main it asked ``account.is_valid``; now `is_account`, beancount's parser. On ASCII the two
+    take exactly the same names; beyond it, the parser takes everything `is_valid` took and
+    every family a ledger loads that `is_valid` refused, so a ruling booked to one no longer
+    fails the recompute (driven end to end by the learned household's test above)."""
+    from beancount.core.account import is_valid
+
+    def on_main(name: str) -> bool:
+        return name.split(":", 1)[0] in ROOTS and ":" in name and is_valid(name)
+
+    rng = random.Random(64)  # noqa: S311 - names to try, not a secret
+    alphabet = string.ascii_letters + string.digits + "-_:. ;\"'#\t"
+    for _ in range(20_000):
+        parts = [rng.choice(sorted(ROOTS))]
+        parts += [
+            "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 6)))
+            for _ in range(rng.randint(0, 4))
+        ]
+        name = ":".join(parts)
+        assert is_account(name) == on_main(name), name
+    both = ("Expenses:Zq:Groceries", "Assets:Zq:401k", "Income:Zq:Pay-Day", "Expenses:Zq:A-")
+    for name in (*both, CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS):
+        assert (is_account(name), on_main(name)) == (True, True), name
+    for name in FAMILIES:
+        assert (is_account(name), on_main(name)) == (True, False), name
 
 
 INJECTIONS = (
@@ -354,7 +384,7 @@ def accounts_named(entries: Any) -> set[str]:
 
 
 @pytest.mark.parametrize(
-    ("kept", "decided"), [(CJK, UNSEEN), (THAI, CAFE_NFD), (HINDI, TITLE), (ROMAN, TURNED)]
+    ("kept", "decided"), [(CJK, TITLE), (THAI, CAFE_NFD), (UNSEEN, HINDI), (TURNED, ROMAN)]
 )
 def test_what_is_learned_and_suggested_and_forgotten_works_with_names_in_any_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str, decided: str
@@ -694,25 +724,47 @@ def test_a_forget_made_twice_and_taken_back_gives_back_the_books(tmp_path: Path)
     assert after[learned_household.PANTRY]["rules"] == rules
 
 
-def test_a_page_reads_the_kind_the_log_holds(tmp_path: Path) -> None:
-    """The web pages read the books' kinds, which are the log's: a kind set in the app moves
-    the page's spending as it moves the app's."""
+PAGES = ("/", "/you", "/members/blake", "/net-worth", "/activity")
+"""Every page a member reads figures on."""
+
+
+def test_every_page_reads_the_kind_the_log_holds(tmp_path: Path) -> None:
+    """The web pages read the books' kinds, which are the log's, as the app does: a kind set
+    in the app moves each page that counts spending, and taken back by Undo leaves every page
+    exactly as it was, so a page holds no kind of its own."""
     from tests.native.test_spending import TODAY as SPENT_DAY
     from tests.native.test_spending import household
 
+    groceries = "Expenses:Zq:Food:Groceries"
     fresh = household(tmp_path, FakeClock(noon(SPENT_DAY)))
     page = fresh.signed_in("avery")
-    before = page.get("/you").text
-    act(fresh, "set_kind", category="Expenses:Zq:Food:Groceries", kind="tax")
-    recomputed(fresh)
-    after = page.get("/you").text
 
-    assert before != after
+    def read() -> dict[str, str]:
+        found = {}
+        for path in PAGES:
+            response = page.get(path)
+            assert response.status_code == 200, path
+            found[path] = response.text
+        return found
+
+    before = read()
+    spent = door(fresh).answer("spending", {})
+    done = act(fresh, "set_kind", category=groceries, kind="tax")
+    recomputed(fresh)
+    after = read()
+
     assert fresh.bookkeeper.status.books is not None
-    assert fresh.bookkeeper.status.books.kind("Expenses:Zq:Food:Groceries") is Kind.TAX
+    assert fresh.bookkeeper.status.books.kind(groceries) is Kind.TAX
+    assert door(fresh).answer("spending", {}) != spent
+    changed = {path for path in PAGES if before[path] != after[path]}
+    assert {"/", "/you"} <= changed, changed
     conn = fresh.connect()
     try:
-        assert categories.stored(conn) == {"Expenses:Zq:Food:Groceries": Kind.TAX}
+        assert categories.stored(conn) == {groceries: Kind.TAX}
         assert [r[0] for r in CatalogueStore(conn).unread_kinds()] == []
     finally:
         conn.close()
+
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert read() == before

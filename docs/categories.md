@@ -22,8 +22,14 @@ A name is an account's, or a category's, by two rules and no others, each a func
    `Expenses:Zq:my_fund`, `Expenses:Zq:cafe` and `Expenses:食費` are none: beancount's parser refuses each, the last as its first part under the root must begin with an upper-case letter or a digit, though a later part need not.
    A name holding a line's end, a comment or anything more reads as more than one account, so is refused, and no accepted name can carry a directive into the books file.
    Everything that refers to an account or a category asks this rule: a kind, a label and every display act, a ruling, a split, the journal's narrowing, the review filter, what may be learned or suggested, the migration and the check of hearth's own books.
-2. **A name a member newly types into hearth** (naming a new account, `mapping.check_new`) must pass the first rule and `names.is_typed_account` too: no character that shows nothing or turns a line's direction (Unicode's control, format, private, unassigned and separator characters, `names.UNSEEN`), and no part mixing scripts whose letters pass for one another's (`names.mixes_scripts`).
-   This second rule is never asked of a name the books already hold.
+2. **A name a member gives hearth is checked by one function, `names.check_named`**, on every path that takes one: a review booking, a move to a category, a split, a change to an entry, an entry made by hand, naming an account, and any later way of making a category.
+   Which rule applies is decided by the name, never by the act: a name exactly one of the accounts and categories the member is told of (`Disclosure.told_accounts`: the categories their statements or any member's act tell them of, and their own accounts) needs the first rule alone, whatever it looks like.
+   Any other name is newly typed, and must also hold no character that shows nothing or turns a line's direction (Unicode's control, format, private, unassigned and separator characters, a no-break space among them, `names.UNSEEN`), mix no scripts whose letters pass for one another's within a part (`names.mixes_scripts`), and not read the same as any account the member is told of (`names.reads_as`: in Unicode's compatible form, so width and how an accent is written do not count, with those characters removed and case folded, as labels are compared).
+   So `Expenses:Zq:Home` cannot be opened again with a zero-width space, a direction mark, a line separator, a no-break space, a Cyrillic "о", in capitals or in full width; where the books already hold one of those very names, it is booked to as it is.
+   A refusal says which of the three it is, in words a person can act on (`names.SAID`).
+   An account the member is not told of counts for neither rule, so a refusal never says that another member's private category exists: a name is answered exactly as it would be if that category did not.
+   So a member may open a category that reads as one only another member is told of, and the two stand side by side, each read by its own members; a member who types the very name of one they are not told of books to it, as hearth always has, the ledger's names being one namespace.
+   Naming an account still refuses a name the books already use, or one inside or above it, whoever owns it (`mapping.Problem.IN_USE`), as before.
 
 ## Which categories a viewer is told of
 

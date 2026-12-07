@@ -2,10 +2,11 @@
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from enum import StrEnum
 from functools import lru_cache
 from types import MappingProxyType
 
@@ -56,12 +57,86 @@ def is_typed_account(name: str) -> bool:
     (`is_account`), holding no character that shows nothing or turns a line's direction
     (`UNSEEN`), no part of which mixes scripts that pass for one another's (`mixes_scripts`).
     The second test is for what a member types alone, never for a name the books already
-    hold, which `is_account` decides by itself."""
-    return (
-        is_account(name)
-        and not any(unicodedata.category(char) in UNSEEN for char in name)
-        and not any(map(mixes_scripts, name.split(":")[1:]))
-    )
+    hold, which `is_account` decides by itself; `check_named` decides which applies, and adds
+    that a new name must not read as one the member is told of."""
+    try:
+        check_named(name, ())
+    except ValueError:
+        return False
+    return True
+
+
+class Unlike(StrEnum):
+    """Why a name a member newly types is not one hearth takes, though beancount would."""
+
+    UNSEEN = "unseen"
+    """It holds a character that shows nothing or turns a line's direction (`UNSEEN`)."""
+    MIXED = "mixed"
+    """A part mixes letters of scripts that pass for one another's (`mixes_scripts`)."""
+    TAKEN = "taken"
+    """It reads the same as an account the member is told of (`reads_as`)."""
+
+
+SAID: Mapping[Unlike, str] = MappingProxyType(
+    {
+        Unlike.UNSEEN: (
+            "That name has a character in it that shows nothing, such as a zero-width space"
+            " or a mark that turns the text's direction. Type the name again without it."
+        ),
+        Unlike.MIXED: (
+            "Part of that name mixes letters of alphabets that look alike, such as a"
+            " Cyrillic letter among Latin ones, so it would read as another name. Type it in"
+            " one alphabet."
+        ),
+        Unlike.TAKEN: (
+            "That name reads the same as one you already have, differing only in capitals,"
+            " width, accents written another way or characters that show nothing. Choose"
+            " that one, or a name that reads differently."
+        ),
+    }
+)
+"""What each refusal of a newly typed name says, in words a person can act on."""
+
+
+class NewName(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
+    """A name the books do not hold, so newly typed, that hearth does not take (`Unlike`)."""
+
+    def __init__(self, why: Unlike) -> None:
+        super().__init__(SAID[why])
+        self.why = why
+
+
+def reads_as(name: str) -> str:
+    """How `name` reads to a person, as labels are compared (``catalogue.tidy``): in
+    Unicode's compatible form, so width and how an accent is written do not count, without
+    the characters that show nothing (`UNSEEN`), and with case folded."""
+    shown = unicodedata.normalize("NFKC", name)
+    return "".join(c for c in shown if unicodedata.category(c) not in UNSEEN).casefold()
+
+
+def check_named(name: str, told: Collection[str]) -> None:
+    """The one test of an account's or a category's name a member gives hearth, on every
+    path that takes one (a review booking, a move, a split, an entry's change, an entry made
+    by hand, a count, an account named): `told` is every account the member is told of.
+
+    The tier is decided by whether the name is held, never by the act: a name exactly one of
+    `told` is an account's by `is_account` alone, whatever it looks like. Any other is newly
+    typed: it must pass `is_typed_account`, and must not read the same as any of `told`
+    (`reads_as`). An account the member is not told of counts for neither, so a refusal
+    never says that another member's private account exists: a name is answered as it would
+    be if that account did not. Raises `ValueError` for no account's name at all, and
+    `NewName`, saying why, for a new one hearth does not take."""
+    if not is_account(name):
+        raise ValueError(f"{name!r} is not a beancount account name")
+    if name in told:
+        return
+    if any(unicodedata.category(char) in UNSEEN for char in name):
+        raise NewName(Unlike.UNSEEN)
+    if any(map(mixes_scripts, name.split(":")[1:])):
+        raise NewName(Unlike.MIXED)
+    key = reads_as(name)
+    if any(reads_as(other) == key for other in told):
+        raise NewName(Unlike.TAKEN)
 
 
 LOOKALIKE = frozenset({"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC"})

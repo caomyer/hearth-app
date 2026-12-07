@@ -27,7 +27,7 @@ from hearth.disclosure.journal import Filter as JournalFilter
 from hearth.disclosure.journal import Kind, Origin, Show, Waiting
 from hearth.disclosure.people import OwnMonth
 from hearth.merchants import merchant
-from hearth.names import is_category, told_label
+from hearth.names import SAID, NewName, is_category, told_label
 from hearth.native import leads
 from hearth.native.common import (
     LONGEST_ID,
@@ -724,6 +724,8 @@ def _book(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
         return Decided(Acted.NOT_OPEN)
     except Checked:
         return Decided(Acted.CHECKED)
+    except NewName as error:
+        return unlike(error)
     except ValueError:
         return Decided(Acted.NOT_AN_ACCOUNT)
     return _settled(ruling, target, viewer)
@@ -743,9 +745,18 @@ def _move_row(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
         return Decided(Acted.NOT_OPEN)
     except Checked:
         return Decided(Acted.CHECKED)
+    except NewName as error:
+        return unlike(error)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     return _settled(ruling, target, viewer)
+
+
+def unlike(error: NewName) -> Decided:
+    """A booking or move to a name the books do not hold that hearth does not take as a new
+    one (``names.check_named``): not saved, as a name that is no account is, and why in words
+    a person can act on."""
+    return Decided(Acted.NOT_AN_ACCOUNT, refused=(f"new_name_{error.why.value}", SAID[error.why]))
 
 
 def _target(desk: ReviewDesk, asked: Booking | Moving, *, unseen: bool) -> str | None:
@@ -832,6 +843,8 @@ def _move_group(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
         return Decided(Acted.NOT_OPEN)
     except Checked:
         return Decided(Acted.CHECKED)
+    except NewName as error:
+        return unlike(error)
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     ruling = _told(moved.ruling, viewer)

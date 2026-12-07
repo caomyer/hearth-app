@@ -114,7 +114,8 @@ def test_a_new_name_the_books_can_take_is_accepted(path: str, credit: bool) -> N
         # A Cyrillic capital Es, which reads as the C of "Card", among Latin letters: an
         # account's name in any one script is a name, but one mixing look-alikes reads as
         # another's.
-        ("Assets:Bank:\u0421ard", False, Problem.MALFORMED),
+        ("Assets:Bank:\u0421ard", False, Problem.MIXED),
+        ("Assets:Bank:Ca\u200brd", False, Problem.UNSEEN),
         ("Assets:Bank:Savings:", False, Problem.MALFORMED),
         ("Assets:" + "A" * MAX_LENGTH, False, Problem.MALFORMED),
         ("Assets:Bank:Checking", False, Problem.IN_USE),

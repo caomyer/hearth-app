@@ -17,7 +17,7 @@ import re
 from collections.abc import Collection, Iterable, Sequence
 from enum import StrEnum
 
-from hearth.names import is_typed_account
+from hearth.names import NewName, Unlike, check_named
 
 MAX_LENGTH = 200
 """The longest ledger account name a member may type: far past any real one."""
@@ -127,6 +127,21 @@ class Problem(StrEnum):
     NAME_TOO_LONG = "name-too-long"
     NAME_NOT_NEW = "name-not-new"
     """A name was typed for an account the books already have, which keeps the one it has."""
+    UNSEEN = "unseen"
+    """The name holds a character that shows nothing (``names.Unlike.UNSEEN``)."""
+    MIXED = "mixed"
+    """A part mixes scripts that pass for one another's (``names.Unlike.MIXED``)."""
+    READS_LIKE = "reads-like"
+    """The name reads as one of the member's own accounts (``names.Unlike.TAKEN``): never
+    said of an account they are not told of."""
+
+
+UNLIKE = {
+    Unlike.UNSEEN: Problem.UNSEEN,
+    Unlike.MIXED: Problem.MIXED,
+    Unlike.TAKEN: Problem.READS_LIKE,
+}
+"""Each refusal of a newly typed name (``names.check_named``) as the mapping form says it."""
 
 
 def root(*, credit: bool) -> str:
@@ -134,18 +149,28 @@ def root(*, credit: bool) -> str:
     return "Liabilities" if credit else "Assets"
 
 
-def check_new(path: str, *, credit: bool, existing: Collection[str]) -> Problem | None:
+def check_new(
+    path: str, *, credit: bool, existing: Collection[str], told: Collection[str] = ()
+) -> Problem | None:
     """What is wrong with `path` as a new ledger account, if anything.
 
     `existing` is every ledger account the books know, whoever owns it. The answer is the same
-    for all of them, so it says only that a name is in use, never whose it is.
+    for all of them, so it says only that a name is in use, never whose it is. `told` is
+    every account the member is told of: a newly typed name must pass ``names.check_named``,
+    so must not read as one of them, and nothing is said of how it reads beside any other.
     """
     if not path:
         return Problem.MISSING
     first = path.partition(":")[0]
     if first != root(credit=credit):
         return Problem.UNDER_LIABILITIES if credit else Problem.UNDER_ASSETS
-    if len(path) > MAX_LENGTH or not is_typed_account(path):
+    if len(path) > MAX_LENGTH:
+        return Problem.MALFORMED
+    try:
+        check_named(path, told)
+    except NewName as refused:
+        return UNLIKE[refused.why]
+    except ValueError:
         return Problem.MALFORMED
     if in_use(path, existing):
         return Problem.IN_USE

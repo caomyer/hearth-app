@@ -18,6 +18,7 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from hearth import runlog
+from hearth.names import SAID, Unlike
 from hearth.plaid.client import Environment
 from hearth.plaid.connector import (
     NEW,
@@ -132,6 +133,9 @@ PROBLEMS = {
     Problem.NAME_TOO_LONG: "Keep the name to 80 characters or fewer.",
     Problem.NAME_NOT_NEW: "A name is given only to a new ledger account; one already in your"
     " books keeps its own. Clear it, or choose New ledger account.",
+    Problem.UNSEEN: SAID[Unlike.UNSEEN],
+    Problem.MIXED: SAID[Unlike.MIXED],
+    Problem.READS_LIKE: SAID[Unlike.TAKEN],
 }
 """Fixed messages for what is wrong with one row of the mapping form."""
 

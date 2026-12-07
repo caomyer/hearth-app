@@ -1290,6 +1290,7 @@ class Connector:
                 path,
                 credit=row.account.is_credit,
                 existing={*self._ledger_accounts, *(a.ledger_account for a in self._accounts)},
+                told={a.ledger_account for a in self._accounts if self._viewer.id in a.owners},
             )
             drafted = replace(
                 row,

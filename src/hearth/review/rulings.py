@@ -289,6 +289,11 @@ class RulingStore:
             raise ValueError("open the connection with hearth.db.connect, in autocommit mode")
         self._db = connection
 
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """The app database the rulings are kept in, for what an act asks beside them."""
+        return self._db
+
     def leaves(self) -> LeaveStore:
         """The rows left for their other owners, kept beside the rulings and never read by a
         recompute (``hearth.review.leaves``)."""
