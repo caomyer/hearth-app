@@ -194,6 +194,21 @@ def hidden(h: Household, catalogue: Catalogue) -> frozenset[str]:
     return frozenset(hides - set(ledger(h).rows(span, scope(h).ledger)))
 
 
+def shown_branches(h: Household, catalogue: Catalogue) -> frozenset[str]:
+    """Every branch of the ledger's tree the viewer is shown as a group: each one a category
+    they are told of is guessed into, among the others of its section."""
+    told = told_of(h, catalogue)
+    by_section: dict[Sections, list[str]] = {}
+    for name in told:
+        by_section.setdefault(SECTION_OF[h.books.kind(name)], []).append(name)
+    return frozenset(
+        branch
+        for among in by_section.values()
+        for name in among
+        if (branch := group_of(name, among)) is not None
+    )
+
+
 def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
     """Every category the viewer is told of: each the parts their statements read book to, at
     any time (`own`), and each any member acted on, which the act made the household's.

@@ -33,7 +33,7 @@ from hearth.disclosure.gate import Concealed
 from hearth.disclosure.grouping import Placed, placed
 from hearth.figures import Part
 from hearth.months import Month
-from hearth.names import labelled, last_part
+from hearth.names import branch_labelled, labelled, last_part
 from hearth.reports.common import root
 from hearth.reports.statements import (
     Better,
@@ -663,7 +663,7 @@ def _branches(
     if len(rest) == 1:
         named, rest = ranked, []
     found = [
-        (f"spending:{b}", labelled(b, last_part), by[b][0], by[b][1], tuple(sorted(under[b])))
+        (f"spending:{b}", branch_labelled(b), by[b][0], by[b][1], tuple(sorted(under[b])))
         for b in named
     ]
     if rest:
@@ -857,7 +857,9 @@ def _tree(top: str, per: Sequence[Flows], whole: Flows) -> Node:
         )
         return Node(
             name=name,
-            label=labelled(name, last_part),
+            # A line of one category's own money reads as the category; one that adds
+            # up a branch beneath it reads as the branch, never as a category's label.
+            label=branch_labelled(name) if kids else labelled(name, last_part),
             kind=whole.kinds.get(name)
             or next((f.kinds[name] for f in per if name in f.kinds), None),
             cells=cells,

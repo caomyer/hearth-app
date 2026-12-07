@@ -10,6 +10,7 @@ are suggested as Pantry, "Pantry once before". The spending screen's household
 
 import json
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -305,3 +306,110 @@ def test_a_page_reads_every_category_as_its_name_says(labelled_pantry: Learned) 
     """The web pages are not the doorway: they read no label, and say Pantry still."""
     page = labelled_pantry.fresh.signed_in("avery").get("/review").text
     assert "Larder" not in page
+
+
+BRANCHED = "2026-01-01 open Expenses:Food\n2026-01-01 open Expenses:Food:Dining\n" + "".join(
+    f'2026-{m:02d}-03 * "Zq Landlord" ""\n  Assets:Avery:Zq:Checking  -1000.00 USD\n'
+    f"  {HOME}\n"
+    f'2026-{m:02d}-05 * "Zq Snack" ""\n  Assets:Avery:Zq:Checking  -5.00 USD\n'
+    "  Expenses:Food\n"
+    f'2026-{m:02d}-06 * "Zq Bistro" ""\n  Assets:Avery:Zq:Checking  -50.00 USD\n'
+    "  Expenses:Food:Dining\n"
+    for m in range(1, 7)
+)
+"""Avery books a category, `Expenses:Food`, and one beneath it, `Expenses:Food:Dining`, so
+`Expenses:Food` is both one category's own money and the branch that adds up both."""
+
+
+def branched(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    from tests.native.test_spending import HEAD
+
+    return kept_as(tmp_path, clock, HEAD + BRANCHED, date(2026, 6, 20))
+
+
+def lines(answer: Any) -> dict[str, tuple[str, str]]:
+    """The summary's lines by key: each with its label and its money now."""
+    return {
+        line["key"]: (line["label"], line["now"])
+        for line in walk(answer)
+        if "key" in line and "now" in line
+    }
+
+
+def nodes(node: Any) -> dict[str, str]:
+    """Every line of an income statement's tree by its name, with its label."""
+    found = {node["name"]: node["label"]}
+    for child in node["children"]:
+        found |= nodes(child)
+    return found
+
+
+def test_a_categorys_label_names_its_own_money_never_its_branchs_line(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery labels the category `Expenses:Food` "Snacks": its own 5.00 reads so, in the
+    tree's line of it beneath the branch and wherever it is told alone; the line that adds up
+    the branch, 55.00 with dining, is the branch's, and reads "Food"."""
+    fresh = branched(tmp_path, clock)
+    act(fresh, "avery", "label_category", category="Expenses:Food", label="Snacks")
+    avery: Any = door(fresh, "avery")
+
+    summary = avery.answer("statement_summary", {"from": "2026-06-01", "to": "2026-06-20"})
+    assert lines(summary)["spending:Expenses:Food"] == ("Food", "55.00")
+    tree = nodes(avery.answer("income_statement", {"columns": "month"})["expenses"])
+    assert tree["Expenses:Food"] == "Food"
+    assert "Snacks" not in json.dumps(summary)
+    spent = avery.answer("spending", {})
+    assert set(named(spent["categories"], "Expenses:Food")) == {"Snacks"}
+    groups = [(g["name"], g["label"]) for g in spent["groups"]]
+    assert ("Expenses:Food", "Food") in groups
+    journal = avery.answer("transactions", {"category": "Expenses:Food", "limit": 50})
+    assert set(named(journal, "Expenses:Food")) == {"Snacks"}
+    assert set(named(journal, "Expenses:Food:Dining")) == {"Dining"}
+
+
+def test_a_branch_reads_as_its_group_label_and_its_category_as_its_own(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The branch labelled "Eating" as a group, and the category of its name "Snacks": every
+    line that adds up the branch reads "Eating", and every one of the category's own money
+    reads "Snacks", on every screen."""
+    fresh = branched(tmp_path, clock)
+    act(fresh, "avery", "label_category", category="Expenses:Food", label="Snacks")
+    assert act(fresh, "avery", "label_group", group="Expenses:Food", label="Eating")["act"]
+    avery: Any = door(fresh, "avery")
+
+    summary = avery.answer("statement_summary", {"from": "2026-06-01", "to": "2026-06-20"})
+    assert lines(summary)["spending:Expenses:Food"] == ("Eating", "55.00")
+    statement = avery.answer("income_statement", {"columns": "month"})
+    assert nodes(statement["expenses"])["Expenses:Food"] == "Eating"
+    assert [g["label"] for g in statement["groups"] if g["name"] == "Expenses:Food"] == ["Eating"]
+    spent = avery.answer("spending", {})
+    assert set(named(spent["categories"], "Expenses:Food")) == {"Snacks"}
+    assert [g["label"] for g in spent["groups"] if g["name"] == "Expenses:Food"] == ["Eating"]
+    categories = avery.answer("categories", {})
+    assert [
+        g["label"]
+        for s in categories["sections"]
+        for g in s["groups"]
+        if g["name"] == "Expenses:Food"
+    ] == ["Eating"]
+    told = [c for s in categories["sections"] for g in s["groups"] for c in g["categories"]]
+    assert set(named(told, "Expenses:Food")) == {"Snacks"}
+
+
+def test_a_branch_label_is_told_only_where_the_viewer_is_shown_the_branch(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Blake's private falconry is under no branch Avery's categories are in: Blake labels it
+    as a group; the label reaches no line of Avery's, whose branches are her own."""
+    fresh = kept_as(
+        tmp_path,
+        clock,
+        books_text(blake=True).replace("Expenses:Zq:Falconry", "Expenses:Mews:Falconry"),
+        TODAY,
+    )
+    assert act(fresh, "blake", "label_group", group="Expenses:Mews", label="Secret birds")["act"]
+    for viewer in ("avery",):
+        for screen, given in CATEGORY_SCREENS:
+            assert "Secret birds" not in json.dumps(door(fresh, viewer).answer(screen, given))

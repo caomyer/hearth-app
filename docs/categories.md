@@ -144,6 +144,9 @@ A label never reaches what the books are made of: `books.beancount`, `hearth exp
 A reason the books wrote ("Pantry once before") is read with the label of the category it names ("Larder once before"); a group of rows suggested as one category is titled by its label, while its key stays the books' own.
 A row's history says what was true, by ledger name, as it always has, and reads each name with today's label, as it reads every account by who owns it today.
 
+A category's label names that category's own money alone.
+A line that adds up a branch of the ledger's tree, such as the summary's spending line of `Expenses:Food` or the income statement's line of a branch with lines beneath it, reads as the branch: the label a member gave it as a group, where the viewer is shown that branch, else its own name in words; never a category's label, even of a category of the same ledger name (`names.branch_labelled`, apart from `names.labelled`).
+
 A label is told to every viewer alike: a category is labelled only by an act on it, every act makes it the household's, and every category the household's is told to every member (`categories.told_of`), so no viewer is told the label of a category they are not told of.
 `tests/native/test_labels.py` holds every screen that tells a category, over the viewer's own scope, the same for two households alike but for another member's private activity, under every sharing short of everything.
 

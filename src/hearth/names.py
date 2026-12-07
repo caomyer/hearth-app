@@ -4,6 +4,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -35,23 +36,44 @@ def category_label(name: str) -> str:
     return readable(name.rsplit(":", 1)[-1])
 
 
-_LABELS: ContextVar[Mapping[str, str]] = ContextVar("labels", default=MappingProxyType({}))
-"""The labels members gave the household's categories (``hearth.catalogue``), for the one ask
-being answered: set by the doorway alone, from what disclosure read once for it
-(`labels_told`); empty everywhere else, so a page reads every category as its name says."""
+@dataclass(frozen=True, slots=True)
+class Labels:
+    """What members called the household's categories, and the branches of the ledger's tree
+    a viewer is shown as groups (``hearth.catalogue``): two kinds of name, kept apart, as a
+    category's label names its own money alone and never a branch that adds up others, even
+    one of the same ledger name."""
+
+    categories: Mapping[str, str] = field(default_factory=dict)
+    branches: Mapping[str, str] = field(default_factory=dict)
 
 
-def labelled(name: str, guess: Callable[[str], str] = category_label) -> str:
-    """How category `name` reads to a person: the label a member gave it, where the ask being
-    answered was told one, else as `guess` reads its name. The one function every category
-    told by the doorway is read through; its ledger name is always sent beside it, and stays
-    the key everywhere it is stored."""
-    return told_label(name) or guess(name)
+NONE = Labels()
+"""No label at all."""
+
+_LABELS: ContextVar[Labels | None] = ContextVar("labels", default=None)
+"""The labels for the one ask being answered: set by the doorway alone, from what disclosure
+read once for it (`labels_told`); none everywhere else, so a page reads every category and
+every branch as its name says."""
 
 
-def told_label(name: str) -> str | None:
-    """The label a member gave category `name`, where the ask being answered was told one."""
-    return _LABELS.get().get(name)
+def labelled(category: str, guess: Callable[[str], str] = category_label) -> str:
+    """How `category` reads to a person, as one category's own money: the label a member gave
+    it, where the ask being answered was told one, else as `guess` reads its name. Never for a
+    line that adds up a branch (`branch_labelled`). The one function every category told by
+    the doorway is read through; its ledger name is always sent beside it, as the key."""
+    return told_label(category) or guess(category)
+
+
+def told_label(category: str) -> str | None:
+    """The label a member gave `category`, where the ask being answered was told one."""
+    return (_LABELS.get() or NONE).categories.get(category)
+
+
+def branch_labelled(branch: str) -> str:
+    """How a line that adds up a branch of the ledger's tree reads: the label a member gave
+    that branch as a group, where the viewer is shown it, else its own last part in words;
+    never a category's label, whatever category shares its ledger name."""
+    return (_LABELS.get() or NONE).branches.get(branch) or last_part(branch)
 
 
 def last_part(name: str) -> str:
@@ -60,9 +82,11 @@ def last_part(name: str) -> str:
 
 
 @contextmanager
-def labels_told(found: Mapping[str, str]) -> Iterator[None]:
-    """Read every category `labelled` reads inside this as `found` says."""
-    token = _LABELS.set(MappingProxyType(dict(found)))
+def labels_told(found: Labels) -> Iterator[None]:
+    """Read every category and branch read inside this as `found` says."""
+    token = _LABELS.set(
+        Labels(MappingProxyType(dict(found.categories)), MappingProxyType(dict(found.branches)))
+    )
     try:
         yield
     finally:

@@ -21,7 +21,7 @@ from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
 from hearth.books import Books, Failure, Ruled, Status, indexed
-from hearth.catalogue import Catalogue, CatalogueStore
+from hearth.catalogue import Action, Catalogue, CatalogueStore, Subject
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import categories as categories_view
 from hearth.disclosure import grouping, statements
@@ -90,6 +90,7 @@ from hearth.disclosure.worth import NetWorthView, net_worth
 from hearth.figures import COMPARE_FROM_DAY, Pace, covers, lines
 from hearth.members import Member, MemberId
 from hearth.months import Month
+from hearth.names import Labels
 from hearth.reports.balances import AssertionCheck
 from hearth.reports.coverage import Span
 from hearth.reports.statements import Columns
@@ -635,14 +636,27 @@ class Disclosure:
         (``categories.hidden``)."""
         return categories_view.hidden(self._household(), self.catalogue(conn))
 
-    def labels(self, conn: sqlite3.Connection) -> dict[str, str]:
-        """The label members gave each category that has one, by its ledger name.
+    def labels(self, conn: sqlite3.Connection) -> Labels:
+        """The label members gave each category that has one, by its ledger name, and each
+        branch the viewer is shown as a group that members labelled.
 
-        Told to every viewer alike: a category is labelled only by an act on it, and every
-        act makes its category the household's, told to every member from then on
-        (``categories.told_of``), so no label names a category its viewer is not told of."""
+        A category's label is told to every viewer alike: a category is labelled only by an
+        act on it, and every act makes its category the household's, told to every member
+        from then on (``categories.told_of``), so no label names a category its viewer is not
+        told of. A branch's is told only to a viewer whose own categories are guessed into it
+        (``categories.shown_branches``), as Categories shows a branch."""
         found = self.catalogue(conn)
-        return {name: label for name in found.declared if (label := found.label(name))}
+        categories = {name: label for name in found.declared if (label := found.label(name))}
+        labelled = {
+            branch: label
+            for (subject, branch, action), label in found.standing.items()
+            if subject is Subject.GROUP and action is Action.LABEL and label and ":" in branch
+        }
+        if not labelled:
+            # Nothing to tell of any branch: no need to ask which the viewer is shown.
+            return Labels(categories)
+        shown = categories_view.shown_branches(self._household(), found)
+        return Labels(categories, {b: label for b, label in labelled.items() if b in shown})
 
     def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
         """Where the viewer changes how the household's categories read, which changes no
