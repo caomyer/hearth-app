@@ -577,6 +577,11 @@ enum StartScreen {
         case "list": ui.listing = true
         case "entry": ui.entryShown = true
         case "hidden": ui.railChosen = false
+        case "end":
+            // Every row skipped for later, one at a time as S does, so the end says what is left.
+            for _ in 0..<(review.queue?.rows.count ?? 0) where review.selectedRow != nil {
+                review.skip()
+            }
         case "changed":
             // The row of that payee a joint owner decided, booked as they booked it from a screen
             // shown before they did, as a person would whose joint owner decided it meanwhile:
