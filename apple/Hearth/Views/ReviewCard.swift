@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -28,6 +29,7 @@ struct ReviewCard: View {
             } else {
                 meta
                 title
+                bankSent
                 bankWords
                 if let words = jointWords {
                     Text(words)
@@ -64,7 +66,7 @@ struct ReviewCard: View {
         HStack(spacing: 8) {
             Text("\(Figures.day(row.date, asOf: review.queue?.asOf)) · \(row.account?.name ?? "No account")")
             if owners.count > 1 {
-                OwnersChip(names: owners)
+                OwnerPill(owners: owners, members: desk.members)
             }
             if row.elsewhere {
                 KindPill(text: "Money between accounts", warn: false)
@@ -75,25 +77,43 @@ struct ReviewCard: View {
                 KindPill(text: "Imported ledger", warn: true)
             }
             Spacer(minLength: 8)
-            // The bank's own words, never editable, only where they say more than the title.
-            if let words = bankWordsBeyondTitle {
-                HStack(spacing: 4) {
-                    Image(systemName: "lock")
-                        .font(.system(size: 9))
-                        .accessibilityHidden(true)
-                    Text(words)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .truncationMode(.tail)
-                }
-                .help("As the bank sent it")
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("As the bank sent it: \(words)")
-                .accessibilityIdentifier("review.bankWords")
-            }
+            // What it waits as, said where the eye ends the line: its suggestion, or that it
+            // has none, or the question it waits on.
+            Text(ReviewWords.waitsAs(row, difference: ReviewKind.isDifference(row)))
+                .truncationMode(.tail)
+                .accessibilityIdentifier("review.waitsAs")
         }
         .font(.system(size: 12))
         .foregroundStyle(Palette.ink3)
         .lineLimit(1)
+    }
+
+    /// The bank's own words, never editable, under the title they are the source of, only
+    /// where they say more than it.
+    @ViewBuilder
+    private var bankSent: some View {
+        if let words = bankWordsBeyondTitle {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "lock")
+                    .font(.system(size: 9.5))
+                    .accessibilityHidden(true)
+                Text(words)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(Palette.ink2)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+                Text("as the bank sent it")
+                    .font(.system(size: 12))
+                    .fixedSize()
+            }
+            .foregroundStyle(Palette.ink3)
+            .lineLimit(1)
+            .padding(.top, 4)
+            .help("\(words), as the bank sent it. Its own words are never changed.")
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("As the bank sent it: \(words)")
+            .accessibilityIdentifier("review.bankWords")
+        }
     }
 
     private var title: some View {
@@ -150,9 +170,7 @@ struct ReviewCard: View {
     /// The bank's own words for the row, when they are not what its title already says.
     private var bankWordsBeyondTitle: String? {
         guard !ReviewKind.isCount(row), !row.isReconciling else { return nil }
-        let words = row.narration.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, words.caseInsensitiveCompare(heading) != .orderedSame else { return nil }
-        return words
+        return ReviewWords.bankSent(row, heading: heading)
     }
 
     private var currency: String { review.queue?.currency ?? "USD" }
@@ -182,7 +200,7 @@ struct ReviewCard: View {
         let others = draft?.entry.account?.sharedWith ?? []
         guard !others.isEmpty, row.may?.leave ?? false else { return nil }
         let who = others.count == 1 ? "Either of you" : "Any of you"
-        return "\(who) can decide it; \(others.formatted(.list(type: .and))) will see that you did."
+        return "\(who) can decide it. \(others.formatted(.list(type: .and))) will see that you did."
     }
 
     // MARK: The decision
@@ -346,7 +364,7 @@ struct ReviewDecisionBox: View {
 
     @ViewBuilder
     private var suggestion: some View {
-        Text(row.suggested == nil ? "Asked plainly" : "Suggested")
+        Text(row.suggested == nil ? ReviewWords.noSuggestion : "Suggested")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.ink2)
         HStack(alignment: .center, spacing: 14) {
@@ -355,15 +373,16 @@ struct ReviewDecisionBox: View {
                 PrimaryKeyButton(title: "Accept", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             } else {
-                CategoryName(label: Self.nothingSuggested, path: "Waiting against \(ReviewWords.unresolved)", none: true)
+                CategoryName(label: "Choose a category", path: nil, none: true)
                 PrimaryKeyButton(title: "Choose", key: "\u{21A9}") { run(.accept) }
                     .accessibilityIdentifier("review.accept")
             }
         }
         .padding(.top, 6)
-        // Said once: a reason that only repeats the title above it is left out.
-        if row.suggested != nil || why.caseInsensitiveCompare(Self.nothingSuggested) != .orderedSame {
-            WhyLine(text: why)
+        // Said once: where nothing is suggested and the books hold nothing earlier, the head
+        // says it all.
+        if let why = ReviewWords.reason(row, before: detail?.before) {
+            WhyLine(text: why, help: ReviewWords.reasonHelp(row))
         }
         if row.suggested == nil, let ways = detail?.before?.ways, !ways.isEmpty {
             HStack(spacing: 6) {
@@ -377,15 +396,6 @@ struct ReviewDecisionBox: View {
             .padding(.top, 10)
         }
         typer(prompt: "Something else? Type a category")
-    }
-
-    private static let nothingSuggested = "Nothing suggested"
-
-    private var why: String {
-        if row.suggested == nil, let said = detail?.before?.said, !(detail?.before?.ways.isEmpty ?? true) {
-            return "\(row.reason): \(said)"
-        }
-        return row.reason
     }
 
     // A difference: confirmed as it is.
@@ -653,7 +663,7 @@ private struct BeforeRow: View {
         HStack(spacing: 10) {
             Text(Figures.day(earlier.date))
                 .frame(width: 62, alignment: .leading)
-            Text(earlier.booked)
+            Text(ReviewWords.booked(earlier))
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(by)
                 .foregroundStyle(Palette.ink3)
@@ -731,28 +741,31 @@ struct CategoryName: View {
     var none = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label)
-                .font(.system(size: 19, weight: none ? .semibold : .semibold))
-                .tracking(-0.2)
-                .foregroundStyle(none ? Palette.ink3 : Palette.ink)
-                .lineLimit(1)
-                .accessibilityIdentifier("review.suggested")
-            if let path {
-                Text(path)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(Palette.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+        // Its own name alone: where the ledger keeps it is never shown, only offered in its
+        // help and, to copy, in its menu.
+        Text(label)
+            .font(.system(size: 19, weight: .semibold))
+            .tracking(-0.2)
+            .foregroundStyle(none ? Palette.ink3 : Palette.ink)
+            .lineLimit(1)
+            .help(path.map { "\(label), kept in your ledger as \($0)" } ?? label)
+            .contextMenu {
+                if let path {
+                    Button("Copy Its Ledger Name") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(path, forType: .string)
+                    }
+                }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("review.suggested")
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Why it is suggested, said under the suggestion.
+/// Why it is suggested, said under the suggestion, the engine's own word for it in its help.
 struct WhyLine: View {
     let text: String
+    var help: String? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -762,6 +775,7 @@ struct WhyLine: View {
                 .accessibilityHidden(true)
             Text(text)
                 .fixedSize(horizontal: false, vertical: true)
+                .help(help ?? "")
                 .accessibilityIdentifier("review.reason")
         }
         .font(.system(size: 12.5))
@@ -883,30 +897,6 @@ private struct KindPill: View {
             .padding(.vertical, 1)
             .background(Pill().fill(warn ? Palette.warningBackground : Palette.sunk))
             .fixedSize()
-    }
-}
-
-/// A joint account's owners, by name, beside two marks.
-private struct OwnersChip: View {
-    let names: [String]
-
-    var body: some View {
-        HStack(spacing: 5) {
-            HStack(spacing: -6) {
-                Circle().fill(Palette.who1).frame(width: 14, height: 14)
-                    .overlay(Circle().strokeBorder(Palette.sunk, lineWidth: 1.5))
-                Circle().fill(Palette.who2).frame(width: 14, height: 14)
-                    .overlay(Circle().strokeBorder(Palette.sunk, lineWidth: 1.5))
-            }
-            Text(names.formatted(.list(type: .and)))
-                .foregroundStyle(Palette.ink2)
-        }
-        .padding(.leading, 3)
-        .padding(.trailing, 8)
-        .padding(.vertical, 1)
-        .background(Pill().fill(Palette.sunk))
-        .fixedSize()
-        .accessibilityElement(children: .combine)
     }
 }
 
