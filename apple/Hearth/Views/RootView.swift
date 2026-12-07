@@ -28,9 +28,9 @@ struct RootView: View {
             case .unavailable(.engineMissing):
                 Unavailable(
                     title: "Hearth could not start",
-                    detail: "Its engine is missing from the app. Install Hearth again.")
+                    detail: "Its engine is missing from the app. Install hearth again.")
             case .unavailable(.engineStopped):
-                Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+                Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
             case .unavailable(.newer):
                 RefusedHousehold(session: session, refusal: .newer)
             case .unavailable(.notHousehold):
@@ -166,7 +166,7 @@ struct RefusedHousehold: View {
 
     private var title: String {
         switch refusal {
-        case .newer: "A newer Hearth opened this household"
+        case .newer: "A newer hearth opened this household"
         case .notHousehold: "This folder holds no household"
         case .noKey: "This household's key is missing"
         }
@@ -187,21 +187,21 @@ struct RefusedHousehold: View {
         switch refusal {
         case .newer:
             [
-                "Quit this copy of Hearth.",
-                "Install the newest Hearth, from wherever this copy came from.",
-                "Open Hearth again: your books open as the newer copy left them.",
+                "Quit this copy of hearth.",
+                "Install the newest hearth, from wherever this copy came from.",
+                "Open hearth again: your books open as the newer copy left them.",
             ]
         case .noKey:
             [
-                "Quit Hearth.",
-                "Put the household's folder back from your latest backup: its key is kept in its database, and Hearth never makes another.",
-                "Open Hearth again on the folder restored.",
+                "Quit hearth.",
+                "Put the household's folder back from your latest backup: its key is kept in its database, and hearth never makes another.",
+                "Open hearth again on the folder restored.",
             ]
         case .notHousehold:
             [
-                "Quit Hearth.",
-                "Check the folder Hearth is set to keep the household in, and move the file that is there now aside.",
-                "Open Hearth again on the folder your household is kept in.",
+                "Quit hearth.",
+                "Check the folder hearth is set to keep the household in, and move the file that is there now aside.",
+                "Open hearth again on the folder your household is kept in.",
             ]
         }
     }

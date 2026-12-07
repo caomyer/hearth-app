@@ -4,15 +4,37 @@ import SwiftUI
 /// Home: the household's net worth and how it got here, beside what needs the person, in the
 /// frame every screen shares. The books' view keeps it current, as the sidebar's count reads
 /// it on every screen.
-///
-/// The mock's month in three figures (spent so far with its pace, income, saved), its top
-/// categories and its latest five rows wait on answers the engine does not give yet; they are
-/// left out rather than worked out here.
+/// Net worth opens beside it what it is made of.
 struct OverviewView: View {
     let model: OverviewModel
     let isSample: Bool
+    /// Whether what net worth is made of is beside the page.
+    @State private var madeOfShown = false
+    @State private var resting = false
+    @State private var openedStart = false
 
     var body: some View {
+        frame
+            .modifier(SettlesInspector(resting: $resting, shown: madeOfShown))
+            .inspector(isPresented: Binding(get: { !resting && madeOfShown }, set: { if !$0 { madeOfShown = false } })) {
+                if let overview = model.content {
+                    NetWorthInspector(overview: overview) { madeOfShown = false }
+                        .inspectorColumnWidth(
+                            min: InspectorFit.journal.least, ideal: InspectorFit.journal.opens,
+                            max: InspectorFit.journal.most)
+                }
+            }
+            .onChange(of: model.content != nil, initial: true) {
+                // A debug build asked to open Home with it beside the page opens it once the
+                // figures are in.
+                if model.content != nil, StartScreen.homeNetWorth, !openedStart {
+                    openedStart = true
+                    openingInspector { madeOfShown = true }
+                }
+            }
+    }
+
+    private var frame: some View {
         ScreenFrame {
             ScopeBar(say: model.content.map { FrameWords.monthSoFar($0.asOf) }) {
                 ScopeGreyed(symbol: "calendar", text: "This month")
@@ -28,7 +50,7 @@ struct OverviewView: View {
                 Color.clear
             case .ready(let overview):
                 if overview.connected {
-                    Home(overview: overview, isSample: isSample)
+                    Home(overview: overview, isSample: isSample, madeOfShown: $madeOfShown)
                 } else {
                     Unavailable(
                         title: "No accounts yet",
@@ -40,7 +62,7 @@ struct OverviewView: View {
                 Unavailable(title: "Nothing to show", detail: "There is nothing for you here.")
             case .stopped:
                 Unavailable(
-                    title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+                    title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
             }
         }
     }
@@ -49,12 +71,17 @@ struct OverviewView: View {
 private struct Home: View {
     let overview: Overview
     let isSample: Bool
+    @Binding var madeOfShown: Bool
     /// Whether tax is counted as spending, as the person chose in Reports.
     @AppStorage(TaxInSpending.key) private var withTax = false
     @Environment(Navigator.self) private var navigator
 
     /// The width of the column Needs you is in, the mock's own.
     private static let side: CGFloat = 372
+    /// The least the net worth column is drawn at beside it.
+    private static let least: CGFloat = 320
+    /// The width the page's columns have, inside its margins.
+    @State private var width: CGFloat = 1000
 
     var body: some View {
         ScrollView {
@@ -71,29 +98,53 @@ private struct Home: View {
                         MonthTiles(spending: spending)
                     }
                 }
-                HStack(alignment: .top, spacing: 32) {
-                    NetWorthSection(overview: overview)
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 26) {
-                        NeedsYou(overview: overview, isSample: isSample)
-                        if let spending {
-                            TopCategories(spending: spending)
-                        }
+                // Side by side where both columns have their room; narrower, as beside an
+                // inspector, net worth first, as what was opened beside it, and what needs the
+                // person under it.
+                if width >= Self.side + 32 + Self.least {
+                    HStack(alignment: .top, spacing: 32) {
+                        main.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        side.frame(width: Self.side, alignment: .leading)
                     }
-                    .frame(width: Self.side, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 26) {
+                        main
+                        side
+                    }
                 }
             }
             .padding(.horizontal, FrameMetrics.margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * FrameMetrics.margin } action: { width = $0 }
             .padding(.top, FrameMetrics.top)
             .padding(.bottom, 28)
         }
         // A scroll view asks for the width its content would like as its least; Home asks for
         // none, so a small screen narrows it rather than fold the sidebar away.
         .frame(minWidth: 0, maxWidth: .infinity)
-        .footnote(footnote)
+        .footnote(sentences: footnote)
         .task(id: overview.computedAt) {
             // Which prices are older is the holdings' to say, asked for only when one is.
             if overview.netWorth.stalePrices > 0 { await navigator.desk.holdings.refresh() }
+        }
+    }
+
+    /// Net worth, and the latest rows under it.
+    private var main: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            NetWorthSection(overview: overview, madeOfShown: $madeOfShown)
+            if let latest = overview.latest, !latest.isEmpty {
+                LatestRows(entries: latest, currency: overview.currency, asOf: overview.asOf)
+            }
+        }
+    }
+
+    /// What needs the person, and the month's top categories under it.
+    private var side: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            NeedsYou(overview: overview, isSample: isSample)
+            if let spending {
+                TopCategories(spending: spending)
+            }
         }
     }
 
@@ -102,17 +153,15 @@ private struct Home: View {
 
     /// When the figures were worked out, and what they rest on and leave out, the first line
     /// known to accessibility as the figures' freshness.
-    private var footnote: [FootnoteLine] {
-        let lines = FrameWords.homeFootnote(overview, withTax: withTax && overview.taxed)
-        return lines.enumerated().map { index, line in
-            FootnoteLine(text: line, identifier: index == 0 ? "overview.freshness" : "overview.footnote")
-        }
+    private var footnote: [FootnoteSentence] {
+        FrameWords.homeFootnote(overview, withTax: withTax && overview.taxed, spending: spending)
     }
 }
 
 /// Net worth: whose and on what day, the figure, its one comparison, and how it got here.
 private struct NetWorthSection: View {
     let overview: Overview
+    @Binding var madeOfShown: Bool
     @Environment(Navigator.self) private var navigator
 
     private var worth: Overview.NetWorth { overview.netWorth }
@@ -131,7 +180,8 @@ private struct NetWorthSection: View {
                     SectionHead.Link(title: "Balance sheet", identifier: "overview.balanceSheet") {
                         navigator.showSheet(given)
                     }
-                }
+                },
+                shorter: Array(FrameWords.netWorthSubs(worth, asOf: overview.asOf).dropFirst())
             )
             .help(worth.label())
             Headline(label: "", comparison: comparison) { figure }
@@ -146,11 +196,11 @@ private struct NetWorthSection: View {
 
     @ViewBuilder
     private var figure: some View {
-        if let sheet {
-            // Net worth opens the balance sheet it is, whose lines lead on.
-            Button { navigator.showSheet(sheet) } label: { known }
+        if worth.isKnown, sheet != nil || worth.madeOf != nil {
+            // Net worth opens beside it what it is made of, whose lines lead on.
+            Button { openingInspector { madeOfShown.toggle() } } label: { known }
                 .buttonStyle(.plain)
-                .help("The balance sheet of this day")
+                .help("What makes up this number")
                 .accessibilityIdentifier("overview.netWorth")
         } else if worth.isKnown {
             known

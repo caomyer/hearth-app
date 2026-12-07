@@ -33,7 +33,7 @@ struct StartView: View {
                 Text("How do you want to start?")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                Option(title: "Try a sample", detail: "Explore Hearth with example data.")
+                Option(title: "Try a sample", detail: "Explore hearth with example data.")
                 HStack {
                     Spacer()
                     Button("Continue") { choose(.sample) }

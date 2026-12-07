@@ -35,7 +35,7 @@ struct HoldingsView: View {
             }
         } content: {
             content
-                .footnote(footnote)
+                .footnote(sentences: footnote)
         }
         .task { await model.watch() }
         .modifier(SettlesInspector(resting: $resting, shown: selected != nil))
@@ -76,12 +76,9 @@ struct HoldingsView: View {
 
     /// When the prices are of, what is marked and left out, and where the prices came from,
     /// the last known to accessibility as the prices' provenance.
-    private var footnote: [FootnoteLine] {
+    private var footnote: [FootnoteSentence] {
         guard let holdings = model.content else { return [] }
-        let lines = InvestmentsWords.footnote(holdings, atCost: atCost)
-        return lines.enumerated().map { index, line in
-            FootnoteLine(text: line, identifier: index == 0 ? "holdings.priced" : "holdings.provenance")
-        }
+        return InvestmentsWords.footnoteSentences(holdings, atCost: atCost)
     }
 
     @ViewBuilder
@@ -96,7 +93,7 @@ struct HoldingsView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There are no holdings for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let holdings):
             HoldingsList(holdings: holdings, atCost: atCost, selected: $selected)
         }

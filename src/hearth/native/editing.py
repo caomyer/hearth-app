@@ -28,7 +28,7 @@ from hearth.amounts import places
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.naming import Draft
 from hearth.disclosure.naming import NotTheirs as NotTheirsToName
-from hearth.names import labelled
+from hearth.names import SAID, NewName, Unlike, labelled
 from hearth.native.common import (
     DAY,
     LONGEST_ID,
@@ -51,6 +51,7 @@ from hearth.native.common import (
     token_in,
     told,
 )
+from hearth.plaid.mapping import UNLIKE
 from hearth.review import hand
 from hearth.review.desk import (
     LONGEST_WORDS,
@@ -524,6 +525,7 @@ REFUSALS: Mapping[str, str] = {
     "not_ready": (
         "Hearth is still working out your books, so that was not saved. Try again in a moment."
     ),
+    **{f"new_name_{why.value}": said for why, said in SAID.items()},
 }
 """Every refusal an act may be told, by the engine's word, with a sentence in the app's words,
 naming no path, command or setting."""
@@ -531,6 +533,16 @@ naming no path, command or setting."""
 
 def refused(why: str) -> Decided:
     return Decided(Acted.REFUSED, refused=(why, REFUSALS[why]))
+
+
+def new_name(why: Unlike) -> Decided:
+    """The refusal of a name the books do not hold that hearth does not take as a new one
+    (``names.check_named``), saying why in words a person can act on."""
+    return refused(f"new_name_{why.value}")
+
+
+UNLIKE_PROBLEMS = {problem: why for why, problem in UNLIKE.items()}
+"""Each mapping form problem that is a refusal of a newly typed name, by its reason."""
 
 
 def not_an_amount(currency: str | None) -> str:
@@ -578,6 +590,8 @@ def _refusal(error: Exception) -> Decided:
             return refused("unbookable")
         case NotTheirs():
             return refused("not_yours")
+        case NewName():
+            return new_name(error.why)
     raise error
 
 
@@ -595,6 +609,7 @@ REFUSED = (
     TooManyParts,
     Unbookable,
     NotTheirs,
+    NewName,
 )
 
 
@@ -1025,6 +1040,8 @@ def name(view: Disclosure, asked: object, around: Around) -> Decided:
     checked = namer.check(asked)
     if checked.wrong is not None:
         return refused(checked.wrong.value)
+    if checked.problem in UNLIKE_PROBLEMS:
+        return new_name(UNLIKE_PROBLEMS[checked.problem])
     if checked.problem is not None:
         return refused("ledger_name")
     try:

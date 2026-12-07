@@ -64,6 +64,10 @@ A transfer or a loan payment is never suggested a category: it is asked where it
 A suggested account must be a category the books can post the row to: open on its day in a ledger hearth reads, if that ledger opens it, and taking its currency; otherwise the next step is tried, so no suggestion can make a recompute fail.
 No reason is ever a percentage.
 
+A member who owns a rule may forget it (`docs/categories.md`, "Acts that change the books").
+Its owners' decisions on its merchant up to the newest ruling then count for nothing in step 1, neither among the newest 5 nor in how many times a category was booked, and the ones made since count as they always do, so the rule is learned again from them; a forget of how the ledger books the merchant leaves step 2 nothing for those owners.
+Steps 3 and 4, the order and every threshold are as they were, and a forget never accepts, changes or unbooks a decided row.
+
 ### The same merchant
 
 `hearth.merchants.merchant` is the one rule for which merchant a row is from, for Plaid's rows and the ledger's entries alike:

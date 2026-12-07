@@ -121,7 +121,7 @@ final class FirstLaunchTests: XCTestCase {
         // Updated, and still saying what needs the person: the sample's bank to sign in to.
         XCTAssertEqual(status.label, "1 bank needs you", "the Banks item says \(status.label)")
         let signIn = app.descendants(matching: .any).matching(identifier: "sync.trouble").firstMatch
-        XCTAssertTrue(text(of: signIn).contains("Hearth in the browser"), "a bank to sign in to was not said")
+        XCTAssertTrue(text(of: signIn).contains("hearth in the browser"), "a bank to sign in to was not said")
     }
 
     /// A household whose vault key is not in this Mac's Keychain is told so in words, not shown
@@ -173,6 +173,39 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(transactions.waitForExistence(timeout: 20))
         transactions.click()
+        app.typeKey("w", modifierFlags: .command)
+    }
+
+    /// The Banks panel's Open Settings acts on its first click, as a person's would, with
+    /// nothing having brought the app forward first: the window opens straight onto its books,
+    /// the toolbar's Banks item is clicked, then the button.
+    @MainActor
+    func testTheBanksPanelsOpenSettingsActsOnAFirstClick() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let household = environment["HEARTH_FIXTURE_DATA_DIR"],
+            let password = environment["HEARTH_FIXTURE_PASSWORD"]
+        else {
+            throw XCTSkip("no fixture household was made for this run")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["HEARTH_DATA_DIR"] = household
+        app.launchArguments += ["-askAboutLedger", "NO"]
+        app.launchEnvironment["HEARTH_SIGN_IN_PASSWORD"] = password
+        app.launchArguments += ["-openBooks", "own", "-signInAs", "avery"]
+        app.launch()
+
+        let status = app.buttons["sync.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
+        status.click()
+        let settings = app.buttons["sync.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Banks panel did not open on the first click")
+        settings.click()
+        let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
+        if !transactions.waitForExistence(timeout: 20) {
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(transactions.exists, "Open Settings did not act on its first click")
+        // Nothing changed: Settings closed as it was found.
         app.typeKey("w", modifierFlags: .command)
     }
 
@@ -1241,6 +1274,172 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove Housing, in Reports"].waitForExistence(timeout: 30), "the journal is not narrowed to the category")
     }
 
+    /// Every screen stands at CI's window and at the least window Hearth allows, with its
+    /// inspector open where it has one, and moving through the places by their keys: the app
+    /// keeps running, and the footnote says what each figure rests on, whatever gives way.
+    @MainActor
+    func testEveryScreenStandsAtTheLeastWindowItsCaveatsSaid() {
+        // Each screen opened, what its footnote must say, if anything, and what shows it is in.
+        let screens: [(start: String, caveat: String?, shown: String)] = [
+            ("overview:networth", "not reviewed yet", "overview.inspector.title"),
+            ("spending:Groceries", "not reviewed yet", "spending.inspector.edit"),
+            ("categories:Groceries", "Without", "categories.inspector.title"),
+            ("transaction:Greenleaf Market", nil, "transactions.list"),
+            ("holding:BIDX", nil, "price.title"),
+        ]
+        for size in ["1024x674", "1000x560"] {
+            for screen in screens {
+                let app = sample(startingOn: screen.start, size: size)
+                let shown = app.descendants(matching: .any)[screen.shown].firstMatch
+                XCTAssertTrue(shown.waitForExistence(timeout: 60), "\(screen.start) at \(size) did not open")
+                if let caveat = screen.caveat {
+                    let said = app.staticTexts.matching(
+                        NSPredicate(format: "(identifier CONTAINS 'footnote' OR identifier CONTAINS 'freshness' OR identifier CONTAINS 'asOf') AND (value CONTAINS %@ OR label CONTAINS %@)", caveat, caveat)
+                    ).firstMatch
+                    if !said.waitForExistence(timeout: 20) { print(app.debugDescription) }
+                    XCTAssertTrue(said.exists, "\(screen.start) at \(size): the footnote does not say \(caveat)")
+                }
+                // Through every place by its key and back, the window settling at each.
+                for key in ["1", "2", "3", "4", "5", "6", "1"] {
+                    app.typeKey(key, modifierFlags: .command)
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                    XCTAssertEqual(app.state, .runningForeground, "\(screen.start) at \(size): the app stopped after Command-\(key)")
+                }
+                app.terminate()
+            }
+        }
+    }
+
+    /// A category opened from Spending is opened on Categories, beside its list.
+    @MainActor
+    func testSpendingsEditCategoryOpensItInCategories() {
+        let app = sample(startingOn: "spending:Housing")
+        let edit = app.buttons["spending.inspector.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 60), "the category did not open beside Spending's list")
+        edit.click()
+        let title = app.staticTexts["categories.inspector.title"]
+        if !title.waitForExistence(timeout: 30) {
+            // Where everything was, to say what the click on Edit Category met.
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(title.exists, "Edit Category did not open Categories beside the category")
+        XCTAssertEqual(text(of: title), "Housing")
+    }
+
+    /// A category is renamed from beside the list; a name no name may be is refused in a
+    /// sentence beside the field, and Undo in its history takes the rename back.
+    @MainActor
+    func testACategoryIsRenamedRefusedAndTakenBack() {
+        let app = sample(startingOn: "categories:Groceries")
+        let field = app.textFields["categories.inspector.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 60), "Groceries did not open beside the list")
+        type("", into: field, in: app)
+        let refused = app.staticTexts["categories.inspector.name.refused"]
+        XCTAssertTrue(refused.waitForExistence(timeout: 20), "an empty name was not refused in words")
+        XCTAssertTrue(text(of: refused).contains("at least one letter"), "it said \(text(of: refused))")
+
+        type("Food shop", into: field, in: app)
+        let renamed = app.descendants(matching: .any)["categories.category.Food shop"].firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 20), "the list does not read the new name")
+        XCTAssertFalse(refused.exists, "the refusal stayed after a name that was saved")
+
+        let undo = app.buttons["categories.inspector.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 20), "the rename has no Undo in its history")
+        reveal(undo, in: app)
+        undo.click()
+        let back = app.descendants(matching: .any)["categories.category.Groceries"].firstMatch
+        if !back.waitForExistence(timeout: 20) {
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(back.exists, "Undo did not take the rename back")
+    }
+
+    /// Home's net worth opens what it is made of beside it, whose groups open the balance
+    /// sheet.
+    @MainActor
+    func testHomesNetWorthOpensWhatItIsMadeOf() {
+        let app = sample(startingOn: "overview")
+        let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
+        XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
+        netWorth.click()
+        let cash = app.buttons["overview.inspector.group.Cash"]
+        XCTAssertTrue(cash.waitForExistence(timeout: 20), "net worth did not open what it is made of")
+        cash.click()
+        let sheet = app.descendants(matching: .any)["statements.sheet"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "a group of net worth did not open the balance sheet")
+
+    }
+
+    /// Home's latest rows are the five the answer sent, in its order, each drawn once: the
+    /// sample's two of Nov 21 and one each of Nov 15, 13 and 11, whose places in the journal of
+    /// their own days repeat. Each opens Transactions on its own day with itself chosen.
+    @MainActor
+    func testHomesLatestRowsAreTheAnswersEachOpeningItsOwn() {
+        let app = sample(startingOn: "overview")
+        let payees = ["Greenleaf Market", "Kibble Co", "Example Employer", "Northside Parking", "Paws Clinic"]
+        let first = app.buttons["overview.latest.row.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60), "Home lists no latest rows")
+        let drawn = (0..<5).map { app.buttons["overview.latest.row.\($0)"].label }
+        XCTAssertEqual(drawn.map { $0.components(separatedBy: ", ").first ?? "" }, payees, "Home drew \(drawn)")
+        XCTAssertFalse(app.buttons["overview.latest.row.5"].exists, "Home drew more rows than the answer sent")
+
+        for (index, payee) in payees.enumerated() {
+            let row = app.buttons["overview.latest.row.\(index)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 30), "Back did not return to Home's latest rows")
+            // The page scrolled until the row is wholly above the footnote, as a person would
+            // scroll to it in a window too short to show it.
+            let page = app.scrollViews.containing(.button, identifier: "overview.latest.row.0").firstMatch
+            let foot = app.staticTexts["overview.freshness"].firstMatch
+            var tries = 0
+            var step: CGFloat = -80
+            while foot.exists, row.frame.maxY > foot.frame.minY - 4, tries < 12 {
+                let before = row.frame.maxY
+                page.scroll(byDeltaX: 0, deltaY: step)
+                // Whichever way a wheel's sign scrolls here, the row is to move up.
+                if row.frame.maxY > before { step = -step }
+                tries += 1
+            }
+            row.click()
+            let chosen = app.descendants(matching: .any)["transactions.list"].firstMatch
+                .descendants(matching: .any)
+                .matching(NSPredicate(format: "selected == true"))
+                .containing(NSPredicate(format: "label == %@ OR value == %@", payee, payee)).firstMatch
+            if !chosen.waitForExistence(timeout: 30) {
+                print(app.debugDescription)
+            }
+            XCTAssertTrue(chosen.exists, "\(payee) did not open in Transactions chosen")
+            app.typeKey("[", modifierFlags: .command)
+        }
+    }
+
+    /// Scrolls the inspector until `element` can be clicked, as a person scrolls to it in a
+    /// window too short to show it.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews["inspector.scroll"].firstMatch
+        var tries = 0
+        var step: CGFloat = -80
+        while !element.isHittable, scroll.exists, tries < 12 {
+            let before = element.frame.minY
+            scroll.scroll(byDeltaX: 0, deltaY: step)
+            // Whichever way a wheel's sign scrolls here, the element is to move up.
+            if element.frame.minY > before { step = -step }
+            tries += 1
+        }
+    }
+
+    /// Replaces what a field holds with `words` and presses Return, the field given the
+    /// keyboard first, however many clicks the window takes to give it.
+    @MainActor
+    private func type(_ words: String, into field: XCUIElement, in app: XCUIApplication) {
+        field.click()
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.click() }
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        if !words.isEmpty { app.typeText(words) }
+        app.typeKey(.return, modifierFlags: [])
+    }
+
     /// The window opens wholly on its screen at its default size, however small the screen: on
     /// a 1024-point screen a window wider than it once opened centred, its sidebar under the
     /// leading edge and its toolbar's last control past the trailing one.
@@ -1429,7 +1628,7 @@ final class FirstLaunchTests: XCTestCase {
         let summary = element("ledger.summary")
         XCTAssertTrue(summary.waitForExistence(timeout: 60), "the ledger's check did not appear")
         XCTAssertTrue(text(of: summary).contains("entries"), "\(text(of: summary)) does not count its entries")
-        XCTAssertTrue(element("ledger.unused").exists, "the lines Hearth does not use were not said")
+        XCTAssertTrue(element("ledger.unused").exists, "the lines hearth does not use were not said")
         element("ledger.continue").click()
 
         XCTAssertTrue(element("ledger.once").waitForExistence(timeout: 20), "bringing it in was not confirmed first")

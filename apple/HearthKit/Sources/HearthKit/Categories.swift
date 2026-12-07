@@ -1,0 +1,166 @@
+import Foundation
+
+/// The Categories screen: every category the viewer's statements book to, in its section and
+/// group, with the Spending screen's figures of it over a month, what hearth has learned to
+/// suggest as it, and how members have said it reads (`hearth.native.categories`,
+/// `docs/categories.md`). Every figure, label, group and order is the engine's own.
+///
+/// Read leniently: a field a newer engine adds is ignored.
+public struct Categories: Screen {
+    public let computedAt: Date
+    public let asOf: Day
+    public let currency: String
+    public let recomputing: Bool
+    /// The month asked, `YYYY-MM`.
+    public let month: String
+    public let period: StatementPeriod
+    public let soFar: Bool
+    public let covered: Bool
+    public let scope: StatementScope
+    public let usual: Usual
+    /// The eleven months before the one asked, and the month asked, oldest first.
+    public let columns: [Column]
+    /// Spending, income and not counted as spending, in that order.
+    public let sections: [Section]
+    /// The journal asks the figures' `rows` leads name (`Lead.journal`).
+    public let asks: [Given]?
+
+    /// How many full months the usual month is the mean of; under three, none is known.
+    public struct Usual: Decodable, Sendable, Equatable {
+        public let months: Int
+    }
+
+    public struct Column: Decodable, Sendable, Equatable, Identifiable {
+        public let month: String
+        public let from: Day
+        public let to: Day
+        public let partial: Bool
+        public var id: String { month }
+    }
+
+    /// One of the three sections a category is in, decided by its kind and never stored.
+    public struct Section: Decodable, Sendable, Equatable, Identifiable {
+        /// `spending`, `income` or `not_spending`.
+        public let key: String
+        public let label: String
+        public let amount: Money
+        public let usual: Money?
+        public let months: [Money]
+        public let groups: [Group]
+        /// What moved between the statement's own accounts: no category, and only in the not
+        /// counted section.
+        public let moved: Moved?
+        public let leads: [String: Lead]?
+
+        public var id: String { key }
+
+        /// Every category of the section, in its order.
+        public var categories: [Category] { groups.flatMap(\.categories) }
+    }
+
+    /// A group of a section: one a member made, a branch of the ledger's tree, or the
+    /// categories in no group, whose name and label are null.
+    public struct Group: Decodable, Sendable, Equatable, Identifiable {
+        /// A made group's random id, or a branch's ledger name; null for no group.
+        public let name: String?
+        public let label: String?
+        /// Whether a member made it.
+        public let made: Bool
+        public let amount: Money
+        public let usual: Money?
+        public let months: [Money]
+        public let categories: [Category]
+        public let leads: [String: Lead]?
+
+        public var id: String { name ?? "" }
+        /// A branch of the ledger's tree, which a category is only ever guessed into.
+        public var isBranch: Bool { name != nil && !made }
+    }
+
+    public struct Category: Decodable, Sendable, Equatable, Identifiable {
+        /// Its ledger name, its identity everywhere.
+        public let name: String
+        public let label: String
+        /// How its name reads with no label given.
+        public let guessedLabel: String
+        /// A member said to hide it when unused.
+        public let hides: Bool
+        /// It hides when unused, and none of the viewer's twelve months books to it.
+        public let hidden: Bool
+        public let kind: String
+        public let kindLabel: String
+        public let amount: Money
+        public let usual: Money?
+        public let rows: Int
+        public let months: [Money]
+        public let rules: [Rule]
+        public let history: [Act]
+        public let leads: [String: Lead]?
+
+        public var id: String { name }
+    }
+
+    /// What hearth has learned to suggest as a category, in the engine's own words.
+    /// Not `Identifiable`: two rules may say the same; a list keys them by place.
+    public struct Rule: Decodable, Sendable, Equatable {
+        /// `decisions`, `ledger` or `bank`.
+        public let source: String
+        public let merchant: String?
+        /// Whether it suggests anything: a merchant booked more than one way suggests nothing.
+        public let suggested: Bool
+        public let latest: Int?
+        public let agree: Int?
+        public let inAll: Int?
+        /// The accounts it learned on.
+        public let on: [AccountRef]
+        public let says: String
+    }
+
+    /// One act on a category, as its history says it.
+    /// Not `Identifiable`: two acts may be told alike in every word; a list keys them by place.
+    public struct Act: Decodable, Sendable, Equatable {
+        public let by: String
+        public let at: Date
+        public let says: String
+        /// Taken back since.
+        public let undone: Bool
+        /// The token Undo takes back: only on the viewer's own acts that stand.
+        public let act: String?
+    }
+
+    /// What moved between the statement's own accounts, "Between your accounts".
+    public struct Moved: Decodable, Sendable, Equatable {
+        public let label: String
+        public let amount: Money
+        public let rows: Int
+        public let leftOut: [Spending.LeftOut]?
+        public let leads: [String: Lead]?
+    }
+
+    /// The section a category is in, and the group within it.
+    public func place(of category: String) -> (section: Section, group: Group)? {
+        for section in sections {
+            for group in section.groups where group.categories.contains(where: { $0.name == category }) {
+                return (section, group)
+            }
+        }
+        return nil
+    }
+
+    public func category(_ name: String) -> Category? {
+        sections.lazy.flatMap(\.categories).first { $0.name == name }
+    }
+
+    /// A group by its name, in whichever section it is.
+    public func group(_ name: String) -> (section: Section, group: Group)? {
+        for section in sections {
+            if let group = section.groups.first(where: { $0.name == name }) { return (section, group) }
+        }
+        return nil
+    }
+
+    /// The journal a figure leads to, by its lead's key, over the month asked.
+    public func journal(_ lead: Lead?) -> Given? {
+        lead?.journal(asks: asks ?? [], period: period, column: nil)
+    }
+}

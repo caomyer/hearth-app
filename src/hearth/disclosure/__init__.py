@@ -692,6 +692,20 @@ class Disclosure:
             self._catalogue = CatalogueStore(conn).read()
         return self._catalogue
 
+    def told_accounts(self, conn: sqlite3.Connection) -> frozenset[str]:
+        """Every account and category the viewer is told of, by the exact name the books keep:
+        each category their statements or any member's act tells them of
+        (``categories.told_of``), and each account of theirs, or one they may move a row to.
+        A name a member gives is held to the rule for a new one unless it is among these
+        (``names.check_named``), so no refusal tells them of any other."""
+        categories = categories_view.told_of(self._household(), self.catalogue(conn))
+        accounts = {
+            a.ledger_account
+            for a in self._accounts
+            if self._viewer.id in a.owners or self._gate.may_feed(a.owners)
+        }
+        return frozenset(categories | accounts)
+
     def hidden_categories(self, conn: sqlite3.Connection) -> frozenset[str]:
         """Every category hidden from the viewer's pickers and lists, as unused by them
         (``categories.hidden``)."""
@@ -1018,6 +1032,7 @@ class Disclosure:
             rates=(lambda c, day: converted(books.prices, c, day, books.currency)[0])
             if books
             else (lambda c, day: None),
+            told=lambda: self.told_accounts(rulings.connection),
         )
 
     def entry_desk(self, rulings: RulingStore, clock: Clock) -> EntryDesk:
@@ -1045,6 +1060,7 @@ class Disclosure:
             counts=books.counts if books else (),
             names={m.id: m.display_name for m in self._members},
             clock=clock,
+            told=lambda: self.told_accounts(rulings.connection),
         )
 
     def connector(

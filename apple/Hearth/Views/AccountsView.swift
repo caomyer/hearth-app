@@ -17,17 +17,21 @@ struct AccountsView: View {
             }
         } content: {
             content
-                .footnote(model.content.map(Self.footnote) ?? [])
+                .footnote(sentences: model.content.map(Self.footnote) ?? [])
         }
     }
 
-    /// When the balances are of, then what the total leaves out.
-    private static func footnote(_ accounts: Accounts) -> [FootnoteLine] {
-        var lines = [FootnoteLine(text: "Balances as of \(Figures.moment(accounts.computedAt)).", identifier: "accounts.asOf")]
+    /// When the balances are of, which may give way, then what the total leaves out, which
+    /// never does.
+    private static func footnote(_ accounts: Accounts) -> [FootnoteSentence] {
+        var said = [
+            FootnoteSentence(
+                "Balances as of \(Figures.moment(accounts.computedAt)).", .asOf, identifier: "accounts.asOf", startsLine: true)
+        ]
         if let left = AccountsWords.leavesOut(accounts.total) {
-            lines.append(FootnoteLine(text: left, identifier: "accounts.leavesOut"))
+            said.append(FootnoteSentence(left, .caveat, identifier: "accounts.leavesOut", startsLine: true))
         }
-        return lines
+        return said
     }
 
     @ViewBuilder
@@ -42,7 +46,7 @@ struct AccountsView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There are no accounts for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let accounts):
             if accounts.groups.isEmpty {
                 Unavailable(title: "No accounts yet", detail: "Accounts appear once one is in the books.")
@@ -318,7 +322,7 @@ private struct AccountList: View {
                         Label("Add an account by hand", systemImage: "plus")
                     }
                     .buttonStyle(SmallButtonStyle())
-                    .help("Add an account Hearth does not see, such as cash or a loan between family, to keep by hand")
+                    .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
                     .accessibilityIdentifier("accounts.name")
                     Button {
                         SettingsRoute.shared.pane = .banks
@@ -741,9 +745,11 @@ struct AccountView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 .footnote(
-                    (screen.account.content.map(AccountNotes.lines) ?? [])
+                    sentences: (screen.account.content.map(AccountNotes.sentences) ?? [])
                         + (screen.account.content?.account.transactions == true
-                            ? JournalSummary.footnote(screen.journal) : []))
+                            ? JournalSummary.footnote(screen.journal).flatMap {
+                                FrameWords.caveats($0.text, identifier: $0.identifier)
+                            } : []))
         }
         .task { await screen.account.watch() }
     }
@@ -760,7 +766,7 @@ struct AccountView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is no such account for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let page):
             VStack(alignment: .leading, spacing: 0) {
                 AccountTop(page: page, short: height < AccountTop.roomForAChartUnder)
@@ -984,36 +990,36 @@ private struct Warning: View {
 /// line: when it was last updated, what of its running balance rests on rows nobody has
 /// reviewed, how far its history reaches; then what its history cannot say.
 enum AccountNotes {
-    static func lines(_ page: AccountPage) -> [FootnoteLine] {
+    /// The notes as sentences, each told what it is (`FootnoteSentence.Kind`): when it was
+    /// last updated gives way first, then how far its history reaches and where its running
+    /// balance starts; what rests on rows nobody reviewed and what its history cannot say never
+    /// do. Each line's sentences share its identifier, so the line is known by it whichever
+    /// gives way.
+    static func sentences(_ page: AccountPage) -> [FootnoteSentence] {
         let account = page.account
-        // Days always with their year, as the account's page in the browser writes them.
         func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1)) }
-        var first = [account.freshness(asOf: page.asOf), page.reviewNote()].compactMap { $0 }
-        if let from = page.history.first?.from {
-            first.append("History since \(day(from))")
-        }
-        var lines: [FootnoteLine] = []
-        if !first.isEmpty {
-            lines.append(FootnoteLine(text: first.map(sentence).joined(separator: " "), identifier: "account.notes"))
-        }
-        var second: [String] = []
+        var first: [(String, FootnoteSentence.Kind)] = []
+        if let fresh = account.freshness(asOf: page.asOf) { first.append((sentence(fresh), .asOf)) }
+        if let review = page.reviewNote() { first.append((sentence(review), .caveat)) }
+        if let from = page.history.first?.from { first.append(("History since \(day(from)).", .explains)) }
+        var second: [(String, FootnoteSentence.Kind)] = []
         if let held = page.heldBack {
-            second.append(
-                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so Hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
-            )
+            second.append((
+                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete.",
+                .caveat))
         }
-        if let start = page.runningStart() {
-            second.append(sentence(start))
-        }
+        if let start = page.runningStart() { second.append((sentence(start), .explains)) }
         if let unseen = page.unseen {
-            second.append(
-                "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank."
-            )
+            second.append((
+                "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank.",
+                .caveat))
         }
-        if !second.isEmpty {
-            lines.append(FootnoteLine(text: second.joined(separator: " "), identifier: "account.history.notes"))
+        func line(_ said: [(String, FootnoteSentence.Kind)], _ identifier: String) -> [FootnoteSentence] {
+            said.enumerated().map { index, part in
+                FootnoteSentence(part.0, part.1, identifier: identifier, startsLine: index == 0)
+            }
         }
-        return lines
+        return line(first, "account.notes") + line(second, "account.history.notes")
     }
 
     /// A note as a sentence, ending in its full stop.

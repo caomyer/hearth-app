@@ -222,7 +222,7 @@ private struct Answered<Content: Screen, Shown: View>: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is no statement for these days.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let content):
             shown(content)
         }
@@ -322,7 +322,7 @@ private struct IncomeTab: View {
             .accessibilityIdentifier("statements.income")
         }
         // What of each column rests on rows not reviewed, and what the width leaves out.
-        .footnote(footer)
+        .footnote(sentences: footer)
     }
 
     /// Whose accounts it reads, its days being the scope bar's.
@@ -520,16 +520,27 @@ private struct IncomeTab: View {
     }
 
     /// What of each column rests on rows not reviewed or placed yet.
-    private var footer: [String] {
+    /// Whose accounts it reads, first, as every tab says it; what rests on rows nobody
+    /// reviewed on a line; what is priced late, the periods the width hides and a usual month
+    /// not known yet on the next. What it reads and rests on never gives way; what the width
+    /// hides and the usual month explain, and may.
+    private var footer: [FootnoteSentence] {
         let drawn = Set(drawnRefs.map(\.id))
         let hidden = refs.filter { !drawn.contains($0.id) }.map(title)
-        // What rests on rows nobody reviewed on one line; what is priced late or hidden on the next.
         let unreviewed = StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
         // A usual month the engine was asked for and could not say: never a column of nothing.
         let noUsual = statement.usual != nil && !showsUsual ? "No usual month yet: the books hold too little history for one." : nil
-        let apart = [StatementWords.later(statement.later), StatementWords.hidden(hidden), noUsual].compactMap(\.self)
-        // Whose accounts it reads, first, as every tab says it.
-        return ["\(caption).", unreviewed.joined(separator: " "), apart.joined(separator: " ")].filter { !$0.isEmpty }
+        let apart: [(String, FootnoteSentence.Kind)] =
+            [StatementWords.later(statement.later).map { ($0, .caveat) }, StatementWords.hidden(hidden).map { ($0, .explains) },
+             noUsual.map { ($0, .explains) }].compactMap(\.self)
+        var said = [FootnoteSentence("\(caption).", .caveat, startsLine: true)]
+        for (index, text) in unreviewed.enumerated() {
+            said.append(FootnoteSentence(text, .caveat, startsLine: index == 0))
+        }
+        for (index, part) in apart.enumerated() {
+            said.append(FootnoteSentence(part.0, part.1, startsLine: index == 0))
+        }
+        return said
     }
 }
 

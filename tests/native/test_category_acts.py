@@ -585,6 +585,9 @@ def test_the_fixtures_shape_is_what_the_acts_reply(fresh: FirstDay) -> None:
         "missing": act(fresh, "avery", "label_category", category=FALCONRY, label="Birds"),
     }
     told["undo_category"] = act(fresh, "avery", "undo_category", act=told["label_category"]["act"])
+    told["set_kind"] = act(fresh, "avery", "set_kind", category=DINING, kind="tax")
+    # A forget replies as every act does; `tests/native/test_kinds_and_forget.py` makes one.
+    told["forget_rule"] = example["forget_rule"]
 
     assert differences(told, example) == []
 

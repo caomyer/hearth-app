@@ -121,7 +121,7 @@ struct HoldingsTests {
         let held = try holdings().accounts[0].held
         #expect(held.allSatisfy { $0.pricedIn == nil })
         let said = HoldingsText.pricedIn("ZQEU", units: "3.000", account: "Wombat Shares")
-        #expect(said.hasPrefix("Its only price is in ZQEU, which Hearth does not convert"))
+        #expect(said.hasPrefix("Its only price is in ZQEU, which hearth does not convert"))
     }
 
     @Test("every absence is said in words of its own")

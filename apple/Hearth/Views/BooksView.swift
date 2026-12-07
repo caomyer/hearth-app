@@ -7,7 +7,7 @@ enum Place: Hashable {
     /// Home: net worth, and what needs the person.
     case overview
     case review
-    /// Spending, which the engine does not answer yet: its screen says it is coming.
+    /// Spending: what a month cost, by the household's groups and categories.
     case spending
     case transactions
     /// Investments: what the investment accounts hold.
@@ -15,7 +15,7 @@ enum Place: Hashable {
     /// Reports: the books read as a business reads its own.
     case statements
     case accounts
-    /// Categories, which the engine does not answer yet: its screen says it is coming.
+    /// Categories: how the household's categories read, by section and group.
     case categories
     case account(String)
 
@@ -86,6 +86,18 @@ final class Navigator {
     /// The category Spending opens beside its list, by its ledger name, as Home's top
     /// categories lead there; taken once Spending has it.
     var spendingFocus: String?
+    /// The category Categories opens beside its list, by its ledger name, as Spending's
+    /// Edit Category leads there; taken once Categories has it.
+    var categoriesFocus: String?
+    /// The row of the journal Transactions chooses once it is in, by its position, as Home's
+    /// latest rows open there; taken once the journal has it.
+    var journalFocus: JournalFocus?
+
+    /// A row of the journal by its position in the journal of its own day.
+    struct JournalFocus: Equatable {
+        let position: Int
+        let day: Day
+    }
     /// Counts the times the Banks panel asked for Settings, which the books' window opens.
     var settingsAsked = 0
     /// When a click elsewhere last closed the Banks panel: a click on the Banks item itself
@@ -158,6 +170,19 @@ final class Navigator {
     /// row named by those alone, as one Review cannot hold, is found.
     func show(rowsOf account: AccountRef, on day: Day, words: String?) {
         narrow(to: JournalFilter(period: .range(from: day, to: day), account: account, text: words ?? ""))
+    }
+
+    /// One row of the journal, as Home's latest rows open it: the journal of its own day,
+    /// that row chosen at its position.
+    func show(_ entry: Entry) {
+        journalFocus = JournalFocus(position: entry.position, day: entry.date)
+        narrow(to: JournalFilter(period: .range(from: entry.date, to: entry.date)))
+    }
+
+    /// A category on Categories, opened beside its list.
+    func edit(category name: String) {
+        categoriesFocus = name
+        place = .categories
     }
 
     /// The journal, narrowed to exactly the rows a statement's figure adds up, over its days.
@@ -488,7 +513,7 @@ struct BooksView: View {
         case .spending:
             SpendingView(model: navigator.desk.spendingMonth)
         case .categories:
-            ComingScreen(sentence: "Categories is being built.", identifier: "categories.coming")
+            CategoriesView(model: navigator.desk.categories)
         case .review:
             ReviewView(desk: navigator.desk)
                 .id("review")
@@ -527,9 +552,11 @@ struct Sidebar: View {
     /// among them, as the pages' own count is.
     private var waiting: Int { navigator.desk.overview.content?.review.waiting ?? 0 }
 
-    /// The member signed in, by the name the engine gives their own part of the household.
+    /// The member signed in, by what the engine calls them (`you`), or, from an older one,
+    /// the name it gives their own part of the household.
     private var member: String? {
-        navigator.desk.overview.content?.netWorth.parts.first(where: \.yours)?.name
+        let overview = navigator.desk.overview.content
+        return overview?.you ?? overview?.netWorth.parts.first(where: \.yours)?.name
     }
 
     /// Whether an account the viewer may see needs them: its bank to be signed in to again.

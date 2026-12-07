@@ -26,9 +26,7 @@ struct SpendingView: View {
             }
         } content: {
             content
-                .footnote(model.content.map { SpendingWords.footnote($0) }.map { lines in
-                    lines.enumerated().map { FootnoteLine(text: $1, identifier: $0 == 0 ? "spending.asOf" : "spending.footnote") }
-                } ?? [])
+                .footnote(sentences: model.content.map { SpendingWords.footnote($0) } ?? [])
         }
         .task { await model.watch() }
         .modifier(SettlesInspector(resting: $resting, shown: chosen != nil))
@@ -73,7 +71,7 @@ struct SpendingView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is no spending for you here for that month.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let spending):
             SpendingPage(spending: spending, chosen: $chosen)
         }
@@ -231,8 +229,18 @@ private struct ByCategory: View {
                         .foregroundStyle(Palette.ink3)
                         .rowStyle()
                 }
-                ForEach(spending.categories) { category in
-                    row(category)
+                // By the household's groups, in its order, each group's figure as the engine
+                // sends it; the categories in no group after them.
+                let grouped = spending.grouped
+                ForEach(Array(grouped.enumerated()), id: \.offset) { _, entry in
+                    // The one group of categories in no group heads nothing.
+                    let headed = entry.group?.label != nil || grouped.count > 1
+                    if headed {
+                        groupRow(entry.group)
+                    }
+                    ForEach(entry.categories) { category in
+                        row(category, indent: headed ? 16 : 0)
+                    }
                 }
                 HStack(spacing: 12) {
                     Text("Spending").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -250,7 +258,26 @@ private struct ByCategory: View {
         .accessibilityIdentifier("spending.categories")
     }
 
-    private func row(_ category: Spending.Category) -> some View {
+    /// A group's own line: its label and its money as the engine sends them.
+    private func groupRow(_ group: Spending.Group?) -> some View {
+        HStack(spacing: 12) {
+            Text(group?.label ?? "No group")
+                .fontWeight(.semibold)
+                .foregroundStyle(group?.label == nil ? Palette.ink2 : Palette.ink)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: Column.bar, height: 1)
+            Text(group.map { Figures.total($0.amount, currency: spending.currency) } ?? "")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .frame(width: Column.amount, alignment: .trailing)
+            Color.clear.frame(width: Column.share, height: 1)
+        }
+        .rowStyle()
+        .frame(minHeight: 32)
+        .accessibilityIdentifier("spending.group.\(group?.label ?? "none")")
+    }
+
+    private func row(_ category: Spending.Category, indent: CGFloat) -> some View {
         Button {
             chosen = chosen == category.name ? nil : category.name
         } label: {
@@ -262,7 +289,7 @@ private struct ByCategory: View {
                     }
                     Text(category.label).lineLimit(1)
                 }
-                .padding(.leading, CGFloat(max(category.depth - 1, 0)) * 14)
+                .padding(.leading, indent)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 bar(category)
                 Text(Figures.total(category.amount, currency: spending.currency))
@@ -498,6 +525,11 @@ private struct CategoryInspector: View {
                 .padding(.top, 12)
                 .accessibilityIdentifier("spending.inspector.transactions")
             }
+            Button("Edit Category") { navigator.edit(category: category.name) }
+                .buttonStyle(SmallButtonStyle())
+                .padding(.top, 12)
+                .help("How it reads, its group and what hearth has learned of it, in Categories")
+                .accessibilityIdentifier("spending.inspector.edit")
             if let waiting = SpendingWords.categoryWaiting(category, currency: spending.currency) {
                 Text(waiting)
                     .font(.system(size: 12))
@@ -513,6 +545,7 @@ private struct CategoryInspector: View {
             journal = made
             await made.reload()
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("spending.inspector")
     }
 }

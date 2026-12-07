@@ -71,11 +71,25 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 ## Spending
 
-- Spending says what a month cost, by category, against the usual month: the headline and its pace against the usual by this day, each category's money, share and usual month as a bar and a tick, indented as the books nest them, twelve months of spending and income, and the money out that is not spending (`docs/spending.md`).
+- Spending says what a month cost, by category, against the usual month: the headline and its pace against the usual by this day, each category's money, share and usual month as a bar and a tick, under the household's groups in the household's order, each group's money as the engine sends it, twelve months of spending and income, and the money out that is not spending (`docs/spending.md`).
 - The month is chosen in the scope bar, among the twelve the answer draws; where the books hold fewer than three full months, every usual figure says there is not enough history yet, never nothing.
-- A category opens beside the list with the rows it is made of, and Show in Transactions opens the journal narrowed to exactly them; a line of money not counted as spending opens its rows.
+- A category opens beside the list with the rows it is made of, and Show in Transactions opens the journal narrowed to exactly them, and Edit Category opens it on Categories; a line of money not counted as spending opens its rows.
 - Home's row of three, spent so far with its pace, income and saved (pay less tax and spending), and its top categories are the same answer for the books' own month, each leading to Spending.
+  What of the month rests on rows nobody has reviewed is said once, from that answer's own `unreviewed`, in the same words on Home and on Spending.
 - Every figure is the engine's; the app compares two to say less or more than usual, and draws lengths, and works no figure out.
+
+## Categories
+
+- Categories lists every category the member's statements book to, in its three sections, Spending, Income and Not counted as spending, each under its group, in the order the engine sends them: its label, its month, its usual month and how many rows book to it (`docs/categories.md`).
+  Between your accounts is the line the answer sends under Not counted as spending, opening its rows; it is no category, and nothing is offered to change it.
+- A category opens beside the list: its month and usual month, twelve months of it, what hearth has learned to suggest as it in the engine's own words, and its history.
+  There it may be renamed, put back to the name its ledger name gives, put in a group made in its section, in no group or back where its name places it, moved up or down within its group, and hidden when unused; a new group may be made from there or from the list's head.
+  A group a member made, or a branch, opens beside the list too, to be renamed and moved.
+- Each is one act of the engine's (`hearth.native.categories.ACTS`), display alone: no figure changes and no recompute starts, and every screen that reads a label asks again at once.
+  A name the engine refuses is said in its sentence under the field, never in an alert; something no longer there says so.
+  The member's own acts that stand carry Undo in the history, which takes the act back whole.
+- Before the first act on a category nobody has acted on, it says that acting makes the category the household's.
+- Hidden categories are left out until Show Hidden lists them, drawn quiet.
 
 ## Investments
 
@@ -100,11 +114,10 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 ## How it fits together
 
-- `HearthKit/` is everything that is not a view: which books are open, who is signed in and what the engine may ask the banks (`Session`, `Setup`, `Consent`), starting the engine, signing in to it, asking it for a screen and asking it to sync (`Engine`), keeping a sign-in in the Keychain (`Keychain`, behind `CredentialStore`), what the answers hold (`Answer`, `Overview`, `Accounts`, `AccountPage`, `Journal`, `Banks`, `Review`, `Holdings`, `PriceHistory`, `Statements`, `Spending`, `Money`, `Quantity`, `Day`), each screen's state (`Desk`, `ScreenModel`, `SyncModel`, `JournalModel` with its `JournalFilter`, `ReviewModel` with its `ReviewQuery`, and `StatementsModel`), the review decisions and the one an Undo takes back (`Decisions`), bringing in a ledger and matching accounts to it (`LedgerFlow`, with `Ledger` and `LedgerWords`), and how figures, balances, holdings and decisions are written for a person (`Figures`, `AccountWords`, `HoldingsWords`, `StatementWords`, `SpendingWords`, `FrameWords`, `SyncWords`, `ReviewWords`).
+- `HearthKit/` is everything that is not a view: which books are open, who is signed in and what the engine may ask the banks (`Session`, `Setup`, `Consent`), starting the engine, signing in to it, asking it for a screen and asking it to sync (`Engine`), keeping a sign-in in the Keychain (`Keychain`, behind `CredentialStore`), what the answers hold (`Answer`, `Overview`, `Accounts`, `AccountPage`, `Journal`, `Banks`, `Review`, `Holdings`, `PriceHistory`, `Statements`, `Spending`, `Categories`, `Money`, `Quantity`, `Day`), each screen's state (`Desk`, `ScreenModel`, `SyncModel`, `JournalModel` with its `JournalFilter`, `ReviewModel` with its `ReviewQuery`, and `StatementsModel`), the review decisions and the one an Undo takes back (`Decisions`), how categories read (`CategoryDesk`), bringing in a ledger and matching accounts to it (`LedgerFlow`, with `Ledger` and `LedgerWords`), and how figures, balances, holdings and decisions are written for a person (`Figures`, `AccountWords`, `HoldingsWords`, `StatementWords`, `SpendingWords`, `CategoriesWords`, `FrameWords`, `SyncWords`, `ReviewWords`).
   It is a Swift package, so it builds and tests without the app.
 - `Hearth/` is the app: one window, with the start screen, signing in, and the books.
   The books follow one frame (`Views/Frame.swift`, from `.lavish/hearth-whole.html`): a sidebar in three quiet groups, Home and Review, then Spending, Transactions, Investments and Reports, then Accounts and Categories, with the member signed in and Settings at its foot; a toolbar of Back and Forward, the screen's name and the Banks item; on every screen one scope bar (the period, whose money, and Market value or Cost), a slot the screen cannot honour yet drawn greyed in its place, and one footnote of caveats, told from anywhere in the screen with `.footnote(_:)`.
-  Categories says it is being built: the engine does not answer it yet.
   Accounts heads with what the balances listed add up to and their change since the month began, marks when an account needs its owner, and ends with the same total to the cent and one locked line for each part of the household none of whose accounts the member may see; every account the member may see is on Accounts, an outline as the ledger nests them (`HearthKit.AccountTree`), and an account's page says its change since the month began.
   Settings is its own window of four panes: the household's members and what the member sees of each part, as the app is told them; the banks; the data, where the ledger is brought in and matched; and the theme and the keys that matter most, with every key a click away.
   An account's name anywhere opens the account; a category opens Transactions narrowed to it.
@@ -179,7 +192,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 
 - `-openBooks sample|own` opens those books at once.
 - `-startScreen <screen>` opens the books on a screen, and on a state of it; whatever is named is found by its name once its screen is in:
-  - `home`, `review`, `spending` (and `spending:<category>`, that category open beside the list), `transactions`, `investments`, `reports`, `accounts` or `categories`; each screen's old name, `overview`, `holdings` and `statements`, still opens it, and so with every name below;
+  - `home` (and `home:networth`, what net worth is made of beside it), `review`, `spending` (and `spending:<category>`, that category open beside the list), `transactions`, `investments`, `reports`, `accounts` or `categories` (and `categories:<category>`, by its label); each screen's old name, `overview`, `holdings` and `statements`, still opens it, and so with every name below;
   - `review:where`, Review on the first row "Where did it go?" asks;
   - `review:row:<payee>`, Review on that row, the one of that payee's own group first, `review:choose:<payee>` with its search open, and `review:edit:<payee>` in its editor;
   - `transaction:<payee>`, Transactions with that entry open, beside its review when it waits for one;
@@ -189,6 +202,8 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
   - `account:<name>`, that account's own page;
   - `settings`, Home with the Settings window open over it, and `settings:<pane>` on its `household`, `banks`, `data` (or, by its old name, `ledger`) or `appearance` pane.
 - `-showSync YES` opens the Banks item's account of how the banks stand, as a click on it does.
+- `-categoriesState group:<Group>:<Category>,<Category>` has Categories, as it opens, make a group of spending and put those categories, by label, in it, each by the act a person makes, so a group can be looked at on the sample, which has none; underscores are spaces.
+- `-categoriesRename <Category>:<Name>[:undo]` has Categories, as it opens, rename that category, by label, and with `undo` take it back from its history.
 - `-signInProblem rejected|throttled|mustChangePassword|savedSignInFailed` has the sign-in screen say that refusal, whatever the engine said.
 - `-windowSize <width>x<height>` draws the window at that size, such as `1000x560` for the smallest the window allows, and holds it there, as a screen too small for it to grow would; the size is that run's alone and is not saved.
 - `-firstReview YES` opens the sample as a first import leaves it: two years, over a thousand rows, none reviewed (`hearth demo --first-review`).
@@ -203,7 +218,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-appearance light|dark` draws the app that way whatever the Mac is set to, to look at each screen both ways.
 - `-reviewState <step>[,<step>...]` opens Review in a state, each step in turn, as a person would reach it: `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `entry`, `history`, `help`, `list`, `hidden` (the queue folded away), `rail` (the queue shown or hidden, as its key does), `find:<words>` (a merchant found, as Command-F and typing do), `changed:<payee>` (the row of that payee a joint owner decided, booked as they booked it from a screen shown before they did, which the engine answers as changed), `decide:<n>` (the rows in front accepted as suggested), `group` (the group in front accepted), `leave:<note>`, `skip`, and `refusal:<category or words>` (chosen as a person would, the engine saying why not); `-reviewNotice <words>` says a notice as a decision would; `-reviewNotHeld YES` draws one invented row Review cannot hold beside what the engine says, as the sample's own ledger holds none.
 - `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Reports so chosen.
-- `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Home's net worth, where it opens a balance sheet), `summaryNetWorth` (the Summary's), `cell:<row>:<column>` (an income statement cell, its column counted from 0) or `balance:<account>` (an account's end figure on the balance sheet).
+- `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Home's net worth, where it opens a balance sheet), `summaryNetWorth` (the Summary's), `cell:<row>:<column>` (an income statement cell, its column counted from 0) `balance:<account>` (an account's end figure on the balance sheet) or `editCategory:<category>` (Spending's Edit Category, by label, which opens it on Categories).
 - `-snapshot <path>` draws the window to a PNG at `path` once nothing on it is still working out the books, and quits (`Snapshot`): the window of an app that is not active, which a snapshot's app never is (macOS gives the front only to an app a person or Launch Services brings forward, and a snapshot never takes it from whoever is at the Mac), except that every chosen row and every material is drawn as the front window draws it, since the grey a window behind another chooses a row with is composited by the window server and draws as solid black or white; what a row's own content says, such as its words' weight, is as the inactive window draws it; the sidebar, and a popover over the window where it stands; another window, such as Settings, is written beside it as `<path>-settings.png`.
   `-snapshotAfter <seconds>` is the longest it waits, 60 unless said.
   `apple/scripts/snapshots.sh <out-dir> <Hearth.app>` draws every state `docs/experience.md` audits, at 1200x760 and 1000x640, light and dark, each a launch of its own executable run directly (never `open`, which can start another copy known by the same bundle id), with the sidebar at its own width, so a copy of the app someone is using is never touched; it refuses to write into the repository.

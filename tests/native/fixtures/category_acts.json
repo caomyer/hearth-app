@@ -30,5 +30,19 @@
     "ruling": null,
     "rows": 0,
     "changed": 0
+  },
+  "set_kind": {
+    "outcome": "amended",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "act": "QPO2B6QNU5INQGCY"
+  },
+  "forget_rule": {
+    "outcome": "amended",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "act": "QPO2B6QNU5INQGCY"
   }
 }

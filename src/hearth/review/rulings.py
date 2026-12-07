@@ -26,11 +26,11 @@ from typing import NamedTuple
 from hearth import amounts
 from hearth.db import storable, transaction
 from hearth.members import MemberId
+from hearth.names import is_account
 from hearth.review.leaves import LeaveStore
 from hearth.review.pile import WAITING
 
 # beancount's rule for an account name.
-ACCOUNT = re.compile(r"(Assets|Liabilities|Equity|Income|Expenses)(:[A-Z0-9][A-Za-z0-9-]*)+")
 
 
 class Action(StrEnum):
@@ -184,7 +184,7 @@ CURRENCY = re.compile(r"[A-Z][A-Z0-9'._-]{0,22}[A-Z0-9]")
 
 def _named(account: str) -> bool:
     """Whether `account` is an account's name a ruling may book to."""
-    return ACCOUNT.fullmatch(account) is not None and account not in WAITING
+    return is_account(account) and account not in WAITING
 
 
 def _part(account: object, number: object, currency: object) -> Part | None:
@@ -277,7 +277,7 @@ def _facts(row: Mapping[str, object]) -> Facts | None:
 
 
 def check_account(account: str) -> None:
-    if not ACCOUNT.fullmatch(account):
+    if not is_account(account):
         raise ValueError(f"{account!r} is not a beancount account name")
     if account in WAITING:
         raise ValueError(f"{account} is where an unruled row waits; name where it belongs")
@@ -288,6 +288,11 @@ class RulingStore:
         if connection.autocommit is not True:
             raise ValueError("open the connection with hearth.db.connect, in autocommit mode")
         self._db = connection
+
+    @property
+    def connection(self) -> sqlite3.Connection:
+        """The app database the rulings are kept in, for what an act asks beside them."""
+        return self._db
 
     def leaves(self) -> LeaveStore:
         """The rows left for their other owners, kept beside the rulings and never read by a

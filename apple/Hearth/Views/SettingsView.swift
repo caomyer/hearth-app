@@ -345,8 +345,8 @@ private struct BanksPane: View {
     /// Whether any account the connection feeds is one Accounts lists as an investment
     /// account, so its holdings and trades are things to ask it for; nil while not known.
     private func isBrokerage(_ bank: Bank) -> Bool? {
-        guard let fed = bank.accounts, let accounts = session.desk?.accounts.content else { return nil }
-        return fed.contains { accounts.account($0.id)?.kind == "Investments" }
+        guard !bank.accounts.isEmpty, let accounts = session.desk?.accounts.content else { return nil }
+        return bank.accounts.contains { accounts.account($0.id)?.kind == "Investments" }
     }
 
     private var switches: some View {
@@ -435,7 +435,8 @@ private struct ConnectionCard: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)
-                    if let fed = bank.accounts, !fed.isEmpty {
+                    if !bank.accounts.isEmpty {
+                        let fed = bank.accounts
                         Text(fed.map(\.name).joined(separator: ", "))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.ink3)

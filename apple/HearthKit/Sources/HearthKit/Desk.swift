@@ -30,6 +30,10 @@ public final class Desk {
     public let spending: ScreenModel<Spending>
     /// The month the Spending screen is on, which its scope bar changes.
     public let spendingMonth: ScreenModel<Spending>
+    /// The household's categories, as the viewer is told of them.
+    public let categories: ScreenModel<Categories>
+    /// How the categories read: each act display alone, never a recompute.
+    public private(set) var categoryDesk: CategoryDesk!
 
     /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
     /// this household as they change.
@@ -79,8 +83,10 @@ public final class Desk {
         kept = ScreenModel(engine: engine, screen: "kept", pause: pause, signedOut: signedOut)
         spending = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
         spendingMonth = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
+        categories = ScreenModel(engine: engine, screen: "categories", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
+        categoryDesk = CategoryDesk(engine: engine, signedOut: signedOut) { [weak self] in await self?.relabelled() }
         decisions.whenDecided { [weak self] in await self?.decided(pause: pause) }
         // What the ledger's steps change is in the books too, once they are worked out again.
         ledger.whenChanged { [weak self] in await self?.decided(pause: pause) }
@@ -161,6 +167,19 @@ public final class Desk {
             for journal in journals where journal.state == .ready {
                 await Self.follow(pause: pause) { await journal.refresh() }
             }
+        }
+    }
+
+    /// After an act on how categories read, which starts no recompute: every screen that reads
+    /// a category's label, asked again at once.
+    private func relabelled() async {
+        await categories.refresh()
+        for screen in [spending, spendingMonth] where screen.state != .starting {
+            await screen.refresh()
+        }
+        await overview.refresh()
+        for journal in journals.compactMap({ $0() }) where journal.state == .ready {
+            await journal.refresh()
         }
     }
 

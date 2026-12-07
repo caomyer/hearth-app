@@ -323,5 +323,15 @@ def test_only_the_catalogue_writes_how_categories_read_and_only_disclosure_reads
     assert naming == {"hearth.catalogue", "hearth.db"}
     readers = importers_of("hearth.catalogue")
     assert readers, readers
-    assert all(r == "hearth.disclosure" or r.startswith("hearth.disclosure.") for r in readers)
-    assert builders_of("CatalogueStore") <= {"hearth.disclosure"}
+    # The recompute reads the acts that change the books (kinds and forgotten rules), and the
+    # command line sets a kind, through the catalogue too; no page and no doorway does.
+    books = {"hearth.books", "hearth.categories"}
+    assert all(
+        r == "hearth.disclosure" or r.startswith("hearth.disclosure.") or r in books
+        for r in readers
+    ), readers
+    assert builders_of("CatalogueStore") <= {
+        "hearth.disclosure",
+        "hearth.categories",
+        "hearth.books",
+    }

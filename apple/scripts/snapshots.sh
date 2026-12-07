@@ -51,10 +51,15 @@ mkdir -p $out
 # snapshot is of the same books.
 states=(
     home                "-startScreen home"
+    home-networth       "-startScreen home:networth"
     sync                "-startScreen home -showSync YES"
     spending            "-startScreen spending"
     spending-groceries  "-startScreen spending:Groceries"
     categories          "-startScreen categories"
+    categories-groceries "-startScreen categories:Groceries"
+    categories-group    "-startScreen categories:Groceries -categoriesState group:Essentials:Housing,Groceries,Household"
+    categories-undone   "-startScreen categories:Groceries -categoriesRename Groceries:Food_shop:undo"
+    spending-edit       "-startScreen spending:Housing -clickThrough editCategory:Housing"
     settings            "-startScreen settings"
     settings-banks      "-startScreen settings:banks"
     settings-data       "-startScreen settings:data"

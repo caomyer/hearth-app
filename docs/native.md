@@ -195,7 +195,7 @@ An act the desk refuses records nothing.
 
 ### How categories read
 
-Eight actions change how the household's categories read, display alone, and never start a recompute (`hearth.native.categories`, `docs/categories.md`, "Labels, groups, order and hiding").
+Ten actions act on the household's categories (`hearth.native.categories`, `docs/categories.md`): eight change how they read, display alone, and never start a recompute ("Labels, groups, order and hiding"); `set_kind` and `forget_rule` change the books, and the doorway recomputes them behind the app, as it does for an Undo of one ("Acts that change the books").
 Each is one of the viewer's own desk of categories' calls (`Disclosure.category_desk`).
 
 | Action | Takes | Does |
@@ -207,10 +207,12 @@ Each is one of the viewer's own desk of categories' calls (`Disclosure.category_
 | `new_group` | `section`, `label` | Makes a group of that section; the reply's `group` is its id. |
 | `label_group` | `group`, `label` | Labels a made group, or a branch the viewer's own categories are guessed into; null reads a branch as the ledger names it again. |
 | `order_groups` | `groups` | Puts those groups in that order. |
+| `set_kind` | `category`, `kind` | Says what kind of money a category is, one its root takes; null, as its name says again. |
+| `forget_rule` | `rule` | Forgets a rule of the viewer's own owner sets, named by the token its `forget` gave. |
 | `undo_category` | `act` | Takes back one of the viewer's own acts, whole, named by the token the viewer was told of it. |
 
 Each saved act is `amended`, with `act`, the token `undo_category` takes; an Undo is `undone`.
-A label no label may be is `refused`, `refused.why` one of `empty`, `long`, `unreadable`, `mixed`, `taken` and, for a group of another section, `other_section` (`categories.REFUSALS`).
+A label no label may be is `refused`, `refused.why` one of `empty`, `long`, `unreadable`, `mixed`, `taken`, for a group of another section `other_section`, and for a kind its root does not take `kind` (`categories.REFUSALS`).
 A category, group or act the viewer is not told of, or not theirs to take back, is `missing`, exactly like one that does not exist, and nothing is saved.
 
 ### The household's ledger

@@ -65,6 +65,24 @@ import Testing
         #expect(InvestmentsWords.unclassed(Holdings.Allocation(unpriced: 0)) == nil)
     }
 
+    @Test func investmentsFootnoteNeverLetsACaveatGiveWay() throws {
+        let holdings = try ready("holdings", as: Holdings.self)
+        let said = InvestmentsWords.footnoteSentences(holdings, atCost: false, locale: unitedStates)
+        // The same words as the footnote's lines, each sentence told what it is.
+        #expect(
+            said.map(\.text).joined(separator: " ")
+                == InvestmentsWords.footnote(holdings, atCost: false, locale: unitedStates).joined(separator: " "))
+        #expect(said.first { $0.text.hasPrefix("Figures as of") }?.kind == .asOf)
+        #expect(said.filter { $0.text.contains("no price") || $0.text.contains("Leaves out") }.allSatisfy { $0.kind == .caveat })
+        // However narrow, what the totals are without is still said.
+        let narrow = FrameWords.footnoteLines(said, width: 200, measure: { Double($0.count) * 6 })
+        let kept = narrow.flatMap(\.sentences)
+        func caveats(_ sentences: [FootnoteSentence]) -> String {
+            sentences.filter { $0.kind == .caveat }.map(\.text).joined(separator: " ")
+        }
+        #expect(!caveats(said).isEmpty && caveats(kept) == caveats(said))
+    }
+
     @Test func aHoldingsLots() throws {
         let history = try ready("price_history", as: PriceHistory.self)
         let lots = try #require(history.lots)
@@ -121,6 +139,6 @@ import Testing
     @Test func eachBankSaysTheAccountsItFeeds() throws {
         let banks = try replyDecoder().decode(Reply<Banks>.self, from: fixture("banks"))
         guard case .ready(let found) = banks.answer else { throw CancellationError() }
-        #expect(found.banks.map { $0.accounts?.map(\.name) } == [["Everyday checking"], ["Brokerage"]])
+        #expect(found.banks.map { $0.accounts.map(\.name) } == [["Everyday checking"], ["Brokerage"]])
     }
 }

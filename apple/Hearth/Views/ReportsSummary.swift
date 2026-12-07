@@ -35,7 +35,7 @@ struct SummaryTab: View {
         // A scroll view asks for the width its content would like as its least; the summary
         // asks for none, so a small window narrows it rather than fold the sidebar away.
         .frame(minWidth: 0, maxWidth: .infinity)
-        .footnote(footnote)
+        .footnote(sentences: footnote)
     }
 
     // MARK: The four figures
@@ -130,23 +130,29 @@ struct SummaryTab: View {
 
     /// Whose accounts it reads and what it is set against, then what the books do not hold,
     /// then how holdings were valued and what rests on rows nobody reviewed.
-    private var footnote: [FootnoteLine] {
-        var lines: [FootnoteLine] = []
-        lines.append(
-            FootnoteLine(
-                text: "\(StatementWords.scope(summary.scope)). \(StatementWords.against(summary.period, summary.against)).",
-                identifier: "statements.scope"))
-        if !coverage.isEmpty {
-            lines.append(FootnoteLine(text: coverage.joined(separator: " "), identifier: "statements.coverage"))
+    /// Each sentence told what it is (`FootnoteSentence.Kind`): whose accounts it reads and
+    /// whom it is without, what the books do not hold, what is priced late, old or not at all,
+    /// and what rests on rows nobody reviewed never give way; what it is set against and the
+    /// day the prices are from explain, and may.
+    private var footnote: [FootnoteSentence] {
+        var said: [FootnoteSentence] = []
+        func line(_ parts: [(String, FootnoteSentence.Kind)], _ identifier: String) {
+            for (index, part) in parts.enumerated() {
+                said.append(FootnoteSentence(part.0, part.1, identifier: identifier, startsLine: index == 0))
+            }
         }
-        let notes = [
-            StatementWords.valuing(summary.valuing).joined(separator: " "),
-            StatementWords.unreviewed(summary.unreviewed, withTax: counted, currency: currency).joined(separator: " "),
-        ].filter { !$0.isEmpty }
-        if !notes.isEmpty {
-            lines.append(FootnoteLine(text: notes.joined(separator: " "), identifier: "statements.notes"))
+        line(
+            [("\(StatementWords.scope(summary.scope)).", .caveat),
+             ("\(StatementWords.against(summary.period, summary.against)).", .explains)],
+            "statements.scope")
+        line(coverage.map { ($0, .caveat) }, "statements.coverage")
+        let valuing = StatementWords.valuing(summary.valuing).map { text in
+            (text, text.hasPrefix("Prices from ") ? FootnoteSentence.Kind.explains : .caveat)
         }
-        return lines
+        let unreviewed = StatementWords.unreviewed(summary.unreviewed, withTax: counted, currency: currency)
+            .map { ($0, FootnoteSentence.Kind.caveat) }
+        line(valuing + unreviewed, "statements.notes")
+        return said
     }
 
     private var coverage: [String] {

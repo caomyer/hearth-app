@@ -741,12 +741,11 @@ def test_the_command_changes_nothing_of_the_households(
     carried over onto the imported ledger's, a person set a category's kind, a ruling kept
     what the bank said, an undo named the ruling it withdraws, a member changed an entry,
     left a row for another, the household had a key of its own, or a member changed how a
-    category reads.
+    category reads, or set a kind or forgot a rule, all now in one log.
     Nor the books file: hearth leaves one it would write unchanged untouched, so it is taken
     away first, and must stay away."""
     conn = sqlite3.connect(household.settings.database)
     try:
-        conn.execute("DROP TABLE category_kinds")
         conn.execute("ALTER TABLE review_ruling_rows DROP COLUMN bank")
         conn.execute("DROP TABLE carried_over")
         conn.execute("DROP TABLE named_accounts")
@@ -760,7 +759,7 @@ def test_the_command_changes_nothing_of_the_households(
         conn.execute("DROP TABLE review_leaves")
         conn.execute("DROP TABLE household_key")
         conn.execute("DROP TABLE category_acts")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 12}")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 13}")
     finally:
         conn.close()
     household.settings.books_file.unlink()

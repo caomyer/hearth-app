@@ -167,7 +167,7 @@ struct SyncTests {
         #expect(model.needsAttention)
         #expect(
             model.banks?.troubles == [
-                "Wrenfield Brokerage needs you to sign in again. Do that in Hearth in the browser.",
+                "Wrenfield Brokerage needs you to sign in again. Do that in hearth in the browser.",
                 "Plaid could not be reached. Hearth tries again in the morning.",
             ])
         // The control's line says who needs the person, in place of how fresh the banks are.
@@ -219,7 +219,7 @@ struct SyncTests {
             model.banks?.notes(sample: true) == [
                 Banks.Note(
                     text:
-                        "Cedar Card needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in Hearth in the browser.",
+                        "Cedar Card needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in hearth in the browser.",
                     needsYou: true)
             ])
         // The same banks in a household's own books need the person, said as their own.

@@ -239,8 +239,8 @@ def test_a_kind_is_stored_only_where_a_person_set_one(household: FirstDay) -> No
         assert categories.stored(conn) == {}
         categories.set_kind(conn, "Income:Zq:Salary", Kind.OTHER_INCOME, now=noon(TODAY))
         assert categories.stored(conn) == {"Income:Zq:Salary": Kind.OTHER_INCOME}
-        assert categories.forget(conn, "Income:Zq:Salary")
-        assert not categories.forget(conn, "Income:Zq:Salary")
+        assert categories.forget(conn, "Income:Zq:Salary", now=noon(TODAY))
+        assert not categories.forget(conn, "Income:Zq:Salary", now=noon(TODAY))
         with pytest.raises(NotACategory):
             categories.set_kind(conn, "Income:Zq:Salary", Kind.TAX, now=noon(TODAY))
     finally:

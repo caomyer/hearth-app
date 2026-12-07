@@ -101,10 +101,10 @@ struct LedgerTests {
         #expect(LedgerWords.summary(found, locale: unitedStates) == "20 entries \u{00B7} 6 accounts \u{00B7} Jan 2026 to Jul 2026")
         #expect(LedgerWords.balanceChecks(found, locale: unitedStates) == "4 balance checks pass")
         #expect(LedgerWords.worth(found, locale: unitedStates) == "Net worth today: $3,055, at the ledger's own prices")
-        #expect(LedgerWords.unusedTitle(found, locale: unitedStates) == "5 lines not used by Hearth")
+        #expect(LedgerWords.unusedTitle(found, locale: unitedStates) == "5 lines not used by hearth")
         #expect(
             LedgerWords.unusedDetail(found, locale: unitedStates)
-                == "2 plugins, 2 custom directives and 1 document. They are kept in Hearth's copy, and a plugin that is not beancount's own never runs."
+                == "2 plugins, 2 custom directives and 1 document. They are kept in hearth's copy, and a plugin that is not beancount's own never runs."
         )
         #expect(
             LedgerWords.kinds(found, locale: unitedStates)
@@ -131,7 +131,7 @@ struct LedgerTests {
         #expect(LedgerWords.whyNot(blakes) == "No account of your ledger clearly holds its transactions.")
         #expect(
             LedgerWords.refused(Choice.Refused(why: "would_lose", count: 2, day: Day("2026-06-12")), locale: unitedStates)
-                == "Your ledger does not hold 2 transactions from before Jun 12 that Hearth has, so matching it would take them out of your books."
+                == "Your ledger does not hold 2 transactions from before Jun 12 that hearth has, so matching it would take them out of your books."
         )
         #expect(facing.otherCurrency == false)
         #expect(

@@ -68,11 +68,13 @@ struct SpendingTests {
     @Test("the footnote says when, what waits in Review, whose accounts it is without and what no total holds")
     func footnote() throws {
         let spending = try answer()
-        let lines = SpendingWords.footnote(spending, now: spending.computedAt, calendar: utc, locale: unitedStates)
-        #expect(
-            lines == [
-                "Figures as of today, 7:00\u{202F}PM. 2 transactions not reviewed yet, $12 of this month's spending.",
-                "Without Blake's accounts. 1 transaction with no category yet, $23, in no total until placed.",
-            ])
+        let said = SpendingWords.footnote(spending, now: spending.computedAt, calendar: utc, locale: unitedStates)
+        #expect(said.map(\.text) == [
+            "Figures as of today, 7:00\u{202F}PM.",
+            "2 transactions not reviewed yet, $12 of this month's spending.",
+            "Without Blake's accounts.",
+            "1 transaction with no category yet, $23, in no total until placed.",
+        ])
+        #expect(said.map(\.kind) == [.asOf, .caveat, .caveat, .caveat])
     }
 }

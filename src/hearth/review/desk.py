@@ -51,6 +51,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cached_property
 
 from beancount.core.amount import Amount
 from beancount.core.data import Directive, Posting, Transaction
@@ -62,7 +63,7 @@ from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.names import labelled, last_part
+from hearth.names import check_named, labelled, last_part
 from hearth.review.decision import (
     NOT_OPEN,
     SET_ASIDE_DECISION,
@@ -777,8 +778,14 @@ class ReviewDesk:
         currency: str | None = None,
         rates: Rates = _at_par,
         may_see_counts: Callable[[Collection[MemberId]], bool] | None = None,
+        told: Callable[[], Collection[str]] | None = None,
     ) -> None:
         self._member = member
+        # Every account the member is told of, asked only when a name they gave is checked
+        # (``names.check_named``); without one, every account the books open, as a desk
+        # built outside the doorway and the pages, which pass the viewer's own, knows no
+        # viewer to hide any from.
+        self._told = told
         # Whether the member may be told an account's counts, as its balance history tells
         # them (``access.may_see_balance_history``): none, unless the policy says they may.
         self._may_see_counts = may_see_counts
@@ -1190,7 +1197,14 @@ class ReviewDesk:
         ):
             raise NotTheirs
 
+    @cached_property
+    def _told_accounts(self) -> frozenset[str]:
+        return frozenset(self._told() if self._told is not None else self._opens)
+
     def _check_target(self, account: str, rows: Sequence[PileItem]) -> None:
+        # One test of a name a member gives, by whether they are told of it, never by the act:
+        # a new one must also be one hearth takes as new (``names.NewName``).
+        check_named(account, self._told_accounts)
         check_account(account)
         for item in rows:
             self._changeable(item, [account])

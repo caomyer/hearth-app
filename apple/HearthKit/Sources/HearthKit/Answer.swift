@@ -69,6 +69,10 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public let leave: String?
     /// Why it was not saved: the engine's word, and a sentence for the person.
     public let refused: Refusal?
+    /// An act on how categories read, as the viewer is told it: the token `undo_category` takes.
+    public var act: String? = nil
+    /// The group a new group act made, by its id.
+    public var group: String? = nil
 
     public struct Refusal: Decodable, Sendable, Equatable {
         public let why: String
@@ -95,7 +99,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outcome, ruling, rows, changed, entry, account, leave, refused
+        case outcome, ruling, rows, changed, entry, account, leave, refused, act, group
     }
 
     public init(from decoder: any Decoder) throws {
@@ -108,6 +112,8 @@ public struct ActResult: Decodable, Sendable, Equatable {
         account = try container.decodeIfPresent(String.self, forKey: .account)
         leave = try container.decodeIfPresent(String.self, forKey: .leave)
         refused = try container.decodeIfPresent(Refusal.self, forKey: .refused)
+        act = try container.decodeIfPresent(String.self, forKey: .act)
+        group = try container.decodeIfPresent(String.self, forKey: .group)
     }
 }
 
