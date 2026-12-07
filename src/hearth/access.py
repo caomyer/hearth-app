@@ -110,6 +110,17 @@ def may_learn(
     return author is None or author in owners
 
 
+def may_shape_categories(viewer: Member) -> bool:
+    """Whether ``viewer`` may change how the household's categories read: a label, a group, a
+    place in the list, hidden when unused (``hearth.catalogue``).
+
+    Any member: the categories are the household's, and none of this moves money between
+    anyone's accounts, changes a figure or books anything (``may_amend`` is about that, and is
+    untouched). Only a category the viewer is told of may be acted on, which disclosure
+    decides; and an act makes the category's name the household's, told to every member."""
+    return True
+
+
 def may_see_review_state(
     viewer: Member, owners: Collection[MemberId], sharing: SharingChoices
 ) -> bool:

@@ -1,8 +1,9 @@
 # Categories
 
 The Mac app's Categories screen is one answer of the doorway: `categories` (`hearth.native.categories`, over `Disclosure.categories`, `hearth.disclosure.categories`).
-It is read only for now: it tells what the household's categories are, what each came to this month and in a usual month, how many rows book to each, and what hearth has learned to suggest as each.
-Nothing on it changes a category, and it adds nothing to the app database.
+It tells what the household's categories are, what each came to this month and in a usual month, how many rows book to each, and what hearth has learned to suggest as each.
+A member may change how a category reads: its label, its group, its place in the list, and whether it hides when unused ("Labels, groups, order and hiding").
+None of that changes a figure, an entry or a suggestion, and none of it starts a recompute.
 This document states what a category is, what the screen tells whom, and what later steps will add.
 
 ## What a category is
@@ -17,7 +18,7 @@ Its ledger name is its identity everywhere: in rulings, splits, the books file, 
 
 The screen reads exactly what the viewer's statements read (`docs/reports.md`, "Statements"; `docs/privacy-boundary.md`, "Statements"), as the Spending screen does (`docs/spending.md`).
 That is the parts of the household the viewer may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares every facet.
-It lists every category those parts book to, at any time, whatever it comes to, and no other (`Ledger.books_to`).
+It lists every category those parts book to, at any time, whatever it comes to (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
 So a category that only another member's rows name, or only rows of a part shared short of everything, is never named, counted or given a figure, and that part is named in `scope.without`.
 `tests/native/test_categories.py` proves it on a pair of households, one where Blake spends and is paid from an account of Blake's own and one where Blake does not: whatever Blake shares short of everything, every field of every month Avery can ask for is the same in both, and Blake's own category is never in it.
 A category booked only before the twelve months is still listed, at nothing in each of them.
@@ -30,12 +31,16 @@ Every category is in one of three sections, decided by its root and kind and nev
 - `income`, "Income": income of every kind, pay, investment income and other income;
 - `not_spending`, "Not counted as spending": expenses of kind tax and of kind not spending, each saying its kind, so tax is its own kind beside money kept rather than spent.
 
-Within a section, categories are in groups guessed from the ledger's tree (`categories.group_of`): a category is in the branch of the first part of its name below its root, "Expenses:Food:Dining" in "Expenses:Food", which reads "Food".
-A category at the top, such as "Expenses:Groceries", is in no group, unless another listed category is beneath it, when it is in its own branch.
+Within a section, a category is in the group a member put it in, or else in a group guessed from the ledger's tree (`categories.group_of`): the branch of the first part of its name below its root, "Expenses:Food:Dining" in "Expenses:Food", which reads "Food".
+A category at the top, such as "Expenses:Groceries", is guessed to be in no group, unless another listed category is beneath it, when it is in its own branch.
 All the categories in no group are one group whose `name` and `label` are null.
-Groups are a guess for now and stored nowhere; a group of a person's own is a later step.
+A group a member made (`made`) is named by an id of ten random hex characters and belongs to one section; it is listed there even while empty.
+A branch is named by its ledger name, and reads as a member labelled it or as the ledger names it.
+Groups are in the order members put them in, then in the order of their first category; categories within a group are in the order members put them in, then by ledger name.
 
-A category's `label` is how the app names it today (`names.category_label`): spending by its most specific part in words, income by all its parts.
+A category's `label` is what a member labelled it, or else how the app names it today, its `guessed_label` (`names.category_label`): spending by its most specific part in words, income by all its parts.
+`hides` says a member said to hide it when unused, and `hidden` that it is hidden: it hides when unused and none of the viewer's twelve months books to it.
+Whether it is used is judged over what the viewer may see alone, never the household's, so whether a category shows for Avery never tells Avery whether Blake's private rows used it.
 
 ## Figures
 
@@ -84,16 +89,49 @@ Nothing here changes what is learned or how; it is listed as it is.
 
 `tests/native/test_categories.py` builds the household of `tests/learned.py` twice, alike but that in one Blake decides a row of Blake's own more, and requires every field of Avery's and Casey's answers the same under every sharing short of everything.
 
+## Labels, groups, order and hiding
+
+A member changes how the household's categories read through the doorway's acts on them (`hearth.native.categories.ACTS`), each made through the member's own desk of categories (`Disclosure.category_desk`):
+
+- `label_category`, with `category` and `label`: the label it reads as, or, with a null label, the one its name gives again;
+- `group_category`, with `category` and `group`: a group made in its section, a branch of its own root, `""` for no group, or null for its guess again;
+- `hide_category`, with `category` and `hide`, true or false;
+- `order_categories`, with `categories`: those categories, in that order;
+- `new_group`, with `section` and `label`: a group of that section, whose id the reply says (`group`);
+- `label_group`, with `group` and `label`: a made group's label, or a branch's, or, with null, the branch's name again;
+- `order_groups`, with `groups`: those groups, in that order;
+- `undo_category`, with `act`: takes back an act, whole.
+
+Each reply is `amended` with `act`, the token Undo takes back (`hearth.told`), `refused` with why in a word and a sentence, `undone`, or `missing`.
+
+Each is display alone, so none is part of `books.standing`, none starts a recompute, and no recompute reads any: nothing a member does here can make one fail.
+Each is appended to `category_acts`, never written over, by `hearth.catalogue`, its one writer and reader, which only `hearth.disclosure` imports (`tests/test_architecture.py`).
+What stands is each category's or group's latest act of each kind that no undo took back; an act that changes several things at once, such as an order, is one batch, which one Undo takes back whole.
+The log is read as untrusted: a row no act could have been, by its member, moment, name, value, batch or undo, decides nothing, so nothing changed in the database by hand can make the app show what no act could say (`tests/native/test_category_acts.py`).
+
+Who may act, and on what:
+
+- Any member may, on any category they are told of, and on any made group or branch among them (`access.may_shape_categories`).
+- Anything else, a category only another member's private rows name, one nobody has, or a group none of the member's categories is in, is answered `missing`, exactly as something that is not there, and nothing is saved.
+- Every act on a category makes it the household's: its name, label and history are told to every member from then on, and listed for each at what their own scope books to it, nothing where it books nothing; the app says so before the first.
+- An act is taken back only by the member who made it, once, as a ruling is; anyone else changes it by acting again. An Undo is never itself taken back.
+- Two members acting at once each have their act saved, once; what stands is the one saved last, and two Undos of one act take it back once.
+
+A label is tidied, in Unicode's compatible form with its spaces one apiece, and refused, in words, when it is empty, longer than 60 characters, holds a character no label is written with (a control, a line break, a zero-width space), mixes letters of scripts that pass for one another's, or reads the same, regardless of case, spacing or full-width letters, as another category or group the member is told of.
+A category's history says, for each act on it, who did it, when, and what, and whether it was taken back; only the member's own standing acts carry the token Undo takes.
+No number of the log's sequence is ever told: acts are told as tokens, and groups by random ids (`tests/sequences.py`).
+
 ## Not answered yet
 
 Later steps add, each on its own:
 
-- a log of acts on categories, where a member declares, labels, groups, orders, hides or sets the kind of a category, and Undo takes each back;
+- setting a category's kind from the app, in the same log;
 - forgetting what was learned of a merchant, so decisions from then on teach again;
 - a monthly target, each member's own;
 - merging one category into another, in the books;
 - the household's own map of the bank's categories, and starter sets at first run;
 - choosing from the household's own ledger at first run which of its categories to share.
 
-Any member may then merge categories and change kinds, not only an admin.
+Any member may merge categories and change kinds, not only an admin.
+Labels are told on this screen for now; Review, the journal and every reason keep the name the books give a category until a later step reads labels there too.
 Until then, a kind is set only with `hearth categories`.

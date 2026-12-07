@@ -20,6 +20,7 @@ from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
 from hearth.books import Books, Failure, Ruled, Status, indexed
+from hearth.catalogue import CatalogueStore
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import categories as categories_view
 from hearth.disclosure import spending as spending_view
@@ -575,12 +576,21 @@ class Disclosure:
         moved = self.journal(narrowed, offset=0, limit=1)
         return replace(found, moved=moved.sum, moves=moved.total, moved_left_out=moved.left_out)
 
-    def categories(self, month: Month | None) -> categories_view.Categories:
-        """Every category the viewer may know of, in its section and guessed group, with the
+    def categories(
+        self, month: Month | None, conn: sqlite3.Connection | None = None
+    ) -> categories_view.Categories:
+        """Every category the viewer may know of, in its section and group, labelled and
+        ordered as members said in `conn`'s acts on them (``hearth.catalogue``), with the
         spending screen's figures of it over the month asked, the books' own unless told, and
         what the viewer has taught hearth to suggest as it
         (``hearth.disclosure.categories``)."""
-        return categories_view.categories(self._household(), self.spending(month))
+        catalogue = CatalogueStore(conn).read() if conn is not None else None
+        return categories_view.categories(self._household(), self.spending(month), catalogue)
+
+    def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
+        """Where the viewer changes how the household's categories read, which changes no
+        figure and starts no recompute (``hearth.catalogue``)."""
+        return categories_view.CategoryDesk(self._household(), CatalogueStore(conn), clock)
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full

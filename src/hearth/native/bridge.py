@@ -30,6 +30,7 @@ from enum import StrEnum
 from hearth import auth, db, members, sessions
 from hearth.books import Bookkeeper
 from hearth.config import Settings
+from hearth.native.categories import ACTS as SHAPING
 from hearth.native.doorway import LEDGER_ACTIONS, Acted, Answer, Done, Doorway, Given
 from hearth.native.editing import ACTS as EDITING
 from hearth.native.importer import Importer
@@ -60,10 +61,10 @@ class Outcome(StrEnum):
     SIGNED_OUT = "signed_out"
 
 
-ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING})
+ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING, *SHAPING})
 """Everything the app may ask hearth to do, by the name it asks with: sync, the review
-decisions, bringing in and matching the household's ledger, and changing, making and counting
-entries and naming an account."""
+decisions, bringing in and matching the household's ledger, changing, making and counting
+entries and naming an account, and changing how the household's categories read."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -141,7 +141,8 @@ class Acted(StrEnum):
     ASSIGNED = "assigned"
     """Each of the ledger's accounts named is now owned by the members said."""
     AMENDED = "amended"
-    """The entry is changed as asked."""
+    """The entry is changed as asked; or how a category or a group reads is, where `act` says
+    what Undo takes back, and `group` the id of a group the act made."""
     ENTERED = "entered"
     """The entry is made; `entry` is its id."""
     PUT_BACK = "put_back"
@@ -178,6 +179,11 @@ class Decided:
     """Why it was not saved: the engine's word, and a sentence in the app's words."""
     leave: str | None = None
     """The leave an act made, as the viewer is told it, which `undo_leave` takes back."""
+    act: str | None = None
+    """An act on how a category reads, as the viewer is told it, which `undo_category` takes
+    back (``hearth.told``)."""
+    group: str | None = None
+    """The id of a group an act made."""
 
     def wire(self) -> Answer:
         told: Answer = {
@@ -192,6 +198,10 @@ class Decided:
             told["account"] = self.account
         if self.leave is not None:
             told["leave"] = self.leave
+        if self.act is not None:
+            told["act"] = self.act
+        if self.group is not None:
+            told["group"] = self.group
         if self.refused is not None:
             told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
         return told

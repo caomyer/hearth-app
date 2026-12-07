@@ -1,7 +1,8 @@
 """How a member is told the number of something hearth keeps in a household-wide sequence.
 
-A ruling, a leave, and the newest ruling on a row or an entry (its `version`) are numbered in
-one sequence for the whole household. Told as they are, a member who makes a decision and reads
+A ruling, a leave, the newest ruling on a row or an entry (its `version`), and an act on how
+a category reads (``hearth.catalogue``) are each numbered in one sequence for the whole
+household. Told as they are, a member who makes a decision and reads
 its number could count how many decisions everyone else made in between, on accounts they
 cannot see included. So no such number is ever told: a member is told `told(kind, number,
 viewer)`, a token made from the number with a key of the household's own, which reads
@@ -45,6 +46,8 @@ class Numbered(StrEnum):
     RULING = "ruling"
     LEAVE = "leave"
     VERSION = "version"
+    ACT = "act"
+    """An act on how the household's categories read (``hearth.catalogue``)."""
 
 
 @dataclass(frozen=True, slots=True)

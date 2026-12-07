@@ -17,14 +17,16 @@ from tests.conftest import World
 FIRST_RULING = 7_340_000
 """Where a crawl numbers its rulings from: beyond any count, day or amount it holds."""
 FIRST_LEAVE = 7_350_000
+FIRST_ACT = 7_360_000
 
-TOLD = frozenset({"ruling", "leave", "version", "since", "since_leave"})
+TOLD = frozenset({"ruling", "leave", "version", "since", "since_leave", "act"})
 """Every key an answer tells a number of a household-wide sequence under."""
 
 
 def number_from(world: World) -> None:
-    """Number every ruling and leave recorded from now on from `FIRST_RULING` and
-    `FIRST_LEAVE`: one of each, on no row, is recorded there, which decides nothing."""
+    """Number every ruling, leave and act on a category recorded from now on from
+    `FIRST_RULING`, `FIRST_LEAVE` and `FIRST_ACT`: one of each, on no row and no category any
+    row names, is recorded there, which decides nothing."""
     conn = world.connect()
     try:
         admin = world.member_ids[household.ADMIN]
@@ -38,17 +40,23 @@ def number_from(world: World) -> None:
             " VALUES (?, ?, 'zq-no-row', 'zq', 0, '2000-01-01T00:00:00+00:00')",
             (FIRST_LEAVE, admin),
         )
+        conn.execute(
+            "INSERT INTO category_acts (id, member_id, at, subject, name, action, said)"
+            " VALUES (?, ?, '2000-01-01T00:00:00+00:00', 'group', 'Expenses:ZqNowhere',"
+            " 'position', '0')",
+            (FIRST_ACT, admin),
+        )
     finally:
         conn.close()
 
 
 def bare(world: World, text: str) -> list[str]:
-    """Every ruling's and leave's number from `FIRST_RULING` on that `text` holds."""
+    """Every ruling's, leave's and act's number from `FIRST_RULING` on that `text` holds."""
     conn = world.connect()
     try:
         numbers = {
             str(row[0])
-            for table in ("review_rulings", "review_leaves")
+            for table in ("review_rulings", "review_leaves", "category_acts")
             # Two literals, never anything given.
             for row in conn.execute(f"SELECT id FROM {table} WHERE id >= ?", (FIRST_RULING,))  # noqa: S608
         }

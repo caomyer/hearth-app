@@ -11,18 +11,57 @@ the journal of those moves.
 Read only: nothing here changes a category, and nothing it tells is stored anywhere.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from hearth.categories import root
+from hearth.db import storable
 from hearth.disclosure import Disclosure
-from hearth.disclosure.categories import Categories, Category, Group, Section, Sections
+from hearth.disclosure.categories import (
+    LONGEST_LABEL,
+    MOST_ORDERED,
+    OTHER_SECTION,
+    Act,
+    Action,
+    Categories,
+    Category,
+    CategoryDesk,
+    Group,
+    NotSaved,
+    Refused,
+    Section,
+    Sections,
+    Subject,
+    Told,
+)
+from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import Show
 from hearth.disclosure.spending import Spending
 from hearth.months import Month
 from hearth.names import category_label
 from hearth.native import leads
-from hearth.native.common import Answer, Around, money, row_amount
+from hearth.native.common import (
+    LONGEST_TEXT,
+    Acted,
+    Answer,
+    Around,
+    Decided,
+    Done,
+    Given,
+    Malformed,
+    Numbered,
+    Viewer,
+    moment,
+    money,
+    only,
+    resolve,
+    row_amount,
+    text_in,
+    token_in,
+)
+from hearth.native.common import told as tell
 from hearth.native.spending import NOT_COUNTED
 from hearth.native.statements import period_answer, scope_answer
 from hearth.proposals import Rule, Source
@@ -30,9 +69,9 @@ from hearth.proposals import Rule, Source
 __all__ = ["categories_screen", "says"]
 
 
-def categories_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
+def categories_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     assert asked is None or isinstance(asked, Month)  # noqa: S101 - read by `read_month`
-    return _categories(view.categories(asked))
+    return _categories(view.categories(asked, around.conn), around.teller)
 
 
 def _usual(found: Spending) -> Answer:
@@ -41,8 +80,9 @@ def _usual(found: Spending) -> Answer:
 
 
 class _Asks:
-    def __init__(self) -> None:
+    def __init__(self, teller: Viewer) -> None:
         self.asks = leads.Asks()
+        self.teller = teller
 
     def of(self, names: Sequence[str], days: leads.Days, *, income: bool) -> Answer:
         """The rows of `names` within the statement, money out turned to read as spent."""
@@ -52,9 +92,9 @@ class _Asks:
         return self.asks.rows(asked, days=days, negated=not income)
 
 
-def _categories(found: Categories) -> Answer:
+def _categories(found: Categories, teller: Viewer) -> Answer:
     spending = found.spending
-    asks = _Asks()
+    asks = _Asks(teller)
     columns = [
         {
             "month": str(column.month),
@@ -126,6 +166,9 @@ def _group(found: Categories, group: Group, asks: _Asks) -> Answer:
         **leads.told(figures),
         "name": group.name,
         "label": group.label,
+        # Whether a member made it: the household's own, which may be empty, and is named
+        # by an id; otherwise a branch of the ledger's tree, or, with no name, no group.
+        "made": group.made,
         "amount": money(amount),
         "usual": money(usual),
         "months": [money(n) for n in months],
@@ -158,6 +201,12 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         **leads.told(figures),
         "name": booked.name,
         "label": booked.label,
+        # How its ledger name reads, which `label` is unless a member labelled it.
+        "guessed_label": category.guessed,
+        # Whether a member said to hide it when unused, and whether it is hidden now: it books
+        # nothing in the twelve months, judged over what the viewer may see alone.
+        "hides": category.hides,
+        "hidden": category.hidden,
         "kind": category.kind.value,
         "kind_label": category.kind.label,
         "amount": money(booked.amount),
@@ -165,7 +214,48 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         "months": [money(n) for n in booked.months],
         "rows": booked.rows,
         "rules": [_rule(found, rule) for rule in category.rules],
+        "history": [_told(found, told, asks.teller) for told in category.history],
     }
+
+
+def _told(found: Categories, told: Told, teller: Viewer) -> Answer:
+    act = told.act
+    return {
+        "by": told.by.display_name if told.by is not None else None,
+        "at": moment(act.at),
+        "says": did(found, told),
+        "undone": told.undone,
+        # What Undo takes back: the viewer's own act alone, told as theirs (``hearth.told``).
+        "act": tell(Numbered.ACT, act.id, teller, act.at) if told.yours else None,
+    }
+
+
+def did(found: Categories, told: Told) -> str:
+    """What an act did, in words, as a category's history says it."""
+    words = [_did(found, act) for act in told.batch if act.subject is Subject.CATEGORY]
+    said = "; ".join(dict.fromkeys(w for w in words if w)) or "Changed how it reads"
+    if told.act.action is Action.UNDO:
+        return f"Took back: {said[:1].lower()}{said[1:]}"
+    return said
+
+
+def _did(found: Categories, act: Act) -> str:
+    value = act.value
+    match act.action:
+        case Action.LABEL:
+            return f"Renamed it {value}" if value else "Named it as the books do again"
+        case Action.GROUP:
+            if value == "":
+                return "Took it out of its group"
+            if value is None:
+                return "Put it back in the group its name suggests"
+            return f"Moved it to {found.group_label(value)}"
+        case Action.POSITION:
+            return "Moved it in the list"
+        case Action.HIDE:
+            return "Hid it when unused" if value == "1" else "Showed it when unused"
+        case _:
+            return ""
 
 
 def _moved(spending: Spending, asks: _Asks) -> Answer:
@@ -223,3 +313,206 @@ def says(rule: Rule) -> str:
     more = f", {rule.in_all} in all" if rule.in_all > rule.latest else ""
     rests = one if rule.latest == 1 else many
     return f"{named} is usually {label}: hearth suggests it, as {rests}{more}."
+
+
+# Acts: how the household's categories read, display alone. None starts a recompute.
+
+REFUSALS: Mapping[str, str] = {
+    Refused.EMPTY.value: "A name needs at least one letter or number.",
+    Refused.LONG.value: f"A name is at most {LONGEST_LABEL} characters.",
+    Refused.UNREADABLE.value: "That name has a character names are not written with.",
+    Refused.MIXED.value: "That name mixes letters of alphabets that look alike.",
+    Refused.TAKEN.value: "Another category, or group, already reads that way.",
+    OTHER_SECTION: (
+        "A category goes in a group of its own section; what counts as spending is its kind."
+    ),
+}
+"""Why an act on a category was not saved, by the engine's word, in the app's words."""
+
+
+def _refused(why: str) -> Decided:
+    return Decided(Acted.REFUSED, refused=(why, REFUSALS[why]))
+
+
+def _label_in(given: Given, key: str) -> str | None:
+    """A label as sent: text, empty included, which the desk refuses in words; or null. One
+    longer than `LONGEST_TEXT` is no label anyone typed, and is malformed."""
+    if key not in given:
+        raise Malformed
+    value = given[key]
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > LONGEST_TEXT or not storable(value):
+        raise Malformed
+    return value
+
+
+def _name_in(given: Given, key: str) -> str:
+    value = text_in(given, key, LONGEST_TEXT)
+    if value is None or not storable(value):
+        raise Malformed
+    return value
+
+
+def _names_in(given: Given, key: str) -> list[str]:
+    value = given.get(key)
+    if not isinstance(value, list) or not 0 < len(value) <= MOST_ORDERED:
+        raise Malformed
+    if not all(isinstance(v, str) and 0 < len(v) <= LONGEST_TEXT and storable(v) for v in value):
+        raise Malformed
+    return [str(v) for v in value]
+
+
+def read_label_category(given: Given) -> object:
+    only(given, frozenset({"category", "label"}))
+    return _name_in(given, "category"), _label_in(given, "label")
+
+
+def read_group_category(given: Given) -> object:
+    only(given, frozenset({"category", "group"}))
+    if "group" not in given:
+        raise Malformed
+    group = given["group"]
+    if group is not None and not (
+        isinstance(group, str) and len(group) <= LONGEST_TEXT and storable(group)
+    ):
+        raise Malformed
+    return _name_in(given, "category"), group
+
+
+def read_hide_category(given: Given) -> object:
+    only(given, frozenset({"category", "hide"}))
+    hides = given.get("hide")
+    if not isinstance(hides, bool):
+        raise Malformed
+    return _name_in(given, "category"), hides
+
+
+def read_order_categories(given: Given) -> object:
+    only(given, frozenset({"categories"}))
+    return _names_in(given, "categories")
+
+
+def read_new_group(given: Given) -> object:
+    only(given, frozenset({"section", "label"}))
+    try:
+        section = Sections(_name_in(given, "section"))
+    except ValueError:
+        raise Malformed from None
+    label = _label_in(given, "label")
+    if label is None:
+        raise Malformed
+    return section, label
+
+
+def read_label_group(given: Given) -> object:
+    only(given, frozenset({"group", "label"}))
+    return _name_in(given, "group"), _label_in(given, "label")
+
+
+def read_order_groups(given: Given) -> object:
+    only(given, frozenset({"groups"}))
+    return _names_in(given, "groups")
+
+
+def read_undo(given: Given) -> object:
+    only(given, frozenset({"act"}))
+    return token_in(given, "act")
+
+
+def _saved(act: Act, around: Around, group: str | None = None) -> Decided:
+    token = tell(Numbered.ACT, act.id, around.teller, act.at)
+    return Decided(Acted.AMENDED, act=token, group=group)
+
+
+def _desk(view: Disclosure, around: Around) -> CategoryDesk:
+    return view.category_desk(around.conn, around.clock)
+
+
+def _pair(asked: object) -> tuple[Any, Any]:
+    assert isinstance(asked, tuple)  # noqa: S101 - read as a pair by its reader
+    first, second = asked
+    return first, second
+
+
+def label_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    name, label = _pair(asked)
+    return _saved(_desk(view, around).label(name, label), around)
+
+
+def group_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    name, group = _pair(asked)
+    return _saved(_desk(view, around).regroup(name, group), around)
+
+
+def hide_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    name, hides = _pair(asked)
+    return _saved(_desk(view, around).hide(name, hides), around)
+
+
+def order_categories(view: Disclosure, asked: object, around: Around) -> Decided:
+    assert isinstance(asked, list)  # noqa: S101 - read by `read_order_categories`
+    return _saved(_desk(view, around).order(asked), around)
+
+
+def new_group(view: Disclosure, asked: object, around: Around) -> Decided:
+    section, label = _pair(asked)
+    act, group = _desk(view, around).new_group(section, label)
+    return _saved(act, around, group)
+
+
+def label_group(view: Disclosure, asked: object, around: Around) -> Decided:
+    group, label = _pair(asked)
+    return _saved(_desk(view, around).label_group(group, label), around)
+
+
+def order_groups(view: Disclosure, asked: object, around: Around) -> Decided:
+    assert isinstance(asked, list)  # noqa: S101 - read by `read_order_groups`
+    return _saved(_desk(view, around).order_groups(asked), around)
+
+
+def undo(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Take back one of the viewer's own acts, named by the token they were told of it,
+    resolved against their own acts alone."""
+    assert isinstance(asked, str)  # noqa: S101 - read by `read_undo`
+    desk = _desk(view, around)
+    found = resolve(asked, Numbered.ACT, desk.own_acts(), around.teller)
+    if found is None:
+        raise Concealed
+    desk.undo(found)
+    return Decided(Acted.UNDONE)
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    """One act the app may make on how a category reads."""
+
+    read: Callable[[Given], object]
+    make: Callable[[Disclosure, object, Around], Decided]
+
+
+ACTS: Mapping[str, Shape] = {
+    "label_category": Shape(read_label_category, label_category),
+    "group_category": Shape(read_group_category, group_category),
+    "hide_category": Shape(read_hide_category, hide_category),
+    "order_categories": Shape(read_order_categories, order_categories),
+    "new_group": Shape(read_new_group, new_group),
+    "label_group": Shape(read_label_group, label_group),
+    "order_groups": Shape(read_order_groups, order_groups),
+    "undo_category": Shape(read_undo, undo),
+}
+"""Every act the app may make on how the household's categories read, by the name it asks with.
+None changes the books, so none starts a recompute."""
+
+
+def shape(view: Disclosure, action: str, given: Given, around: Around) -> Done:
+    """Make act `action` as the viewer: anything it names that they are not told of, or that
+    is not there, is missing; a label no label may be is refused, in words."""
+    act = ACTS[action]
+    try:
+        asked = act.read(given)
+        return act.make(view, asked, around)
+    except Malformed, Concealed:
+        return Acted.MISSING
+    except NotSaved as refused:
+        return _refused(refused.why)

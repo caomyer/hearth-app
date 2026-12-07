@@ -1,0 +1,622 @@
+"""Changing how the household's categories read (``docs/categories.md``, "Labels, groups, order
+and hiding"): display alone, in the append-only `category_acts`, written by
+``hearth.catalogue`` and nothing else.
+
+The household is the spending screen's (``tests/native/test_spending.py``): Avery's books, and
+Blake's falconry, from a wallet of Blake's own, which Avery is never told of.
+"""
+
+import json
+import threading
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hearth import books
+from hearth.native.common import Acted
+from hearth.native.doorway import Doorway
+from hearth.sharing import DEFAULT_SHARED, Facet
+from tests.conftest import FakeClock
+from tests.firstday import FirstDay
+from tests.household import noon
+from tests.native.test_spending import HEAD, household, kept_as
+
+GROCERIES = "Expenses:Zq:Food:Groceries"
+DINING = "Expenses:Zq:Food:Dining"
+HOME = "Expenses:Zq:Home"
+TAXES = "Expenses:Zq:Taxes"
+SALARY = "Income:Zq:Salary"
+FALCONRY = "Expenses:Zq:Falconry"
+NOWHERE = "Expenses:Zq:Nowhere"
+"""A category no row of anyone's names."""
+
+
+def door(fresh: FirstDay, viewer: str) -> Doorway:
+    return Doorway(fresh.settings, fresh.bookkeeper, viewer, clock=fresh.clock)
+
+
+def act(fresh: FirstDay, viewer: str, action: str, **given: object) -> Any:
+    """What the app is told of `action`, as the bridge writes it."""
+    done = door(fresh, viewer).act(action, given)
+    return done.value if isinstance(done, Acted) else done.wire()
+
+
+def ask(fresh: FirstDay, viewer: str, **given: object) -> Any:
+    return door(fresh, viewer).answer("categories", given)
+
+
+def listed(answer: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        c["name"]: {**c, "section": s["key"], "group": g["name"], "group_label": g["label"]}
+        for s in answer["sections"]
+        for g in s["groups"]
+        for c in g["categories"]
+    }
+
+
+def groups(answer: dict[str, Any], key: str) -> list[tuple[str | None, str | None, list[str]]]:
+    (found,) = [s for s in answer["sections"] if s["key"] == key]
+    return [(g["name"], g["label"], [c["name"] for c in g["categories"]]) for g in found["groups"]]
+
+
+def acts(fresh: FirstDay) -> list[tuple[object, ...]]:
+    conn = fresh.connect()
+    try:
+        return [tuple(row) for row in conn.execute("SELECT * FROM category_acts ORDER BY id")]
+    finally:
+        conn.close()
+
+
+@pytest.fixture
+def fresh(tmp_path: Path, clock: FakeClock) -> FirstDay:
+    return household(tmp_path, clock)
+
+
+def test_a_label_is_what_the_category_reads_and_undo_takes_it_back(fresh: FirstDay) -> None:
+    done = act(fresh, "avery", "label_category", category=GROCERIES, label="  Food   shop ")
+
+    assert done["outcome"] == "amended"
+    assert set(done) == {"outcome", "ruling", "rows", "changed", "act"}
+    groceries = listed(ask(fresh, "avery"))[GROCERIES]
+    assert (groceries["label"], groceries["guessed_label"]) == ("Food shop", "Groceries")
+    (told,) = groceries["history"]
+    assert (told["by"], told["says"], told["undone"], told["act"]) == (
+        "Avery",
+        "Renamed it Food shop",
+        False,
+        done["act"],
+    )
+    # Blake is told the label, and who set it, but has no Undo of Avery's act.
+    blakes = listed(ask(fresh, "blake"))[GROCERIES]
+    assert blakes["label"] == "Food shop"
+    assert [(t["by"], t["act"]) for t in blakes["history"]] == [("Avery", None)]
+    assert act(fresh, "blake", "undo_category", act=done["act"]) == "missing"
+
+    assert act(fresh, "avery", "undo_category", act=done["act"])["outcome"] == "undone"
+
+    groceries = listed(ask(fresh, "avery"))[GROCERIES]
+    assert groceries["label"] == "Groceries"
+    assert [(t["says"], t["undone"], t["act"]) for t in groceries["history"]] == [
+        ("Renamed it Food shop", True, None),
+        ("Took back: renamed it Food shop", False, None),
+    ]
+    # Once, and never an undo of the undo.
+    assert act(fresh, "avery", "undo_category", act=done["act"]) == "missing"
+
+
+def test_going_back_to_the_books_name_is_a_label_of_nothing(fresh: FirstDay) -> None:
+    act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    act(fresh, "blake", "label_category", category=GROCERIES, label=None)
+
+    groceries = listed(ask(fresh, "avery"))[GROCERIES]
+    assert groceries["label"] == "Groceries"
+    assert [t["says"] for t in groceries["history"]] == [
+        "Renamed it Food shop",
+        "Named it as the books do again",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("label", "why"),
+    [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("x" * 61, "long"),
+        ("Food\nshop", "unreadable"),
+        ("Food" + chr(0x200B) + "shop", "unreadable"),
+        ("Gr" + chr(0x43E) + "ceries", "mixed"),
+        ("dining", "taken"),
+        ("  DINING ", "taken"),
+        (chr(0xFF24) + "ining", "taken"),
+        ("Home", "taken"),
+    ],
+    ids=[
+        "empty",
+        "spaces",
+        "long",
+        "a line break",
+        "a zero-width space",
+        "a Cyrillic letter among Latin",
+        "another category's, in other case",
+        "another's, spaced",
+        "another's, in full-width letters",
+        "another's",
+    ],
+)
+def test_a_label_no_label_may_be_is_refused_in_words_and_saved_nowhere(
+    fresh: FirstDay, label: str, why: str
+) -> None:
+    done = act(fresh, "avery", "label_category", category=GROCERIES, label=label)
+
+    assert done["outcome"] == "refused"
+    assert done["refused"]["why"] == why
+    assert done["refused"]["said"]
+    assert acts(fresh) == []
+
+
+def test_a_label_of_the_longest_and_its_own_name_in_other_case_are_saved(
+    fresh: FirstDay,
+) -> None:
+    assert act(fresh, "avery", "label_category", category=GROCERIES, label="x" * 60)["act"]
+    assert act(fresh, "avery", "label_category", category=GROCERIES, label="GROCERIES")["act"]
+    assert listed(ask(fresh, "avery"))[GROCERIES]["label"] == "GROCERIES"
+
+
+def test_a_group_made_is_the_households_and_may_be_left_empty(fresh: FirstDay) -> None:
+    made = act(fresh, "avery", "new_group", section="spending", label="Essentials")
+    group = made["group"]
+
+    assert len(group) == 10
+    assert ("Expenses:Zq", "Zq", [DINING, GROCERIES, HOME]) in groups(
+        ask(fresh, "avery"), "spending"
+    )
+    assert (group, "Essentials", []) in groups(ask(fresh, "blake"), "spending")
+
+    assert act(fresh, "avery", "group_category", category=HOME, group=group)["act"]
+    # Blake is told of Avery's groceries only once an act made them the household's.
+    assert act(fresh, "blake", "group_category", category=GROCERIES, group=group) == "missing"
+    act(fresh, "avery", "label_category", category=GROCERIES, label="Groceries")
+    assert act(fresh, "blake", "group_category", category=GROCERIES, group=group)["act"]
+    found = groups(ask(fresh, "avery"), "spending")
+    assert (group, "Essentials", [GROCERIES, HOME]) in found
+    assert ("Expenses:Zq", "Zq", [DINING]) in found
+
+    # A group of one section takes no category of another, which is a change of kind.
+    refused = act(fresh, "avery", "group_category", category=TAXES, group=group)
+    assert refused["refused"]["why"] == "other_section"
+    assert act(fresh, "avery", "group_category", category=SALARY, group="Expenses:Zq")["refused"][
+        "why"
+    ] == ("other_section")
+
+    # Out of every group, then its guess again.
+    act(fresh, "avery", "group_category", category=HOME, group="")
+    act(fresh, "avery", "group_category", category=GROCERIES, group=None)
+    found = groups(ask(fresh, "avery"), "spending")
+    assert (group, "Essentials", []) in found
+    assert (None, None, [HOME]) in found
+    assert ("Expenses:Zq", "Zq", [DINING, GROCERIES]) in found
+    # Undo of the group made takes it, and nothing else, away.
+    assert act(fresh, "avery", "undo_category", act=made["act"])["outcome"] == "undone"
+    assert group not in {g[0] for g in groups(ask(fresh, "avery"), "spending")}
+
+
+def test_a_group_and_the_categories_in_it_are_ordered_as_said(fresh: FirstDay) -> None:
+    made = act(fresh, "avery", "new_group", section="spending", label="Essentials")["group"]
+
+    act(fresh, "avery", "order_categories", categories=[HOME, GROCERIES, DINING])
+    act(fresh, "blake", "order_groups", groups=[made, "Expenses:Zq"])
+    act(fresh, "blake", "label_group", group="Expenses:Zq", label="Everyday")
+
+    assert groups(ask(fresh, "avery"), "spending") == [
+        (made, "Essentials", []),
+        ("Expenses:Zq", "Everyday", [HOME, GROCERIES, DINING]),
+    ]
+    assert listed(ask(fresh, "avery"))[HOME]["history"][-1]["says"] == "Moved it in the list"
+
+
+def test_two_groups_may_not_read_alike(fresh: FirstDay) -> None:
+    act(fresh, "avery", "new_group", section="spending", label="Essentials")
+
+    again = act(fresh, "blake", "new_group", section="income", label="ESSENTIALS")
+    branch = act(fresh, "blake", "label_group", group="Expenses:Zq", label="Essentials")
+
+    assert again["refused"]["why"] == branch["refused"]["why"] == "taken"
+
+
+def test_hidden_when_unused_is_judged_over_what_the_viewer_sees(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery bought kites in January 2026, and asks in February 2027: unused in Avery's twelve
+    months, so hidden, once said to hide when unused; groceries, used, show either way."""
+    text = (
+        HEAD
+        + "2026-01-01 open Expenses:Zq:Kites\n"
+        + '2026-01-07 * "Zq Kite Shop" ""\n  Assets:Avery:Zq:Checking  -42.00 USD\n'
+        "  Expenses:Zq:Kites\n"
+        + '2027-02-03 * "Zq Grocer" ""\n  Assets:Avery:Zq:Checking  -10.00 USD\n'
+        f"  {GROCERIES}\n"
+    )
+    fresh = kept_as(tmp_path, clock, text, date(2027, 2, 10))
+
+    act(fresh, "avery", "hide_category", category="Expenses:Zq:Kites", hide=True)
+    act(fresh, "avery", "hide_category", category=GROCERIES, hide=True)
+
+    found = listed(ask(fresh, "avery"))
+    assert (found["Expenses:Zq:Kites"]["hides"], found["Expenses:Zq:Kites"]["hidden"]) == (
+        True,
+        True,
+    )
+    assert (found[GROCERIES]["hides"], found[GROCERIES]["hidden"]) == (True, False)
+
+
+@pytest.mark.parametrize(
+    ("action", "given"),
+    [
+        ("label_category", {"category": FALCONRY, "label": "Birds"}),
+        ("label_category", {"category": NOWHERE, "label": "Birds"}),
+        ("label_category", {"category": "Assets:Avery:Zq:Checking", "label": "Birds"}),
+        ("group_category", {"category": FALCONRY, "group": ""}),
+        ("hide_category", {"category": FALCONRY, "hide": True}),
+        ("order_categories", {"categories": [GROCERIES, FALCONRY]}),
+        ("order_categories", {"categories": [GROCERIES, GROCERIES]}),
+        ("group_category", {"category": GROCERIES, "group": "0123456789"}),
+        ("group_category", {"category": GROCERIES, "group": "Expenses:Falconry"}),
+        ("label_group", {"group": "0123456789", "label": "Birds"}),
+        ("label_group", {"group": "Expenses:Falconry", "label": "Birds"}),
+        ("order_groups", {"groups": ["Expenses:Zq", "Expenses:Falconry"]}),
+        ("new_group", {"section": "everything", "label": "Birds"}),
+        ("label_category", {"category": GROCERIES}),
+        ("label_category", {"category": GROCERIES, "label": "Birds", "by": "blake"}),
+        ("hide_category", {"category": GROCERIES, "hide": "yes"}),
+        ("undo_category", {"act": "AAAAAAAAAAAAAAAA"}),
+        ("undo_category", {"act": "1"}),
+    ],
+)
+def test_an_act_on_what_the_viewer_is_not_told_of_is_missing_and_saves_nothing(
+    fresh: FirstDay, action: str, given: dict[str, object]
+) -> None:
+    """Blake's falconry, which only Blake's own rows name, is a category Avery is not told
+    of: acting on it is what acting on one nobody has is, a group none of Avery's categories
+    is in is one that is not there, and nothing is saved."""
+    assert act(fresh, "avery", action, **given) == "missing"
+    assert acts(fresh) == []
+
+
+def test_an_act_starts_no_recompute_and_changes_nothing_a_recompute_reads(
+    fresh: FirstDay,
+) -> None:
+    before = fresh.bookkeeper.status.books
+    assert before is not None
+    standing = books.standing(fresh.settings)
+
+    made = act(fresh, "avery", "new_group", section="spending", label="Essentials")
+    act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    act(fresh, "avery", "group_category", category=GROCERIES, group=made["group"])
+    act(fresh, "avery", "order_categories", categories=[HOME, GROCERIES])
+    act(fresh, "avery", "hide_category", category=HOME, hide=True)
+
+    assert books.standing(fresh.settings) == standing
+    assert fresh.bookkeeper.status.books is before
+    assert not fresh.bookkeeper.status.recomputing
+    fresh.bookkeeper.recompute(wait=True)
+    after = fresh.bookkeeper.status.books
+    assert after is not None
+    assert fresh.bookkeeper.status.failure is None
+    assert after.entries == before.entries
+
+
+def test_two_members_acting_at_once_each_save_and_the_later_stands(
+    fresh: FirstDay,
+) -> None:
+    """Avery and Blake label groceries over and over at the same moment, each through their
+    own engine's connection: every act is saved, once, and what stands is the last saved."""
+    told: dict[str, list[Any]] = {"avery": [], "blake": []}
+    # The household's, so Blake is told of it too.
+    act(fresh, "avery", "hide_category", category=GROCERIES, hide=False)
+
+    def label(viewer: str) -> None:
+        for n in range(15):
+            told[viewer].append(
+                act(fresh, viewer, "label_category", category=GROCERIES, label=f"{viewer} {n}")
+            )
+
+    threads = [threading.Thread(target=label, args=(v,)) for v in told]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert all(t["outcome"] == "amended" for found in told.values() for t in found)
+    saved = [row for row in acts(fresh) if row[5] == "label"]
+    assert len(saved) == 30
+    last = saved[-1][6]
+    assert listed(ask(fresh, "avery"))[GROCERIES]["label"] == last
+
+
+def test_one_act_taken_back_twice_at_once_is_taken_back_once(fresh: FirstDay) -> None:
+    done = act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    told: list[Any] = []
+    start = threading.Barrier(4)
+
+    def undo() -> None:
+        start.wait()
+        told.append(act(fresh, "avery", "undo_category", act=done["act"]))
+
+    threads = [threading.Thread(target=undo) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    outcomes = sorted(t if isinstance(t, str) else t["outcome"] for t in told)
+    assert outcomes == ["missing", "missing", "missing", "undone"]
+    assert sum(1 for row in acts(fresh) if row[5] == "undo") == 1
+
+
+FIRST_ACT = 7_360_000
+"""Where acts are numbered from here: beyond any count, day or amount an answer holds."""
+
+
+def test_no_answer_or_reply_tells_the_number_of_an_act(fresh: FirstDay) -> None:
+    conn = fresh.connect()
+    try:
+        conn.execute(
+            "INSERT INTO category_acts (id, member_id, at, subject, name, action, said)"
+            " VALUES (?, ?, '2000-01-01T00:00:00+00:00', 'category', ?, 'position', '0')",
+            (FIRST_ACT, fresh.member_ids["blake"], NOWHERE),
+        )
+    finally:
+        conn.close()
+    replies = [
+        act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop"),
+        act(fresh, "avery", "new_group", section="spending", label="Essentials"),
+    ]
+    replies.append(act(fresh, "avery", "undo_category", act=replies[0]["act"]))
+    answers = [ask(fresh, viewer) for viewer in ("avery", "blake")]
+
+    text = json.dumps([replies, answers])
+    numbers = [int(str(row[0])) for row in acts(fresh)]
+    assert min(numbers) == FIRST_ACT
+    assert [n for n in numbers if str(n) in text] == []
+
+
+TAMPERED = {
+    "a label no label may be": "UPDATE category_acts SET said = 'Food' || char(10) || 'shop'",
+    "a label too long": "UPDATE category_acts SET said = printf('%.80c', 'x')",
+    "a category that is no category": (
+        "UPDATE category_acts SET name = 'Assets:Avery:Zq:Checking'"
+    ),
+    "a member who is no member": "UPDATE category_acts SET member_id = 999",
+    "a moment of no zone": "UPDATE category_acts SET at = '2026-10-20T12:00:00'",
+    "a moment of nothing": "UPDATE category_acts SET at = 'soon'",
+    "an action of another subject": "UPDATE category_acts SET action = 'section'",
+    "a batch headed later": "UPDATE category_acts SET batch = id + 5",
+    "a place that is no place": ("UPDATE category_acts SET action = 'position', said = '-3'"),
+    "a hide that is neither": "UPDATE category_acts SET action = 'hide', said = 'maybe'",
+}
+"""Each way the log of a label could be changed outside hearth."""
+
+
+@pytest.mark.parametrize("tamper", TAMPERED)
+def test_nothing_changed_in_the_log_by_hand_is_trusted(fresh: FirstDay, tamper: str) -> None:
+    """Avery labels groceries; then the act is changed in the database by hand. What no act
+    could have said decides nothing: groceries read as the books name them, and every answer
+    is there."""
+    act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    conn = fresh.connect()
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(TAMPERED[tamper])
+    finally:
+        conn.close()
+
+    for viewer in ("avery", "blake"):
+        answer = ask(fresh, viewer)
+        assert answer["state"] == "ready", (viewer, answer)
+        found = listed(answer)
+        assert "Assets:Avery:Zq:Checking" not in found
+        # No act stands, so groceries are not the household's: Blake is not told of them.
+        assert (GROCERIES in found) == (viewer == "avery"), (tamper, viewer)
+    groceries = listed(ask(fresh, "avery"))[GROCERIES]
+    assert (groceries["label"], groceries["history"]) == ("Groceries", []), tamper
+
+
+UNDONE_BY_HAND = {
+    "an undo of another member's act": "UPDATE category_acts SET member_id = ? WHERE id = 2",
+    "an undo of an undo": (
+        "INSERT INTO category_acts (member_id, at, subject, name, action, withdraws)"
+        " SELECT member_id, at, subject, name, 'undo', 2 FROM category_acts WHERE id = 2"
+    ),
+    "an undo of an act in a batch, not its head": (
+        "UPDATE category_acts SET withdraws = 99 WHERE id = 2"
+    ),
+}
+
+
+@pytest.mark.parametrize("tamper", UNDONE_BY_HAND)
+def test_an_undo_no_undo_could_be_is_no_undo(fresh: FirstDay, tamper: str) -> None:
+    """Avery labels groceries and takes it back; then the undo is changed by hand. One no
+    member could have made takes nothing back, and its act stands."""
+    done = act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    act(fresh, "avery", "undo_category", act=done["act"])
+    conn = fresh.connect()
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        if tamper == "an undo of another member's act":
+            conn.execute(UNDONE_BY_HAND[tamper], (fresh.member_ids["blake"],))
+        elif tamper == "an undo of an undo":
+            conn.execute(UNDONE_BY_HAND[tamper])
+        else:
+            conn.execute(UNDONE_BY_HAND[tamper])
+    finally:
+        conn.close()
+
+    found = listed(ask(fresh, "avery"))[GROCERIES]
+    expected = "Groceries" if tamper == "an undo of an undo" else "Food shop"
+    assert found["label"] == expected, tamper
+
+
+# Pairs: what one member does tells another nothing of anyone's private activity.
+
+
+def kites(blake: bool) -> str:
+    """Avery's books, Avery's kites in January 2026, asked in February 2027, and Blake's first
+    falcon, bought from Blake's own wallet that January; and, in one of the pair, Blake's own
+    kites and falconry from that wallet every month since."""
+    text = (
+        HEAD
+        + "2026-01-01 open Expenses:Zq:Kites\n"
+        + '2026-01-07 * "Zq Kite Shop" ""\n  Assets:Avery:Zq:Checking  -42.00 USD\n'
+        "  Expenses:Zq:Kites\n"
+        + "".join(
+            f'{2026 + m // 12}-{m % 12 + 1:02d}-03 * "Zq Grocer" ""\n'
+            f"  Assets:Avery:Zq:Checking  -10.00 USD\n  {GROCERIES}\n"
+            for m in range(0, 14)
+        )
+    )
+    text += f'2026-01-05 * "Zq Mews" ""\n  Assets:Blake:Zq:Wallet  -300.00 USD\n  {FALCONRY}\n'
+    if blake:
+        text += "".join(
+            f'{2026 + m // 12}-{m % 12 + 1:02d}-04 * "Zq Kite Shop" ""\n'
+            f"  Assets:Blake:Zq:Wallet  -7.00 USD\n  Expenses:Zq:Kites\n"
+            f'{2026 + m // 12}-{m % 12 + 1:02d}-05 * "Zq Mews" ""\n'
+            f"  Assets:Blake:Zq:Wallet  -9.00 USD\n  {FALCONRY}\n"
+            for m in range(1, 14)
+        )
+    return text
+
+
+def paired(path: Path, blake: bool) -> FirstDay:
+    return kept_as(path, FakeClock(noon(date(2027, 2, 10))), kites(blake), date(2027, 2, 10))
+
+
+def share(fresh: FirstDay, username: str, shared: frozenset[Facet]) -> None:
+    conn = fresh.connect()
+    try:
+        for facet in Facet:
+            conn.execute(
+                "INSERT INTO sharing_preferences (member_id, facet, shared, updated_at)"
+                " VALUES (?, ?, ?, ?) ON CONFLICT (member_id, facet)"
+                " DO UPDATE SET shared = excluded.shared",
+                (fresh.member_ids[username], facet.value, facet in shared, "2026-01-01"),
+            )
+    finally:
+        conn.close()
+
+
+def unnamed(answer: Any) -> Any:
+    """An answer without what differs between two households however alike: when it was
+    worked out, and each act's token, which is told by a key each household makes its own."""
+    if isinstance(answer, list):
+        return [unnamed(item) for item in answer]
+    if isinstance(answer, dict):
+        return {
+            k: ("token" if k == "act" and v else unnamed(v))
+            for k, v in answer.items()
+            if k != "computed_at"
+        }
+    return answer
+
+
+EVERYTHING = frozenset(Facet)
+
+
+@pytest.mark.parametrize(
+    "shared",
+    [frozenset(), DEFAULT_SHARED, *(EVERYTHING - {facet} for facet in Facet)],
+    ids=["nothing", "the default", *(f"all but {facet.value}" for facet in Facet)],
+)
+def test_what_members_do_to_categories_tells_nobody_anyone_elses_activity(
+    tmp_path: Path, shared: frozenset[Facet]
+) -> None:
+    """Two households, alike but that in one Blake buys kites and keeps falcons from Blake's
+    own wallet every month. In both, Avery hides kites when unused and labels groceries, and
+    Blake labels the falconry, which tells everyone its name, as acting on a category says it
+    will. Whatever Blake shares short of everything, Avery is told the same of both, every
+    field: falconry by its name and at nothing, kites hidden, as Avery's own twelve months use
+    them not at all; and Avery's acts on Blake's falconry before Blake labelled it were
+    missing in both."""
+    pair = [paired(tmp_path / "spent", True), paired(tmp_path / "not-spent", False)]
+    told = []
+    for fresh in pair:
+        share(fresh, "blake", shared)
+        before = act(fresh, "avery", "label_category", category=FALCONRY, label="Birds")
+        act(fresh, "avery", "hide_category", category="Expenses:Zq:Kites", hide=True)
+        act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+        blakes = act(fresh, "blake", "label_category", category=FALCONRY, label="Hawks")
+        told.append(
+            (
+                before,
+                blakes,
+                unnamed(ask(fresh, "avery")),
+                unnamed(ask(fresh, "avery", month="2026-06")),
+            )
+        )
+
+    (spent, alone) = told
+    assert spent[0] == alone[0] == "missing"
+    assert spent[1]["outcome"] == alone[1]["outcome"] == "amended"
+    assert spent[2:] == alone[2:]
+    falconry = listed(spent[2])[FALCONRY]
+    assert (falconry["label"], falconry["amount"], falconry["rows"]) == ("Hawks", "0.00", 0)
+    kites_told = listed(spent[2])["Expenses:Zq:Kites"]
+    assert (kites_told["hides"], kites_told["hidden"]) == (True, True)
+
+
+def test_the_fixtures_shape_is_what_the_acts_reply(fresh: FirstDay) -> None:
+    """``category_acts.json`` is the app's example of every reply an act on a category has."""
+    from tests.native.test_doorway import FIXTURES, differences
+
+    example = json.loads((FIXTURES / "category_acts.json").read_text())
+    made = act(fresh, "avery", "new_group", section="income", label="Work")
+    told = {
+        "label_category": act(fresh, "avery", "label_category", category=DINING, label="Out"),
+        "new_group": made,
+        "refused": act(fresh, "avery", "label_category", category=DINING, label=""),
+        "missing": act(fresh, "avery", "label_category", category=FALCONRY, label="Birds"),
+    }
+    told["undo_category"] = act(fresh, "avery", "undo_category", act=told["label_category"]["act"])
+
+    assert differences(told, example) == []
+
+
+EVERY_ACT: dict[str, dict[str, object]] = {
+    "label_category": {"category": GROCERIES, "label": "Food shop"},
+    "group_category": {"category": GROCERIES, "group": ""},
+    "hide_category": {"category": HOME, "hide": True},
+    "order_categories": {"categories": [HOME, DINING, GROCERIES]},
+    "new_group": {"section": "spending", "label": "Essentials"},
+    "label_group": {"group": "Expenses:Zq", "label": "Everyday"},
+    "order_groups": {"groups": ["Expenses:Zq"]},
+}
+
+
+@pytest.mark.parametrize("action", EVERY_ACT)
+def test_every_act_is_taken_back_whole_by_its_maker_alone_and_once(
+    fresh: FirstDay, action: str
+) -> None:
+    """Undo of any act gives back exactly what everyone was told before it; another member's
+    Undo of it, or a second one, is missing, and changes nothing."""
+    before = {viewer: ask(fresh, viewer) for viewer in ("avery", "blake")}
+    done = act(fresh, "avery", action, **EVERY_ACT[action])
+    assert done["outcome"] == "amended", done
+
+    assert act(fresh, "blake", "undo_category", act=done["act"]) == "missing"
+    assert act(fresh, "avery", "undo_category", act=done["act"])["outcome"] == "undone"
+    assert act(fresh, "avery", "undo_category", act=done["act"]) == "missing"
+
+    def shown(answer: Any) -> Any:
+        """An answer without the history, which now holds the act and its undo."""
+        found = json.loads(json.dumps(answer))
+        for section in found["sections"]:
+            for group in section["groups"]:
+                for category in group["categories"]:
+                    category["history"] = []
+        return found
+
+    for viewer, answer in before.items():
+        after = ask(fresh, viewer)
+        if action == "new_group" or viewer == "avery":
+            assert shown(after) == shown(answer), (viewer, action)
