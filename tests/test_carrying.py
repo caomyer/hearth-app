@@ -2018,3 +2018,61 @@ def test_an_account_hearth_kept_is_not_moved_while_a_row_of_it_is_in_another_cur
     household.books()
     matching.confirm(household.settings, [(household.accounts["chk"], CHECKING)], now=NOW)
     assert CHECKING in household.books().carried
+
+
+NOT_HELD = """
+2026-08-07 ! "Zq Odd" ""
+  review-id: "zq-odd-1"
+  Assets:Zq:Brokerage  -5.00 USD
+  Expenses:Zq:Spent
+2026-08-08 ! "Zq Odd" ""
+  review-id: "zq-odd-2"
+  review-group: "Zq Odd"
+  Assets:Zq:Brokerage  -6.00 USD
+  Expenses:Zq:Spent  4.00 USD
+  Equity:Zq:Opening  2.00 USD
+"""
+"""Rows of the base marked for review that Review cannot hold: one with no group, one of three
+postings. Neither stops a recompute, and neither changes what carrying rests on."""
+
+
+def test_rows_review_cannot_hold_change_nothing_carrying_rests_on(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """With rows Review cannot hold in the base, a ruling on a carried row holds as it does
+    without them, and carrying has begun on the same accounts, read by the one definition of
+    the rows Review holds that the books and the matching both read (`pile.asked_pile`)."""
+    household = build(tmp_path, clock, extra=NOT_HELD)
+    review_id = plaid_review_id(household.ids["R6"])
+    _rule(household, review_id, "Expenses:Treats")
+
+    found = household.books()
+    assert household.fresh.bookkeeper.status.failure is None
+    (row,) = [e for e in _own(found) if e.meta.get("review-id") == review_id]
+    assert (row.flag, row.postings[1].account) == ("*", "Expenses:Treats")
+    assert found.begun == {CHECKING} == books.begun_in(household.settings)
+    assert {u.cause.value for u in found.unheld} == {"no_group", "postings"}
+
+
+def test_a_match_onto_rows_moved_there_is_refused_beside_rows_review_cannot_hold(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The same refusal as without them: a row moved onto the card keeps the card from being
+    carried on, read by the one definition of the rows Review holds."""
+    household = build(tmp_path, clock, match=(), extra=NOT_HELD)
+    conn = household.fresh.connect()
+    try:
+        kept = accounts.register(
+            conn,
+            ledger_account="Assets:Avery:Zq:Checking",
+            name="Everyday",
+            owners=[household.fresh.member_ids["avery"]],
+        )
+        Registry(conn).confirm(household.accounts["chk"], kept.id, by=None, now=NOW)
+    finally:
+        conn.close()
+    _rule(household, plaid_review_id(household.ids["R7"]), CARD)
+
+    with pytest.raises(matching.MatchRefused, match="Rows are moved into Liabilities:Zq:Card"):
+        matching.confirm(household.settings, [(household.accounts["card"], CARD)], now=NOW)
+    assert household.fresh.bookkeeper.status.failure is None

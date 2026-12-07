@@ -552,9 +552,13 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(market.waitForExistence(timeout: 30), "the unreviewed row is not listed")
         market.click()
 
+        // Its editor opens beside the journal, the row's review above what may be changed:
+        // that it waits, and its decision.
         let decide = app.buttons["review.decide"]
         XCTAssertTrue(decide.waitForExistence(timeout: 30), "the row's review did not open beside the journal")
         waitFor(decide, toSay: "Accept as Groceries")
+        XCTAssertTrue(app.staticTexts["Not reviewed yet"].exists, "the row does not say it waits")
+        XCTAssertTrue(app.textFields["editor.payee"].exists, "the row's editor is not under its review")
         XCTAssertFalse(app.buttons["review.skip"].exists, "Skip is the queue's, not the journal's")
         decide.click()
 

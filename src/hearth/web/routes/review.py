@@ -211,6 +211,9 @@ def review(
                 | {i.decision.account for i in items if i.decision.account}
             ),
             "cadences": list(cadence.Cadence),
+            # The rows of the viewer's own ledger marked for review that Review does not hold,
+            # and why, told here as the app tells them (`Disclosure.unheld`).
+            "not_held": view.unheld(),
         }
 
     return figures_page(request, app, conn, session, view, "review", "review.html", build)

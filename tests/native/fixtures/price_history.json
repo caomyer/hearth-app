@@ -43,6 +43,31 @@
         "price": "1234.56",
         "source": "eodhd"
       }
+    ],
+    "lots": [
+      {
+        "account": {
+          "id": "Wn4bYs2HuJ6oDfGi",
+          "name": "Brokerage"
+        },
+        "known": true,
+        "lots": [
+          {
+            "day": "2025-03-04",
+            "units": "12",
+            "cost": "88.40",
+            "total": "1060.80"
+          }
+        ]
+      },
+      {
+        "account": {
+          "id": "Qa7cZt3IvK8pEgHj",
+          "name": "Retirement"
+        },
+        "known": false,
+        "lots": []
+      }
     ]
   }
 }

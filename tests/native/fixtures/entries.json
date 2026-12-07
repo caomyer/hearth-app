@@ -18,7 +18,7 @@
     "postings": [
      {
       "account": {
-       "id": "HekkTw3wYMTQYgQ1",
+       "id": "9ftFCVZy1MxeKL1G",
        "name": "Narwhal Joint",
        "shared_with": [
         "Blake"
@@ -45,7 +45,7 @@
      "postings": [
       {
        "account": {
-        "id": "HekkTw3wYMTQYgQ1",
+        "id": "9ftFCVZy1MxeKL1G",
         "name": "Narwhal Joint",
         "shared_with": [
          "Blake"
@@ -67,7 +67,7 @@
      ]
     },
     "says": "0a59d3b4a2",
-    "version": "H6SLV35XLR2REL2S",
+    "version": "DUMDOIT23LUDZFHG",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -80,6 +80,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -87,26 +88,26 @@
    "choices": {
     "accounts": [
      {
-      "id": "HekkTw3wYMTQYgQ1",
+      "id": "9ftFCVZy1MxeKL1G",
       "name": "Narwhal Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "2flDmIdRBge0Llo5",
+      "id": "kTN_JCEBfg8qLmYr",
       "name": "Quokka Savings",
       "shared_with": []
      },
      {
-      "id": "xkVYxPAvDDQX_UK1",
+      "id": "e2e4Ii0MiC_K49Dg",
       "name": "Tamarin Savings",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "HisG7kDvMxmuhPye",
+      "id": "ms1zEPJy9eEsLQC6",
       "name": "Wombat Shares",
       "shared_with": []
      }
@@ -134,7 +135,7 @@
     "postings": [
      {
       "account": {
-       "id": "2flDmIdRBge0Llo5",
+       "id": "kTN_JCEBfg8qLmYr",
        "name": "Quokka Savings",
        "shared_with": []
       },
@@ -159,7 +160,7 @@
      "postings": [
       {
        "account": {
-        "id": "2flDmIdRBge0Llo5",
+        "id": "kTN_JCEBfg8qLmYr",
         "name": "Quokka Savings",
         "shared_with": []
        },
@@ -179,7 +180,7 @@
      ]
     },
     "says": "d176f41f37",
-    "version": "H6SLV35XLR2REL2S",
+    "version": "DUMDOIT23LUDZFHG",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -192,6 +193,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -199,26 +201,26 @@
    "choices": {
     "accounts": [
      {
-      "id": "HekkTw3wYMTQYgQ1",
+      "id": "9ftFCVZy1MxeKL1G",
       "name": "Narwhal Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "2flDmIdRBge0Llo5",
+      "id": "kTN_JCEBfg8qLmYr",
       "name": "Quokka Savings",
       "shared_with": []
      },
      {
-      "id": "xkVYxPAvDDQX_UK1",
+      "id": "e2e4Ii0MiC_K49Dg",
       "name": "Tamarin Savings",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "HisG7kDvMxmuhPye",
+      "id": "ms1zEPJy9eEsLQC6",
       "name": "Wombat Shares",
       "shared_with": []
      }
@@ -246,7 +248,7 @@
     "postings": [
      {
       "account": {
-       "id": "oLp7M8VPppTjf_Pr",
+       "id": "GfTsSdICnfcYx-S-",
        "name": "Joint",
        "shared_with": [
         "Blake"
@@ -273,7 +275,7 @@
      "postings": [
       {
        "account": {
-        "id": "oLp7M8VPppTjf_Pr",
+        "id": "GfTsSdICnfcYx-S-",
         "name": "Joint",
         "shared_with": [
          "Blake"
@@ -295,7 +297,7 @@
      ]
     },
     "says": "9784a2cecb",
-    "version": "NNXW72RKSJOFERYH",
+    "version": "OOB3OAEFKCQZBDNP",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -308,6 +310,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -315,19 +318,19 @@
    "choices": {
     "accounts": [
      {
-      "id": "cO3Bx2zdo7KkzoVU",
+      "id": "yw3MTJyLpg2B_Ecy",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "oLp7M8VPppTjf_Pr",
+      "id": "GfTsSdICnfcYx-S-",
       "name": "Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "RjAT_XfxZzitGQeM",
+      "id": "bjQoJTyaGW9Iw2HO",
       "name": "OldLoan",
       "shared_with": []
      }
@@ -355,7 +358,7 @@
     "postings": [
      {
       "account": {
-       "id": "qSMG-YH_33Y6eUr9",
+       "id": "Mp80TiCuISWtHGE-",
        "name": "Wallet",
        "shared_with": []
       },
@@ -380,7 +383,7 @@
      "postings": [
       {
        "account": {
-        "id": "qSMG-YH_33Y6eUr9",
+        "id": "Mp80TiCuISWtHGE-",
         "name": "Wallet",
         "shared_with": []
        },
@@ -400,7 +403,7 @@
      ]
     },
     "says": "87d7ad04e9",
-    "version": "NNXW72RKSJOFERYH",
+    "version": "OOB3OAEFKCQZBDNP",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -413,6 +416,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -420,24 +424,24 @@
    "choices": {
     "accounts": [
      {
-      "id": "cO3Bx2zdo7KkzoVU",
+      "id": "yw3MTJyLpg2B_Ecy",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "oLp7M8VPppTjf_Pr",
+      "id": "GfTsSdICnfcYx-S-",
       "name": "Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "RjAT_XfxZzitGQeM",
+      "id": "bjQoJTyaGW9Iw2HO",
       "name": "OldLoan",
       "shared_with": []
      },
      {
-      "id": "qSMG-YH_33Y6eUr9",
+      "id": "Mp80TiCuISWtHGE-",
       "name": "Wallet",
       "shared_with": []
      }
@@ -465,7 +469,7 @@
     "postings": [
      {
       "account": {
-       "id": "2flDmIdRBge0Llo5",
+       "id": "kTN_JCEBfg8qLmYr",
        "name": "Quokka Savings",
        "shared_with": []
       },
@@ -490,7 +494,7 @@
      "postings": [
       {
        "account": {
-        "id": "2flDmIdRBge0Llo5",
+        "id": "kTN_JCEBfg8qLmYr",
         "name": "Quokka Savings",
         "shared_with": []
        },
@@ -510,7 +514,7 @@
      ]
     },
     "says": "b4867df390",
-    "version": "H6SLV35XLR2REL2S",
+    "version": "DUMDOIT23LUDZFHG",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -523,6 +527,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -530,26 +535,26 @@
    "choices": {
     "accounts": [
      {
-      "id": "HekkTw3wYMTQYgQ1",
+      "id": "9ftFCVZy1MxeKL1G",
       "name": "Narwhal Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "2flDmIdRBge0Llo5",
+      "id": "kTN_JCEBfg8qLmYr",
       "name": "Quokka Savings",
       "shared_with": []
      },
      {
-      "id": "xkVYxPAvDDQX_UK1",
+      "id": "e2e4Ii0MiC_K49Dg",
       "name": "Tamarin Savings",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "HisG7kDvMxmuhPye",
+      "id": "ms1zEPJy9eEsLQC6",
       "name": "Wombat Shares",
       "shared_with": []
      }
@@ -577,7 +582,7 @@
     "postings": [
      {
       "account": {
-       "id": "oLp7M8VPppTjf_Pr",
+       "id": "GfTsSdICnfcYx-S-",
        "name": "Joint",
        "shared_with": [
         "Blake"
@@ -604,7 +609,7 @@
      "postings": [
       {
        "account": {
-        "id": "oLp7M8VPppTjf_Pr",
+        "id": "GfTsSdICnfcYx-S-",
         "name": "Joint",
         "shared_with": [
          "Blake"
@@ -626,7 +631,7 @@
      ]
     },
     "says": "7e566e0320",
-    "version": "GP2WU4ZZFKHHBGY7",
+    "version": "BMCZPDG2S4ISGZUI",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -639,10 +644,11 @@
      "put_back": true
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": [
      {
-      "ruling": "UX2BKXN7X4HZ6TVX",
+      "ruling": "CHLB3VQ7TNZQKUMJ",
       "by": "Blake",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -661,7 +667,7 @@
       "said": null
      },
      {
-      "ruling": "Q3LMHZ7SCD46VUHB",
+      "ruling": "BQLRCNHF5WB34SAA",
       "by": "you",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -695,7 +701,7 @@
    "choices": {
     "accounts": [
      {
-      "id": "oLp7M8VPppTjf_Pr",
+      "id": "GfTsSdICnfcYx-S-",
       "name": "Joint",
       "shared_with": [
        "Blake"
@@ -715,7 +721,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "e5953e56c3",
+    "id": "6fb7dc6c38",
     "from": "hand",
     "date": "2026-09-05",
     "removed": false,
@@ -725,7 +731,7 @@
     "postings": [
      {
       "account": {
-       "id": "jN1w48kjtykTM6Go",
+       "id": "KQzRtvE0W4hB9izZ",
        "name": "Zq Cash jar",
        "shared_with": []
       },
@@ -750,7 +756,7 @@
      "postings": [
       {
        "account": {
-        "id": "jN1w48kjtykTM6Go",
+        "id": "KQzRtvE0W4hB9izZ",
         "name": "Zq Cash jar",
         "shared_with": []
        },
@@ -770,7 +776,7 @@
      ]
     },
     "says": "144d7890fd",
-    "version": "CLJMD6Q7I6NTQU7Y",
+    "version": "U5H7YKZT5SDAWX5S",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -783,10 +789,11 @@
      "put_back": true
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": [
      {
-      "ruling": "V4JG4NZFKKAOAXJQ",
+      "ruling": "MDG6LTV6YVL2K5PP",
       "by": "you",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -815,7 +822,7 @@
         "was": null,
         "now": {
          "account": {
-          "id": "jN1w48kjtykTM6Go",
+          "id": "KQzRtvE0W4hB9izZ",
           "name": "Zq Cash jar",
           "shared_with": []
          }
@@ -836,12 +843,12 @@
    "choices": {
     "accounts": [
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -869,7 +876,7 @@
     "postings": [
      {
       "account": {
-       "id": "Zx1Wdtm48UHqt20n",
+       "id": "Rfz87WJwSiiVG41Q",
        "name": "Coati Card",
        "shared_with": []
       },
@@ -894,7 +901,7 @@
      "postings": [
       {
        "account": {
-        "id": "Zx1Wdtm48UHqt20n",
+        "id": "Rfz87WJwSiiVG41Q",
         "name": "Coati Card",
         "shared_with": []
        },
@@ -914,7 +921,7 @@
      ]
     },
     "says": "3bf5790fbc",
-    "version": "5G4YXIDNPNVJOT4O",
+    "version": "CVEXSPW3IXGRRV2O",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -927,6 +934,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -934,17 +942,17 @@
    "choices": {
     "accounts": [
      {
-      "id": "Bm5P3q8f8_u63toY",
+      "id": "4U7qcRwRoJWBVzu2",
       "name": "Caracal Checking",
       "shared_with": []
      },
      {
-      "id": "Zx1Wdtm48UHqt20n",
+      "id": "Rfz87WJwSiiVG41Q",
       "name": "Coati Card",
       "shared_with": []
      },
      {
-      "id": "-pLYgIBR3urDqXXj",
+      "id": "-LhnS_iC__lzXKZ3",
       "name": "Gharial Loan",
       "shared_with": []
      }
@@ -972,7 +980,7 @@
     "postings": [
      {
       "account": {
-       "id": "qSMG-YH_33Y6eUr9",
+       "id": "Mp80TiCuISWtHGE-",
        "name": "Wallet",
        "shared_with": []
       },
@@ -997,7 +1005,7 @@
      "postings": [
       {
        "account": {
-        "id": "qSMG-YH_33Y6eUr9",
+        "id": "Mp80TiCuISWtHGE-",
         "name": "Wallet",
         "shared_with": []
        },
@@ -1017,7 +1025,7 @@
      ]
     },
     "says": "6615e9dbc1",
-    "version": "NNXW72RKSJOFERYH",
+    "version": "OOB3OAEFKCQZBDNP",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1030,6 +1038,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -1037,7 +1046,7 @@
    "choices": {
     "accounts": [
      {
-      "id": "qSMG-YH_33Y6eUr9",
+      "id": "Mp80TiCuISWtHGE-",
       "name": "Wallet",
       "shared_with": []
      }
@@ -1065,7 +1074,7 @@
     "postings": [
      {
       "account": {
-       "id": "qSMG-YH_33Y6eUr9",
+       "id": "Mp80TiCuISWtHGE-",
        "name": "Wallet",
        "shared_with": []
       },
@@ -1090,7 +1099,7 @@
      "postings": [
       {
        "account": {
-        "id": "qSMG-YH_33Y6eUr9",
+        "id": "Mp80TiCuISWtHGE-",
         "name": "Wallet",
         "shared_with": []
        },
@@ -1110,7 +1119,7 @@
      ]
     },
     "says": "ef9b30b4f6",
-    "version": "NNXW72RKSJOFERYH",
+    "version": "OOB3OAEFKCQZBDNP",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1123,6 +1132,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -1130,7 +1140,7 @@
    "choices": {
     "accounts": [
      {
-      "id": "qSMG-YH_33Y6eUr9",
+      "id": "Mp80TiCuISWtHGE-",
       "name": "Wallet",
       "shared_with": []
      }
@@ -1158,7 +1168,7 @@
     "postings": [
      {
       "account": {
-       "id": "qSMG-YH_33Y6eUr9",
+       "id": "Mp80TiCuISWtHGE-",
        "name": "Wallet",
        "shared_with": []
       },
@@ -1183,7 +1193,7 @@
      "postings": [
       {
        "account": {
-        "id": "qSMG-YH_33Y6eUr9",
+        "id": "Mp80TiCuISWtHGE-",
         "name": "Wallet",
         "shared_with": []
        },
@@ -1203,7 +1213,7 @@
      ]
     },
     "says": "f8b2938b0a",
-    "version": "2APOTT4N3J4HQGEK",
+    "version": "P7LY7TWK53OWQUX4",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -1219,7 +1229,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "YA3WL3SZP6LEMNJM",
+      "ruling": "7GKCYUNNXJSYUESH",
       "by": "you",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -1237,31 +1247,32 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "cO3Bx2zdo7KkzoVU",
+      "id": "yw3MTJyLpg2B_Ecy",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "oLp7M8VPppTjf_Pr",
+      "id": "GfTsSdICnfcYx-S-",
       "name": "Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "RjAT_XfxZzitGQeM",
+      "id": "bjQoJTyaGW9Iw2HO",
       "name": "OldLoan",
       "shared_with": []
      },
      {
-      "id": "qSMG-YH_33Y6eUr9",
+      "id": "Mp80TiCuISWtHGE-",
       "name": "Wallet",
       "shared_with": []
      }
@@ -1288,7 +1299,7 @@
     "postings": [
      {
       "account": {
-       "id": "2flDmIdRBge0Llo5",
+       "id": "kTN_JCEBfg8qLmYr",
        "name": "Quokka Savings",
        "shared_with": []
       },
@@ -1298,7 +1309,7 @@
      },
      {
       "account": {
-       "id": "xkVYxPAvDDQX_UK1",
+       "id": "e2e4Ii0MiC_K49Dg",
        "name": "Tamarin Savings",
        "shared_with": [
         "Blake"
@@ -1316,7 +1327,7 @@
      "postings": [
       {
        "account": {
-        "id": "2flDmIdRBge0Llo5",
+        "id": "kTN_JCEBfg8qLmYr",
         "name": "Quokka Savings",
         "shared_with": []
        },
@@ -1327,7 +1338,7 @@
      ]
     },
     "says": "b6365f83a8",
-    "version": "T6AP2HXQBA3WUQES",
+    "version": "YQ7B7KYNJRTGXNCE",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1343,7 +1354,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "BNNX7CWUXLQE4OCJ",
+      "ruling": "VWUJM27VDTYNXJYF",
       "by": "you",
       "at": "2026-10-03T19:00:00Z",
       "set": [
@@ -1357,7 +1368,7 @@
         "was": null,
         "now": {
          "account": {
-          "id": "xkVYxPAvDDQX_UK1",
+          "id": "e2e4Ii0MiC_K49Dg",
           "name": "Tamarin Savings",
           "shared_with": [
            "Blake"
@@ -1369,33 +1380,34 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "HekkTw3wYMTQYgQ1",
+      "id": "9ftFCVZy1MxeKL1G",
       "name": "Narwhal Joint",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "2flDmIdRBge0Llo5",
+      "id": "kTN_JCEBfg8qLmYr",
       "name": "Quokka Savings",
       "shared_with": []
      },
      {
-      "id": "xkVYxPAvDDQX_UK1",
+      "id": "e2e4Ii0MiC_K49Dg",
       "name": "Tamarin Savings",
       "shared_with": [
        "Blake"
       ]
      },
      {
-      "id": "HisG7kDvMxmuhPye",
+      "id": "ms1zEPJy9eEsLQC6",
       "name": "Wombat Shares",
       "shared_with": []
      }
@@ -1412,7 +1424,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "99419c3d8e",
+    "id": "d93ebc206f",
     "from": "bank",
     "date": "2026-10-09",
     "removed": false,
@@ -1422,7 +1434,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Blake"
@@ -1440,7 +1452,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Blake"
@@ -1453,7 +1465,7 @@
      ]
     },
     "says": "f9c5f8f0c7",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -1469,7 +1481,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "GK4SQAKCO5NEX35N",
+      "ruling": "OFTMFUCH5M4ILQS4",
       "by": "Blake",
       "at": "2026-10-16T19:00:00Z",
       "set": [
@@ -1483,24 +1495,25 @@
       ],
       "said": "Zq yours, the hardware run"
      }
-    ]
+    ],
+    "set_by": "Zq Carry Bank"
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "UueQdp3ZNmSkl3r9",
+      "id": "YYjmbYTNSCZg4UfE",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -1527,7 +1540,7 @@
     "postings": [
      {
       "account": {
-       "id": "jN1w48kjtykTM6Go",
+       "id": "KQzRtvE0W4hB9izZ",
        "name": "Zq Cash jar",
        "shared_with": []
       },
@@ -1552,7 +1565,7 @@
      "postings": [
       {
        "account": {
-        "id": "jN1w48kjtykTM6Go",
+        "id": "KQzRtvE0W4hB9izZ",
         "name": "Zq Cash jar",
         "shared_with": []
        },
@@ -1572,7 +1585,7 @@
      ]
     },
     "says": "50c49ba71d",
-    "version": "QMTV63BIQTGXQWGL",
+    "version": "MUM7HS4NQHZ6JMPQ",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -1588,7 +1601,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "H7K5CBXKQSIMU4ES",
+      "ruling": "F76XFWCUDH5NLP6N",
       "by": "you",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -1606,24 +1619,25 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "UueQdp3ZNmSkl3r9",
+      "id": "YYjmbYTNSCZg4UfE",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -1650,7 +1664,7 @@
     "postings": [
      {
       "account": {
-       "id": "Bm5P3q8f8_u63toY",
+       "id": "4U7qcRwRoJWBVzu2",
        "name": "Caracal Checking",
        "shared_with": []
       },
@@ -1660,7 +1674,7 @@
      },
      {
       "account": {
-       "id": "-pLYgIBR3urDqXXj",
+       "id": "-LhnS_iC__lzXKZ3",
        "name": "Gharial Loan",
        "shared_with": []
       },
@@ -1676,7 +1690,7 @@
      "postings": [
       {
        "account": {
-        "id": "Bm5P3q8f8_u63toY",
+        "id": "4U7qcRwRoJWBVzu2",
         "name": "Caracal Checking",
         "shared_with": []
        },
@@ -1687,7 +1701,7 @@
      ]
     },
     "says": "3a32850541",
-    "version": "WQ6XKKASYPP7HJHP",
+    "version": "T3GJVWJKLBDXA3DM",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1703,7 +1717,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "Z2BA3QOXOW46GJD2",
+      "ruling": "OEKOB2EEIYE2OSJ7",
       "by": "you",
       "at": "2026-10-03T19:00:00Z",
       "set": [
@@ -1717,7 +1731,7 @@
         "was": null,
         "now": {
          "account": {
-          "id": "-pLYgIBR3urDqXXj",
+          "id": "-LhnS_iC__lzXKZ3",
           "name": "Gharial Loan",
           "shared_with": []
          }
@@ -1727,24 +1741,25 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "Bm5P3q8f8_u63toY",
+      "id": "4U7qcRwRoJWBVzu2",
       "name": "Caracal Checking",
       "shared_with": []
      },
      {
-      "id": "Zx1Wdtm48UHqt20n",
+      "id": "Rfz87WJwSiiVG41Q",
       "name": "Coati Card",
       "shared_with": []
      },
      {
-      "id": "-pLYgIBR3urDqXXj",
+      "id": "-LhnS_iC__lzXKZ3",
       "name": "Gharial Loan",
       "shared_with": []
      }
@@ -1761,7 +1776,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "5cb2584b62",
+    "id": "6bec824172",
     "from": "bank",
     "date": "2026-09-22",
     "removed": false,
@@ -1771,7 +1786,7 @@
     "postings": [
      {
       "account": {
-       "id": "brHhYVaNQYvk47Zw",
+       "id": "saOAUKa8JUeAqx6Y",
        "name": "Checking",
        "shared_with": []
       },
@@ -1781,7 +1796,7 @@
      },
      {
       "account": {
-       "id": "F7GsWKW2dqq4zlfO",
+       "id": "JQgEqWYYGRVPn7N7",
        "name": "Zq Pipit store card",
        "shared_with": []
       },
@@ -1797,7 +1812,7 @@
      "postings": [
       {
        "account": {
-        "id": "brHhYVaNQYvk47Zw",
+        "id": "saOAUKa8JUeAqx6Y",
         "name": "Checking",
         "shared_with": []
        },
@@ -1808,7 +1823,7 @@
      ]
     },
     "says": "25bd58da9b",
-    "version": "4YN6ATW5MUBKZCNY",
+    "version": "5VOT7CJRRLUTYO6I",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1824,7 +1839,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "ZLRYEY7DDUAL4ZYF",
+      "ruling": "7MTZPRM3SOSE3MB7",
       "by": "you",
       "at": "2026-10-15T19:00:00Z",
       "set": [
@@ -1838,7 +1853,7 @@
         "was": null,
         "now": {
          "account": {
-          "id": "F7GsWKW2dqq4zlfO",
+          "id": "JQgEqWYYGRVPn7N7",
           "name": "Zq Pipit store card",
           "shared_with": []
          }
@@ -1848,24 +1863,25 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": "Zq Carry Bank"
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "UueQdp3ZNmSkl3r9",
+      "id": "YYjmbYTNSCZg4UfE",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -1882,7 +1898,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "6ad6791afb",
+    "id": "c2f85d5888",
     "from": "bank",
     "date": "2026-09-20",
     "removed": false,
@@ -1892,7 +1908,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Blake"
@@ -1919,7 +1935,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Blake"
@@ -1932,7 +1948,7 @@
      ]
     },
     "says": "0ee53900b3",
-    "version": "65C7YTJLLECTAVUZ",
+    "version": "VXTIETFK5QWYHOYN",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -1948,7 +1964,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "XMCJC6OTQ5MLQU62",
+      "ruling": "E5AI7DYKSD76LNHH",
       "by": "Blake",
       "at": "2026-10-16T19:00:00Z",
       "set": [
@@ -1971,24 +1987,25 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": "Zq Carry Bank"
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "UueQdp3ZNmSkl3r9",
+      "id": "YYjmbYTNSCZg4UfE",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -2015,7 +2032,7 @@
     "postings": [
      {
       "account": {
-       "id": "Bm5P3q8f8_u63toY",
+       "id": "4U7qcRwRoJWBVzu2",
        "name": "Caracal Checking",
        "shared_with": []
       },
@@ -2031,7 +2048,7 @@
      "postings": [
       {
        "account": {
-        "id": "Bm5P3q8f8_u63toY",
+        "id": "4U7qcRwRoJWBVzu2",
         "name": "Caracal Checking",
         "shared_with": []
        },
@@ -2042,7 +2059,7 @@
      ]
     },
     "says": "370f0a842d",
-    "version": "5G4YXIDNPNVJOT4O",
+    "version": "CVEXSPW3IXGRRV2O",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -2056,24 +2073,25 @@
     },
     "fixed": "bank",
     "set_aside": [],
-    "history": []
+    "history": [],
+    "set_by": null
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "Bm5P3q8f8_u63toY",
+      "id": "4U7qcRwRoJWBVzu2",
       "name": "Caracal Checking",
       "shared_with": []
      },
      {
-      "id": "Zx1Wdtm48UHqt20n",
+      "id": "Rfz87WJwSiiVG41Q",
       "name": "Coati Card",
       "shared_with": []
      },
      {
-      "id": "-pLYgIBR3urDqXXj",
+      "id": "-LhnS_iC__lzXKZ3",
       "name": "Gharial Loan",
       "shared_with": []
      }
@@ -2090,7 +2108,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "02f38d2a9d",
+    "id": "35bbfa2114",
     "from": "bank",
     "date": "2026-10-09",
     "removed": false,
@@ -2100,7 +2118,7 @@
     "postings": [
      {
       "account": {
-       "id": "brHhYVaNQYvk47Zw",
+       "id": "saOAUKa8JUeAqx6Y",
        "name": "Checking",
        "shared_with": []
       },
@@ -2116,7 +2134,7 @@
      "postings": [
       {
        "account": {
-        "id": "brHhYVaNQYvk47Zw",
+        "id": "saOAUKa8JUeAqx6Y",
         "name": "Checking",
         "shared_with": []
        },
@@ -2127,7 +2145,7 @@
      ]
     },
     "says": "cf04247661",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -2141,24 +2159,25 @@
     },
     "fixed": "bank",
     "set_aside": [],
-    "history": []
+    "history": [],
+    "set_by": "Zq Carry Bank"
    },
    "new": null,
    "choices": {
     "accounts": [],
     "parts": [
      {
-      "id": "UueQdp3ZNmSkl3r9",
+      "id": "YYjmbYTNSCZg4UfE",
       "name": "Brokerage",
       "shared_with": []
      },
      {
-      "id": "jN1w48kjtykTM6Go",
+      "id": "KQzRtvE0W4hB9izZ",
       "name": "Zq Cash jar",
       "shared_with": []
      },
      {
-      "id": "F7GsWKW2dqq4zlfO",
+      "id": "JQgEqWYYGRVPn7N7",
       "name": "Zq Pipit store card",
       "shared_with": []
      }
@@ -2185,7 +2204,7 @@
     "postings": [
      {
       "account": {
-       "id": "oLp7M8VPppTjf_Pr",
+       "id": "GfTsSdICnfcYx-S-",
        "name": "Joint",
        "shared_with": [
         "Avery"
@@ -2197,7 +2216,7 @@
      },
      {
       "account": {
-       "id": "eR67bXnqTq72rMYC",
+       "id": "1tl-IkrwGmpMndcq",
        "name": "BlakeCash",
        "shared_with": []
       },
@@ -2213,7 +2232,7 @@
      "postings": [
       {
        "account": {
-        "id": "oLp7M8VPppTjf_Pr",
+        "id": "GfTsSdICnfcYx-S-",
         "name": "Joint",
         "shared_with": [
          "Avery"
@@ -2225,7 +2244,7 @@
       },
       {
        "account": {
-        "id": "eR67bXnqTq72rMYC",
+        "id": "1tl-IkrwGmpMndcq",
         "name": "BlakeCash",
         "shared_with": []
        },
@@ -2236,7 +2255,7 @@
      ]
     },
     "says": "0f9dee0b85",
-    "version": "E4ZQDMVBJUTAGGQC",
+    "version": "632FGF3LACDUSPHM",
     "reviewed": true,
     "may": {
      "booking": false,
@@ -2249,6 +2268,7 @@
      "put_back": false
     },
     "fixed": null,
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -2268,7 +2288,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "99419c3d8e",
+    "id": "d93ebc206f",
     "from": "bank",
     "date": "2026-10-09",
     "removed": false,
@@ -2278,7 +2298,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Avery"
@@ -2296,7 +2316,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Avery"
@@ -2309,7 +2329,7 @@
      ]
     },
     "says": "f9c5f8f0c7",
-    "version": "QAVGDEEQET6L2Q5K",
+    "version": "SJ7PYXLO4ZRRKH3R",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -2325,7 +2345,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "4ULC64ZNO6UGMXXE",
+      "ruling": "VXYUZZXCNVIM3UKF",
       "by": "you",
       "at": "2026-10-16T19:00:00Z",
       "set": [
@@ -2339,7 +2359,8 @@
       ],
       "said": "Zq yours, the hardware run"
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
@@ -2357,7 +2378,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "6ad6791afb",
+    "id": "c2f85d5888",
     "from": "bank",
     "date": "2026-09-20",
     "removed": false,
@@ -2367,7 +2388,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Avery"
@@ -2394,7 +2415,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Avery"
@@ -2407,7 +2428,7 @@
      ]
     },
     "says": "0ee53900b3",
-    "version": "PV2XLGNHAYYLOBGK",
+    "version": "S2IMMQMJWD2BJDS6",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -2423,7 +2444,7 @@
     "set_aside": [],
     "history": [
      {
-      "ruling": "MX6MIJJGB6PNSERL",
+      "ruling": "WSBSH6VNCVI2DZFI",
       "by": "you",
       "at": "2026-10-16T19:00:00Z",
       "set": [
@@ -2446,7 +2467,8 @@
       "left_for": [],
       "said": null
      }
-    ]
+    ],
+    "set_by": null
    },
    "new": null,
    "choices": {
@@ -2469,12 +2491,12 @@
     "date": "2026-09-02",
     "removed": false,
     "payee": null,
-    "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026",
+    "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026.",
     "note": null,
     "postings": [
      {
       "account": {
-       "id": "brHhYVaNQYvk47Zw",
+       "id": "saOAUKa8JUeAqx6Y",
        "name": "Checking",
        "shared_with": []
       },
@@ -2495,11 +2517,11 @@
     "original": {
      "date": "2026-09-02",
      "payee": null,
-     "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026",
+     "narration": "The imported ledger and Zq Carry Bank disagree by this much as of Sep 2, 2026.",
      "postings": [
       {
        "account": {
-        "id": "brHhYVaNQYvk47Zw",
+        "id": "saOAUKa8JUeAqx6Y",
         "name": "Checking",
         "shared_with": []
        },
@@ -2519,7 +2541,7 @@
      ]
     },
     "says": "7c578b1de0",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": false,
     "may": {
      "booking": false,
@@ -2533,7 +2555,8 @@
     },
     "fixed": "bank",
     "set_aside": [],
-    "history": []
+    "history": [],
+    "set_by": "Zq Carry Bank"
    },
    "new": null,
    "choices": {
@@ -2551,7 +2574,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "cbdf5e5bf0",
+    "id": "cb4c777a0e",
     "from": "card",
     "date": "2026-09-06",
     "removed": false,
@@ -2561,7 +2584,7 @@
     "postings": [
      {
       "account": {
-       "id": "brHhYVaNQYvk47Zw",
+       "id": "saOAUKa8JUeAqx6Y",
        "name": "Checking",
        "shared_with": []
       },
@@ -2571,7 +2594,7 @@
      },
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Blake"
@@ -2589,7 +2612,7 @@
      "postings": [
       {
        "account": {
-        "id": "brHhYVaNQYvk47Zw",
+        "id": "saOAUKa8JUeAqx6Y",
         "name": "Checking",
         "shared_with": []
        },
@@ -2599,7 +2622,7 @@
       },
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Blake"
@@ -2612,7 +2635,7 @@
      ]
     },
     "says": "e7ec352512",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": true,
     "may": {
      "booking": false,
@@ -2625,6 +2648,7 @@
      "put_back": false
     },
     "fixed": "bank",
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -2654,7 +2678,7 @@
     "postings": [
      {
       "account": {
-       "id": "cO3Bx2zdo7KkzoVU",
+       "id": "yw3MTJyLpg2B_Ecy",
        "name": "Brokerage",
        "shared_with": []
       },
@@ -2664,7 +2688,7 @@
      },
      {
       "account": {
-       "id": "RjAT_XfxZzitGQeM",
+       "id": "bjQoJTyaGW9Iw2HO",
        "name": "OldLoan",
        "shared_with": []
       },
@@ -2680,7 +2704,7 @@
      "postings": [
       {
        "account": {
-        "id": "cO3Bx2zdo7KkzoVU",
+        "id": "yw3MTJyLpg2B_Ecy",
         "name": "Brokerage",
         "shared_with": []
        },
@@ -2690,7 +2714,7 @@
       },
       {
        "account": {
-        "id": "RjAT_XfxZzitGQeM",
+        "id": "bjQoJTyaGW9Iw2HO",
         "name": "OldLoan",
         "shared_with": []
        },
@@ -2701,7 +2725,7 @@
      ]
     },
     "says": "cec4079671",
-    "version": "NNXW72RKSJOFERYH",
+    "version": "OOB3OAEFKCQZBDNP",
     "reviewed": true,
     "may": {
      "booking": false,
@@ -2714,6 +2738,7 @@
      "put_back": false
     },
     "fixed": "security",
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -2733,7 +2758,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "d0c6a63c2d",
+    "id": "b181429666",
     "from": "ledger",
     "date": "2026-08-29",
     "removed": false,
@@ -2743,7 +2768,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Blake"
@@ -2770,7 +2795,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Blake"
@@ -2792,7 +2817,7 @@
      ]
     },
     "says": "4997176ff8",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": true,
     "may": {
      "booking": true,
@@ -2805,6 +2830,7 @@
      "put_back": false
     },
     "fixed": "bank",
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -2819,12 +2845,100 @@
   "id": 27,
   "answer": {
    "state": "ready",
+   "computed_at": "2026-10-16T19:00:00Z",
+   "as_of": "2026-10-16",
+   "currency": "USD",
+   "recomputing": false,
+   "entry": {
+    "id": "485d513e45",
+    "from": "ledger",
+    "date": "2026-09-01",
+    "removed": false,
+    "payee": "Zq",
+    "narration": "Invented",
+    "note": null,
+    "postings": [
+     {
+      "account": {
+       "id": "saOAUKa8JUeAqx6Y",
+       "name": "Checking",
+       "shared_with": []
+      },
+      "category": null,
+      "amount": "2000.00",
+      "currency": "USD"
+     },
+     {
+      "account": null,
+      "category": {
+       "name": "Income:Zq:Pay",
+       "label": "Zq: Pay"
+      },
+      "amount": "-2000.00",
+      "currency": "USD"
+     }
+    ],
+    "original": {
+     "date": "2026-09-01",
+     "payee": "Zq",
+     "narration": "Invented",
+     "postings": [
+      {
+       "account": {
+        "id": "saOAUKa8JUeAqx6Y",
+        "name": "Checking",
+        "shared_with": []
+       },
+       "category": null,
+       "amount": "2000.00",
+       "currency": "USD"
+      },
+      {
+       "account": null,
+       "category": {
+        "name": "Income:Zq:Pay",
+        "label": "Zq: Pay"
+       },
+       "amount": "-2000.00",
+       "currency": "USD"
+      }
+     ]
+    },
+    "says": "e2afdb07bd",
+    "version": "IATQ2B2DLOYV57HO",
+    "reviewed": true,
+    "may": {
+     "booking": true,
+     "payee": true,
+     "words": true,
+     "date": false,
+     "removed": false,
+     "amount": false,
+     "account": false,
+     "put_back": false
+    },
+    "fixed": "bank",
+    "set_by": null,
+    "set_aside": [],
+    "history": []
+   },
+   "new": null,
+   "choices": {
+    "accounts": [],
+    "parts": []
+   }
+  }
+ },
+ {
+  "id": 28,
+  "answer": {
+   "state": "ready",
    "computed_at": "2026-10-15T19:00:00Z",
    "as_of": "2026-10-15",
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "ebac8b47e6",
+    "id": "d97e2869e0",
     "from": "bank",
     "date": "2026-10-10",
     "removed": false,
@@ -2834,7 +2948,7 @@
     "postings": [
      {
       "account": {
-       "id": "tGXHdcWoHUoHkHSO",
+       "id": "1VgNi9UxkaNj4NBJ",
        "name": "Savings",
        "shared_with": []
       },
@@ -2859,7 +2973,7 @@
      "postings": [
       {
        "account": {
-        "id": "tGXHdcWoHUoHkHSO",
+        "id": "1VgNi9UxkaNj4NBJ",
         "name": "Savings",
         "shared_with": []
        },
@@ -2879,7 +2993,7 @@
      ]
     },
     "says": "2df5935be3",
-    "version": "YJPTVQITLDDUI2SL",
+    "version": "A4B2IYIQF333735G",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -2893,7 +3007,8 @@
     },
     "fixed": "bank",
     "set_aside": [],
-    "history": []
+    "history": [],
+    "set_by": "Larkspur Savings Bank"
    },
    "new": null,
    "choices": {
@@ -2903,7 +3018,7 @@
   }
  },
  {
-  "id": 28,
+  "id": 29,
   "answer": {
    "state": "ready",
    "computed_at": "2026-10-16T19:00:00Z",
@@ -2911,7 +3026,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "88e06bcdba",
+    "id": "e3416976e5",
     "from": "ledger",
     "date": "2026-08-20",
     "removed": false,
@@ -2921,7 +3036,7 @@
     "postings": [
      {
       "account": {
-       "id": "dcuzc67zeUGjYDxT",
+       "id": "bS59RnOn9Td5MEVu",
        "name": "Card",
        "shared_with": [
         "Blake"
@@ -2933,7 +3048,7 @@
      },
      {
       "account": {
-       "id": "brHhYVaNQYvk47Zw",
+       "id": "saOAUKa8JUeAqx6Y",
        "name": "Checking",
        "shared_with": []
       },
@@ -2949,7 +3064,7 @@
      "postings": [
       {
        "account": {
-        "id": "dcuzc67zeUGjYDxT",
+        "id": "bS59RnOn9Td5MEVu",
         "name": "Card",
         "shared_with": [
          "Blake"
@@ -2961,7 +3076,7 @@
       },
       {
        "account": {
-        "id": "brHhYVaNQYvk47Zw",
+        "id": "saOAUKa8JUeAqx6Y",
         "name": "Checking",
         "shared_with": []
        },
@@ -2972,7 +3087,7 @@
      ]
     },
     "says": "01f5781d93",
-    "version": "6YTDGT6YNVDD644L",
+    "version": "IATQ2B2DLOYV57HO",
     "reviewed": true,
     "may": {
      "booking": false,
@@ -2985,6 +3100,7 @@
      "put_back": false
     },
     "fixed": "bank",
+    "set_by": null,
     "set_aside": [],
     "history": []
    },
@@ -2996,7 +3112,7 @@
   }
  },
  {
-  "id": 29,
+  "id": 30,
   "answer": {
    "state": "ready",
    "computed_at": "2026-10-15T19:00:00Z",
@@ -3004,7 +3120,7 @@
    "currency": "USD",
    "recomputing": false,
    "entry": {
-    "id": "6e4068aaa7",
+    "id": "79f2fc6ffa",
     "from": "bank",
     "date": "2026-10-10",
     "removed": false,
@@ -3014,7 +3130,7 @@
     "postings": [
      {
       "account": {
-       "id": "ajPMPYOOuFFhQ7HV",
+       "id": "jvSlA3cVG_gaKr8x",
        "name": "Rewards card",
        "shared_with": []
       },
@@ -3030,7 +3146,7 @@
      "postings": [
       {
        "account": {
-        "id": "ajPMPYOOuFFhQ7HV",
+        "id": "jvSlA3cVG_gaKr8x",
         "name": "Rewards card",
         "shared_with": []
        },
@@ -3041,7 +3157,7 @@
      ]
     },
     "says": "b924222341",
-    "version": "YJPTVQITLDDUI2SL",
+    "version": "A4B2IYIQF333735G",
     "reviewed": false,
     "may": {
      "booking": true,
@@ -3055,7 +3171,8 @@
     },
     "fixed": "bank",
     "set_aside": [],
-    "history": []
+    "history": [],
+    "set_by": "Larkspur Savings Bank"
    },
    "new": null,
    "choices": {

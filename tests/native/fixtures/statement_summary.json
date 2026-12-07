@@ -97,6 +97,25 @@
         }
       }
     },
+    "saved": {
+      "key": "saved",
+      "label": "Saved from work",
+      "now": "-5001.81",
+      "before": null,
+      "change": null,
+      "share": null,
+      "tone": "quiet",
+      "categories": [],
+      "total": true,
+      "depth": 0,
+      "leads": {
+        "now": {
+          "of": [
+            "/lines/9/now"
+          ]
+        }
+      }
+    },
     "market": "0.00",
     "lines": [
       {
@@ -751,6 +770,17 @@
         }
       }
     },
+    "shared": [
+      {
+        "leads": {
+          "change": {
+            "why": "shared_total"
+          }
+        },
+        "name": "Blake",
+        "change": "2250.26"
+      }
+    ],
     "valuing": {
       "priced_on": "2026-10-14",
       "unpriced": [],

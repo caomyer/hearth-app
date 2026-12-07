@@ -224,7 +224,7 @@ def unproved(monkeypatch: pytest.MonkeyPatch) -> None:
     (``books._proved``), so a ruling on record can still make a recompute fail: for a test of
     what a failed recompute says and keeps, whatever made it fail. Nothing hearth allows, and
     nothing in the app database, fails one now."""
-    monkeypatch.setattr(books, "_proved", lambda ledger, decided: dict(decided))
+    monkeypatch.setattr(books, "_proved", lambda ledger, decided, **_: dict(decided))
 
 
 @pytest.fixture

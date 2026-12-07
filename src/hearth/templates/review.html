@@ -237,7 +237,7 @@
     <div class="caught-up">
       <span class="glyph" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
       <div>
-        <h2 id="ok-h">All caught up</h2>
+        <h2 id="ok-h">{% if not_held %}Nothing Review can ask about{% else %}All caught up{% endif %}</h2>
         <p class="muted">{% if q.one_sided.rows %}Every transaction has been checked except {{ "{:,}".format(q.one_sided.rows) }} whose other side hearth does not see: <a href="/review/where">say where {{ "it" if q.one_sided.rows == 1 else "they" }} went</a>.{% else %}Every transaction in your accounts has been checked.{% endif %} New ones wait here, counted at their suggested category, until you look at them.</p>
       </div>
     </div>
@@ -257,10 +257,27 @@
     <div class="caught-up">
       <span class="glyph" aria-hidden="true"><svg><use href="#i-check"/></svg></span>
       <div>
+        {% if not_held %}
+        <h2 id="ok-h">Nothing Review can ask about</h2>
+        <p class="muted">{{ "One row" if not_held | length == 1 else "{:,} rows".format(not_held | length) }} of your ledger {{ "is" if not_held | length == 1 else "are" }} marked for review, but Review cannot hold {{ "it" if not_held | length == 1 else "them" }}: see below.</p>
+        {% else %}
         <h2 id="ok-h">All caught up</h2>
         <p class="muted">Nothing in your accounts is waiting for review.</p>
+        {% endif %}
       </div>
     </div>
+  </section>
+  {% endif %}
+
+  {% if not_held %}
+  <section class="panel mt-4" aria-labelledby="unheld-h">
+    <h2 id="unheld-h">Marked for review, but not held here</h2>
+    <p class="muted sm">These rows of your ledger are marked for review, but Review cannot hold them. Each is in the books as it is written; change it in your ledger to bring it here.</p>
+    <ul class="unheld">
+      {% for row in not_held %}
+      <li><strong>{{ row.date | day }}</strong> {{ row.payee or row.narration }} <span class="tnum">{{ row.amount | money if row.amount is not none else "" }}</span> <span class="faint">{{ row.account.name }}, in {{ row.file }}</span><br><span class="sm">{{ row.why }}</span></li>
+      {% endfor %}
+    </ul>
   </section>
   {% endif %}
 

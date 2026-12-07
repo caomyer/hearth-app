@@ -85,9 +85,11 @@ from hearth.plaid.client import Transaction as Row
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import LinkedAccount, Registry
 from hearth.reports.common import is_balance_sheet, root
+from hearth.reports.statements import a_row
 from hearth.review.decision import State
-from hearth.review.pile import PileItem, read_pile
+from hearth.review.pile import PileItem, asked_pile
 from hearth.review.rulings import RulingStore
+from hearth.valuation import pricetable
 
 MINIMUM = 5
 """The fewest rows a base account must hold one to one with a connected account's for content
@@ -575,12 +577,7 @@ def _moved_onto(settings: Settings, today: date) -> dict[str, tuple[PileItem, ..
     a carried account unreviewed (``review.decision.guarded``)."""
     try:
         household = books.household_entries(settings, today)
-        pile = read_pile(
-            e
-            for e in household.entries
-            if isinstance(e, Transaction) and e.flag == "!" and "review-id" in (e.meta or {})
-        )
-    except books.LedgerError, ValueError:
+    except books.LedgerError:
         conn = db.connect(settings.database)
         try:
             return {a: () for a in RulingStore(conn).ruled_onto() if is_balance_sheet(a)}
@@ -588,12 +585,23 @@ def _moved_onto(settings: Settings, today: date) -> dict[str, tuple[PileItem, ..
             conn.close()
     conn = db.connect(settings.database)
     try:
-        decided = review_decisions(pile, all_accounts(conn), RulingStore(conn))
+        accounts, store = all_accounts(conn), RulingStore(conn)
+        # The rows Review holds, by the one definition the books read them by.
+        pile, _, decided = asked_pile(
+            [
+                e
+                for e in household.entries
+                if isinstance(e, Transaction) and e.flag == "!" and "review-id" in (e.meta or {})
+            ],
+            lambda layer: review_decisions(layer, accounts, store),
+            lambda entry: a_row(entry, pricetable.none(), books.CURRENCY),
+            books.reviewers_of(accounts),
+        )
     finally:
         conn.close()
     found: dict[str, list[PileItem]] = defaultdict(list)
     for item in pile:
-        decision = decided[item.review_id]
+        decision = decided[item.review_id, item.account]
         account = decision.account
         if (
             decision.state is State.REVIEWED

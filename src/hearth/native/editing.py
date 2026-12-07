@@ -142,8 +142,13 @@ def entry_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         # the viewer's own review desk, or nothing of theirs at all.
         reviewing = _reviewing(view, around)
         row = reviewing.item(asked.entry)
+        set_by = None
+        if row.account is not None and row.item.group != hand.COUNTED:
+            # The bank that set its day, amount and words, as Accounts names the account's: to
+            # whoever may see the account, as only its reviewers have the row on their desk.
+            set_by = view.standing(row.account.id, around.connections).institution
         return {
-            "entry": _bank_entry(desk, reviewing, row, around),
+            "entry": {**_bank_entry(desk, reviewing, row, around), "set_by": set_by},
             "new": None,
             "choices": _choices(desk, [], reviewing.targets(asked.entry)),
         }
@@ -365,6 +370,8 @@ def _entry(desk: EntryDesk, found: EntryView, around: Around) -> Answer:
             "put_back": changed,
         },
         "fixed": None if found.facts else _fixed(editable.entry),
+        # No one bank set an entry of the ledger's, a card payment or one made by hand.
+        "set_by": None,
         "set_aside": list(found.amended.reasons),
         "history": history(desk.history(entry_id), around.teller, desk),
     }

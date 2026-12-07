@@ -239,10 +239,25 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert Decimal(balance["value"]) == Decimal(held["value"]), (screen, balance, held)
         gained(screen, held)
     if screen == "holdings":
+        # The classes of asset add up to the holdings' value exactly.
+        allocation = answer["allocation"]
+        classes = sum((Decimal(c["value"]) for c in allocation["classes"]), Decimal(0))
+        assert classes == Decimal(allocation["total"]), (screen, allocation)
+        assert allocation["total"] == answer["totals"]["value"], (screen, allocation)
         gained(screen, answer["totals"])
         for account in answer["accounts"]:
             gained(screen, account["totals"])
     if screen == "accounts":
+        values = [
+            amounts.money(Decimal(a["balance"]["value"]), "USD")
+            for g in answer["groups"]
+            for a in g["accounts"]
+            if a["balance"] and a["balance"]["value"] is not None
+        ]
+        total = answer["total"]
+        if total["counted"] == len(values) and values:
+            # The headline is the balances listed, each a leaf written to the cent, added up.
+            assert Decimal(total["value"]) == sum(values, Decimal(0)), (screen, total)
         for group in answer["groups"]:
             balances = {a["id"]: a["balance"] for a in group["accounts"]}
 
@@ -300,6 +315,11 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         def walk(node: dict[str, Any]) -> None:
             cells = [Decimal(c) for c in node["cells"]]
             assert sum(cells, Decimal(0)) == Decimal(node["total"]), (screen, node["name"])
+            if node["usual"] is not None:
+                # A row's usual month is its own account's and its children's, added up.
+                beneath = [c["usual"] for c in node["children"]] + [node["own_usual"]]
+                found = sum((Decimal(u) for u in beneath if u is not None), Decimal(0))
+                assert found == Decimal(node["usual"]), (screen, node["name"])
             for child in node["children"]:
                 walk(child)
 
@@ -491,6 +511,11 @@ class Crawl:
             return days
         if days in {"period", "against"}:
             return {"from": answer[days]["from"], "to": answer[days]["to"]}
+        if days == "usual":
+            # A row's own money in each usual month: item `i` is the answer's usual month `i`.
+            assert figure.index is not None, figure.at
+            month = answer["usual"]["months"][figure.index]
+            return {"from": month["from"], "to": month["to"]}
         assert days == "column", (figure.at, days)
         at = re.match(r"/columns/(\d+)/", figure.at)
         index = int(at.group(1)) if at else figure.index
@@ -833,6 +858,8 @@ class Crawl:
                 true = (
                     (screen == "account" and not answer["account"]["transactions"])
                     or (screen == "overview" and at.startswith(("/net_worth/", "/history/")))
+                    # A part a statement is without, as the total its owners share.
+                    or (screen == "statement_summary" and at.startswith("/shared/"))
                     or (screen == "holdings" and not self._transactions(figure.above[1]["id"]))
                 )
             case "exchanged":
@@ -1109,7 +1136,10 @@ def asked(
     may see, and every statement every way `periods` narrows one."""
     found: list[tuple[str, dict[str, Any]]] = [("overview", {}), ("holdings", {})]
     accounts = ask(door, "accounts")
-    found += [("account", {"id": a["id"]}) for g in accounts["groups"] for a in g["accounts"]]
+    ids = [a["id"] for g in accounts["groups"] for a in g["accounts"]]
+    found += [("account", {"id": i}) for i in ids]
+    # And since the start of a period asked, as a statement's account opens its page.
+    found += [("account", {"id": i, "from": "2026-09-01"}) for i in ids]
     for period in periods:
         for valuation in ("market", "cost"):
             found += [
@@ -2506,8 +2536,10 @@ def test_how_a_holding_came_to_be_is_told_only_with_its_transactions(
 
     real = holdings._held
 
-    def always(valued: Any, currency: str, names: Any, rows: Any = None) -> Any:
-        found = real(valued, currency, names, rows)
+    def always(
+        valued: Any, currency: str, names: Any, rows: Any = None, classes: Any = None
+    ) -> Any:
+        found = real(valued, currency, names, rows, classes)
         return (
             found
             if rows is not None

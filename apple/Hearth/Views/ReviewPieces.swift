@@ -316,13 +316,9 @@ private struct SearchRow: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(on ? Color.white.opacity(0.82) : Palette.ink3)
             }
-            if !option.path.isEmpty {
-                marked(option.path)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(on ? Color.white.opacity(0.82) : Palette.ink3)
-                    .lineLimit(1)
-            }
         }
+        // Where the ledger keeps it is still found by what is typed, and said only in its help.
+        .help(option.path.isEmpty ? "" : "Kept in your ledger as \(option.path)")
         .lineLimit(1)
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
@@ -430,12 +426,6 @@ struct SplitBox: View {
                     Text(part.target?.label ?? "Choose where")
                         .foregroundStyle(part.target == nil ? Palette.ink3 : Palette.ink)
                     Spacer(minLength: 4)
-                    if case .category(let category) = part.target {
-                        Text(category.name)
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(Palette.ink3)
-                            .lineLimit(1)
-                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(Palette.ink3)

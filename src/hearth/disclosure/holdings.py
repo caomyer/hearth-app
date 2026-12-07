@@ -19,6 +19,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from beancount.core.data import Transaction
+from beancount.core.position import Cost
+
 from hearth import figures
 from hearth.accounts import Account
 from hearth.amounts import leaf, written_sum
@@ -26,7 +29,12 @@ from hearth.books import CURRENCY, kept_in
 from hearth.disclosure.common import Household, MemberRef, PartRef
 from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import ByRows, held_by_rows
-from hearth.disclosure.worth import PrivateHoldings, security_names, viewer_first
+from hearth.disclosure.worth import (
+    PrivateHoldings,
+    security_classes,
+    security_names,
+    viewer_first,
+)
 from hearth.figures import Part
 from hearth.sharing import Facet
 from hearth.valuation import institution
@@ -71,6 +79,9 @@ class Held:
     """Its units told apart: what the account opened with, which no row is, and what the
     journal's rows of it moved (`journal.held_by_rows`); None to a viewer who may not see the
     account's transactions, to whom how its units came to be is not theirs to know."""
+    asset_class: str | None = None
+    """What class of asset it is: cash, or what the household's ledger says it is
+    (`worth.security_classes`); None where nothing says, never a guess."""
 
     @property
     def gain(self) -> Decimal | None:
@@ -151,6 +162,59 @@ class PriceHistory:
     """The price it is valued at today, or None when it has none."""
     closes: tuple[Close, ...]
     """Oldest first, one a day: the price a valuation of that day would take."""
+    lots: tuple[Lots, ...] = ()
+    """Each account the viewer may see a holding of it in, and the lots it holds."""
+
+
+@dataclass(frozen=True, slots=True)
+class Lot:
+    """Units of a security an account holds at one cost, bought on one day."""
+
+    day: date | None
+    """The day the lot was bought, as the books date it; None where they do not."""
+    units: Decimal
+    cost: Decimal
+    """What one unit cost, in the books' currency."""
+
+
+@dataclass(frozen=True, slots=True)
+class Lots:
+    """What one account holds of a security, lot by lot, where the books hold its lots."""
+
+    id: str
+    name: str
+    known: bool
+    """Whether the books hold every unit of it in lots at a cost in the books' currency: one a
+    brokerage reported, booked with no lot, says nothing of what each unit cost."""
+    lots: tuple[Lot, ...]
+
+
+def lots_of(h: Household, account: HeldAccount, ledger_account: str, commodity: str) -> Lots:
+    """What `account` holds of `commodity` today, lot by lot, from the books' own postings:
+    each lot the units held at one cost, bought on one day. Not known where any of it was
+    booked without a lot, or at a cost in another currency."""
+    held: dict[tuple[Decimal, date | None, str | None], Decimal] = {}
+    known = True
+    for entry in h.books.entries:
+        if not isinstance(entry, Transaction) or entry.date > h.books.as_of:
+            continue
+        for p in entry.postings:
+            if p.account != ledger_account or p.units is None or p.units.currency != commodity:
+                continue
+            cost = p.cost
+            if not isinstance(cost, Cost) or cost.currency != h.books.currency:
+                known = False
+                continue
+            key = (cost.number, cost.date, cost.label)
+            held[key] = held.get(key, Decimal(0)) + (p.units.number or Decimal(0))
+    lots = tuple(
+        Lot(day, units, number)
+        for (number, day, _), units in sorted(
+            held.items(), key=lambda pair: (pair[0][1] or date.min, pair[0][0])
+        )
+        if units != 0
+    )
+    return Lots(account.id, account.name, known, lots if known else ())
 
 
 def holdings(h: Household) -> HoldingsView:
@@ -158,11 +222,12 @@ def holdings(h: Household) -> HoldingsView:
     parts = [part for part in h.parts if part.accounts]
     detailed = [part for part in parts if h.gate.may(Facet.ACCOUNT_BALANCES, part.owners)]
     names = security_names(h, detailed)
+    classes = security_classes(h, detailed)
     listed = tuple(
         found
         for part in viewer_first(h, detailed)
         for account in part.accounts
-        if (found := _account(h, part, account, names)) is not None
+        if (found := _account(h, part, account, names, classes)) is not None
     )
     prices = [p.price for a in listed for p in a.held if p.price is not None]
     return HoldingsView(
@@ -196,6 +261,12 @@ def price_history(h: Household, commodity: str) -> PriceHistory:
     if found is None:
         raise Concealed
     books = h.books
+    ledger = {a.id: a.ledger_account for a in h.accounts}
+    lots = tuple(
+        lots_of(h, a, ledger[a.id], commodity)
+        for a in holdings(h).accounts
+        if any(p.commodity == commodity and not p.is_cash for p in a.held)
+    )
     # As a valuation of each day takes it, from the prices the books were valued at.
     closes = tuple(
         Close(quote.as_of, quote.price, quote.source)
@@ -208,11 +279,16 @@ def price_history(h: Household, commodity: str) -> PriceHistory:
         freshness=found.freshness,
         price=found.price,
         closes=closes,
+        lots=lots,
     )
 
 
 def _account(
-    h: Household, part: Part, account: Account, names: dict[str, str]
+    h: Household,
+    part: Part,
+    account: Account,
+    names: dict[str, str],
+    classes: dict[str, str] | None = None,
 ) -> HeldAccount | None:
     """One of the part's accounts, when it is an investment account: a brokerage's, or one
     that holds anything but cash. Hearth does not see one it holds by name alone, and one kept
@@ -229,6 +305,7 @@ def _account(
                     h.books.currency,
                     names,
                     held_by_rows(h, account, p.holding.commodity) if rows else None,
+                    classes or {},
                 )
                 for p in figures.worth(h.books.today, part).positions
                 if p.holding.account == ledger
@@ -256,7 +333,13 @@ def _account(
     )
 
 
-def _held(valued: Valued, currency: str, names: dict[str, str], rows: ByRows | None = None) -> Held:
+def _held(
+    valued: Valued,
+    currency: str,
+    names: dict[str, str],
+    rows: ByRows | None = None,
+    classes: dict[str, str] | None = None,
+) -> Held:
     holding, quote = valued.holding, valued.quote
     is_cash = holding.commodity == currency
     cost = holding.cost
@@ -289,7 +372,12 @@ def _held(valued: Valued, currency: str, names: dict[str, str], rows: ByRows | N
             else None
         ),
         rows=rows,
+        asset_class=CASH if is_cash else (classes or {}).get(holding.commodity),
     )
+
+
+CASH = "Cash"
+"""The class money is, the one class hearth knows of itself."""
 
 
 def _totals(held: Iterable[Held], *, waiting: int) -> Totals:
