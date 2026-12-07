@@ -27,6 +27,7 @@ from hearth.disclosure.journal import Filter as JournalFilter
 from hearth.disclosure.journal import Kind, Origin, Show, Waiting
 from hearth.disclosure.people import OwnMonth
 from hearth.merchants import merchant
+from hearth.names import told_label
 from hearth.native import leads
 from hearth.native.common import (
     LONGEST_ID,
@@ -52,6 +53,7 @@ from hearth.native.common import (
 )
 from hearth.native.editing import _desk as _entry_desk
 from hearth.native.editing import history
+from hearth.proposals import group_of as proposal_group
 from hearth.review.desk import (
     FREE,
     UNCERTAIN_GROUPS,
@@ -373,6 +375,7 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         if i.decision.state is State.REVIEWED and i.decision.account is not None
     )
     told = desk.left(asked)
+    hidden = view.hidden_categories(around.conn)
     return {
         "row": _row(found, left=told, may_leave=desk.may_leave(found), viewer=around.teller),
         "decision": _standing(found),
@@ -387,6 +390,8 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
                 key=lambda name: (-used[name], category_label(name).casefold(), name),
             )
             if name.split(":")[0] in FREE
+            # Hidden when unused, unless this row is booked or suggested there.
+            and (name not in hidden or name in {found.item.proposed, found.decision.account})
         ],
         # Its own account is no other side for it.
         "accounts": [
@@ -959,12 +964,23 @@ def group_title(name: str) -> str:
     return SET_ASIDE_TITLE if name.casefold() in UNCERTAIN_GROUPS else name
 
 
+def _titled(group: QueueGroup) -> str:
+    """A group's title: its name, or, for the group of rows suggested as one category, which
+    is named after it, that category's label where a member gave it one (``names.labelled``).
+    Its name, the group's key, stays as the books wrote it."""
+    if len(group.suggested) == 1 and group.name == proposal_group(group.suggested[0]):
+        label = told_label(group.suggested[0])
+        if label is not None:
+            return label
+    return group_title(group.name)
+
+
 def _group(group: QueueGroup, asking: WhereAnswer | None = None) -> Answer:
     """One group of the queue; for a group "Where did it go?" asks, what it asks and what may
     answer it, as `where` says, answered as one (`move_group`) and never accepted."""
     return {
         "name": group.name,
-        "title": asking.group.title if asking is not None else group_title(group.name),
+        "title": asking.group.title if asking is not None else _titled(group),
         "size": group.size,
         # Sums of the rows it lists, exactly, as the rows are written (``amounts``).
         "total": row_amount(group.total),

@@ -20,6 +20,7 @@ from hearth.disclosure.statements import (
     BalanceSheet,
     Bridge,
     Columns,
+    Grouped,
     Held,
     IncomeStatement,
     Line,
@@ -119,9 +120,9 @@ def summary_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
     return _summary(found, asked.market)
 
 
-def income_statement_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
+def income_statement_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     assert isinstance(asked, Asked)  # noqa: S101 - read by `read_columns`
-    return _income(view.income_statement(asked.start, asked.end, asked.by))
+    return _income(view.income_statement(asked.start, asked.end, asked.by, around.conn))
 
 
 def balance_sheet_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
@@ -624,6 +625,32 @@ def _total(found: Total, asks: leads.Asks) -> Answer:
     }
 
 
+def _grouped(found: Grouped, asks: leads.Asks) -> Answer:
+    """A group of categories, each cell its categories' rows over its column's days, money out
+    turned to read as spent."""
+    group = found.placed
+    asked = {"categories": list(group.names), "within": leads.STATEMENTS}
+    spent = group.section.value != "income"
+    figures = (
+        {
+            "cells": asks.rows(asked, days=leads.COLUMN, negated=spent),
+            "total": asks.rows(asked, days=leads.PERIOD, negated=spent),
+        }
+        if group.names
+        else {"cells": leads.of(), "total": leads.of()}
+    )
+    return {
+        **leads.told(figures),
+        "section": group.section.value,
+        "name": group.key,
+        "label": group.label,
+        "made": group.made,
+        "categories": list(group.names),
+        "cells": [_money(cell) for cell in found.cells],
+        "total": _money(found.total),
+    }
+
+
 def _of_kind(node: Node, kind: str) -> tuple[str, ...]:
     """Every category of the tree of `kind`."""
     mine = (node.name,) if node.kind is not None and node.kind.value == kind else ()
@@ -671,6 +698,9 @@ def _income(found: IncomeStatement) -> Answer:
         },
         # Spending without tax, tax, and spending with tax, by column: by kind, not by the tree.
         "totals": [_total(each, asks) for each in found.totals],
+        # Every category by section and by the household's groups, in its order: each group
+        # its categories' rows over its column's days.
+        "groups": [_grouped(each, asks) for each in found.groups],
         "unreviewed": unreviewed_answer(found.unreviewed, _income_rows(asks, found, leads.PERIOD)),
         "later": found.later,
         # The journal asks its figures lead to, each once (`leads.Asks`).
