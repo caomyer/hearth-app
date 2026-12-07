@@ -450,13 +450,25 @@ private struct Reveal: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         let asked = context.coordinator
         guard token > asked.done, let row else { return }
-        // Once the outline has drawn its rows: until it holds the row, the next update, as it
-        // opens what the row is beneath, asks again.
-        DispatchQueue.main.async {
-            guard token > asked.done, let table = view.tableDrawnHere(), row < table.numberOfRows else {
+        // Once the outline has drawn its rows. Until it holds the row it is asked again, as it
+        // opens what the row is beneath: by the next update, or, where no update comes (an
+        // outline drawn its last time before it held the row), by itself, a few times.
+        Self.reveal(row, token: token, asked: asked, in: view, after: 0, tries: 40)
+    }
+
+    /// Brings `row` into view once the outline holds it, trying again shortly while it does
+    /// not, at most `tries` times, and never once this ask has been answered.
+    @MainActor
+    private static func reveal(
+        _ row: Int, token: Int, asked: Coordinator, in view: NSView, after delay: TimeInterval, tries: Int
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard token > asked.done else { return }
+            guard let table = view.tableDrawnHere(), row < table.numberOfRows else {
+                if tries > 1 { reveal(row, token: token, asked: asked, in: view, after: 0.05, tries: tries - 1) }
                 return
             }
-            Self.center(row, of: table)
+            center(row, of: table)
             asked.done = token
         }
     }
