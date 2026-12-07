@@ -62,10 +62,28 @@ struct HearthApp: App {
     /// app's environment names (`HEARTH_DATA_DIR`), as a test does to open a household of its own.
     private static func session() -> Session {
         let home = NSHomeDirectory()
-        let setup = Setup.from(environment: ProcessInfo.processInfo.environment, home: home)
+        let setup =
+            DebugLaunch.firstRunSetup ?? Setup.from(environment: ProcessInfo.processInfo.environment, home: home)
         let resources = Bundle.main.resourceURL
         let credentials = DebugLaunch.credentials ?? Keychain()
-        return Session(setup: setup, defaults: .standard, credentials: credentials) { books, consent in
+        // A debug build's first run founds the sample's throwaway household, never one here.
+        let throwaway = DebugLaunch.firstRun != nil
+        return Session(
+            setup: setup, defaults: DebugLaunch.firstRunDefaults ?? .standard, credentials: credentials,
+            which: { setup in
+                if throwaway { return .found }
+                guard let resources else { throw Engine.Failure.stopped }
+                return try await Engine.which(
+                    .which(setup: setup, in: resources, home: home, temporary: NSTemporaryDirectory()))
+            },
+            founder: { consent in
+                guard let resources else { throw Engine.Failure.stopped }
+                return try Engine.launch(
+                    .founding(
+                        setup: setup, consent: consent, sample: throwaway, in: resources, home: home,
+                        temporary: NSTemporaryDirectory()))
+            }
+        ) { books, consent in
             guard let resources else { throw Engine.Failure.stopped }
             let command = EngineCommand.bundled(
                 books, setup: setup, consent: consent, firstReview: DebugLaunch.firstReview,

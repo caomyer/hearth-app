@@ -10,11 +10,17 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 ## Opening books
 
-- On first launch the app asks which books to open.
-  If hearth is set up on this Mac (`~/.local/share/hearth` holds `hearth.sqlite3`) it offers "Use this setup" and a sample; otherwise only the sample.
-  Whether a folder holds a household, and so which engine to start, is the engine's to say, never the file's presence: `hearth bridge --which` prints `found`, `sign-in` or `refused` with why (`docs/native.md`), and `Setup.isPresent` must use it.
-  A folder whose founding was cut off early holds `hearth.sqlite3` and no household: it needs `hearth bridge --found`, and a plain `hearth bridge` refuses it.
-  The choice is remembered per data directory, and File > Open Your Books and Open the Sample switch between them.
+- Unless the sample was chosen last time, the app asks the engine which start the household's folder (`~/.local/share/hearth`) needs before it starts one: `hearth bridge --which` prints `found`, `sign-in` or `refused` with why, and writes nothing (`docs/native.md`, `HearthKit.StartFor`).
+  It asks again before every start of a household's engine, so the app's choice and the engine's never disagree; the file's presence decides nothing.
+- `sign-in`: the household's books, as chosen last time, or a choice of "Use this setup" and the sample.
+- `found`: the first run (`FirstRunView`, `HearthKit.FirstRun`), the mock's steps 1 to 3 in one sheet.
+  The welcome offers starting with banks, bringing a ledger, or the sample; the household step founds the household over `hearth bridge --found` with the founder's name, username and a password of their choosing, and adds a partner by name and username if asked; the banks step seals a Plaid account's keys (`plaid_keys`), or is skipped.
+  Each refusal is the engine's own sentence, beside the field it is about; a password or a secret is held only until it is handed to the engine, and is never an argument, a variable of the environment, logged or kept, but for the founder's sign-in, kept in the Keychain as any sign-in is once it gets in.
+  A folder whose founding was cut off early holds `hearth.sqlite3` and no household: `--which` says `found` for it, and a plain `hearth bridge` refuses it.
+  What the app keeps of a first run is how it was begun and whether it was finished (`FirstRunRecord`); quit halfway, it is taken up at the step the household's `setup` says once the founder is signed in (`FirstRunStep.resuming`).
+  The steps after the banks (whose each account is, the categories to start from, and what was sorted) go after `FirstRun.after`.
+- `refused`: why, in the engine's words, and what to do; nothing is opened or changed.
+- The choice is remembered per data directory, and File > Open Your Books and Open the Sample switch between them.
 - A household's books run the bundled engine's `hearth bridge` against that data directory, with only `HOME`, `TMPDIR`, `LC_ALL` and `HEARTH_DATA_DIR` in its environment.
   The engine answers nothing until a member signs in; it, not the app, checks the password (`docs/native.md`).
 - The app asks for a username and password once, keeps them in the login keychain (service `Hearth`, the data directory as the account), and hands them to the engine on every launch.
@@ -212,6 +218,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-categoriesRename <Category>:<Name>[:undo]` has Categories, as it opens, rename that category, by label, and with `undo` take it back from its history.
 - `-categoriesKind <Category>:<kind>` has Categories, as it opens, say that category counts as that kind, and the books are worked out again.
 - `-signInProblem rejected|throttled|mustChangePassword|savedSignInFailed` has the sign-in screen say that refusal, whatever the engine said.
+- `-firstRun <step>` opens the first run at that step, pressed through as a person would with invented names and keys, on the sample's throwaway household (`hearth demo --bridge --from-zero`), never a folder of this Mac's, with what it remembers and the founder's sign-in kept for that run alone: `welcome`, `household`, `partner` (a partner added, seen from the household step again), `banks` or `saved` (keys saved); or a refusal of the engine's, `household:name`, `household:username`, `household:password`, `partner:taken` or `banks:malformed`.
 - `-windowSize <width>x<height>` draws the window at that size, such as `1000x560` for the smallest the window allows, and holds it there, as a screen too small for it to grow would; the size is that run's alone and is not saved.
 - `-firstReview YES` opens the sample as a first import leaves it: two years, over a thousand rows, none reviewed (`hearth demo --first-review`).
 - `-sampleAsOf YYYY-MM-DD` opens the sample as it stood on that day (`hearth demo --as-of`).

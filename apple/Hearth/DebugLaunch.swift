@@ -89,9 +89,11 @@ enum DebugLaunch {
         #endif
     }
 
-    /// A sign-in to hand the engine instead of the one in the Keychain, which is left alone.
+    /// A sign-in to hand the engine instead of the one in the Keychain, which is left alone; for
+    /// a first run, none, and the founder's kept in memory for this run alone.
     static var credentials: (any CredentialStore)? {
         #if DEBUG
+            if firstRun != nil { return GivenSignIn(nil) }
             guard let username = UserDefaults.standard.string(forKey: "signInAs"),
                 let password = ProcessInfo.processInfo.environment["HEARTH_SIGN_IN_PASSWORD"]
             else { return nil }
@@ -99,6 +101,80 @@ enum DebugLaunch {
         #else
             nil
         #endif
+    }
+
+    /// The first run, opened at a step on a household of its own that nothing on this Mac holds:
+    /// the sample's throwaway one (`hearth demo --bridge --from-zero`), whose banks are hearth's
+    /// stand-in for Plaid, pressed through to the step as a person would with invented names and
+    /// keys. `-firstRun welcome`, `household`, `partner` (a partner added, seen from the
+    /// household step again), `banks`, or `saved` (keys saved); or a refusal of the engine's:
+    /// `household:name`, `household:username`, `household:password`, `partner:taken` or
+    /// `banks:malformed`.
+    static var firstRun: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "firstRun")
+        #else
+            nil
+        #endif
+    }
+
+    enum FirstRunPress {
+        case primary, back
+    }
+
+    /// What a person typed on the way to the step: invented, and never a launch argument.
+    struct FirstRunFill {
+        var name = ""
+        var username = ""
+        var password = ""
+        var partnerName: String?
+        var partnerUsername: String?
+        var clientID = ""
+        var secret = ""
+    }
+
+    static var firstRunFill: FirstRunFill {
+        // At the welcome nothing is typed yet, so a test types every field as a person would.
+        guard let state = firstRun, state != "welcome" else { return FirstRunFill() }
+        var fill = FirstRunFill(name: "Avery Quill", username: "avery", password: "an invented passphrase")
+        switch state {
+        case "household:name": fill.name = " "
+        case "household:username": fill.username = "A"
+        case "household:password": fill.password = "short"
+        case "partner": (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "blake")
+        // The founder's own username, which the household holds already.
+        case "partner:taken": (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "avery")
+        case "saved": (fill.clientID, fill.secret) = ("demo-invented-id", "demo-invented-secret")
+        case "banks:malformed": (fill.clientID, fill.secret) = ("not a client id", "not a secret")
+        default: break
+        }
+        return fill
+    }
+
+    /// The presses that reach the step asked for, from the welcome.
+    static var firstRunPresses: [FirstRunPress] {
+        switch firstRun {
+        case "household": [.primary]
+        case "household:name", "household:username", "household:password", "partner:taken", "banks": [.primary, .primary]
+        case "partner": [.primary, .primary, .back]
+        case "saved", "banks:malformed": [.primary, .primary, .primary]
+        default: []
+        }
+    }
+
+    /// For a first run: a folder of its own, which the throwaway household never writes in,
+    /// so nothing the app remembers of it is kept under a folder anyone uses.
+    static let firstRunSetup: Setup? = firstRun.map { _ in
+        Setup(dataDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("hearth-first-run-\(UUID().uuidString)"))
+    }
+
+    /// For a first run: what the app remembers, kept apart from a real launch's and forgotten
+    /// at each launch.
+    nonisolated(unsafe) static let firstRunDefaults: UserDefaults? = firstRun.map { _ in
+        let name = "dev.hearth.first-run-debug"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
     }
 
     /// A ledger file to read in place of the one the open panel would ask for, so its sheets
@@ -700,7 +776,7 @@ enum StartScreen {
     private actor GivenSignIn: CredentialStore {
         private var kept: Credential?
 
-        init(_ credential: Credential) {
+        init(_ credential: Credential?) {
             kept = credential
         }
 

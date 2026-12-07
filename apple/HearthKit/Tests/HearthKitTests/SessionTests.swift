@@ -89,7 +89,17 @@ private final class Harness {
     /// What each engine launched was approved for, in order.
     var approvals: [Consent] = []
     var next: [Books: ScriptedBridge] = [:]
+    /// The engine the household's books open on next, when it is to be one a first run is
+    /// taken up over.
+    var nextOwnFounding: ScriptedFounding?
     var canLaunch = true
+    /// What `--which` says, in order; without it, the session's own stand-in decides.
+    var says: [StartFor?]?
+    /// How many times `--which` was asked.
+    var asked = 0
+    /// The engines a household was to be founded through, in order.
+    var foundings: [ScriptedFounding] = []
+    var nextFounding = ScriptedFounding()
 
     init(present: Bool = true, saved: Credential? = nil) throws {
         let setup = try household(present: present)
@@ -98,9 +108,31 @@ private final class Harness {
     }
 
     func session() -> Session {
-        Session(setup: setup, defaults: defaults, credentials: credentials) { [unowned self] books, consent in
+        let which: Session.Which? =
+            says == nil
+            ? nil
+            : { @MainActor [unowned self] _ in
+                self.asked += 1
+                return self.says!.isEmpty ? .signIn : self.says!.removeFirst()
+            }
+        return Session(
+            setup: setup, defaults: defaults, credentials: credentials, which: which,
+            founder: { [unowned self] consent in
+                guard self.canLaunch else { throw Engine.Failure.stopped }
+                self.approvals.append(consent)
+                let founding = self.nextFounding
+                self.nextFounding = ScriptedFounding()
+                self.foundings.append(founding)
+                return founding
+            }
+        ) { [unowned self] books, consent in
             guard self.canLaunch else { throw Engine.Failure.stopped }
             self.approvals.append(consent)
+            if books == .own, let founding = self.nextOwnFounding {
+                self.nextOwnFounding = nil
+                self.foundings.append(founding)
+                return founding
+            }
             let bridge = self.next.removeValue(forKey: books) ?? ScriptedBridge(books)
             self.launched.append(bridge)
             return bridge
@@ -122,21 +154,23 @@ struct SessionTests {
 
         await session.start()
 
-        #expect(session.screen == .choosing(offersSetup: true))
+        #expect(session.screen == .choosing)
         #expect(harness.launched.isEmpty)
         #expect(session.overview == nil)
     }
 
-    @Test("a Mac without hearth offers only the sample")
-    func offersOnlySample() async throws {
+    @Test("a Mac without hearth begins its first run, over an engine that founds, and opens no books")
+    func firstRun() async throws {
         let harness = try Harness(present: false)
         let session = harness.session()
 
         await session.start()
-        #expect(session.screen == .choosing(offersSetup: false))
+        #expect(session.screen == .firstRun)
+        #expect(session.firstRun?.step == .welcome)
+        #expect(harness.foundings.count == 1)
 
         await session.choose(.own)
-        #expect(session.screen == .choosing(offersSetup: false))
+        #expect(session.screen == .firstRun)
         #expect(harness.launched.isEmpty)
     }
 
@@ -417,7 +451,124 @@ struct SessionTests {
 
         await session.start()
 
-        #expect(session.screen == .choosing(offersSetup: false))
+        #expect(session.screen == .firstRun)
+    }
+
+    @Test("what --which says decides the start: a sign-in as before, a first run, or why neither")
+    func which() async throws {
+        let refusals: [(StartFor?, Session.Trouble)] = [
+            (.refused(.notOurs), .notOurs), (.refused(.notEmpty), .notEmpty), (.refused(.newer), .newer),
+            (.refused(.notHousehold), .notHousehold), (.refused(.noKey), .noKey), (nil, .engineStopped),
+        ]
+        for (said, trouble) in refusals {
+            let harness = try Harness(present: true)
+            harness.says = [said]
+            let session = harness.session()
+            await session.start()
+            #expect(session.screen == .unavailable(trouble))
+            #expect(harness.launched.isEmpty && harness.foundings.isEmpty)
+        }
+
+        // Where a household is, it opens exactly as before, asked once.
+        let harness = try Harness(present: true, saved: avery)
+        harness.defaults.set("own", forKey: "books \(harness.setup.key)")
+        harness.says = [.signIn]
+        harness.next[.own] = ScriptedBridge(.own, outcomes: [.signedIn])
+        let session = harness.session()
+        await session.start()
+        #expect(session.screen == .open(.own))
+        #expect(harness.asked == 1)
+        #expect(session.firstRun == nil)
+
+        // Opening the household's books again asks again, before any engine starts.
+        let again = try Harness(present: true)
+        again.says = [.signIn, .found]
+        let other = again.session()
+        await other.start()
+        #expect(other.screen == .choosing)
+        await other.choose(.own)
+        #expect(other.screen == .firstRun)
+        #expect(again.launched.isEmpty)
+    }
+
+    @Test("a household founded through the first run is the books opened, its founder's sign-in saved")
+    func founding() async throws {
+        let harness = try Harness(present: false)
+        let session = harness.session()
+        await session.start()
+        let run = try #require(session.firstRun)
+
+        run.way = .ledger
+        await run.begin()
+        await run.settleHousehold(name: "Avery Quill", username: "avery", password: avery.password, partner: nil)
+
+        #expect(run.step == .banks)
+        #expect(await harness.credentials.kept[harness.setup.key] == avery)
+        #expect(session.remembered == .own)
+        #expect(FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).begun == .ledger)
+
+        await run.next()
+        #expect(session.screen == .open(.own))
+        #expect(session.desk != nil)
+        #expect(session.firstRun == nil)
+        #expect(FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).isFinished)
+        // The engine that founded the household is its bridge from then on.
+        #expect(harness.launched.isEmpty)
+        #expect(await !harness.foundings[0].stopped)
+    }
+
+    @Test("a founder the throttle kept out signs in, and their first run is taken up where it stands")
+    func resumes() async throws {
+        let harness = try Harness(present: false)
+        harness.nextFounding = ScriptedFounding(founds: [Settled(outcome: .throttled)])
+        let session = harness.session()
+        await session.start()
+        let run = try #require(session.firstRun)
+        await run.begin()
+        await run.settleHousehold(name: "Avery Quill", username: "avery", password: avery.password, partner: nil)
+        #expect(session.screen == .signIn(.throttled))
+        #expect(await harness.credentials.kept.isEmpty)
+
+        // The household has no Plaid account yet, so the keys step is shown once they are in.
+        harness.nextOwnFounding = ScriptedFounding(signIns: [.signedIn])
+        try Data().write(to: harness.setup.dataDirectory.appendingPathComponent("hearth.sqlite3"))
+        let later = harness.session()
+        await later.start()
+        await later.signIn(username: avery.username, password: avery.password)
+        #expect(later.screen == .firstRun)
+        #expect(later.firstRun?.step == .banks)
+        #expect(later.firstRun?.isFounded == true)
+    }
+
+    @Test("a first run finished, or with nothing left, is never shown again")
+    func resumedNoFurther() async throws {
+        let harness = try Harness(present: true, saved: avery)
+        harness.defaults.set("own", forKey: "books \(harness.setup.key)")
+        let record = FirstRunRecord(defaults: harness.defaults, household: harness.setup.key)
+        record.begin(.banks)
+        harness.nextOwnFounding = ScriptedFounding(setup: setupAnswer(keys: true), signIns: [.signedIn])
+        let session = harness.session()
+
+        await session.start()
+
+        #expect(session.screen == .open(.own))
+        #expect(record.isFinished)
+    }
+
+    @Test("the sample chosen at the welcome opens, and the engine that would have founded stops")
+    func sampleFromWelcome() async throws {
+        let harness = try Harness(present: false)
+        let session = harness.session()
+        await session.start()
+        let run = try #require(session.firstRun)
+
+        run.way = .sample
+        await run.begin()
+
+        #expect(session.screen == .open(.sample))
+        #expect(session.firstRun == nil)
+        #expect(await harness.foundings[0].stopped)
+        #expect(await harness.foundings[0].founded.isEmpty)
     }
 }
 
