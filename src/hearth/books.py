@@ -1527,6 +1527,12 @@ def from_household(
         synced = synced_through(known)
         conn = db.connect(settings.database)
         try:
+            # Every way hearth starts brings the app database up to date before its first
+            # recompute; a recompute does too, so one never reads a household that code before
+            # left behind its own schema, whoever started it (`db.migrate`), and takes no lock
+            # to learn that it is current.
+            if conn.execute("PRAGMA user_version").fetchone()[0] != len(db.MIGRATIONS):
+                db.migrate(conn)
             ruled = rulings(conn)
             # The acts on the household's categories that change the books: each kind a person
             # set, and each rule forgotten (``hearth.catalogue``), read once for this recompute.

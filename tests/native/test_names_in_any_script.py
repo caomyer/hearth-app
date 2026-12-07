@@ -515,14 +515,20 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
             rows,
         )
         conn.execute(f"PRAGMA user_version = {index}")
-        db.migrate(conn)
+    finally:
+        conn.close()
+    # Nothing run first: the recompute itself brings the database up to date, as a household
+    # upgraded and recomputed by whatever starts first must never fail (``books.from_household``).
+    recomputed(before)
+    conn = before.connect()
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
         assert categories.stored(conn) == {n: Kind(k) for n, k in KINDS.items()}
         assert sorted(categories.unread(conn)) == sorted(UNREAD)
         count = conn.execute("SELECT count(*) FROM category_acts WHERE action = 'kind'")
         assert count.fetchone()[0] == len(rows)
     finally:
         conn.close()
-    recomputed(before)
 
     assert figures(before) == figures(set_now)
     # And the kinds moved are the ones the figures read: none of these is spending.
