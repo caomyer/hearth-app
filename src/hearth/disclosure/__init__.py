@@ -925,6 +925,43 @@ class Disclosure:
         """What the viewer is called, as every page names them."""
         return self._viewer.display_name
 
+    @property
+    def viewer_is_admin(self) -> bool:
+        """Whether the viewer manages the household's members, its Plaid account and its
+        ledger (``access.may_administer``): their own standing, which nothing else says."""
+        return may_administer(self._viewer)
+
+    def members(self) -> tuple[MemberRef, ...]:
+        """Every member as pages name and colour them, the viewer first: who the household is,
+        which every page already names to every member. Nothing of anyone but their name: never
+        whether they are an admin or may sign in yet, which is theirs and an admin's."""
+        refs = [ref for m in self._members if (ref := self._ref_for(m.id)) is not None]
+        own = self._ref_for(self._viewer.id)
+        return tuple(r for r in [own, *(r for r in refs if r != own)] if r is not None)
+
+    def add_member(
+        self, conn: sqlite3.Connection, *, username: str, name: str, now: datetime
+    ) -> None:
+        """Add a member who cannot sign in yet, for an admin alone (``access.may_administer``),
+        as ``/admin/members`` and ``hearth add-member`` add one: through ``auth.create_member``,
+        with a one-time password that is let go here, so nobody is ever told it. Until an admin
+        gives them a password of their own (``auth.reset_password``), nobody can sign in as
+        them; they are a member to own accounts with all the same. Raises `Concealed` for
+        anyone else, and ``MemberRejectedError`` for a name or username the rules refuse."""
+        from hearth import auth
+
+        if not may_administer(self._viewer):
+            raise Concealed
+        # The one-time password is never kept, said or logged: nobody knows it.
+        auth.create_member(
+            conn,
+            actor=self._viewer,
+            username=username,
+            display_name=name,
+            is_admin=False,
+            now=now,
+        )
+
     def latest(
         self, most: int, *, rulings: RulingStore | None = None, clock: Clock | None = None
     ) -> tuple[tuple[Entry, int], ...]:

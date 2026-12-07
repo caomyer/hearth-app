@@ -592,7 +592,17 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
         for a in household.ACCOUNTS
         for u in USERNAMES
     ]
+    # Adding a member, and entering the household's Plaid account, are an admin's alone; a
+    # member's own keys are theirs to enter, refused here as each one's account has connections.
+    admin = frozenset({household.ADMIN})
+    found += [("add_member", admin, {"name": "Dana Moor", "username": "dana"})]
+    found += [("plaid_keys", admin, {**CRAWLED_KEYS, "environment": "demo", "scope": "household"})]
+    found += [("plaid_keys", frozenset(USERNAMES), {**CRAWLED_KEYS, "environment": "demo"})]
     return found
+
+
+CRAWLED_KEYS = {"client_id": "crawled-client-id", "secret": "crawled-secret"}
+"""Keys the crawl enters, which no answer may ever tell back."""
 
 
 STALE = "AAAAAAAAAAAAAAAA"
@@ -645,7 +655,7 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     syncs.wait()
     importer = Importer(world.bookkeeper, world.clock)
     # Every answer worked out at once: a slow screen off the wire is `worker`'s test.
-    door = Bridge(world.settings, world.bookkeeper, world.clock, syncs, importer, worker=None)
+    door = Bridge(world.settings, world.bookkeeper, world.clock, syncs, importer, None, world.setup)
     assert door.sign_in(viewer, password_of(viewer)) is Outcome.SIGNED_IN
     plain = [ask for ask in asks.SCREENS if ask not in NARROWED]
     answers = [door.answer(ask) for ask in plain]
@@ -705,6 +715,7 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
         if text.replace(",", "") in seen
     ]
     assert not leaked, f"{viewer} could see private data: {leaked}"
+    assert not [key for key in CRAWLED_KEYS.values() if key in seen], "keys were told back"
     # A leave's note is its author's and those it was left for, whatever anyone shares.
     assert (LEAVE_NOTE in seen) == (viewer in REVIEWERS), viewer
 

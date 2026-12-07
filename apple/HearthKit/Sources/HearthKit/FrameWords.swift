@@ -92,6 +92,7 @@ public enum FrameWords {
             first += ", prices from \(Figures.day(priced, asOf: overview.asOf, locale: locale))"
         }
         add(first + ".", .asOf)
+        if overview.recomputing { add(CategoriesWords.recomputing, .caveat) }
         let stale = overview.netWorth.stalePrices
         if stale > 0 {
             add(stale == 1 ? "One price is older." : "\(stale.formatted()) prices are older.", .caveat)

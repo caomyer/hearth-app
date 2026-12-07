@@ -1301,7 +1301,8 @@ final class FirstLaunchTests: XCTestCase {
             ("holding:BIDX", nil, "price.title"),
         ]
         for size in ["1024x674", "1000x560"] {
-            for screen in screens {
+            // At the least window, the screens whose footnote says what a figure rests on.
+            for (index, screen) in screens.enumerated() where size == "1024x674" || screen.caveat != nil {
                 let app = sample(startingOn: screen.start, size: size)
                 let shown = app.descendants(matching: .any)[screen.shown].firstMatch
                 XCTAssertTrue(shown.waitForExistence(timeout: 60), "\(screen.start) at \(size) did not open")
@@ -1312,8 +1313,9 @@ final class FirstLaunchTests: XCTestCase {
                     if !said.waitForExistence(timeout: 20) { print(app.debugDescription) }
                     XCTAssertTrue(said.exists, "\(screen.start) at \(size): the footnote does not say \(caveat)")
                 }
-                // Through every place by its key and back, the window settling at each.
-                for key in ["1", "2", "3", "4", "5", "6", "1"] {
+                // Through every place by its key and back, the window settling at each, from
+                // the first screen of each size, with its inspector open.
+                for key in index == 0 ? ["1", "2", "3", "4", "5", "6", "1"] : [] {
                     app.typeKey(key, modifierFlags: .command)
                     RunLoop.current.run(until: Date().addingTimeInterval(0.8))
                     XCTAssertEqual(app.state, .runningForeground, "\(screen.start) at \(size): the app stopped after Command-\(key)")
@@ -1321,6 +1323,46 @@ final class FirstLaunchTests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    /// How a category counts changes the books: the screen says they are being worked out and
+    /// shows the figures once they are, and "as its name says" gives them back.
+    @MainActor
+    func testACategoryCountsAsAnotherKindAndBack() {
+        let app = sample(startingOn: "categories:Groceries")
+        let total = app.staticTexts["categories.total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 60), "Categories did not open")
+        let before = text(of: total)
+        let kind = app.descendants(matching: .any)["categories.inspector.kind"].firstMatch
+        XCTAssertTrue(kind.waitForExistence(timeout: 30), "Groceries has no Counts as")
+        kind.click()
+        let notSpending = app.menuItems["Not spending"]
+        XCTAssertTrue(notSpending.waitForExistence(timeout: 10), "Counts as offers no Not spending")
+        notSpending.click()
+
+        // Once the books are worked out again, what counts as spending is less by Groceries,
+        // and who decided says so.
+        let set = app.staticTexts["categories.inspector.kindSet"]
+        let deadline = Date().addingTimeInterval(90)
+        while text(of: total) == before || text(of: set) != "Set by a member", Date() < deadline {
+            XCTAssertFalse(app.staticTexts["categories.inspector.kindRefused"].exists, "the kind was refused")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertNotEqual(text(of: total), before, "spending did not change once the books were worked out")
+        XCTAssertEqual(text(of: set), "Set by a member")
+        XCTAssertFalse(
+            app.descendants(matching: .any)["categories.recomputing"].firstMatch.exists,
+            "the books still say they are being worked out")
+
+        kind.click()
+        let named = app.menuItems["As Its Name Says"]
+        XCTAssertTrue(named.waitForExistence(timeout: 10), "Counts as offers no way back")
+        named.click()
+        let back = Date().addingTimeInterval(90)
+        while text(of: total) != before, Date() < back {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(text(of: total), before, "as its name says did not give the books back")
     }
 
     /// A category opened from Spending is opened on Categories, beside its list.

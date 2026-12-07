@@ -14,6 +14,7 @@ what to do about it, before Plaid Link ever opens.
 import contextlib
 import itertools
 import logging
+import re
 import secrets
 import sqlite3
 import threading
@@ -72,6 +73,10 @@ STATEMENTS_DIR = "statements"
 MAX_INSTITUTION_NAME = 80
 MAX_ACCOUNT_NAME = 80
 
+LONGEST_KEY = 128
+"""The longest client id or secret hearth keeps: far longer than any Plaid gives."""
+_KEY = re.compile(rf"[\x21-\x7e]{{1,{LONGEST_KEY}}}")
+
 NEW = "new"
 """The target a mapping sends for a new ledger account, whose name comes in its own field."""
 
@@ -107,6 +112,9 @@ class Refusal(StrEnum):
     NOT_APPROVED = "not-approved"
     PLAID_FAILED = "plaid-failed"
     CREDENTIALS_INCOMPLETE = "credentials-incomplete"
+    KEYS_MALFORMED = "keys-malformed"
+    """A client id or a secret is not shaped like one: more than `LONGEST_KEY` characters, or
+    any but printable ASCII, a space among them, as no key Plaid gives is."""
     CREDENTIALS_IN_USE = "credentials-in-use"
     NOT_UNDERSTOOD = "not-understood"
     TARGET_TAKEN = "target-taken"
@@ -578,7 +586,8 @@ class Connector:
     # What the viewer sees.
 
     def overview(self) -> ConnectView:
-        store = self._store()
+        # What may be shown never needs a key, so the vault's master keys are not even opened.
+        store = CredentialStore(self._db, None)
         own = self._plaid_account(store, sets.personal(self._viewer.id))
         household = self._plaid_account(store, sets.HOUSEHOLD)
         scope = store.scope_for(self._viewer.id)
@@ -688,6 +697,10 @@ class Connector:
             raise Concealed
         if client_id is None or secret is None:
             raise Refused(Refusal.CREDENTIALS_INCOMPLETE)
+        # In shape only: whether Plaid knows them is learned at the first call it is asked,
+        # which needs that call approved; saving them asks Plaid nothing.
+        if not (_KEY.fullmatch(client_id.reveal()) and _KEY.fullmatch(secret.reveal())):
+            raise Refused(Refusal.KEYS_MALFORMED)
         try:
             chosen = Environment(environment)
             limit, used = int(item_limit), int(used_elsewhere)

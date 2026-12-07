@@ -31,14 +31,17 @@ from hearth import auth, db, members, sessions
 from hearth.books import Bookkeeper
 from hearth.config import Settings
 from hearth.native.categories import ACTS as SHAPING
+from hearth.native.common import HOUSEHOLD, Settled
 from hearth.native.doorway import LEDGER_ACTIONS, Acted, Answer, Done, Doorway, Given
 from hearth.native.editing import ACTS as EDITING
+from hearth.native.household import ACTS as SETTLING
 from hearth.native.importer import Importer
 from hearth.native.review import DECISIONS
 from hearth.native.worker import Worker
+from hearth.plaid.setup import PlaidSetup
 from hearth.refresh import NOT_SYNCING, Begun, Refresher, Syncing
 
-__all__ = ["ACTIONS", "CLIENT", "SIGNED_OUT", "Acted", "Bridge", "Done", "Outcome"]
+__all__ = ["ACTIONS", "CLIENT", "SIGNED_OUT", "Acted", "Bridge", "Done", "Outcome", "Settled"]
 
 CLIENT = "native app"
 """What the throttle counts the app's failed sign-ins against, as a page's are counted against
@@ -61,10 +64,11 @@ class Outcome(StrEnum):
     SIGNED_OUT = "signed_out"
 
 
-ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING, *SHAPING})
+ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING, *SHAPING, *SETTLING})
 """Everything the app may ask hearth to do, by the name it asks with: sync, the review
 decisions, bringing in and matching the household's ledger, changing, making and counting
-entries and naming an account, and changing how the household's categories read."""
+entries and naming an account, changing how the household's categories read, and adding a
+member and saving a Plaid account's keys."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +91,9 @@ class Bridge:
     worker: Worker | None = field(default_factory=Worker)
     """Where this bridge works out a slow answer, so other asks keep being answered; None to
     work every answer out at once, as a test that asks a great many does."""
+    plaid: PlaidSetup = field(default_factory=PlaidSetup)
+    """How this bridge reaches Plaid, the same setup its syncs ask through: which environments
+    a Plaid account may be in, and the vault's master keys its keys are sealed under."""
     _session: _Session | None = field(default=None, init=False)
 
     def sign_in(self, username: str, password: str) -> Outcome:
@@ -121,6 +128,11 @@ class Bridge:
             finally:
                 conn.close()
         return Outcome.SIGNED_OUT
+
+    def found(self, name: str, username: str, password: str) -> Settled:
+        """A bridge is only ever over a household, so founding one here is refused in words,
+        whoever asks and whatever they send, and nothing is written (``native.founding``)."""
+        return HOUSEHOLD
 
     def answer(self, ask: str, given: Given | None = None) -> Answer:
         """The doorway's answer to `ask`, narrowed by `given`. Signed out, the answer is the
@@ -162,6 +174,7 @@ class Bridge:
             self.clock,
             self.importer,
             self.worker,
+            self.plaid,
         )
 
     def _syncing(self) -> Syncing:

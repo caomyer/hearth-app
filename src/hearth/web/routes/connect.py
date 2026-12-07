@@ -89,6 +89,8 @@ OUTCOMES = {
     " approved to make. Nothing was sent.",
     Refusal.PLAID_FAILED.value: "Plaid did not complete that.",
     Refusal.CREDENTIALS_INCOMPLETE.value: "Enter both the client ID and the secret.",
+    Refusal.KEYS_MALFORMED.value: "That is not a Plaid client ID and secret: each is letters,"
+    " digits and punctuation with no spaces, as Plaid's dashboard shows them. Nothing was saved.",
     Refusal.CREDENTIALS_IN_USE.value: "This Plaid account still has connections, so its client"
     " id and environment cannot change. Remove them first: only its own keys can remove them,"
     " and each one holds a slot until it is.",

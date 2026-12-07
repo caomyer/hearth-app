@@ -12,6 +12,8 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 - On first launch the app asks which books to open.
   If hearth is set up on this Mac (`~/.local/share/hearth` holds `hearth.sqlite3`) it offers "Use this setup" and a sample; otherwise only the sample.
+  Whether a folder holds a household, and so which engine to start, is the engine's to say, never the file's presence: `hearth bridge --which` prints `found`, `sign-in` or `refused` with why (`docs/native.md`), and `Setup.isPresent` must use it.
+  A folder whose founding was cut off early holds `hearth.sqlite3` and no household: it needs `hearth bridge --found`, and a plain `hearth bridge` refuses it.
   The choice is remembered per data directory, and File > Open Your Books and Open the Sample switch between them.
 - A household's books run the bundled engine's `hearth bridge` against that data directory, with only `HOME`, `TMPDIR`, `LC_ALL` and `HEARTH_DATA_DIR` in its environment.
   The engine answers nothing until a member signs in; it, not the app, checks the password (`docs/native.md`).
@@ -90,6 +92,10 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
   The member's own acts that stand carry Undo in the history, which takes the act back whole.
 - Before the first act on a category nobody has acted on, it says that acting makes the category the household's.
 - Hidden categories are left out until Show Hidden lists them, drawn quiet.
+- Counts as sets what kind of money a category is, among the kinds its root takes as the answer lists them (`kinds`), or as its name says again; under it, quietly, whether a member set it.
+  Hearth may forget a rule where the answer gives it a `forget`, said once on this Mac what that does before the first; what was forgotten is listed above the categories, with Undo on the member's own.
+  Both change the books: after either, or an Undo of either, every screen on hand asks again while the engine works the books out, the list is drawn faded with "Working out the books with the latest change", and each footnote says its figures are from before the change, until the books are in.
+  A category's history draws exactly the acts the engine sends of it, its kinds among them only where the engine tells them.
 
 ## Investments
 
@@ -204,6 +210,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-showSync YES` opens the Banks item's account of how the banks stand, as a click on it does.
 - `-categoriesState group:<Group>:<Category>,<Category>` has Categories, as it opens, make a group of spending and put those categories, by label, in it, each by the act a person makes, so a group can be looked at on the sample, which has none; underscores are spaces.
 - `-categoriesRename <Category>:<Name>[:undo]` has Categories, as it opens, rename that category, by label, and with `undo` take it back from its history.
+- `-categoriesKind <Category>:<kind>` has Categories, as it opens, say that category counts as that kind, and the books are worked out again.
 - `-signInProblem rejected|throttled|mustChangePassword|savedSignInFailed` has the sign-in screen say that refusal, whatever the engine said.
 - `-windowSize <width>x<height>` draws the window at that size, such as `1000x560` for the smallest the window allows, and holds it there, as a screen too small for it to grow would; the size is that run's alone and is not saved.
 - `-firstReview YES` opens the sample as a first import leaves it: two years, over a thousand rows, none reviewed (`hearth demo --first-review`).

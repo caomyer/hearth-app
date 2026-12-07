@@ -161,6 +161,23 @@ def test_only_disclosure_builds_a_members_connector() -> None:
     assert builders_of("Connector") == {"hearth.disclosure"}
 
 
+def test_every_member_is_made_by_one_function() -> None:
+    """``hearth add-member``, the pages' ``/admin/members``, the app's founding and its
+    ``add_member`` all make a member through ``auth.create_member``, which alone writes one
+    (``members.insert``) and records it in the audit log in the same transaction: a second
+    way in could make a member nothing audits, or a founder of a household that has one."""
+    writers = {
+        name
+        for name, tree in modules()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute)
+        and node.attr == "insert"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "members"
+    }
+    assert writers == {"hearth.auth"}
+
+
 def test_only_the_bridge_opens_the_native_doorway() -> None:
     """The doorway answers as whichever member it is handed. Only the bridge, which hands it
     the member signed in to a live session, may hand it one: a second place that built a

@@ -1,6 +1,6 @@
 """The bridge's wire: one JSON object a line, in and out.
 
-Each request carries a number and exactly one of four things:
+Each request carries a number and exactly one of five things:
 
 - ``{"id": 1, "sign_in": {"username": "...", "password": "..."}}``, told
   ``{"id": 1, "outcome": "signed_in"}``, or ``rejected``, ``throttled`` or
@@ -17,6 +17,12 @@ Each request carries a number and exactly one of four things:
   too, what it is done to, as a review decision does; a decision's reply also says which
   ruling an Undo would take back, and how many rows it decided and left waiting
   (``hearth.native.common.Decided``).
+- ``{"id": 5, "found": {"name": "...", "username": "...", "password": "..."}}``, told
+  ``{"id": 5, "outcome": "signed_in"}``, or ``refused`` with why
+  (``hearth.native.common.Settled``): founding the household, which only a bridge started
+  ``--found`` where no household is does (``hearth.native.founding``); any other bridge tells
+  it ``refused``, as a household is there, and writes nothing. It holds exactly those three,
+  all text.
 
 A line that is not such a request is answered ``{"id": null, "error": "bad request"}`` and the
 bridge carries on: one malformed line must not take the engine down with the books in it. A
@@ -35,16 +41,37 @@ person goes to standard error while a bridge runs.
 import json
 import logging
 from collections.abc import Callable, Iterable
+from typing import Protocol
 
 from hearth import db, runlog
 from hearth.db import storable
-from hearth.native.bridge import Acted, Bridge
+from hearth.native.bridge import Acted, Outcome
+from hearth.native.common import Answer, Done, Given, Settled
 
 _log = logging.getLogger(__name__)
 
 BAD_REQUEST = {"id": None, "error": "bad request"}
 
-_KINDS = ("ask", "act", "sign_in", "sign_out")
+_KINDS = ("ask", "act", "sign_in", "sign_out", "found")
+
+_FOUND = frozenset({"name", "username", "password"})
+"""What a `found` holds, and nothing else."""
+
+
+class Front(Protocol):
+    """What answers the wire: a bridge over a household (`Bridge`), or one that may found a
+    household where none is yet (``hearth.native.founding.Founder``)."""
+
+    def answer(self, ask: str, given: Given | None = None) -> Answer: ...
+
+    def act(self, action: str, given: Given | None = None) -> Done: ...
+
+    def sign_in(self, username: str, password: str) -> Outcome: ...
+
+    def sign_out(self) -> Outcome: ...
+
+    def found(self, name: str, username: str, password: str) -> Settled: ...
+
 
 FAILED_ANSWER = {
     "state": "failed",
@@ -77,7 +104,7 @@ def _storable(value: object) -> bool:
     return True
 
 
-def serve(bridge: Bridge, lines: Iterable[str], write: Callable[[str], object]) -> None:
+def serve(bridge: Front, lines: Iterable[str], write: Callable[[str], object]) -> None:
     """Answer each line of `lines` with one line to `write`, until `lines` ends."""
     for line in lines:
         if not line.strip():
@@ -141,7 +168,7 @@ def _request(line: str) -> tuple[int, str, dict[str, object]] | None:
     return identity, kinds[0], request
 
 
-def reply(bridge: Bridge, line: str) -> dict[str, object]:
+def reply(bridge: Front, line: str) -> dict[str, object]:
     found = _request(line)
     if found is None:
         return dict(BAD_REQUEST)
@@ -170,7 +197,7 @@ def reply(bridge: Bridge, line: str) -> dict[str, object]:
 
 
 def _answered(
-    bridge: Bridge, identity: int, kind: str, request: dict[str, object]
+    bridge: Front, identity: int, kind: str, request: dict[str, object]
 ) -> dict[str, object]:
     match kind, request[kind], request.get("with", {}):
         case "ask", str(ask), dict(given):
@@ -184,4 +211,8 @@ def _answered(
             return {"id": identity, "outcome": bridge.sign_in(username, password).value}
         case "sign_out", True, _:
             return {"id": identity, "outcome": bridge.sign_out().value}
+        case "found", dict(found), _ if found.keys() == _FOUND:
+            match found:
+                case {"name": str(name), "username": str(username), "password": str(password)}:
+                    return {"id": identity, **bridge.found(name, username, password).wire()}
     return dict(BAD_REQUEST)
