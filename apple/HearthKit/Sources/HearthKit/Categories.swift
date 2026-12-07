@@ -101,7 +101,8 @@ public struct Categories: Screen {
     }
 
     /// What hearth has learned to suggest as a category, in the engine's own words.
-    public struct Rule: Decodable, Sendable, Equatable, Identifiable {
+    /// Not `Identifiable`: two rules may say the same; a list keys them by place.
+    public struct Rule: Decodable, Sendable, Equatable {
         /// `decisions`, `ledger` or `bank`.
         public let source: String
         public let merchant: String?
@@ -113,12 +114,11 @@ public struct Categories: Screen {
         /// The accounts it learned on.
         public let on: [AccountRef]
         public let says: String
-
-        public var id: String { "\(source):\(merchant ?? ""):\(says)" }
     }
 
     /// One act on a category, as its history says it.
-    public struct Act: Decodable, Sendable, Equatable, Identifiable {
+    /// Not `Identifiable`: two acts may be told alike in every word; a list keys them by place.
+    public struct Act: Decodable, Sendable, Equatable {
         public let by: String
         public let at: Date
         public let says: String
@@ -126,8 +126,6 @@ public struct Categories: Screen {
         public let undone: Bool
         /// The token Undo takes back: only on the viewer's own acts that stand.
         public let act: String?
-
-        public var id: String { "\(at.timeIntervalSince1970):\(by):\(says):\(act ?? ""):\(undone)" }
     }
 
     /// What moved between the statement's own accounts, "Between your accounts".

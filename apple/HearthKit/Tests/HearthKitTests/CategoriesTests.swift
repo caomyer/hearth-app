@@ -153,6 +153,14 @@ struct HomeFiguresTests {
         #expect(subs.last?.contains("with") == false)
     }
 
+    @Test("a journal's rows are told apart by position across all its days, which lists key them by")
+    func positionsAcrossDays() throws {
+        let reply = try replyDecoder().decode(Reply<Journal>.self, from: fixture("transactions"))
+        guard case .ready(let journal) = reply.answer else { throw Unready() }
+        #expect(Set(journal.entries.map(\.date)).count > 1)
+        #expect(Set(journal.entries.map(\.id)).count == journal.entries.count)
+    }
+
     @Test("each bank names the accounts it feeds")
     func banks() throws {
         let reply = try replyDecoder().decode(Reply<Banks>.self, from: fixture("banks"))

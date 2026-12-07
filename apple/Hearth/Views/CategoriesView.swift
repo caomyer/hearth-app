@@ -675,7 +675,9 @@ private struct CategoryEditor: View {
             // Undo of an act is where the act was made.
             if !category.history.isEmpty {
                 EditorHead(title: "History")
-                ForEach(category.history.reversed()) { act in
+                // By place: two acts alike in every word told, as two renames to one name in
+                // one minute both taken back, are still two.
+                ForEach(Array(category.history.reversed().enumerated()), id: \.offset) { _, act in
                     HistoryLine(act: act, asOf: categories.asOf) { token in
                         Task { report(await desk.undo(token)) }
                     }
@@ -690,7 +692,7 @@ private struct CategoryEditor: View {
                     .foregroundStyle(Palette.ink3)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(category.rules) { rule in
+            ForEach(Array(category.rules.enumerated()), id: \.offset) { _, rule in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(rule.says)
                         .font(.system(size: 12.5))
