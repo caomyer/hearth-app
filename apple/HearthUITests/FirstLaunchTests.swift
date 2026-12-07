@@ -514,6 +514,18 @@ final class FirstLaunchTests: XCTestCase {
         let unreviewed = app.buttons["journal.show.unreviewed"]
         XCTAssertTrue(unreviewed.waitForExistence(timeout: 60), "the journal did not open")
         unreviewed.click()
+        // Narrowed, and drawn so, before a row is chosen: the sample's two rows waiting, and
+        // nothing of the whole journal under them.
+        let summary = app.staticTexts["journal.summary"]
+        let narrowed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value BEGINSWITH '2 entries' OR label BEGINSWITH '2 entries'"), object: summary)
+        if XCTWaiter().wait(for: [narrowed], timeout: 30) != .completed {
+            let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+            XCTFail(
+                "Not reviewed did not narrow the journal: it says \(summary.exists ? text(of: summary) : "nothing"); "
+                    + "what the journal asked and showed:\n\(record.exists ? text(of: record) : "no record")")
+            return
+        }
         let market = app.staticTexts.matching(
             NSPredicate(format: "identifier == 'journal.payee' AND value == 'Greenleaf Market'")
         ).firstMatch

@@ -189,7 +189,10 @@ public final class JournalModel {
                     KeyRecord.shared.note("journal: refresh overtaken (\(mine), now \(generation))")
                     return Self.whileLoading
                 }
-                if journal.computedAt != shown.computedAt || journal.total != total {
+                // Its counts too: a decision changes what waits for review without changing how
+                // many rows the journal lists, and books recomputed within the same second, as
+                // the sample's are on its one day, read as computed at the same moment.
+                if journal.computedAt != shown.computedAt || journal.total != total || journal.counts != counts {
                     KeyRecord.shared.note("journal: refresh found \(journal.total) of \(total), newer \(journal.computedAt != shown.computedAt)")
                     return await reload()
                 }
