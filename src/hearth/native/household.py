@@ -1,26 +1,29 @@
 """The household itself, for the native app: where its first run stands, its Plaid accounts,
-and the two acts a first run takes beside founding it, adding a member and saving a Plaid
-account's keys.
+whose each of the viewer's connected accounts is, what is ready once it is set up, and the
+three acts a first run takes beside founding it, adding a member, saving a Plaid account's keys
+and saying whose each connected account is.
 
 Every screen here is written from the viewer's own view (``Disclosure``) and their own
 connector (``Disclosure.connector``), and every act is the call the web pages make for it:
 adding a member is ``auth.create_member``, as ``/admin/members`` and ``hearth add-member`` add
 one, through ``Disclosure.add_member``; saving keys is ``Connector.save_credentials``, as
-``/connect/credentials`` saves them. Nothing here decides who may do what: an act the viewer
-may not take is `missing`, exactly like one that is not there.
+``/connect/credentials`` saves them; saying whose an account is is ``Connector.confirm``, as
+``/connect/map`` confirms one, which claims each new account through ``accounts.claim_all``,
+the one way any account comes to be owned. Nothing here decides who may do what: an act the
+viewer may not take is `missing`, exactly like one that is not there.
 
-What a first run shows next is worked out by the app from `setup`, which answers only what the
-household already holds, never a step it was on: so quitting halfway, or a step that failed,
-resumes where the household stands.
+What a first run shows next is said by `setup`, from what the household already holds, never a
+step it was on: so quitting halfway, or a step that failed, resumes where the household stands.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from hearth import members
 from hearth.disclosure import Concealed, Disclosure
 from hearth.members import MemberRejectedError
 from hearth.native.common import (
     LONGEST_TEXT,
+    MOST_ROWS,
     Answer,
     Around,
     Given,
@@ -31,10 +34,28 @@ from hearth.native.common import (
     moment,
     only,
 )
-from hearth.plaid.connector import Connector, PlaidAccountView, Refusal, Refused
+from hearth.plaid.connector import (
+    NEW,
+    Connector,
+    Held,
+    PlaidAccountView,
+    Refusal,
+    Refused,
+    ToMap,
+)
+from hearth.plaid.connector import Mapping as Filed
+from hearth.plaid.mapping import PROBLEM_SAID, Problem
+from hearth.told import is_token, resolve_name, told_name
 from hearth.vault.secret import Secret
 
-__all__ = ["ACTS", "member_refusal", "plaid_screen", "setup_screen"]
+__all__ = [
+    "ACTS",
+    "member_refusal",
+    "plaid_screen",
+    "ready_screen",
+    "setup_screen",
+    "whose_screen",
+]
 
 
 def _connector(view: Disclosure, around: Around) -> Connector:
@@ -55,11 +76,21 @@ def setup_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     """What the household holds that a first run goes by, for the viewer alone: who they are,
     who else is in the household by name, whether their next connection has a Plaid account to
     go through, their own connections and how many of the accounts those reach are in the
-    books, and whether the household's ledger is in. Nothing of another member's connections,
+    books, the accounts they named, whether the household's ledger is in and, for an admin, how
+    many of its accounts nobody owns yet; then which of the first run's steps are done and
+    what is next, in the engine's words (`STEPS`). Nothing of another member's connections,
     keys or standing."""
     mine = _connector(view, around).overview()
     ledger = view.ledger_desk(around.settings, around.clock).standing()
     you, *others = view.members()
+    named = view.named_by_hand()
+    unclaimed = ledger.unclaimed or 0
+    has_ledger = ledger.imported_on is not None or ledger.inherited
+    banks = bool(mine.items) or has_ledger or named > 0
+    waiting = (mine.accounts - mine.mapped) + unclaimed
+    done = {"household": True, "banks": banks, "whose": banks and waiting == 0}
+    upcoming = next((step for step in STEPS if not done[step]), READY)
+    keys = mine.using is not None
     return {
         "you": {
             "username": you.username,
@@ -68,12 +99,247 @@ def setup_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
             "admin": view.viewer_is_admin,
         },
         "others": [{"name": m.display_name, "hue": m.hue} for m in others],
-        "keys": mine.using is not None,
+        "keys": keys,
         "connections": len(mine.items),
         "accounts": mine.accounts,
         "confirmed": mine.mapped,
-        "ledger": {"imported": ledger.imported_on is not None, "inherited": ledger.inherited},
+        "named": named,
+        "ledger": {
+            "imported": ledger.imported_on is not None,
+            "inherited": ledger.inherited,
+            "unclaimed": ledger.unclaimed,
+        },
+        "steps": [{"step": step, "done": done[step]} for step in STEPS],
+        "next": {"step": upcoming, "said": _next_said(upcoming, keys=keys, waiting=waiting)},
     }
+
+
+STEPS = ("household", "banks", "whose")
+"""The first run's steps the household's own holdings say are done, in order: it is founded;
+some account is in it, connected, named by hand or the household's ledger's; and every account
+the viewer's connections reach, and, for an admin, every account of the ledger, has its
+owners. A step is never done by being shown, only by what it writes."""
+
+READY = "ready"
+"""What is next once every step is done: the books, as `ready` says them."""
+
+
+def _next_said(step: str, *, keys: bool, waiting: int) -> str:
+    """What is next, in the app's words."""
+    match step:
+        case "banks" if keys:
+            return "Connect a bank, add an account you keep by hand, or bring in your ledger."
+        case "banks":
+            return (
+                "Enter your Plaid account's keys to connect a bank, or add an account you keep"
+                " by hand, or bring in your ledger."
+            )
+        case "whose" if waiting == 1:
+            return "Say whose your new account is."
+        case "whose":
+            return f"Say whose each of your {waiting} new accounts is."
+        case _:
+            return "Your books are set up: see what waits for you."
+
+
+def whose_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
+    """Each of the viewer's own connected accounts, whose it is if that is said, and if not,
+    whom it may be: the viewer's alone, or joint with any other members, as ``/connect/map``
+    offers it, each choice told as a token of the viewer's own (``hearth.told``), never by
+    member. The name the household will call it is proposed, and so is where the books will keep
+    it (`ledger`), as ``/connect/map`` proposes it from the accounts the viewer may see alone, so
+    it tells nothing. Nothing of another member's connections."""
+    found = _connector(view, around).mapping()
+    return {
+        "accounts": [_whose(row, around) for row in found.rows],
+        "waiting": sum(1 for row in found.rows if not row.confirmed),
+    }
+
+
+_OWNERS = "owners"
+"""The kind of name an owner choice's token is told as (``told.told_name``)."""
+
+
+def _whose(row: ToMap, around: Around) -> Answer:
+    account = row.account
+    told: Answer = {
+        "id": account.account_id,
+        "institution": row.institution,
+        "name": account.name,
+        "mask": account.mask,
+        "kind": account.kind,
+        "set": row.confirmed,
+    }
+    if row.confirmed:
+        filed = row.chosen.account
+        told["called"] = filed.name if filed is not None else None
+        told["owners"] = row.owner_choices[0].label
+        return told
+    told["called"] = row.default_name
+    told["ledger"] = row.chosen.ledger_account
+    told["choices"] = [
+        {"key": told_name(_OWNERS, choice.key, around.teller), "label": choice.label}
+        for choice in row.owner_choices
+    ]
+    return told
+
+
+CLAIM_REFUSALS: Mapping[str, str] = {
+    "not_ready": "Your books are still being worked out. Try again in a moment.",
+    "set": "Whose that account is was said already. It stays as it is.",
+    "changed": "Something changed since this was shown. Look again and choose once more.",
+    "name": "That name is too long, or is not one the household's books can hold.",
+}
+"""Why no account's owners were said, by the engine's word and in the app's words."""
+
+LEDGER_REFUSALS: Mapping[str, str] = {
+    problem.value.replace("-", "_"): PROBLEM_SAID[problem]
+    for problem in Problem
+    if problem not in {Problem.NAME_TOO_LONG, Problem.NAME_NOT_NEW}
+}
+"""Why the ledger name given for one account cannot be kept, by the engine's word and in the
+mapping page's own words (``mapping.PROBLEM_SAID``): one rule, the page's. A name in use is
+`in_use`, one answer wherever the account in the way sits and whoever owns it."""
+
+
+def _claimed(given: Given) -> list[tuple[str, str, str, str | None]]:
+    """`accounts`: each connected account by its id, the token of the owner choice offered for
+    it, the name the household will call it, empty for the one proposed, and, if the member
+    gives one, the ledger name the books will keep it under (`ledger`); one row each."""
+    only(given, frozenset({"accounts"}))
+    rows = given.get("accounts")
+    if not isinstance(rows, list) or not 0 < len(rows) <= MOST_ROWS:
+        raise Malformed
+    found: list[tuple[str, str, str, str | None]] = []
+    for row in rows:
+        if not isinstance(row, dict) or not {"id", "owners", "name"} <= row.keys() <= _CLAIM_KEYS:
+            raise Malformed
+        account, owners, name = row["id"], row["owners"], row["name"]
+        if not (isinstance(account, str) and 0 < len(account) <= LONGEST_TEXT):
+            raise Malformed
+        if not is_token(owners) or not (isinstance(name, str) and len(name) <= LONGEST_TEXT):
+            raise Malformed
+        ledger = row.get("ledger")
+        if ledger is not None and not (isinstance(ledger, str) and len(ledger) <= LONGEST_TEXT):
+            raise Malformed
+        found.append((account, str(owners), name, ledger))
+    if len({account for account, *_ in found}) != len(found):
+        raise Malformed
+    return found
+
+
+_CLAIM_KEYS = frozenset({"id", "owners", "name", "ledger"})
+
+
+def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
+    """Say whose each of the viewer's connected accounts named is, and what the household
+    calls it, all at once or none: through ``Connector.confirm``, as ``/connect/map`` says it,
+    so each becomes a new account of the household's claimed through ``accounts.claim_all``,
+    owned by the viewer and whoever else the choice offered names. An account whose owners
+    were said already is never said again: owners are never changed.
+
+    Where the books keep each is the ledger name `whose` proposed, or the one the member gives,
+    held to the mapping page's one rule (``Connector.confirm``, ``mapping.check_new``): one it
+    cannot keep, a name in use among them, is refused for that account in the page's words,
+    and nothing is written."""
+    chosen = _claimed(given)
+    connector = _connector(view, around)
+    rows = {row.account.account_id: row for row in connector.mapping().rows}
+    if any(account not in rows for account, *_ in chosen):
+        raise Concealed
+    if view.books is None:
+        return _claim_refused("not_ready")
+    filed: list[Filed] = []
+    for account, token, name, ledger in chosen:
+        row = rows[account]
+        if row.confirmed:
+            return _claim_refused("set")
+        key = resolve_name(token, _OWNERS, [c.key for c in row.owner_choices], around.teller)
+        if key is None:
+            return _claim_refused("changed")
+        target = row.chosen
+        new = ledger is not None or target.is_new
+        filed.append(
+            Filed(
+                account_id=account,
+                target=NEW if new else target.ledger_account,
+                owners=key,
+                confirm=True,
+                path=(ledger if ledger is not None else target.ledger_account) if new else "",
+                name=name.strip() if new else "",
+            )
+        )
+    proposed = connector.mapping(filed)
+    try:
+        connector.confirm(filed, near_seen=proposed.near)
+    except Held as held:
+        return _held_refused([account for account, *_ in chosen], held.view.rows)
+    except Refused:
+        return _claim_refused("changed")
+    return Settled(Kept.CLAIMED)
+
+
+def _held_refused(asked: list[str], rows: Sequence[ToMap]) -> Settled:
+    """The first account, in the order the app gave them, whose ledger name or household name
+    cannot be kept, refused for that account; any other hold is something that changed."""
+    by_id = {row.account.account_id: row for row in rows if row.confirmed}
+    for account in asked:
+        row = by_id.get(account)
+        if row is None or row.problem is None:
+            continue
+        if row.path_problem is not None:
+            why = row.path_problem.value.replace("-", "_")
+            return Settled(Kept.REFUSED, (why, LEDGER_REFUSALS[why]), about=account)
+        return Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"]), about=account)
+    return _claim_refused("changed")
+
+
+def _claim_refused(why: str) -> Settled:
+    return Settled(Kept.REFUSED, (why, CLAIM_REFUSALS[why]))
+
+
+def ready_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
+    """What the books hold for the viewer once they are set up, as the first run's last step
+    says it: of the rows on their own desk, how many have a suggestion and how many none, both
+    waiting for them, as nothing is accepted until a person accepts it; how many wait to be
+    told where their money went; how many are decided; and whether their own connections'
+    history is still arriving. Nothing of another member's queue or connections."""
+    items = view.review_desk(around.rulings, around.clock).items()
+    suggested = sum(1 for i in items if i.actionable and i.item.proposed is not None)
+    unsuggested = sum(1 for i in items if i.actionable and i.item.proposed is None)
+    where = sum(1 for i in items if i.one_sided)
+    reviewed = sum(1 for i in items if not i.unreviewed)
+    arriving = _connector(view, around).import_view()
+    return {
+        "rows": {
+            "suggested": suggested,
+            "unsuggested": unsuggested,
+            "where": where,
+            "reviewed": reviewed,
+            "total": len(items),
+        },
+        "connections": len(arriving.items),
+        "arriving": bool(arriving.items) and not arriving.history_complete,
+        "said": _ready_said(suggested, unsuggested, where),
+    }
+
+
+def _ready_said(suggested: int, unsuggested: int, where: int) -> str:
+    """What the books hold, in the app's words: never that anything is decided."""
+    waiting = suggested + unsuggested + where
+    if waiting == 0:
+        return "Nothing waits for you yet."
+    parts = []
+    if suggested:
+        parts.append(f"{suggested} {'has' if suggested == 1 else 'have'} a suggestion")
+    if unsuggested:
+        parts.append(f"{unsuggested} {'has' if unsuggested == 1 else 'have'} none")
+    if where:
+        need = "needs" if where == 1 else "need"
+        parts.append(f"{where} {need} to be told where the money went")
+    said = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    rows = "transaction waits" if waiting == 1 else "transactions wait"
+    return f"{waiting} {rows} for you: {said}."
 
 
 def plaid_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
@@ -222,5 +488,5 @@ def plaid_keys(view: Disclosure, given: Given, around: Around) -> Settled:
     return Settled(Kept.SAVED)
 
 
-ACTS = {"add_member": add_member, "plaid_keys": plaid_keys}
+ACTS = {"add_member": add_member, "plaid_keys": plaid_keys, "claim_accounts": claim_accounts}
 """The acts on the household itself the app may ask, by the name it asks with."""

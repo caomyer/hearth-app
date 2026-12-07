@@ -21,6 +21,7 @@ from hearth.native.common import Kept, Settled
 from hearth.plaid.client import Environment
 from hearth.plaid.credentials import HOUSEHOLD, CredentialStore, personal
 from hearth.vault.secret import Secret
+from tests import household
 from tests.conftest import FakeClock, World, build_world, link, password_of
 from tests.native.test_doorway import differences
 from tests.plaid.linking import add_dana, form
@@ -363,7 +364,23 @@ def test_setup_says_what_the_household_holds_for_the_viewer_alone(world: World) 
         assert setup["keys"] is True
         assert setup["connections"] == connections
         assert setup["accounts"] == 2 * connections
-        assert setup["ledger"] == {"imported": False, "inherited": True}
+        assert setup["ledger"] == {
+            "imported": False,
+            "inherited": True,
+            "unclaimed": None,
+        }
+        assert setup["named"] == sum(1 for a in household.NAMED if viewer in a.owners)
+        # Their connections reach accounts nobody has said whose they are yet.
+        assert setup["steps"] == [
+            {"step": "household", "done": True},
+            {"step": "banks", "done": True},
+            {"step": "whose", "done": False},
+        ]
+        assert setup["next"] == {
+            "step": "whose",
+            "said": f"Say whose each of your {setup['accounts'] - setup['confirmed']} new"
+            " accounts is.",
+        }
 
 
 def test_setup_and_plaid_are_answered_before_the_books_are_computed(world: World) -> None:

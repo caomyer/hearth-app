@@ -1,0 +1,20 @@
+{
+  "id": 7,
+  "answer": {
+    "state": "ready",
+    "computed_at": "2026-10-15T19:00:00Z",
+    "as_of": "2026-10-15",
+    "currency": "USD",
+    "recomputing": false,
+    "rows": {
+      "suggested": 412,
+      "unsuggested": 24,
+      "where": 3,
+      "reviewed": 0,
+      "total": 439
+    },
+    "connections": 2,
+    "arriving": true,
+    "said": "439 transactions wait for you: 412 have a suggestion, 24 have none and 3 need to be told where the money went."
+  }
+}

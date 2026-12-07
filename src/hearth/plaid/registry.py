@@ -304,11 +304,20 @@ class Registry:
         member `by`, or by whoever runs hearth on its own machine (``hearth match-accounts``)
         when None, as the activity log records a command line's claim."""
         with transaction(self._db):
-            self._db.execute(
-                "UPDATE plaid_accounts SET hearth_account = ?, confirmed_at = ?, confirmed_by = ?"
-                " WHERE account_id = ?",
-                (hearth_account, now.isoformat(), by, account_id),
-            )
+            self.confirm_within(account_id, hearth_account, by=by, now=now)
+
+    def confirm_within(
+        self, account_id: str, hearth_account: str, *, by: MemberId | None, now: datetime
+    ) -> None:
+        """`confirm`, in the transaction the caller holds: a connection's accounts are filed in
+        the one transaction that claims the accounts they feed (``Connector.confirm``)."""
+        if not self._db.in_transaction:
+            raise RuntimeError("confirm_within runs only in a transaction the caller holds")
+        self._db.execute(
+            "UPDATE plaid_accounts SET hearth_account = ?, confirmed_at = ?, confirmed_by = ?"
+            " WHERE account_id = ?",
+            (hearth_account, now.isoformat(), by, account_id),
+        )
 
     def set_state(self, item_id: str, state: ItemState, *, problem: str | None = None) -> None:
         with transaction(self._db):

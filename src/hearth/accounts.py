@@ -13,7 +13,7 @@ holds (``docs/books.md``).
 
 import secrets
 import sqlite3
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -140,7 +140,9 @@ def claim(
     Ownership decides who sees an account, so a claim is audited per owner and never
     replaces one: an account already claimed is refused, not reassigned.
     """
-    (account,) = claim_all(conn, [Claim(ledger_account, name, frozenset(owners))], now=now)
+    (account,) = claim_all(
+        conn, [Claim(ledger_account, name, frozenset(owners))], now=now, audited=True
+    )
     return account
 
 
@@ -159,13 +161,23 @@ def claim_all(
     claims: Sequence[Claim],
     *,
     now: datetime,
+    audited: bool,
     by: MemberId | None = None,
+    along: Callable[[list[Account]], None] | None = None,
 ) -> list[Account]:
     """`claim` each of `claims`, all at once or none: one already claimed, or claimed twice
     here, is refused, and nothing is written. The one way an account of a ledger comes to be
-    owned, from the command line (``hearth add-account``) and from the Mac app alike. `by` is
-    the member who said whose each is, recorded as the audit log's actor, or None for whoever
-    runs hearth on its machine."""
+    owned: from the command line (``hearth add-account``), by an admin in the app, and as a
+    connection's account is filed (``Connector.confirm``).
+
+    Whether the claim is in the audit log is the caller's to say, at the call (`audited`): a
+    claim from the command line or an admin's is, each owner's line naming `by` as its actor (or
+    None for whoever runs hearth on its machine); filing a connection's account is not, since an
+    admin reads the whole log, and a line there would tell an admin who shares nothing with its
+    owners that the account exists (``docs/privacy-boundary.md``).
+
+    `along` writes whatever the caller keeps with the claim, given the accounts claimed, in
+    the claim's own transaction, so a failure of any part leaves nothing at all."""
     for one in claims:
         if not one.owners:
             raise AccountRejectedError("An account needs at least one owner.")
@@ -187,8 +199,11 @@ def claim_all(
                     conn, ledger_account=one.ledger_account, name=one.name.strip(), owners=owners
                 )
             )
-            for owner in owners:
-                audit.record(conn, EventKind.ACCOUNT_CLAIMED, at=now, actor=by, subject=owner)
+            if audited:
+                for owner in owners:
+                    audit.record(conn, EventKind.ACCOUNT_CLAIMED, at=now, actor=by, subject=owner)
+        if along is not None:
+            along(made)
     return made
 
 

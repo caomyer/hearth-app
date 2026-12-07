@@ -939,6 +939,11 @@ class Disclosure:
         own = self._ref_for(self._viewer.id)
         return tuple(r for r in [own, *(r for r in refs if r != own)] if r is not None)
 
+    def named_by_hand(self) -> int:
+        """How many accounts the viewer owns that a member named, which hearth does not see
+        (``accounts.name_account``): kept by hand, or not kept at all. Their own alone."""
+        return sum(1 for a in self._accounts if a.named is not None and self._viewer.id in a.owners)
+
     def add_member(
         self, conn: sqlite3.Connection, *, username: str, name: str, now: datetime
     ) -> None:

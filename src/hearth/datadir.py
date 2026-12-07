@@ -15,6 +15,7 @@ nothing anywhere else. ``hearth bridge --which`` says which, so the Mac app neve
 import os
 import sqlite3
 import stat
+from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def keep_private(data_dir: Path) -> int:
     tightened = _tighten(data_dir, PRIVATE_DIRECTORY)
     for path in [*(data_dir / name for name in KEPT), *data_dir.glob("hearth.log*")]:
         if path.is_file() and not path.is_symlink():
-            tightened += _tighten(path, PRIVATE_FILE)
+            # SQLite removes its log and shared memory as the last connection closes, perhaps
+            # another process's: one gone meanwhile has nothing left to tighten.
+            with suppress(FileNotFoundError):
+                tightened += _tighten(path, PRIVATE_FILE)
     for name in KEPT_FOLDERS:
         path = data_dir / name
         if path.is_dir() and not path.is_symlink():
@@ -108,8 +112,11 @@ def foundable(data_dir: Path) -> bool:
     more than an interrupted founding leaves, judged by what the files hold, not their names
     alone: SQLite's own files (`alone`), and an app database nobody has used (``db.unused``),
     read as the next process to open it will find it and changing nothing."""
+    database = data_dir / DATABASE_FILE
     try:
-        with db.snapshot(data_dir / DATABASE_FILE) as conn:
+        if db.member_as_it_stands(database):
+            return False
+        with db.snapshot(database) as conn:
             return (conn is None or db.unused(conn)) and _alone_or_absent(data_dir)
     except sqlite3.DatabaseError:
         return False
@@ -121,7 +128,16 @@ def alone(data_dir: Path) -> bool:
     names = {entry.name for entry in data_dir.iterdir()}
     if not names <= INTERRUPTED:
         return False
-    return all((data_dir / n).is_file() and not (data_dir / n).is_symlink() for n in names)
+    for name in names:
+        try:
+            found = (data_dir / name).lstat()
+        except FileNotFoundError:
+            # SQLite's own log or shared memory, gone since the folder was listed: a founder
+            # closing its database removes them. What is not there is nothing in the way.
+            continue
+        if not stat.S_ISREG(found.st_mode):
+            return False
+    return True
 
 
 def _alone_or_absent(data_dir: Path) -> bool:
@@ -134,10 +150,19 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     """Which start `data_dir` needs, and, when it is none, why, in the engine's word:
     `not_ours`, `not_empty`, `newer`, `not_household` or `no_key`.
 
-    Reads nothing of a household but whether it has a member, and writes nothing at all: the
-    app database is read as the next process to open it will find it (``db.snapshot``), its
-    log and any transaction a crash left undone as that process would recover them, so what it
-    says is what ``hearth bridge`` and ``hearth bridge --found`` then do."""
+    Reads nothing of a household but whether it has a member and its key, and writes nothing
+    at all. Where its file as it stands has a member (``db.as_it_stands``), that is what it
+    goes by, without the write-ahead log, which an immutable read ignores: a household is never
+    copied. Only otherwise does it read a copy whose log and any transaction a crash left undone
+    are recovered as the next opening would (``db.snapshot``).
+
+    So it is a forecast, not the authority: what a household's log holds since its file was
+    last written to can make it wrong, and a moment later another process can change the
+    folder. The start it names decides again from the database opened as it opens it, and a
+    wrong forecast fails closed, in words: founding asks in its own transaction that nobody is
+    a member (``auth.found_household``), so it never makes a second household or loses one,
+    and a bridge refuses a household it finds with no member (``db.opened_with_member``) or no
+    key (``db.initialise``)."""
     for path in (data_dir, *(data_dir / name for name in KEPT)):
         if path.exists() and path.stat().st_uid != os.getuid():
             return Start.REFUSED, "not_ours"
@@ -146,6 +171,10 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     try:
         db.refuse_newer(data_dir / DATABASE_FILE)
         db.refuse_newer(data_dir / FEED_FILE, feed.MIGRATIONS)
+        with db.as_it_stands(data_dir / DATABASE_FILE) as conn:
+            if conn is not None and db.has_member(conn):
+                db.require_key(conn)
+                return Start.SIGN_IN, None
         with db.snapshot(data_dir / DATABASE_FILE) as conn:
             if conn is not None:
                 db.require_key(conn)

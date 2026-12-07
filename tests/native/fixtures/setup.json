@@ -15,12 +15,32 @@
       }
     ],
     "keys": true,
-    "connections": 0,
-    "accounts": 0,
+    "connections": 1,
+    "accounts": 2,
     "confirmed": 0,
+    "named": 0,
     "ledger": {
       "imported": false,
-      "inherited": false
+      "inherited": false,
+      "unclaimed": null
+    },
+    "steps": [
+      {
+        "step": "household",
+        "done": true
+      },
+      {
+        "step": "banks",
+        "done": true
+      },
+      {
+        "step": "whose",
+        "done": false
+      }
+    ],
+    "next": {
+      "step": "whose",
+      "said": "Say whose each of your 2 new accounts is."
     }
   }
 }
