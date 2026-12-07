@@ -1559,7 +1559,7 @@ def _derived(
     learns: MayLearn,
     made_on: Mapping[str, date],
     forgets: Forgets,
-    merges: Mapping[str, str],
+    merges: merging.Merged,
 ) -> Entries:
     return household_entries(
         settings, today, learns=learns, made_on=made_on, forgets=forgets, merges=merges
@@ -1567,7 +1567,7 @@ def _derived(
 
 
 def _merged_entries(
-    merges: Sequence[tuple[str, str]], derive: Callable[[Mapping[str, str]], Entries]
+    merges: Sequence[tuple[str, str]], derive: Callable[[merging.Merged], Entries]
 ) -> tuple[Entries, merging.Merged]:
     """The household's entries and the one set of merges that stands over them, which the
     suggestions and the import read as the books lay it (``hearth.merging``).
@@ -1578,13 +1578,13 @@ def _merged_entries(
     round per merge, and the set it ends with is one every directive holds."""
     merged = merging.resolve(merges)
     while True:
-        household = derive(merged.into)
+        household = derive(merged)
         found = merging.standing(household.entries, merges)
-        kept = {k: v for k, v in merged.into.items() if found.into.get(k) == v}
-        if kept == merged.into:
+        kept = {k: v for k, v in merged.steps.items() if found.steps.get(k) == v}
+        if kept == dict(merged.steps):
             return household, merging.Merged(kept, found.aside)
         dropped = {
-            k: found.aside.get(k, merging.Why.NOT_HELD) for k in merged.into if k not in kept
+            k: found.aside.get(k, merging.Why.NOT_HELD) for k in merged.steps if k not in kept
         }
         merged = merging.Merged(kept, {**merged.aside, **dropped})
 
@@ -1850,7 +1850,7 @@ def household_entries(
     learns: MayLearn = learn_nothing,
     made_on: Mapping[str, date] | None = None,
     forgets: Forgets | None = None,
-    merges: Mapping[str, str] | None = None,
+    merges: merging.Merged | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).

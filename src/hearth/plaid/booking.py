@@ -59,6 +59,7 @@ from hearth.carrying import Carry, Held, Status
 from hearth.connections import plaid_source
 from hearth.members import MemberId
 from hearth.merchants import merchant
+from hearth.merging import NOTHING, Merged
 from hearth.plaid import pairing
 from hearth.plaid.client import PRIMARIES, Transaction
 from hearth.plaid.feed import Feed
@@ -387,7 +388,7 @@ def book(
     opens: Opens | None = None,
     currency: str,
     forgets: Forgets | None = None,
-    merges: Mapping[str, str] | None = None,
+    merges: Merged | None = None,
 ) -> Booked:
     """Every posted row on an account a member has mapped into the books, as an entry.
 
@@ -428,7 +429,7 @@ def book(
         today,
         currency,
         forgets or {},
-        merges or {},
+        merges or NOTHING,
     )
 
     def status(row: Transaction) -> Status:
@@ -539,7 +540,7 @@ def _proposer(
     today: date,
     currency: str,
     forgets: Forgets,
-    merges: Mapping[str, str],
+    merges: Merged,
 ) -> tuple[Callable[[Transaction, str], Proposal], tuple[Rule, ...]]:
     """How each row on a ledger account is suggested a category (``hearth.proposals``): from
     the rulings on every row hearth books and every row the base set aside for review, and

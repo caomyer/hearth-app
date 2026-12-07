@@ -250,7 +250,6 @@ def test_a_merge_lays_every_posting_on_the_other_and_undo_gives_the_books_back(
         (SALARY, DINING, "merge_roots"),
         (CAFE, CHECKED, "merge_checked"),
         (CHECKED, CAFE, "merge_checked"),
-        (CAFE, LATE, "merge_not_open"),
     ],
 )
 def test_a_merge_that_could_not_hold_is_refused_in_words(
@@ -277,8 +276,9 @@ def test_a_loop_is_refused_and_a_chain_resolves_to_its_end(fresh: FirstDay) -> N
     assert {"Zq Corner Cafe", "Zq Bistro", "Zq Sweets"} <= {
         e["payee"] for e in journal(fresh, TREATS)
     }
-    # Treats into Dining would close a loop; Dining is not told of any more, so it is missing.
-    assert act(fresh, "merge_category", category=TREATS, into=DINING) == "missing"
+    # Treats into Dining would close a loop: refused in words, Dining being declared.
+    refused = act(fresh, "merge_category", category=TREATS, into=DINING)
+    assert refused["refused"]["why"] == "merge_same", refused
 
 
 def test_a_category_not_told_of_is_missing_whichever_side_it_is(fresh: FirstDay) -> None:
@@ -373,6 +373,9 @@ def test_no_sequence_of_acts_makes_a_recompute_fail(fresh: FirstDay) -> None:
     made: list[str] = []
     assert fresh.settings.ledger is not None
     ledger = fresh.settings.ledger
+    from tests.native.test_click_through import Crawl
+
+    remainders = 0
     for step in range(60):
         kind = rng.choice(ACTS)
         a = rng.choice(names)
@@ -400,13 +403,24 @@ def test_no_sequence_of_acts_makes_a_recompute_fail(fresh: FirstDay) -> None:
         recomputed(fresh)
         held = fresh.bookkeeper.status.books
         assert held is not None
-        for name in held.merged.into:
-            assert not any(
-                p.account == name
-                for e in held.entries
-                if isinstance(e, Transaction)
-                for p in e.postings
-            ), (step, name)
+        # A posting stays on a category merged only where what it was merged into could not
+        # take it, by that one's own directives.
+        from hearth.merging import opens_of, takes
+
+        opens = opens_of(held.entries)
+        for e in held.entries:
+            if isinstance(e, Transaction):
+                for p in e.postings:
+                    target = held.merged.steps.get(p.account)
+                    if target is not None and p.units is not None:
+                        assert not takes(opens, target, e.date, p.units.currency), (step, p)
+                        remainders += 1
+        if step % 7 == 6:
+            # A category merged that keeps a remainder foots and leads as any other does.
+            crawl = Crawl(door(fresh))
+            for screen in ("categories", "spending"):
+                assert crawl.crawl(screen, {}) > 0, (step, screen)
+    assert remainders > 0
     for screen, given in SCREENS:
         assert door(fresh).answer(screen, given)["state"] == "ready", screen
     _, errors, _ = loader.load_string(fresh.settings.books_file.read_text())
@@ -414,17 +428,29 @@ def test_no_sequence_of_acts_makes_a_recompute_fail(fresh: FirstDay) -> None:
     assert books.standing(fresh.settings) is not None
 
 
-def test_the_books_set_aside_a_merge_into_a_category_of_another_currency() -> None:
-    """Laid over the books, a merge whose target keeps another currency than a posting it
-    would take is set aside with its reason, and nothing moves (``merging.lay``)."""
+def test_each_posting_moves_exactly_when_the_other_could_take_it() -> None:
+    """Laid over the books (``merging.lay``): a merge into a category kept in euros moves
+    nothing of Cafe's in dollars; one into a category opened in April moves Treats' rows from
+    April on and keeps those before; only the balance check sets a merge aside."""
     from hearth.merging import Why, lay, standing
 
     entries, errors, _ = loader.load_string(TEXT)
     assert errors == []
     merged = standing(entries, [(CAFE, EUROS), (TREATS, LATE), (DINING, CHECKED)])
-    assert merged.into == {}
-    assert merged.aside == {CAFE: Why.CURRENCY, TREATS: Why.NOT_OPEN, DINING: Why.CHECKED}
-    assert lay(entries, merged) == tuple(entries)
+    assert dict(merged.steps) == {CAFE: EUROS, TREATS: LATE}
+    assert dict(merged.aside) == {DINING: Why.CHECKED}
+    laid = lay(entries, merged)
+    on = {
+        (e.date.month, p.account)
+        for e in laid
+        if isinstance(e, Transaction)
+        for p in e.postings
+        if (p.meta or {}).get(MERGED_FROM) or p.account in (CAFE, TREATS)
+    }
+    assert {(m, CAFE) for m in range(1, 7)} <= on
+    assert {(m, TREATS) for m in range(1, 4)} <= on
+    assert {(m, LATE) for m in range(4, 7)} <= on
+    assert not {(m, TREATS) for m in range(4, 7)} & on
 
 
 def test_review_suggestions_and_rulings_read_through_a_merge(tmp_path: Path) -> None:
@@ -559,9 +585,16 @@ def test_a_category_only_a_currency_nothing_converts_books_is_one_every_act_reac
     recomputed(fresh)
     found = listed(fresh)[EUROS]
     assert (found["label"], found["kind"], found["hides"]) == ("Zq Travel", "not-spending", True)
-    # As B: a category in dollars cannot go into one that keeps euros.
-    refused = act(fresh, "merge_category", category=CAFE, into=EUROS)
-    assert refused["refused"]["why"] == "merge_not_open", refused
+    # As B: a category in dollars merged into one kept in euros keeps every row in dollars,
+    # and says so from Euros' own directives.
+    kept = act(fresh, "merge_category", category=CAFE, into=EUROS)
+    assert kept["outcome"] == "amended", kept
+    recomputed(fresh)
+    cafe = listed(fresh)[CAFE]
+    assert cafe["merged_into"]["name"] == EUROS
+    assert cafe["stays"]["only_in"] == ["EUR"]
+    assert act(fresh, "undo_category", act=kept["act"])["outcome"] == "undone"
+    recomputed(fresh)
     # As A: its rows in euros go into a category that keeps any currency.
     done = act(fresh, "merge_category", category=EUROS, into=DINING)
     assert done["outcome"] == "amended", done
@@ -689,9 +722,10 @@ def _undone(fresh: FirstDay, what: str, token: str) -> str:
 
 
 def test_a_kind_changed_after_a_merge_is_the_merged_into_ones_or_waits(fresh: FirstDay) -> None:
-    """After Cafe is merged into Dining, Dining's kind decides how Cafe's rows count: set to
-    tax, both leave spending. Cafe is listed nowhere while merged, so its kind, like any act
-    on it, answers missing until the merge is taken back; a kind it had before returns then."""
+    """After Cafe is merged into Dining, Dining's kind decides how the rows it took count:
+    set to tax, both leave spending. Cafe, declared by the merge, takes acts as any declared
+    category: its own kind, set while merged, decides how whatever stays on it counts, and
+    stands when the merge is taken back."""
     spent = door(fresh).answer("spending", {})["spending"]
     done = act(fresh, "merge_category", category=CAFE, into=DINING)
     recomputed(fresh)
@@ -703,11 +737,13 @@ def test_a_kind_changed_after_a_merge_is_the_merged_into_ones_or_waits(fresh: Fi
     assert "Expenses:Zq:Food:Dining" not in {
         c["name"] for c in door(fresh).answer("spending", {})["categories"]
     }
-    assert act(fresh, "set_kind", category=CAFE, kind="tax") == "missing"
+    # Cafe is declared by the merge: an act on it is made as on any declared category, and
+    # counts for whatever of its rows stay on it, none here.
+    assert act(fresh, "set_kind", category=CAFE, kind="tax")["outcome"] == "amended"
     assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
     recomputed(fresh)
     found = listed(fresh)
-    assert (found[CAFE]["kind"], found[DINING]["kind"]) == ("spending", "tax")
+    assert (found[CAFE]["kind"], found[DINING]["kind"]) == ("tax", "tax")
 
 
 def test_a_merge_and_a_forget_of_what_suggested_the_merged_category(tmp_path: Path) -> None:
@@ -1016,3 +1052,165 @@ def test_every_months_tax_and_not_spending_leads_to_its_rows_after_a_merge(
             assert crawl.crawl("spending", {"month": month}) > 0, (step, month)
         if step == "merged":
             assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+
+
+def test_a_merge_keeps_on_the_merged_category_what_the_other_cannot_take(fresh: FirstDay) -> None:
+    """Cafe merged into Late, which opens in April: Cafe's rows from April on move, those
+    before stay on Cafe, untouched and saying no merge. Cafe is still listed, as Avery's rows
+    stay on it, and says it is merged into Late and that rows before Late's opening day stay;
+    every screen foots and leads; Undo gives the books back."""
+    first = digest(fresh)
+    done = act(fresh, "merge_category", category=CAFE, into=LATE)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    cafe = listed(fresh)[CAFE]
+    assert cafe["merged_into"] == {"name": LATE, "label": "Late"}
+    assert cafe["stays"] == {"before": "2026-04-01", "after": None, "only_in": None}
+    assert listed(fresh)[LATE]["merged_from"] == [{"name": CAFE, "label": "Cafe"}]
+    stayed = {e["date"][:7] for e in journal(fresh, CAFE)}
+    moved = {e["date"][:7] for e in journal(fresh, LATE) if e["payee"] == "Zq Corner Cafe"}
+    assert stayed == {"2026-01", "2026-02", "2026-03"}
+    assert moved == {"2026-04", "2026-05", "2026-06"}
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    assert not any(
+        (p.meta or {}).get(MERGED_FROM)
+        for e in held.entries
+        if isinstance(e, Transaction)
+        for p in e.postings
+        if p.account == CAFE
+    )
+    from tests.native.test_click_through import Crawl
+
+    crawl = Crawl(door(fresh))
+    for screen, given in (
+        ("categories", {}),
+        ("categories", {"month": "2026-02"}),
+        ("spending", {}),
+        ("spending", {"month": "2026-02"}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+    ):
+        assert crawl.crawl(screen, given) > 0, (screen, given)
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert digest(fresh) == first
+
+
+def test_a_posting_goes_along_a_chain_as_far_as_each_next_category_takes_it(
+    fresh: FirstDay,
+) -> None:
+    """Treats into Dining, which takes every day, and Dining into Late, which opens in April:
+    Treats' rows before April stop at Dining, the last that can take them, and those from April
+    on go on to Late."""
+    assert act(fresh, "merge_category", category=TREATS, into=DINING)["outcome"] == "amended"
+    recomputed(fresh)
+    assert act(fresh, "merge_category", category=DINING, into=LATE)["outcome"] == "amended"
+    recomputed(fresh)
+    on_dining = {e["date"][:7] for e in journal(fresh, DINING) if e["payee"] == "Zq Sweets"}
+    on_late = {e["date"][:7] for e in journal(fresh, LATE) if e["payee"] == "Zq Sweets"}
+    assert on_dining == {"2026-01", "2026-02", "2026-03"}
+    assert on_late == {"2026-04", "2026-05", "2026-06"}
+    assert journal(fresh, TREATS) == []
+
+
+def test_the_banks_category_merged_into_the_ledgers_moves_what_the_ledger_takes(
+    tmp_path: Path,
+) -> None:
+    """A bank feeds Avery's card, filing the utility bills as its own category, which hearth
+    opens; the household's ledger keeps its own utilities category in dollars, and once
+    booked a bill in euros to the bank's category. Merged into the ledger's: every bill in
+    dollars moves, the one in euros stays, every screen foots and leads, a bill arriving later
+    lands on the ledger's, and Undo gives the books back."""
+    from decimal import Decimal
+
+    from hearth.plaid.booking import proposal
+    from hearth.plaid.fake import FakeTransaction
+    from tests.firstday import first_day
+    from tests.native.test_click_through import Crawl
+    from tests.test_booking import PATHS, SHAPE
+    from tests.test_booking import until as settled
+
+    bank = proposal("RENT_AND_UTILITIES_GAS_AND_ELECTRICITY")
+    ours = "Expenses:Home:Utilities"
+    abroad = "Assets:Avery:Zq:Euros"
+    ledger = tmp_path / "household.beancount"
+    ledger.write_text(
+        'option "operating_currency" "USD"\n'
+        f"2020-01-01 open {ours} USD\n"
+        f"2020-01-01 open {bank}\n"
+        f"2020-01-01 open {abroad} EUR\n"
+        "2020-01-01 open Equity:Zq:Opening\n"
+        f'2020-01-01 * "Zq Opening" ""\n  {abroad}  100.00 EUR\n  Equity:Zq:Opening\n'
+        f'2026-03-03 * "Zq Stadtwerke" ""\n  {abroad}  -40.00 EUR\n  {bank}\n'
+    )
+    clock = FakeClock(noon(date(2026, 10, 15)))
+    fresh = first_day(tmp_path, clock, institutions=(SHAPE,), inherits=ledger)
+    conn = fresh.connect()
+    try:
+        from hearth import accounts
+
+        accounts.claim(
+            conn,
+            ledger_account=abroad,
+            name="Euros",
+            owners=[fresh.member_ids["avery"]],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    item = fresh.link("avery", "ins_willowmere")
+    fresh.map(fresh.signed_in("avery"), PATHS)
+    settled(fresh, lambda b: bool(b.pile))
+    recomputed(fresh)
+    # The ledger's own category is told of once a row of Avery's books to it.
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    other = next(i for i in held.pile if i.proposed != bank)
+    shown = door(fresh).answer("review_row", {"id": other.review_id})["row"]
+    assert (
+        act(fresh, "book", row=other.review_id, says=shown["says"], category=ours)["outcome"]
+        == "booked"
+    )
+    recomputed(fresh)
+    first = digest(fresh)
+
+    done = act(fresh, "merge_category", category=bank, into=ours)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    stayed = journal(fresh, bank)
+    assert [e["payee"] for e in stayed] == ["Zq Stadtwerke"]
+    assert listed(fresh)[bank]["stays"]["only_in"] == ["USD"]
+    assert "Cobblestone Utilities" in {e["payee"] for e in journal(fresh, ours)}
+    crawl = Crawl(door(fresh))
+    for screen, given in (
+        ("categories", {}),
+        ("spending", {}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+    ):
+        assert crawl.crawl(screen, given) > 0, screen
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert digest(fresh) == first
+
+    # Merged again, a bill arriving later, filed by the bank as its own category, lands on the
+    # ledger's.
+    assert act(fresh, "merge_category", category=bank, into=ours)["outcome"] == "amended"
+    later = FakeTransaction(
+        "Cobblestone Utilities",
+        Decimal("95.00"),
+        date(2026, 10, 12),
+        "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY",
+    )
+    fresh.plaid.change(item, "added", later, "c1")
+    client = fresh.signed_in("avery")
+    synced = client.post(f"/connect/items/{item}/sync", data={"csrf": fresh.csrf(client)})
+    assert synced.status_code == 303
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    (arrived,) = [
+        e for e in held.entries if isinstance(e, Transaction) and e.date == date(2026, 10, 12)
+    ]
+    assert {p.account for p in arrived.postings} & {ours, bank} == {ours}

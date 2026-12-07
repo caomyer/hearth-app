@@ -236,6 +236,20 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         # Whether it is the household's already, by an act on it: if not, an act that would
         # make it so, a first label or a merge, says first that everyone will see its name.
         "declared": booked.name in found.catalogue.declared,
+        # Where it was merged, if it was, and what of its rows stay on it, as the category it
+        # went into cannot take them, by that one's own directives alone: rows before the day
+        # it opens, after the day it closes, in a currency it does not take. The app draws
+        # "merged into B; these stay" from it.
+        "merged_into": (
+            {"name": category.merged_into, "label": labelled(category.merged_into)}
+            if category.merged_into is not None
+            else None
+        ),
+        "stays": {
+            "before": category.stays.before.isoformat() if category.stays.before else None,
+            "after": category.stays.after.isoformat() if category.stays.after else None,
+            "only_in": sorted(category.stays.only) if category.stays.only is not None else None,
+        },
         # Each category merged into it that the viewer is told of: its rows are this one's.
         "merged_from": [{"name": n, "label": labelled(n)} for n in category.merged_from],
     }

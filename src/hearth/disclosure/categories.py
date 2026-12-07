@@ -138,7 +138,12 @@ class Category:
     history: tuple[Told, ...] = ()
     merged_from: tuple[str, ...] = ()
     """Each category merged into it that holds and that the viewer is told of
-    (`merged_told`): its rows are this one's now."""
+    (`merged_told`): its rows are this one's now, all those it can take."""
+    merged_into: str | None = None
+    """The category it was merged into, where it stands."""
+    stays: merging.Stays = field(default_factory=merging.Stays)
+    """What of its rows stay on it, as the one it was merged into cannot take them, from that
+    one's directives alone (``merging.stays``)."""
 
     @property
     def name(self) -> str:
@@ -234,9 +239,19 @@ def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
     """Every category the viewer is told of: each the parts their statements read book to, at
     any time (`own`), and each any member acted on, which the act made the household's.
     Nothing else, so no category only another member's private rows name is ever among them.
-    Never one merged into another while that merge holds: its rows are the other's, and Undo
-    of the merge is the way back to it."""
-    return (own(h) | catalogue.declared) - h.books.merged.into.keys()
+    The desk acts on exactly these; the screen lists them but a category merged away whose
+    rows the viewer's statements no longer read (`listed`)."""
+    return own(h) | catalogue.declared
+
+
+def listed(h: Household, catalogue: Catalogue) -> frozenset[str]:
+    """Every category the screen lists: each the viewer is told of (`told_of`), but one merged
+    into another that none of the rows their statements read stay on, which they are told of
+    through the one it went into (`merged_from`) and may still act on."""
+    found = own(h)
+    return frozenset(
+        n for n in told_of(h, catalogue) if n not in h.books.merged.steps or n in found
+    )
 
 
 def merged_told(h: Household, catalogue: Catalogue) -> frozenset[str]:
@@ -271,7 +286,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     s = found.scope
     # One definition of what the viewer is told of, the desk's (`told_of`): the screen lists
     # exactly those, with the figures `found` holds of each, and nothing else.
-    listing = told_of(h, catalogue)
+    listing = listed(h, catalogue)
     every = {c.name: c for c in found.every if c.name in listing}
     zero = Decimal(0)
     for name in listing - every.keys():
@@ -283,6 +298,8 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     rules = _rules(h, every)
     used = {c.name for c in found.every}
     merged = merged_told(h, catalogue)
+    opens = merging.opens_of(h.books.entries)
+    ends = h.books.merged.into
     by_section: dict[Sections, list[Category]] = {key: [] for key in Sections}
     for name in sorted(every):
         kind = h.books.kind(name)
@@ -299,7 +316,9 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
                 hides,
                 hides and name not in used,
                 _history(h, catalogue, name),
-                tuple(sorted(a for a in merged if h.books.merged.into[a] == name)),
+                tuple(sorted(a for a in merged if ends[a] == name)),
+                h.books.merged.steps.get(name),
+                merging.stays(h.books.merged, opens, name),
             )
         )
     sections = tuple(
@@ -453,8 +472,6 @@ MERGE_REFUSALS: Mapping[merging.Why, str] = {
     merging.Why.ROOTS: MERGE_ROOTS,
     merging.Why.NOT_CATEGORY: MERGE_ROOTS,
     merging.Why.NOT_HELD: MERGE_NOT_OPEN,
-    merging.Why.NOT_OPEN: MERGE_NOT_OPEN,
-    merging.Why.CURRENCY: MERGE_NOT_OPEN,
     merging.Why.CHECKED: MERGE_CHECKED,
 }
 """Each reason a merge could not hold, as the desk refuses it."""
