@@ -25,6 +25,7 @@ from tests.books_file import holds_the_books
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
 from tests.household import NOW
+from tests.work import work
 
 WALLET = "Assets:Zq:Wallet"
 JOINT = "Assets:Zq:Joint"
@@ -1392,13 +1393,14 @@ def test_a_leap_day_is_a_day_like_any_other(tmp_path: Path, clock: FakeClock) ->
     assert (entry.date, entry.meta[editing.WAS_DATE]) == (date(2028, 2, 29), "2024-02-29")
 
 
-def test_changes_to_every_entry_are_proved_in_time_in_proportion_to_them() -> None:
+def test_changes_to_every_entry_are_proved_with_work_in_proportion_to_them() -> None:
     """Every change is proved against the checks it meets, on its own: 500 changes on a
     ledger of 20,000 entries checked every month took 41 s when the books were laid out again
-    for each. Thirty-one times the changes must take far less than the 961 times as long that
-    took, compared on one machine at one moment, best of three each, however busy it is."""
-    import time
-
+    for each. So each change must add far less work than laying out the books once, a
+    twentieth at most (under a two-hundredth when this was written), and the work the
+    changes add may grow at most twice as fast as their number, never with its square. The
+    work is counted, not timed (`tests.work`), so no machine's speed, load or warm-up decides
+    it."""
     from beancount import loader
 
     from hearth.review.rulings import Covered, Ruling, Scope
@@ -1441,21 +1443,18 @@ def test_changes_to_every_entry_are_proved_in_time_in_proportion_to_them() -> No
             made[entry_id] = editing.Amended(facts=covered)
         return made
 
-    def took(count: int) -> float:
+    def took(count: int) -> int:
         changes = decided(count)
-        best = float("inf")
-        for _ in range(3):
-            started = time.perf_counter()
-            laid = editing.lay(named, found, changes, frozenset(), opens)
-            best = min(best, time.perf_counter() - started)
+        laid, ran = work(lambda: editing.lay(named, found, changes, frozenset(), opens))
         assert all(not a.reasons for a in laid.amended.values())
-        return best
+        return ran
 
-    few, many = took(16), took(500)
-    print(f"16 changes: {few:.3f}s; 500 changes: {many:.3f}s")
-    # Linear time takes up to 31 times as long, laying the books out again 961 times: the
-    # bound sits between them, far enough from both for a machine busy with other work.
-    assert many < 150 * few, f"{many / few:.1f} times as long for 31 times the changes"
+    one, few, many = took(1), took(16), took(500)
+
+    each = (many - one) / 499
+    assert each < one / 20, f"each change adds {each / one:.2f} of laying the books out"
+    growth = (many - one) / (few - one)
+    assert growth < 2 * 499 / 15, f"{growth:.1f} times the work for 33 times the changes"
 
 
 ROUND_THE_DESK = {
