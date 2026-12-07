@@ -39,7 +39,7 @@ neighbours.
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import Enum, StrEnum
@@ -241,27 +241,36 @@ class Proposer:
         self,
         owners: Iterable[Owners],
         day: date,
-        currency: str,
+        currencies: Callable[[Owners], Collection[str]],
         says: Callable[[str], str | None] = lambda category: None,
     ) -> tuple[Rule, ...]:
         """What each of `owners` has taught: for every merchant a decision or the ledger names,
         how a row of it on an account they own, arriving after every ruling, dated `day` and in
-        `currency`, would be suggested by the first two steps, or that the latest decisions or
-        entries of the step it would reach disagree; and the ledger's map of the bank's
-        categories (step 3), each in the words `says` gives it.
+        one of the `currencies` their rows come in, would be suggested by the first two steps,
+        or that the latest decisions or entries of the step it would reach disagree; and the
+        ledger's map of the bank's categories (step 3), each in the words `says` gives it.
+
+        In whichever of those currencies a row would be suggested a category, the first in
+        order; and where none would, as a row in the first is asked.
 
         Each is what `propose` makes of such a row by the same steps, learning nothing it
         would not: there is no second rule of what is learned."""
         found: list[Rule] = []
         merchants = sorted(set(self._ruled) | set(self._entries))
         for held in sorted({o for o in owners if o}, key=sorted):
+            kept = sorted(currencies(held))
             for name in merchants:
-                rule = self._rule(Target("", name, day, currency, held, None, None, None, NEVER))
+                taught = [
+                    self._rule(Target("", name, day, c, held, None, None, None, NEVER))
+                    for c in kept
+                ]
+                suggesting = [r for r in taught if r is not None and r.account is not None]
+                rule = next(iter(suggesting), next((r for r in taught if r is not None), None))
                 if rule is not None:
                     found.append(rule)
             for category, (account, agree, total) in sorted(self._tally(held).items()):
-                row = Target("", None, day, currency, held, category, None, None, NEVER)
-                if self.usable(account, row):
+                rows = [Target("", None, day, c, held, category, None, None, NEVER) for c in kept]
+                if any(self.usable(account, row) for row in rows):
                     words = says(category) or category
                     found.append(
                         Rule(

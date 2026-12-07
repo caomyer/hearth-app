@@ -423,3 +423,175 @@ def test_what_a_member_teaches_on_their_own_accounts_changes_nothing_another_is_
         assert "Wyvernry" not in json.dumps(told(twice, viewer))
     # Blake is told what Blake taught.
     assert "Wyvernry" in json.dumps(told(twice, "blake"))
+
+
+# A usual month above a category's.
+
+
+def test_every_usual_month_above_a_category_is_the_sum_of_theirs_as_written(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Groceries and dining, each 10.00, 10.01 and 10.00 in the three months before April: each
+    category's usual month is 10.00, the mean written once, and their group's, their section's
+    and the Spending screen's usual month are 20.00, what those add up to, never the mean of
+    the months' totals written again (20.01)."""
+    rows = ""
+    for m, cents in ((1, "10.00"), (2, "10.01"), (3, "10.00")):
+        for name in ("Groceries", "Dining"):
+            rows += (
+                f'2026-{m:02d}-05 * "Zq {name}" ""\n  Assets:Avery:Zq:Checking  -{cents} USD\n'
+                f"  Expenses:Zq:Food:{name}\n"
+            )
+    # Moves to savings in January and April, so the books hold January to March in full for
+    # every account Avery holds.
+    for day in ("2026-01-10", "2026-04-10"):
+        rows += (
+            f'{day} * "Zq Sweep" ""\n  Assets:Avery:Zq:Checking  -5.00 USD\n'
+            "  Assets:Avery:Zq:Savings  5.00 USD\n"
+        )
+    fresh = kept_as(tmp_path, clock, HEAD + rows, date(2026, 4, 20))
+    answer, spent = ask(fresh, "avery"), ask(fresh, "avery", "spending")
+
+    spending = section(answer, "spending")
+    (food,) = spending["groups"]
+    assert [c["usual"] for c in food["categories"]] == ["10.00", "10.00"]
+    assert (food["usual"], spending["usual"], spent["usual"]["month"]) == ("20.00",) * 3
+    crawled(fresh, ("categories", {}), ("spending", {}))
+
+
+# What hearth learned from the household's own ledger, in euros, and where it disagrees.
+
+BASED = """\
+option "operating_currency" "USD"
+2026-01-01 open Assets:Zq:AveryEuros EUR
+2026-01-01 open Assets:Zq:BlakeChk USD
+2026-01-01 open Expenses:Zq:Cafe EUR
+2026-01-01 open Expenses:Zq:Pets
+2026-01-01 open Expenses:Zq:Gifts
+2026-01-01 open Expenses:Zq:Falconry
+2026-01-01 open Equity:Zq:Opening
+2026-01-01 price EUR 1.10 USD
+2026-01-01 * "Zq Opening" "Euros"
+  Assets:Zq:AveryEuros  1000.00 EUR
+  Equity:Zq:Opening
+2026-01-01 * "Zq Opening" "Checking"
+  Assets:Zq:BlakeChk  1000.00 USD
+  Equity:Zq:Opening
+""" + "".join(
+    f'2026-09-{day:02d} * "{payee}" ""\n  {account}  -{amount}\n  Expenses:Zq:{category}\n'
+    for day, payee, account, amount, category in (
+        (1, "Zq Corner Cafe", "Assets:Zq:AveryEuros", "4.50 EUR", "Cafe"),
+        (2, "Zq Corner Cafe", "Assets:Zq:AveryEuros", "4.60 EUR", "Cafe"),
+        (3, "Zq Corner Cafe", "Assets:Zq:AveryEuros", "4.70 EUR", "Cafe"),
+        (4, "Zq Kibble Co", "Assets:Zq:AveryEuros", "20.00 EUR", "Pets"),
+        (5, "Zq Kibble Co", "Assets:Zq:AveryEuros", "21.00 EUR", "Pets"),
+        (6, "Zq Kibble Co", "Assets:Zq:AveryEuros", "22.00 EUR", "Gifts"),
+        (4, "Zq Kibble Co", "Assets:Zq:BlakeChk", "30.00 USD", "Falconry"),
+        (5, "Zq Kibble Co", "Assets:Zq:BlakeChk", "31.00 USD", "Falconry"),
+        (6, "Zq Kibble Co", "Assets:Zq:BlakeChk", "32.00 USD", "Falconry"),
+    )
+)
+"""Avery keeps euros, and the ledger books Avery's corner cafe as Cafe, a category it opens
+for euros alone, and Avery's pet shop two ways; Blake books the same pet shop as Falconry."""
+
+KIBBLE = ["Expenses:Zq:Gifts", "Expenses:Zq:Pets"]
+BASED_RULES = {
+    "avery": {
+        "Expenses:Zq:Cafe": [(True, "Zq Corner Cafe", ["Expenses:Zq:Cafe"])],
+        "Expenses:Zq:Gifts": [(False, "Zq Kibble Co", KIBBLE)],
+        "Expenses:Zq:Pets": [(False, "Zq Kibble Co", KIBBLE)],
+    },
+    "blake": {"Expenses:Zq:Falconry": [(True, "Zq Kibble Co", ["Expenses:Zq:Falconry"])]},
+    "casey": {},
+}
+"""Each member's rules from it: whether it suggests, its merchant, and the categories it names."""
+
+
+@pytest.fixture(scope="module")
+def based(tmp_path_factory: pytest.TempPathFactory) -> FirstDay:
+    from hearth import accounts, auth
+    from hearth.ledger_import import import_ledger
+    from tests.conftest import password_of
+    from tests.firstday import first_day
+
+    folder = tmp_path_factory.mktemp("based")
+    clock = FakeClock(noon(date(2026, 10, 15)))
+    fresh = first_day(folder, clock)
+    conn = fresh.connect()
+    try:
+        casey, _ = auth.create_member(
+            conn,
+            actor=None,
+            username="casey",
+            display_name="Casey",
+            is_admin=False,
+            password=password_of("casey"),
+            now=clock(),
+        )
+        fresh.member_ids["casey"] = casey.id
+    finally:
+        conn.close()
+    (folder / "kept").mkdir()
+    (folder / "kept" / "main.beancount").write_text(BASED)
+    import_ledger(fresh.settings, folder / "kept" / "main.beancount", now=clock())
+    conn = fresh.connect()
+    try:
+        for account, owner in (("Assets:Zq:AveryEuros", "avery"), ("Assets:Zq:BlakeChk", "blake")):
+            accounts.claim(
+                conn,
+                ledger_account=account,
+                name=account.rsplit(":", 1)[1],
+                owners=[fresh.member_ids[owner]],
+                now=clock(),
+            )
+    finally:
+        conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+    return fresh
+
+
+@pytest.mark.parametrize(
+    "shared", [frozenset(), DEFAULT_SHARED, EVERYTHING], ids=["nothing", "default", "everything"]
+)
+@pytest.mark.parametrize("viewer", ["avery", "blake", "casey"])
+def test_a_merchant_booked_more_than_one_way_is_told_to_its_owners_as_suggesting_nothing(
+    based: FirstDay, viewer: str, shared: frozenset[Facet]
+) -> None:
+    """Avery's ledger books Avery's pet shop as Pets twice and then Gifts: Avery is told,
+    under both, that it was booked more than one way and nothing is suggested from it, naming
+    only Avery's own two categories, never the Falconry Blake books the same shop as; Blake is
+    told Blake's own rule, Casey nothing, whatever anyone shares. And Avery's cafe is a rule in
+    euros, the currency Avery's rows come in, though the books are kept in dollars and Cafe
+    takes no dollars."""
+    for member in ("avery", "blake", "casey"):
+        share(based, member, shared)
+
+    answer = ask(based, viewer)
+
+    found = listed(answer)
+    told = {
+        name: [(r["suggested"], r["merchant"], [a["name"] for a in r["among"]]) for r in c["rules"]]
+        for name, c in found.items()
+        if c["rules"]
+    }
+    assert told == BASED_RULES[viewer]
+    if viewer == "avery":
+        (pets,) = found["Expenses:Zq:Pets"]["rules"]
+        assert (pets["source"], pets["latest"], pets["agree"], pets["in_all"]) == (
+            "ledger",
+            3,
+            0,
+            0,
+        )
+        assert pets["says"] == (
+            "Zq Kibble Co was booked more than one way in the last 3 entries in your ledger"
+            " (Gifts and Pets), so hearth suggests nothing for it from them."
+        )
+        assert [a["name"] for a in pets["on"]] == ["AveryEuros"]
+    rules = json.dumps([c["rules"] for c in found.values()])
+    if viewer != "blake":
+        assert "Falconry" not in rules
+    if viewer != "avery":
+        assert "Kibble Co was booked" not in rules
+        assert "Corner Cafe" not in rules

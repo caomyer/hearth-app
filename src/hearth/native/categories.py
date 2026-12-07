@@ -4,8 +4,9 @@ It is written from ``Disclosure.categories`` and nothing else, which reads only 
 viewer's statements read, as the spending screen does (``hearth.disclosure.spending``), and is
 asked as it is, with a month. Every figure leads to what makes it up (``hearth.native.leads``):
 a category's money, its rows and each of its months to the journal of its rows, within the
-statement; a group's and a section's to the categories they add up; a usual month to the months
-it is the mean of; and what moved between accounts to the journal of those moves.
+statement; a group's and a section's to the categories they add up, their usual months too; a
+category's usual month to the months it is the mean of; and what moved between accounts to
+the journal of those moves.
 
 Read only: nothing here changes a category, and nothing it tells is stored anywhere.
 """
@@ -35,7 +36,7 @@ def categories_screen(view: Disclosure, asked: object, _around: Around) -> Answe
 
 
 def _usual(found: Spending) -> Answer:
-    """The usual month of a figure with `months`: their mean over the usual months."""
+    """A category's usual month: the mean of its months over the usual months."""
     return leads.of(*(leads.relative(0, "months", i) for i in found.usual), by="mean")
 
 
@@ -86,13 +87,14 @@ def _section(found: Categories, section: Section, asks: _Asks) -> Answer:
     groups = [_group(found, group, asks) for group in section.groups]
     months = _months(spending, section.categories)
     amount = sum((c.booked.amount for c in section.categories), Decimal(0))
-    usual = spending.usual_of(months)
+    usual = spending.usual_sum(c.booked for c in section.categories)
+    count = range(len(groups))
     figures: Answer = {
-        "amount": leads.of(*(leads.relative(0, "groups", i, "amount") for i in range(len(groups)))),
-        "months": leads.of(*(leads.relative(0, "groups", i, "months") for i in range(len(groups)))),
+        "amount": leads.of(*(leads.relative(0, "groups", i, "amount") for i in count)),
+        "months": leads.of(*(leads.relative(0, "groups", i, "months") for i in count)),
     }
     if usual is not None:
-        figures["usual"] = _usual(spending)
+        figures["usual"] = leads.of(*(leads.relative(0, "groups", i, "usual") for i in count))
     return {
         **leads.told(figures),
         "key": section.key.value,
@@ -112,14 +114,14 @@ def _group(found: Categories, group: Group, asks: _Asks) -> Answer:
     listed = [_category(found, category, asks) for category in group.categories]
     months = _months(spending, group.categories)
     amount = sum((c.booked.amount for c in group.categories), Decimal(0))
-    usual = spending.usual_of(months)
+    usual = spending.usual_sum(c.booked for c in group.categories)
     count = range(len(listed))
     figures: Answer = {
         "amount": leads.of(*(leads.relative(0, "categories", i, "amount") for i in count)),
         "months": leads.of(*(leads.relative(0, "categories", i, "months") for i in count)),
     }
     if usual is not None:
-        figures["usual"] = _usual(spending)
+        figures["usual"] = leads.of(*(leads.relative(0, "categories", i, "usual") for i in count))
     return {
         **leads.told(figures),
         "name": group.name,
@@ -143,7 +145,7 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
     booked = category.booked
     income = root(booked.name) == "Income"
     own = [booked.name]
-    usual = spending.usual_of(booked.months)
+    usual = spending.category_usual(booked)
     period = asks.of(own, leads.PERIOD, income=income)
     figures: Answer = {
         "amount": period,

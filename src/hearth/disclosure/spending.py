@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from hearth.amounts import leaf, written_sum
 from hearth.categories import Kind
 from hearth.disclosure.common import Household
 from hearth.disclosure.statements import (
@@ -95,6 +96,8 @@ class Kept:
 
 @dataclass(frozen=True, slots=True)
 class Spending:
+    currency: str
+    """The books' own, which every figure is in and written to."""
     month: Month
     period: Period
     scope: Scope
@@ -142,14 +145,27 @@ class Spending:
         return found if len(found) >= FEWEST_USUAL else ()
 
     def usual_month(self) -> Decimal | None:
-        return _mean([self.columns[i].flows.spending for i in self.usual])
+        """The usual month of spending: its categories' usual months as written, added up
+        (`amounts.written_sum`), so it is the sum of the figures listed beneath it. None
+        while there is no usual month."""
+        return self.usual_sum(self.categories)
+
+    def usual_sum(self, among: Iterable[Category]) -> Decimal | None:
+        """The usual month of `among` together: the sum of each one's usual month as written."""
+        if not self.usual:
+            return None
+        found = [self.usual_of(c.months) for c in among]
+        return written_sum((n for n in found if n is not None), self.currency)
 
     def usual_by_day(self) -> Decimal | None:
         found = [self.columns[i].by_day for i in self.usual]
         return _mean([f.spending for f in found if f is not None]) if self.so_far else None
 
     def category_usual(self, category: Category) -> Decimal | None:
-        return self.usual_of(category.months)
+        """A category's usual month: the mean of its own months, a leaf written once
+        (`amounts.leaf`), which every usual month above it adds up."""
+        found = self.usual_of(category.months)
+        return None if found is None else leaf(found, self.currency)
 
     def usual_of(self, months: Sequence[Decimal]) -> Decimal | None:
         """The usual month of a figure, by its money in each of the twelve months: their mean
@@ -243,6 +259,7 @@ def spending(h: Household, month: Month | None) -> Spending:
         return Kept(names, amount, books.rows_of(period, s.ledger, names) if names else 0)
 
     return Spending(
+        currency=h.books.currency,
         month=asked,
         period=period,
         scope=s,

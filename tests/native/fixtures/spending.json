@@ -60,17 +60,10 @@
       "leads": {
         "month": {
           "of": [
-            "/columns/2/spending",
-            "/columns/3/spending",
-            "/columns/4/spending",
-            "/columns/5/spending",
-            "/columns/6/spending",
-            "/columns/7/spending",
-            "/columns/8/spending",
-            "/columns/9/spending",
-            "/columns/10/spending"
-          ],
-          "by": "mean"
+            "/categories/0/usual",
+            "/categories/1/usual",
+            "/categories/2/usual"
+          ]
         },
         "by_day": {
           "of": [

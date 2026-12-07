@@ -687,10 +687,18 @@ def test_a_suggestion_is_only_ever_a_category_open_on_the_rows_day_in_its_curren
 # What has been learned, as a list (`Proposer.rules`).
 
 
+def in_dollars(owners: frozenset[MemberId]) -> frozenset[str]:
+    """Every set of owners' rows come in dollars."""
+    return frozenset({"USD"})
+
+
+IN_DOLLARS = in_dollars
+
+
 def rules(found: Proposer, *owners: frozenset[MemberId]) -> list[tuple[object, ...]]:
     return [
         (r.owners, r.source.value, r.key, r.account, r.among, r.latest, r.agree, r.in_all)
-        for r in found.rules(owners or (ALONE,), DAY, "USD")
+        for r in found.rules(owners or (ALONE,), DAY, IN_DOLLARS)
     ]
 
 
@@ -704,7 +712,7 @@ def test_a_rule_is_what_a_row_of_its_merchant_arriving_now_is_suggested() -> Non
     assert rules(found) == [
         (ALONE, "decisions", "zq bean counter", beans, (beans,), LATEST, LATEST, 7)
     ]
-    for learned in found.rules((ALONE,), DAY, "USD"):
+    for learned in found.rules((ALONE,), DAY, IN_DOLLARS):
         merchant, later = learned.key, AFTER + timedelta(days=99)
         row = target(merchant=merchant, arrived=later)
         assert found.propose(row).account == learned.account
@@ -713,7 +721,7 @@ def test_a_rule_is_what_a_row_of_its_merchant_arriving_now_is_suggested() -> Non
 def test_a_rule_counts_its_one_decision_and_names_the_merchant_as_its_row_did() -> None:
     one = replace(booked_as("a", 1, "Expenses:Zq:Beans"), named="SQ *ZQ BEAN COUNTER")
 
-    (rule,) = proposer([one]).rules((ALONE,), DAY, "USD")
+    (rule,) = proposer([one]).rules((ALONE,), DAY, IN_DOLLARS)
 
     assert (rule.named, rule.latest, rule.agree, rule.in_all) == ("SQ *ZQ BEAN COUNTER", 1, 1, 1)
 
@@ -738,7 +746,7 @@ def test_the_ledger_is_a_rule_where_decisions_teach_nothing_and_its_map_is_one_t
         (ALONE, "ledger", "zq corner cafe", cafe, (cafe,), 3, 3, 3),
         (ALONE, "bank", "FOOD_AND_DRINK_COFFEE", cafe, (cafe,), 3, 3, 3),
     ]
-    named = [r.named for r in found.rules((ALONE,), DAY, "USD", says=bank_says)]
+    named = [r.named for r in found.rules((ALONE,), DAY, IN_DOLLARS, says=bank_says)]
     assert named == ["Zq Corner Cafe", "Coffee"]
 
 
@@ -756,6 +764,18 @@ def test_a_rule_is_of_its_owners_alone_and_learns_nothing_they_would_not() -> No
         (ALONE | HERS, "decisions", "zq bean counter", "Expenses:Zq:Hearth"),
         (HERS, "decisions", "zq bean counter", "Expenses:Zq:Falconry"),
     ]
+
+
+def test_a_rule_is_read_in_the_currency_its_owners_rows_come_in() -> None:
+    """A category the ledger opens for euros alone takes a row of Avery's only in euros: a
+    rule of it is told where Avery's rows come in euros, and is no rule in dollars alone."""
+    ruled = [booked_as("a", 1, "Expenses:Zq:Beans")]
+    euros = {"Expenses:Zq:Beans": (DAY - timedelta(days=9), None, frozenset({"EUR"}))}
+    found = proposer(ruled, opens=euros)
+
+    assert found.rules((ALONE,), DAY, in_dollars) == ()
+    (rule,) = found.rules((ALONE,), DAY, lambda owners: frozenset({"USD", "EUR"}))
+    assert rule.account == "Expenses:Zq:Beans"
 
 
 def test_a_rule_the_books_could_not_post_today_is_no_rule() -> None:

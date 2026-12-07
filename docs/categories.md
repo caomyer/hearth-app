@@ -43,14 +43,15 @@ Every figure is the Spending screen's own (`docs/spending.md`), never a second d
 
 - `amount` is the category's money over the month asked, a leaf written once to the cent (`amounts.leaf`);
 - `months` is its money in each of the twelve months the Spending screen draws, the last being the month asked;
-- `usual` is the usual month: the mean of its months among the eleven before the month asked that the books hold in full, null while fewer than three are (`usual.months` says how many);
+- `usual` is the usual month: the mean of its months among the eleven before the month asked that the books hold in full, written once to the cent, the leaf every usual month above it adds up; null while fewer than three are (`usual.months` says how many);
 - `rows` counts the rows that book to it in the month asked, each once however it is split.
 
 Income is money in, read as the statements read it, positive when earned; every expense is money out, positive when paid.
 A group's and a section's money, months and usual month are the sums of their categories' leaves as written (`amounts.written_sum`), so every total foots.
+A usual month above a category's is never the mean of the months' totals written again: the spending section's is the Spending screen's `usual.month`, which is the same sum.
 The not counted section's money is the Spending screen's tax and money not spending together.
 
-Every figure leads to what makes it up (`docs/native.md`, "What each figure leads to"), and `tests/native/test_click_through.py` follows every one: a category's money, rows and months to the journal narrowed to it within the statement, a group's and a section's to the categories they add up, and a usual month to the months it is the mean of.
+Every figure leads to what makes it up (`docs/native.md`, "What each figure leads to"), and `tests/native/test_click_through.py` follows every one: a category's money, rows and months to the journal narrowed to it within the statement, a group's and a section's money, months and usual month to the categories' they add up, and a category's usual month to the months it is the mean of.
 
 ## Between your accounts
 
@@ -62,7 +63,9 @@ The other two sections' `moved` is null.
 ## What hearth has learned
 
 Each category says what hearth has learned to suggest as it (`rules`), as `hearth.proposals` derives it, afresh on every recompute (`Books.learned`, `Proposer.rules`).
-A rule is what a row arriving now, on the books' own day and in the books' currency, would be suggested by the first three steps of "Suggestions, and why" (`docs/review.md`):
+A rule is what a row arriving now, on the books' own day, would be suggested by the first three steps of "Suggestions, and why" (`docs/review.md`).
+It is read in a currency its owners' rows come in: one their accounts are opened in, or their banks sent, or the books' own where nothing says; so a category the ledger opens for euros alone has rules for owners whose rows are in euros.
+The three steps are:
 
 - `decisions`: the merchant, when the latest decisions of its owners agree;
 - `ledger`: the merchant, when decisions teach nothing and the latest entries of the household's own ledger agree;

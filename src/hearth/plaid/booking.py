@@ -384,7 +384,7 @@ def book(
     today: date = date.max,
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
-    currency: str = "USD",
+    currency: str,
 ) -> Booked:
     """Every posted row on an account a member has mapped into the books, as an entry.
 
@@ -402,7 +402,8 @@ def book(
     `opens` are the
     days each account of the ledger hearth reads opens and closes, and the currencies it takes,
     which a suggestion must keep to. What each set of owners has taught is read as a row of
-    theirs dated `today`, in `currency`, the books' own, would be suggested (`Booked.learned`).
+    theirs dated `today` would be suggested, in a currency their accounts are opened in or
+    their banks sent, or `currency`, the books' own, where nothing says (`Booked.learned`).
     """
     carried = _carried(conn, feed, opened, base, today)
     feeds, taken_rows = taken_once(conn, feed, opened=set(opened) - carried)
@@ -536,7 +537,8 @@ def _proposer(
     """How each row on a ledger account is suggested a category (``hearth.proposals``): from
     the rulings on every row hearth books and every row the base set aside for review, and
     from the base's own entries and the bank's rows it holds; and what every set of owners has
-    taught it, as a row of theirs dated `today` in `currency` would be suggested."""
+    taught it, as a row of theirs dated `today` would be suggested, in a currency their accounts
+    are kept in, or `currency`, the books' own, where nothing says."""
     owned = {account.ledger_account: account.owners for account in all_accounts(conn)}
 
     def owners(ledger_account: str) -> frozenset[MemberId]:
@@ -590,9 +592,20 @@ def _proposer(
                     held.append((found.category, number))
         ledger = Ledger(base.entries, {n: frozenset(m) for n, m in named.items()}, held, owners)
     proposer = Proposer(learns, ruled, ledger, opens)
-    learned = proposer.rules(
-        {frozenset(o) for o in owned.values()}, today, currency, says=bank_says
-    )
+    held_in: dict[frozenset[MemberId], set[str]] = {}
+    for ledger_account, holders in owned.items():
+        taken = (opens.get(ledger_account) or (None, None, None))[2]
+        held_in.setdefault(frozenset(holders), set()).update(taken or ())
+    for row in rows:
+        if row.currency:
+            held_in.setdefault(owners(feeds[row.account_id][1]), set()).add(row.currency)
+
+    def currencies(of: frozenset[MemberId]) -> frozenset[str]:
+        """The currencies rows of accounts `of` own come in: those their accounts are opened
+        in, and those their banks sent; the books' own where nothing says."""
+        return frozenset(held_in.get(of) or {currency})
+
+    learned = proposer.rules(set(held_in), today, currencies, says=bank_says)
     arrived: dict[str, datetime] = {}
     for account_id in sorted({row.account_id for row in rows}):
         arrived |= feed.arrived(account_id)

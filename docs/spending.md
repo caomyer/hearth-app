@@ -41,11 +41,12 @@ Otherwise `usual.months` says how many months it is the mean of, and each of the
 
 Eleven, not twelve, so that every month the usual is made of is one of the twelve the screen draws, and every usual figure leads to bars on the same screen.
 A month the books do not hold in full is left out rather than counted as little, so a new household's usual starts from its third full month, never from a stub of one.
-The mean is of each month's figure as written, then written to the cent once (`amounts.money`).
+A category's `usual` is the mean of its own money over those months, each month's figure as written, written to the cent once: it is the leaf (`amounts.leaf`).
+`usual.month` is the sum of the categories' usual months as written (`amounts.written_sum`), never the mean of the months' totals written again, so it is the sum of the figures listed beneath it, and the Categories screen's usual months agree with it (`docs/categories.md`).
 
 `usual.by_day` is the same months' mean through the same day of the month as the month asked has reached, or through a shorter month's last day: by the 30th, February is its 28 days.
+No category says its money by a day of the month, so `usual.by_day` has no parts to add up: it is its own figure, the mean of the months' `by_day` as written, written to the cent once.
 It is told only while the month asked is not over; a whole month is set against whole months, by `usual.month`.
-A category's `usual` is the mean of its own money over the same months, in whole months.
 
 ## Twelve months
 
@@ -86,7 +87,7 @@ The scope holds only parts the viewer may see in full, every row of which alread
 
 Every figure leads to what makes it up (`docs/native.md`, "What each figure leads to"), and `tests/native/test_click_through.py` follows every one.
 A category's money, its rows and each of its months lead to the journal narrowed to that category and those days, within the statement; spending, each month's spending and its `by_day`, to the journal of every spending category over those days; income to the journal narrowed to `Income`.
-The usual month, its `by_day` and a category's usual lead to the months they are the mean of, by `mean`; a share to the two figures it divides; saved to pay less tax and spending.
+The usual month leads to the categories' usual months it adds up; its `by_day` and a category's usual lead to the months they are the mean of, by `mean`; a share to the two figures it divides; saved to pay less tax and spending.
 Each line of `not_counted` leads to the journal of its rows: its categories, `show: "moved"`, or `show: "unplaced_out"`.
 
 ## What it costs

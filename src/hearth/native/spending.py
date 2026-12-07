@@ -96,8 +96,9 @@ def _spending(found: Spending) -> Answer:
     }
     usual_figures: Answer = {}
     if usual_month is not None:
-        made = (leads.pointer("columns", i, "spending") for i in usual)
-        usual_figures["month"] = leads.of(*made, by="mean")
+        # The sum of the categories' usual months, as written, each the mean of its months.
+        count = range(len(found.categories))
+        usual_figures["month"] = leads.of(*(leads.pointer("categories", i, "usual") for i in count))
     if usual_by_day is not None:
         made = (leads.pointer("columns", i, "by_day") for i in usual)
         usual_figures["by_day"] = leads.of(*made, by="mean")

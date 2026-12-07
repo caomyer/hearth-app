@@ -141,17 +141,8 @@
           },
           "usual": {
             "of": [
-              "0/months/2",
-              "0/months/3",
-              "0/months/4",
-              "0/months/5",
-              "0/months/6",
-              "0/months/7",
-              "0/months/8",
-              "0/months/9",
-              "0/months/10"
-            ],
-            "by": "mean"
+              "0/groups/0/usual"
+            ]
           }
         },
         "key": "spending",
@@ -191,17 +182,10 @@
               },
               "usual": {
                 "of": [
-                  "0/months/2",
-                  "0/months/3",
-                  "0/months/4",
-                  "0/months/5",
-                  "0/months/6",
-                  "0/months/7",
-                  "0/months/8",
-                  "0/months/9",
-                  "0/months/10"
-                ],
-                "by": "mean"
+                  "0/categories/0/usual",
+                  "0/categories/1/usual",
+                  "0/categories/2/usual"
+                ]
               }
             },
             "name": "Expenses:Zq",
@@ -449,17 +433,8 @@
           },
           "usual": {
             "of": [
-              "0/months/2",
-              "0/months/3",
-              "0/months/4",
-              "0/months/5",
-              "0/months/6",
-              "0/months/7",
-              "0/months/8",
-              "0/months/9",
-              "0/months/10"
-            ],
-            "by": "mean"
+              "0/groups/0/usual"
+            ]
           }
         },
         "key": "income",
@@ -495,17 +470,8 @@
               },
               "usual": {
                 "of": [
-                  "0/months/2",
-                  "0/months/3",
-                  "0/months/4",
-                  "0/months/5",
-                  "0/months/6",
-                  "0/months/7",
-                  "0/months/8",
-                  "0/months/9",
-                  "0/months/10"
-                ],
-                "by": "mean"
+                  "0/categories/0/usual"
+                ]
               }
             },
             "name": "Income:Zq",
@@ -596,17 +562,8 @@
           },
           "usual": {
             "of": [
-              "0/months/2",
-              "0/months/3",
-              "0/months/4",
-              "0/months/5",
-              "0/months/6",
-              "0/months/7",
-              "0/months/8",
-              "0/months/9",
-              "0/months/10"
-            ],
-            "by": "mean"
+              "0/groups/0/usual"
+            ]
           }
         },
         "key": "not_spending",
@@ -644,17 +601,9 @@
               },
               "usual": {
                 "of": [
-                  "0/months/2",
-                  "0/months/3",
-                  "0/months/4",
-                  "0/months/5",
-                  "0/months/6",
-                  "0/months/7",
-                  "0/months/8",
-                  "0/months/9",
-                  "0/months/10"
-                ],
-                "by": "mean"
+                  "0/categories/0/usual",
+                  "0/categories/1/usual"
+                ]
               }
             },
             "name": "Expenses:Zq",

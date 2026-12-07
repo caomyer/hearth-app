@@ -1692,6 +1692,7 @@ def household_entries(
                 learns=learns,
                 opens=opens_of(theirs),
                 made_on=made_on,
+                currency=CURRENCY,
             )
     except booking.Refused as refused:
         raise LedgerError(str(refused)) from refused

@@ -122,6 +122,7 @@ def derive(
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
     made_on: Mapping[str, date] | None = None,
+    currency: str = CURRENCY,
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -151,6 +152,8 @@ def derive(
 
     `learns` and `opens` say what each row's suggestion may learn from
     (``booking.book``); by default nothing, for a reader of the books that shows no suggestion.
+    `currency` is the books' own, in which what was learned is read where nothing says what
+    currency an owner's rows come in (``booking.Booked.learned``).
     """
     registry = Registry(conn)
     named = {account.id: account for account in all_accounts(conn)}
@@ -181,7 +184,7 @@ def derive(
         today=today or date.max,
         learns=learns,
         opens=opens,
-        currency=CURRENCY,
+        currency=currency,
     )
     openings = opening.derive(registry, feed, booked)
     proved = opening.carried(registry, feed, booked)

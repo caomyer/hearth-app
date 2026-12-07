@@ -275,6 +275,9 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert each == Decimal(column["spending"]), (screen, column["month"])
         for category in answer["categories"]:
             assert category["months"][-1] == category["amount"], (screen, category["name"])
+        # The usual month is its categories' usual months as written, added up: each the
+        # leaf, never the mean of the months' totals rounded again.
+        usual_summed(answer["usual"]["month"], answer["categories"], screen, "usual")
         # What `SUMS_OF_ROWS` holds exact is where it says.
         assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
     if screen == "categories":
@@ -296,6 +299,17 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
 
 
+def usual_summed(usual: str | None, listed: list[dict[str, Any]], *why: object) -> None:
+    """A usual month above others is what their usual months add up to as written; where it
+    is not known, none of theirs is either."""
+    found = [c["usual"] for c in listed]
+    if usual is None:
+        assert all(u is None for u in found), (*why, found)
+        return
+    assert all(u is not None for u in found), (*why, found)
+    assert Decimal(usual) == sum((Decimal(u) for u in found), Decimal(0)), (*why, usual, found)
+
+
 def footed_categories(answer: dict[str, Any]) -> None:
     """Every section is its groups and every group its categories, each month and in all,
     as written; each category's month asked is its last of the twelve; and the one line
@@ -307,6 +321,8 @@ def footed_categories(answer: dict[str, Any]) -> None:
     for section in answer["sections"]:
         groups = section["groups"]
         assert Decimal(section["amount"]) == sum((Decimal(g["amount"]) for g in groups), Decimal(0))
+        # Every usual month above a category's is the sum of theirs as written.
+        usual_summed(section["usual"], groups, screen, section["key"])
         for i in range(twelve):
             each = sum((Decimal(g["months"][i]) for g in groups), Decimal(0))
             assert Decimal(section["months"][i]) == each, (screen, section["key"], i)
@@ -315,6 +331,7 @@ def footed_categories(answer: dict[str, Any]) -> None:
             assert listed, (screen, group["name"])
             total = sum((Decimal(c["amount"]) for c in listed), Decimal(0))
             assert Decimal(group["amount"]) == total, (screen, group["name"])
+            usual_summed(group["usual"], listed, screen, group["name"])
             for i in range(twelve):
                 each = sum((Decimal(c["months"][i]) for c in listed), Decimal(0))
                 assert Decimal(group["months"][i]) == each, (screen, group["name"], i)
