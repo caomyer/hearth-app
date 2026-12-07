@@ -40,9 +40,10 @@ struct JournalView: View {
     @State private var editing: String?
     /// Whether the inspector is shut for a moment, to be shown again at once (`SettlesInspector`).
     @State private var resting = false
-    /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
-    @State private var editStart = false
     @State private var openedStart = false
+    /// How many decisions were made from the review above the editor, which reads its row
+    /// afresh after each.
+    @State private var decidedHere = 0
 
     /// A brokerage's journal that holds nothing at all: no filter to set, so none is shown, and
     /// the page says why under the account's head.
@@ -92,12 +93,20 @@ struct JournalView: View {
                         // An entry in a currency not the journal's is edited in its own.
                         currency: model.entries.first { $0.entry == id }?.currency
                             ?? model.header?.currency ?? "USD",
-                        decisions: navigator.desk.decisions
+                        decisions: navigator.desk.decisions,
+                        // A row nobody has reviewed says so above what may be changed, and is
+                        // decided there.
+                        lead: review.map { reviewID in
+                            AnyView(NotReviewedCard(desk: navigator.desk, id: reviewID) { decidedHere += 1 })
+                        }
                     ) {
                         editing = nil
-                        if review == nil { selected = nil }
+                        review = nil
+                        selected = nil
                     }
-                    .id("edit:\(id)")
+                    // Read afresh once a decision is made above it, so it saves against the row
+                    // as it is now.
+                    .id("edit:\(id):\(decidedHere)")
                 } else if let id = review {
                     ReviewInspector(desk: navigator.desk, id: id, edit: editable) { openingInspector { editing = editable } }
                         .id(id)
@@ -121,11 +130,10 @@ struct JournalView: View {
         .onChange(of: selected) { _, selected in
             openingInspector {
                 review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
-                // A row nobody has checked opens its review; any other row the person may change
-                // opens its editor.
-                editing = review == nil || editStart ? editable : nil
+                // Any row the person may change opens its editor; one nobody has checked with its
+                // review above it.
+                editing = editable
             }
-            editStart = false
         }
     }
 
@@ -169,7 +177,6 @@ struct JournalView: View {
             text = words
         }
         if let payee = StartScreen.transaction ?? StartScreen.editing {
-            editStart = StartScreen.editing != nil
             selected = entries.first { $0.payee == payee }?.id
         }
     }

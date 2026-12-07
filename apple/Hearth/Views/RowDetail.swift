@@ -191,7 +191,7 @@ struct RowDetail: View {
         switch earlier.decision {
         case .reviewed: earlier.category?.label ?? "Reviewed"
         case .excluded: "Excluded"
-        case .waiting: "\(earlier.category?.label ?? "Nothing suggested"), unchecked"
+        case .waiting: "\(earlier.category?.label ?? ReviewWords.noSuggestion), unchecked"
         case .elsewhere: "Waiting to be told where it went"
         }
     }
@@ -278,7 +278,7 @@ struct RowDetail: View {
 }
 
 /// What a decision made outside the queue did, with its Undo while it is the last.
-private struct InlineNotice: View {
+struct InlineNotice: View {
     let notice: Notice
     let decisions: Decisions
 

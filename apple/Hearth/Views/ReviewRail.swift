@@ -251,7 +251,7 @@ private struct RailRow: View {
     private var caption: String {
         if row.elsewhere { return "Where did it go?" }
         if ReviewKind.isDifference(row) { return "To confirm or place" }
-        return row.suggested?.label ?? "Nothing suggested"
+        return row.suggested?.label ?? ReviewWords.noSuggestion
     }
 }
 
@@ -610,6 +610,6 @@ private struct ListRow: View {
     private var suggested: String {
         if row.elsewhere { return "Where did it go?" }
         if ReviewKind.isDifference(row) { return "To confirm" }
-        return row.suggested?.label ?? "Nothing suggested"
+        return row.suggested?.label ?? ReviewWords.noSuggestion
     }
 }

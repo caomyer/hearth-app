@@ -2,7 +2,6 @@
 only the same day, amount, currency and description, each the other's only such row nearby."""
 
 import random
-import time
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,6 +11,7 @@ from hypothesis import strategies as st
 
 from hearth.plaid import booking
 from hearth.plaid.client import Transaction
+from tests.work import work
 
 DAY = date(2026, 1, 10)
 
@@ -228,29 +228,24 @@ def rows_a_side(n: int) -> tuple[list[Transaction], list[Transaction]]:
     return gone, sent
 
 
-def told_apart_in(n: int) -> float:
-    """The processor time `n` rows a side take to tell apart, the least of three tries: the
-    time this process spent, which a loaded machine's other work does not add to."""
+def told_apart_with(n: int) -> int:
+    """The work `n` rows a side take to tell apart, in Python instructions (`tests.work`)."""
     gone, sent = rows_a_side(n)
-    took = []
-    for _ in range(3):
-        started = time.process_time()
-        held, _, _ = booking._one_to_one(gone, sent)
-        took.append(time.process_time() - started)
-        assert len(held) > n // 2
-    return min(took)
+    (held, _, _), ran = work(lambda: booking._one_to_one(gone, sent))
+    assert len(held) > n // 2
+    return ran
 
 
-def test_twenty_thousand_rows_a_side_are_told_apart_in_time_in_proportion_to_them() -> None:
+def test_twenty_thousand_rows_a_side_are_told_apart_with_work_in_proportion_to_them() -> None:
     """Succession runs on every recompute, so it must stay near-linear: 20,000 rows a side
-    took 37 s when every row was held against every other. Ten times the rows may take about
-    ten times as long, never the hundred times holding every row against every other takes:
-    a bound on growth, measured in this process's own time, so no machine's speed or load
-    decides it."""
-    small, large = told_apart_in(2_000), told_apart_in(20_000)
+    took 37 s when every row was held against every other. Ten times the rows may take at
+    most the 13 times the work n log n growth takes (linear takes 10), never the hundred
+    times holding every row against every other takes. The work is counted, not timed, so no
+    machine's speed, load or warm-up decides it: about 0.68 and 6.7 million instructions, 9.9
+    times, when this was written."""
+    small, large = told_apart_with(2_000), told_apart_with(20_000)
 
-    print(f"2,000 a side: {small:.3f}s, 20,000 a side: {large:.3f}s")
-    assert large < 40 * max(small, 0.001), f"{large / max(small, 0.001):.0f} times as long"
+    assert large < 13 * small, f"{large / small:.1f} times the work for ten times the rows"
 
 
 @pytest.mark.parametrize("currency", ["USD", None])
