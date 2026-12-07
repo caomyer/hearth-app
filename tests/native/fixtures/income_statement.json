@@ -589,6 +589,35 @@
         }
       }
     ],
+    "groups": [
+      {
+        "leads": {
+          "cells": {
+            "rows": 0,
+            "days": "column",
+            "negated": true
+          },
+          "total": {
+            "rows": 0,
+            "negated": true
+          }
+        },
+        "section": "spending",
+        "name": "Expenses:Food",
+        "label": "Food",
+        "made": false,
+        "categories": [
+          "Expenses:Food:Groceries",
+          "Expenses:Food:Dining"
+        ],
+        "cells": [
+          "412.30",
+          "412.30",
+          "412.30"
+        ],
+        "total": "412.30"
+      }
+    ],
     "unreviewed": {
       "rows": 0,
       "income": "0",

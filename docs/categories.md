@@ -136,6 +136,28 @@ A label in another section is no other's: a tax category may read as a group of 
 A category's history says, for each act on it, who did it, when, and what, and whether it was taken back; only the member's own standing acts carry the token Undo takes.
 No number of the log's sequence is ever told: acts are told as tokens, and groups by random ids (`tests/sequences.py`).
 
+## Where a label is read
+
+A category's label is what a person reads of it on every screen the doorway answers, read through one function, `names.labelled`, from the household's acts read once for each ask (`Disclosure.catalogue`, `Disclosure.labels`); its ledger name is always sent beside it, as the key.
+That is Review's cards, groups and reasons, the chooser's list and the queue's search, a row's history and the editor, the journal and its rows' reasons, Spending, Categories, the income statement and the summary's lines, Home's categories, and the rules' words.
+A label never reaches what the books are made of: `books.beancount`, `hearth export`, Review's group keys, every id bound to a name and everything in `books.standing` keep the ledger name, no label starts a recompute, and no accepted row depends on one.
+A reason the books wrote ("Pantry once before") is read with the label of the category it names ("Larder once before"); a group of rows suggested as one category is titled by its label, while its key stays the books' own.
+A row's history says what was true, by ledger name, as it always has, and reads each name with today's label, as it reads every account by who owns it today.
+
+A category's label names that category's own money alone.
+A line that adds up a branch of the ledger's tree, such as the summary's spending line of `Expenses:Food` or the income statement's line of a branch with lines beneath it, reads as the branch: the label a member gave it as a group, where the viewer is shown that branch, else its own name in words; never a category's label, even of a category of the same ledger name (`names.branch_labelled`, apart from `names.labelled`).
+
+A label is told to every viewer alike: a category is labelled only by an act on it, every act makes it the household's, and every category the household's is told to every member (`categories.told_of`), so no viewer is told the label of a category they are not told of.
+`tests/native/test_labels.py` holds every screen that tells a category, over the viewer's own scope, the same for two households alike but for another member's private activity, under every sharing short of everything.
+
+A category hidden when unused, by the viewer's own twelve months, is left out of the chooser of a row in Review, unless that row is booked or suggested there: a row that uses a category always shows it (`categories.hidden`).
+The queue's search finds a row by the label of the category it is suggested as, as well as by its own words; the chooser lists the most used first, then by label, then by ledger name.
+
+Spending and the income statement also tell their categories by the household's groups, in the household's order (`groups`, `disclosure.grouping`), the same groups Categories shows: each group's figures are its categories' leaves as written, added up, leading to them, so every group foots and every lead is as it was.
+With no act on any category, every answer is what it was before labels were read, but for those added `groups` and the journal asks their leads name.
+
+The web pages read no label: they say every category as its name does, as before.
+
 ## Not answered yet
 
 Later steps add, each on its own:
@@ -148,5 +170,5 @@ Later steps add, each on its own:
 - choosing from the household's own ledger at first run which of its categories to share.
 
 Any member may merge categories and change kinds, not only an admin.
-Labels are told on this screen for now; Review, the journal and every reason keep the name the books give a category until a later step reads labels there too.
+The web pages read no label yet.
 Until then, a kind is set only with `hearth categories`.

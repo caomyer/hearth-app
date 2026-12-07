@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from hearth.disclosure.categories import group_of
+from hearth.disclosure.grouping import group_of
 from hearth.native.doorway import Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import learned as learned_household

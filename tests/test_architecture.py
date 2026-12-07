@@ -321,6 +321,7 @@ def test_only_the_catalogue_writes_how_categories_read_and_only_disclosure_reads
         if "category_acts" in path.read_text()
     }
     assert naming == {"hearth.catalogue", "hearth.db"}
-    readers = {"hearth.disclosure", "hearth.disclosure.categories"}
-    assert importers_of("hearth.catalogue") == readers
+    readers = importers_of("hearth.catalogue")
+    assert readers, readers
+    assert all(r == "hearth.disclosure" or r.startswith("hearth.disclosure.") for r in readers)
     assert builders_of("CatalogueStore") <= {"hearth.disclosure"}

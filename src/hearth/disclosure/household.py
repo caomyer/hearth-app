@@ -27,7 +27,7 @@ from hearth.disclosure.common import (
 from hearth.disclosure.gate import Disclosed, Withheld
 from hearth.figures import MonthFlows, Part
 from hearth.months import Month
-from hearth.names import readable
+from hearth.names import readable, told_label
 from hearth.reports.flows import Owners
 from hearth.sharing import DESCRIPTIONS, Facet
 from hearth.valuation.networth import NetWorth
@@ -821,7 +821,7 @@ def category_names(accounts: Sequence[str]) -> dict[str, str]:
                 break
         if name == [OTHER]:
             name = account.split(":")
-        names[account] = ": ".join(readable(part) for part in name)
+        names[account] = told_label(account) or ": ".join(readable(part) for part in name)
     return names
 
 

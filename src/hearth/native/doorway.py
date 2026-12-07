@@ -59,7 +59,7 @@ from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.members import Member
-from hearth.names import category_label
+from hearth.names import labelled, labels_told
 from hearth.native import categories, editing, leads, ledger, review, spending, statements
 from hearth.native.common import (
     CATEGORY,
@@ -179,20 +179,23 @@ class Doorway:
             return dict(MISSING)
         view = Disclosure.load(conn, member, self.bookkeeper.status)
         around = self._around(conn, member)
-        if not screen.of_books:
+        # Every category the answer tells reads as members labelled it (``names.labelled``),
+        # from the household's acts read once for this ask.
+        with labels_told(view.labels(conn)):
+            if not screen.of_books:
+                try:
+                    return {"state": "ready", **screen.write(view, asked, around)}
+                except Concealed:
+                    return dict(MISSING)
+            if view.books is None:
+                notice = view.notice()
+                if notice is None:
+                    return dict(LOADING)
+                return {"state": "failed", "summary": notice.summary}
             try:
-                return {"state": "ready", **screen.write(view, asked, around)}
+                return {"state": "ready", **_books(view), **screen.write(view, asked, around)}
             except Concealed:
                 return dict(MISSING)
-        if view.books is None:
-            notice = view.notice()
-            if notice is None:
-                return dict(LOADING)
-            return {"state": "failed", "summary": notice.summary}
-        try:
-            return {"state": "ready", **_books(view), **screen.write(view, asked, around)}
-        except Concealed:
-            return dict(MISSING)
 
     def _around(self, conn: sqlite3.Connection, member: Member) -> Around:
         return Around(
@@ -1349,4 +1352,4 @@ def _category(name: str | None) -> Answer | None:
     (``names.category_label``)."""
     if name is None:
         return None
-    return {"name": name, "label": category_label(name)}
+    return {"name": name, "label": labelled(name)}

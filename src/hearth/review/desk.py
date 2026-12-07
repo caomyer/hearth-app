@@ -62,7 +62,7 @@ from hearth.clock import Clock
 from hearth.db import storable
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
-from hearth.names import readable
+from hearth.names import labelled, last_part
 from hearth.review.decision import (
     NOT_OPEN,
     SET_ASIDE_DECISION,
@@ -453,7 +453,7 @@ def _called(item: PileItem) -> str:
 
 
 def _label(account: str) -> str:
-    return readable(account.rsplit(":", 1)[-1])
+    return labelled(account, last_part)
 
 
 def _listed(names: Sequence[str]) -> str:

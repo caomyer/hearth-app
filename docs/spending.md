@@ -99,5 +99,6 @@ Only the money moved between accounts reads the journal, over the month asked al
 
 ## Not answered here
 
-Groups of categories, and a target for one, are another design's to store, and the engine sends neither.
+A target for a category is another design's to store, and the engine sends none.
+The categories are also told by the household's groups, in its order (`groups`, `docs/categories.md`, "Where a label is read"): each group's money, months and usual month are its categories' as written, added up, and lead to them.
 Counting tax as spending, as the statements' switch does, is not sent here: tax is its own line under money not counted as spending.

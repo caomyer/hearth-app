@@ -304,7 +304,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `review_sitting` | `since` and `since_leave`, or neither | What the viewer decided in Review since a sitting began, newest first, in words, with whether Undo still takes each back (`ReviewDesk.sitting`), and where a sitting beginning now begins (`starts`). A sitting ends when the app quits. |
 | `where` | nothing | The viewer's rows whose other side hearth does not see, grouped so that one answer settles each (`hearth.review.where`). |
 | `statement_summary` | `from`, `to`, `valuation` | This period against the same days a year before: headline figures, the compact income statement and why net worth changed (`Disclosure.statement_summary`). |
-| `income_statement` | `from`, `to`, `columns` | The income and expense account tree, a cell per month, quarter or year (`Disclosure.income_statement`). |
+| `income_statement` | `from`, `to`, `columns` | The income and expense account tree, a cell per month, quarter or year, and its categories by the household's groups (`groups`) (`Disclosure.income_statement`). |
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
 | `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |

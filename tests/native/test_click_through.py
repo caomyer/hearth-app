@@ -288,12 +288,14 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         # The usual month is its categories' usual months as written, added up: each the
         # leaf, never the mean of the months' totals rounded again.
         usual_summed(answer["usual"]["month"], answer["categories"], screen, "usual")
+        footed_groups(screen, answer)
         by_day_footed(answer)
         # What `SUMS_OF_ROWS` holds exact is where it says.
         assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
     if screen == "categories":
         footed_categories(answer)
     if screen == "income_statement":
+        footed_statement_groups(answer)
 
         def walk(node: dict[str, Any]) -> None:
             cells = [Decimal(c) for c in node["cells"]]
@@ -308,6 +310,46 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         for row in answer.get("totals", []):
             cells = [Decimal(c) for c in row["cells"]]
             assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
+
+
+def footed_groups(screen: str, answer: dict[str, Any]) -> None:
+    """Spending's groups hold every category of it once, and each group's money, months and
+    usual month are its categories' as written, added up, so they add up to spending."""
+    listed = {c["name"]: c for c in answer["categories"]}
+    grouped = [name for g in answer["groups"] for name in g["categories"]]
+    assert sorted(grouped) == sorted(listed), (screen, grouped)
+    total = Decimal(0)
+    for group in answer["groups"]:
+        each = [listed[name] for name in group["categories"]]
+        amount = sum((Decimal(c["amount"]) for c in each), Decimal(0))
+        assert Decimal(group["amount"]) == amount, (screen, group["name"])
+        for i, month in enumerate(group["months"]):
+            found = sum((Decimal(c["months"][i]) for c in each), Decimal(0))
+            assert Decimal(month) == found, (screen, group["name"], i)
+        usual_summed(group["usual"], each, screen, group["name"])
+        total += amount
+    assert total == Decimal(answer["spending"]), (screen, total)
+
+
+def footed_statement_groups(answer: dict[str, Any]) -> None:
+    """The income statement's groups hold every category it books to once, each group's
+    total its cells added up; and spending's groups add up to its spending total, column by
+    column, each a sum of the same leaves."""
+    screen = "income_statement"
+    spending = next(t for t in answer["totals"] if t["key"] == "spending")
+    columns = len(answer["columns"])
+    sums = [Decimal(0)] * columns
+    seen: list[str] = []
+    for group in answer["groups"]:
+        cells = [Decimal(c) for c in group["cells"]]
+        assert len(cells) == columns, (screen, group["name"])
+        assert sum(cells, Decimal(0)) == Decimal(group["total"]), (screen, group["name"])
+        seen += group["categories"]
+        if group["section"] == "spending":
+            sums = [a + b for a, b in zip(sums, cells, strict=True)]
+    assert len(seen) == len(set(seen)), (screen, seen)
+    assert set(spending["categories"]) <= set(seen), (screen, spending["categories"])
+    assert sums == [Decimal(c) for c in spending["cells"]], (screen, sums)
 
 
 def by_day_footed(answer: dict[str, Any]) -> None:
