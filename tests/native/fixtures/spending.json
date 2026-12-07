@@ -55,6 +55,7 @@
     "pay": "5000.00",
     "tax": "1200.00",
     "saved": "2551.91",
+    "later": 0,
     "usual": {
       "leads": {
         "month": {
@@ -359,7 +360,13 @@
         "key": "moved",
         "label": "Between your accounts",
         "amount": "500.00",
-        "rows": 1
+        "rows": 2,
+        "left_out": [
+          {
+            "currency": "EUR",
+            "rows": 1
+          }
+        ]
       },
       {
         "leads": {
@@ -408,6 +415,7 @@
         "spending": "0.00",
         "income": "0.00",
         "by_day": "0.00",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -498,6 +506,7 @@
         "spending": "0.00",
         "income": "0.00",
         "by_day": "0.00",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -588,6 +597,7 @@
         "spending": "1157.75",
         "income": "5000.00",
         "by_day": "1117.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -678,6 +688,7 @@
         "spending": "1159.75",
         "income": "5000.00",
         "by_day": "1119.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -768,6 +779,7 @@
         "spending": "1161.75",
         "income": "5000.00",
         "by_day": "1121.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -858,6 +870,7 @@
         "spending": "1163.75",
         "income": "5000.00",
         "by_day": "1123.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -948,6 +961,7 @@
         "spending": "1165.75",
         "income": "5000.00",
         "by_day": "1125.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -1038,6 +1052,7 @@
         "spending": "1167.75",
         "income": "5000.00",
         "by_day": "1127.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -1128,6 +1143,7 @@
         "spending": "1169.75",
         "income": "5000.00",
         "by_day": "1129.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -1218,6 +1234,7 @@
         "spending": "1171.75",
         "income": "5000.00",
         "by_day": "1131.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -1308,6 +1325,7 @@
         "spending": "1173.75",
         "income": "5000.00",
         "by_day": "1133.75",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {
@@ -1398,6 +1416,7 @@
         "spending": "1248.09",
         "income": "5000.00",
         "by_day": "1248.09",
+        "later": 0,
         "unreviewed": {
           "leads": {
             "rows": {

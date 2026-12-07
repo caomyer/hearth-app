@@ -65,8 +65,12 @@ COUNTS = frozenset({"rows", "waiting", "unplaced"})
 """Keys whose whole numbers count rows, and so are figures too: `waiting` but where it counts
 accounts not known yet (`NOT_COUNTS`)."""
 
-NOT_COUNTS = re.compile(r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting")
-"""Where `waiting` counts a brokerage's accounts not known yet, which no row makes up."""
+NOT_COUNTS = re.compile(
+    r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting|/not_counted/\d+/left_out/\d+/rows"
+)
+"""Where `waiting` counts a brokerage's accounts not known yet, which no row makes up; and
+where `rows` counts what a sum of rows leaves out in a currency nothing converts, which is the
+`left_out` of the journal the sum leads to (`Crawl.crawl`), no figure of its own."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,11 +158,21 @@ HOUSEHOLD_FIGURES = frozenset(
 exactly (``amounts.written``)."""
 
 
+SUMS_OF_ROWS = {"spending": (re.compile(r"/not_counted/2/amount"),)}
+"""Figures on a screen of household figures that are no household figure but a sum of rows
+the viewer sees listed, written exactly (``amounts.written``): what moved between accounts,
+which no statement line is, so no leaf either."""
+
+
 def rounded(screen: str, figure: Figure) -> bool:
     """Whether `figure` is a household figure: on a screen of `HOUSEHOLD_FIGURES`, or what an
     account holds at prices on its own page. Never units of a security, which are a quantity,
     not money, written exactly wherever they are (`doorway._quantity`)."""
     if figure.at.endswith("/units"):
+        return False
+    if any(at.fullmatch(figure.at) for at in SUMS_OF_ROWS.get(screen, ())):
+        # A sum of rows the viewer sees listed, on a screen of household figures: exactly
+        # what its rows add up to, never cut to the cent, however few leaves it has.
         return False
     if screen in HOUSEHOLD_FIGURES:
         return True
@@ -256,6 +270,8 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert each == Decimal(column["spending"]), (screen, column["month"])
         for category in answer["categories"]:
             assert category["months"][-1] == category["amount"], (screen, category["name"])
+        # What `SUMS_OF_ROWS` holds exact is where it says.
+        assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
     if screen == "income_statement":
 
         def walk(node: dict[str, Any]) -> None:
@@ -726,6 +742,15 @@ class Crawl:
         found = list(figures(answer))
         for figure in found:
             self.follow(screen, answer, figure)
+        for kept in answer.get("not_counted", []) if screen == "spending" else []:
+            if "left_out" not in kept:
+                continue
+            # What a sum of rows leaves out is what the journal it leads to says it leaves out.
+            lead = kept["leads"]["amount"]
+            period = {"from": answer["period"]["from"], "to": answer["period"]["to"]}
+            asked = {**answer["asks"][lead["rows"]], **period}
+            journal = ask(self.door, "transactions", {**asked, "limit": 1})
+            assert kept["left_out"] == journal["left_out"], (screen, kept, journal["left_out"])
         return len(found)
 
 

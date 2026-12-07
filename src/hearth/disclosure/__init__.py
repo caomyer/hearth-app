@@ -572,7 +572,7 @@ class Disclosure:
             start=period.start, end=period.end, within=Within.STATEMENTS, show=Show.MOVED
         )
         moved = self.journal(narrowed, offset=0, limit=1)
-        return replace(found, moved=moved.sum, moves=moved.total)
+        return replace(found, moved=moved.sum, moves=moved.total, moved_left_out=moved.left_out)
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full

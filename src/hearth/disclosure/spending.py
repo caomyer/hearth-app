@@ -10,7 +10,7 @@ again here but which spans to read, and the mean of months the books hold in ful
 """
 
 import calendar
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -50,7 +50,8 @@ class Column:
     month: Month
     period: Period
     partial: bool
-    """Whether the books' own day cuts it short: the month asked, while it is not over."""
+    """Whether it is not over: the month asked, while the books' own day is in it, its last day
+    among them, as that day has not passed yet."""
     covered: bool
     """Whether the books hold every day of it in full for every part of the scope that can
     move income or spending (`statements.covered`)."""
@@ -117,6 +118,9 @@ class Spending:
     """What moved between accounts the statement reads, the journal's own sum of those rows
     (`journal.Show.MOVED`): a move nets to nothing, so it is no line of any statement."""
     moves: int = 0
+    moved_left_out: tuple[tuple[str, int], ...] = ()
+    """How many moves `moved` leaves out, by the currency each is in: money nothing converts,
+    as the journal of those rows says it (`Journal.left_out`), never left out silently."""
 
     @property
     def so_far(self) -> bool:
@@ -172,7 +176,10 @@ def spending(h: Household, month: Month | None) -> Spending:
     months = [asked]
     for _ in range(USUAL_MONTHS):
         months.insert(0, months[0].previous())
-    through = period.end.day if period.end != last_day(asked) else None
+    # The month is over only once its last day has passed for the books' own day: on that
+    # day it is still so far, set against the usual month by this day.
+    so_far = asked == Month.of(today)
+    through = period.end.day if so_far else None
     columns = []
     for m in months:
         span = period if m == asked else Period(first_day(m), last_day(m))
@@ -186,7 +193,7 @@ def spending(h: Household, month: Month | None) -> Spending:
             Column(
                 month=m,
                 period=span,
-                partial=span.end != last_day(m),
+                partial=so_far and m == asked,
                 covered=whole,
                 usual=whole and m != asked,
                 flows=books.flows(span, s.ledger, kind),
@@ -195,11 +202,15 @@ def spending(h: Household, month: Month | None) -> Spending:
         )
     flows = columns[-1].flows
 
-    def of_kind(*kinds: Kind) -> tuple[str, ...]:
-        found = {a for c in columns for a, k in c.flows.kinds.items() if k in kinds}
-        return tuple(sorted(found))
+    # Every category the twelve months book to, a row refunded to nothing among them, as
+    # the statements keep a category booked to whatever it comes to (`Ledger.books_to`).
+    span = Period(columns[0].period.start, period.end)
+    booked = set(books.rows(span, s.ledger)) | {a for c in columns for a in c.flows.by_account}
 
-    spent = of_kind(Kind.SPENDING)
+    def of_kind(kind_of: Kind, among: Iterable[str]) -> tuple[str, ...]:
+        return tuple(sorted(a for a in set(among) if kind(a) is kind_of))
+
+    spent = of_kind(Kind.SPENDING, booked)
     rows = books.rows(period, s.ledger)
     waiting = books.rows(period, s.ledger, unreviewed=True)
     categories = tuple(
@@ -216,8 +227,11 @@ def spending(h: Household, month: Month | None) -> Spending:
         for name in spent
     )
 
+    # Of the month asked, every category booked to, whatever it comes to.
+    month_booked = set(rows) | set(flows.by_account)
+
     def kept(found: Kind, amount: Decimal) -> Kept:
-        names = tuple(a for a, k in flows.kinds.items() if k is found)
+        names = of_kind(found, month_booked)
         return Kept(names, amount, books.rows_of(period, s.ledger, names) if names else 0)
 
     return Spending(
@@ -231,7 +245,7 @@ def spending(h: Household, month: Month | None) -> Spending:
         columns=tuple(columns),
         categories=categories,
         spending_categories=spent,
-        pay_categories=tuple(a for a, k in flows.kinds.items() if k is Kind.PAY),
+        pay_categories=of_kind(Kind.PAY, month_booked),
         tax=kept(Kind.TAX, flows.tax),
         not_spending=kept(Kind.NOT_SPENDING, flows.not_spending),
     )

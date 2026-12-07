@@ -14,7 +14,16 @@ from hearth.disclosure.journal import Show
 from hearth.disclosure.spending import Category, Column, Kept, Spending
 from hearth.months import Month
 from hearth.native import leads
-from hearth.native.common import Answer, Around, Given, Malformed, money, only, text_in
+from hearth.native.common import (
+    Answer,
+    Around,
+    Given,
+    Malformed,
+    money,
+    only,
+    row_amount,
+    text_in,
+)
 from hearth.native.common import quantity as _ratio
 from hearth.native.statements import (
     UnreviewedRows,
@@ -102,8 +111,8 @@ def _spending(found: Spending) -> Answer:
     return {
         "month": str(found.month),
         "period": period_answer(found.period),
-        # Whether the books' own day cuts the month short, and the day of the month "by this
-        # day" is, while it does.
+        # Whether the month is not over, its last day not yet passed for the books' own day,
+        # and the day of the month "by this day" is while it is not.
         "so_far": found.so_far,
         "through": found.through,
         "covered": found.covered,
@@ -115,6 +124,9 @@ def _spending(found: Spending) -> Answer:
         "pay": money(flows.pay),
         "tax": money(flows.tax),
         "saved": money(flows.saved),
+        # How many amounts were booked before anything priced them, converted on their own
+        # day at the first price there was, said beside the figure as a statement says it.
+        "later": flows.later,
         # The usual month: the mean of the months before this one, of the twelve, that the
         # books hold in full; not known while fewer than three are.
         "usual": {
@@ -197,8 +209,12 @@ def _not_counted(found: Spending, asks: _Asks) -> list[Answer]:
             "leads": {"amount": moved, "rows": moved},
             "key": "moved",
             "label": NOT_COUNTED["moved"],
-            "amount": money(found.moved),
+            # A sum of rows the viewer sees listed: exact, never cut (``amounts.written``).
+            "amount": row_amount(found.moved),
             "rows": found.moves,
+            # How many of its rows it leaves out, by the currency each is in, which nothing
+            # converts: said beside it, never left out silently.
+            "left_out": [{"currency": c, "rows": n} for c, n in found.moved_left_out],
         },
         {
             "leads": {"amount": unplaced, "rows": unplaced},
@@ -236,5 +252,6 @@ def _column(found: Spending, index: int, column: Column, asks: _Asks) -> Answer:
         "spending": money(flows.spending),
         "income": money(sum((n for a, n in flows.by_account.items() if _income(a)), Decimal(0))),
         "by_day": money(column.by_day.spending) if column.by_day is not None else None,
+        "later": flows.later,
         "unreviewed": unreviewed_answer(flows.unreviewed, rows),
     }

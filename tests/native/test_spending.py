@@ -158,10 +158,18 @@ def books_text(*, today: date = TODAY, blake: bool = True) -> str:
 def household(
     tmp_path: Path, clock: FakeClock, *, today: date = TODAY, blake: bool = True
 ) -> FirstDay:
+    return kept_as(tmp_path, clock, books_text(today=today, blake=blake), today)
+
+
+def kept_as(
+    tmp_path: Path, clock: FakeClock, text: str, today: date, avery: tuple[str, ...] = ()
+) -> FirstDay:
+    """A household whose books are `text`, the clock at noon on `today`: Avery owns the
+    checking and savings accounts and each of `avery`, Blake the wallet."""
     clock.now = noon(today)
     ledger = tmp_path / "ledger" / "main.beancount"
     ledger.parent.mkdir(parents=True)
-    ledger.write_text(books_text(today=today, blake=blake))
+    ledger.write_text(text)
     fresh = first_day(tmp_path, clock, inherits=ledger)
     conn = fresh.connect()
     try:
@@ -169,6 +177,7 @@ def household(
             ("Assets:Avery:Zq:Checking", "avery"),
             ("Assets:Avery:Zq:Savings", "avery"),
             ("Assets:Blake:Zq:Wallet", "blake"),
+            *((name, "avery") for name in avery),
         ):
             claim(
                 conn,
@@ -482,3 +491,201 @@ def test_a_member_sharing_everything_is_in_the_spending_of_whoever_they_share_wi
     assert spent["scope"]["parts"] == ["Avery", "Blake"]
     assert category(spent, "Expenses:Zq:Falconry")["amount"] == str(D("73.19") + 10)
     assert bare(spent) != bare(ask(pair.not_spent, "avery"))
+
+
+JUNE = date(2026, 6, 20)
+"""The books' own day for the shapes below: June, so far."""
+
+EURO = """\
+2026-01-01 open Assets:Avery:Zq:Euro EUR
+2026-01-01 * "Zq Opening" "Euro"
+  Assets:Avery:Zq:Euro  1000.00 EUR
+  Equity:Zq:Opening
+"""
+
+
+def june(tmp_path: Path, clock: FakeClock, text: str, *avery: str) -> FirstDay:
+    return kept_as(tmp_path, clock, HEAD + text, JUNE, avery)
+
+
+def crawled(fresh: FirstDay, *asked: tuple[str, dict[str, object]]) -> None:
+    from tests.native.test_click_through import Crawl
+
+    crawl = Crawl(Doorway(fresh.settings, fresh.bookkeeper, "avery"))
+    for screen, given in asked:
+        assert crawl.crawl(screen, given) > 0, (screen, given)
+
+
+SUMMARY: tuple[str, dict[str, object]] = (
+    "statement_summary",
+    {"from": "2026-06-01", "to": "2026-06-20"},
+)
+
+
+def summary_unreviewed(fresh: FirstDay) -> dict[str, Any]:
+    answer: dict[str, Any] = dict(
+        Doorway(fresh.settings, fresh.bookkeeper, "avery").answer(*SUMMARY)
+    )
+    return dict(answer["unreviewed"])
+
+
+def test_a_row_across_two_currencies_rests_on_each_of_its_categories(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """One unchecked row, groceries paid in euros and a meal in dollars: what rests on it is
+    both, on the spending screen and the statements alike, and it is one row."""
+    fresh = june(
+        tmp_path,
+        clock,
+        EURO + "2026-01-01 price EUR 1.10 USD\n" + '2026-06-10 ! "Zq Market" ""\n'
+        "  Assets:Avery:Zq:Euro  -50.00 EUR\n"
+        "  Expenses:Zq:Food:Groceries  50.00 EUR\n"
+        "  Assets:Avery:Zq:Checking  -20.00 USD\n"
+        "  Expenses:Zq:Food:Dining  20.00 USD\n",
+        "Assets:Avery:Zq:Euro",
+    )
+    answer = ask(fresh, "avery")
+
+    meals = category(answer, "Expenses:Zq:Food:Dining")["unreviewed"]
+    food = category(answer, "Expenses:Zq:Food:Groceries")["unreviewed"]
+    assert (meals["amount"], meals["rows"]) == ("20.00", 1)
+    assert (food["amount"], food["rows"]) == ("55.00", 1)
+    assert (answer["unreviewed"]["spending"], answer["unreviewed"]["rows"]) == ("75.00", 1)
+    summary = summary_unreviewed(fresh)
+    assert (summary["spending"], summary["expenses"], summary["rows"]) == ("75.00", "75.00", 1)
+    crawled(fresh, ("spending", {}), SUMMARY)
+
+
+def test_what_rests_on_unchecked_rows_is_the_written_sum_of_its_leaves(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Two unchecked rows of 1.005, each its own category: each category's money is a leaf
+    written once, 1.00, and what rests on them is those leaves added up, never more than the
+    spending it is part of."""
+    fresh = june(
+        tmp_path,
+        clock,
+        '2026-06-08 ! "Zq Bistro" ""\n  Assets:Avery:Zq:Checking  -1.005 USD\n'
+        "  Expenses:Zq:Food:Dining\n"
+        '2026-06-09 ! "Zq Grocer" ""\n  Assets:Avery:Zq:Checking  -1.005 USD\n'
+        "  Expenses:Zq:Food:Groceries\n",
+    )
+    answer = ask(fresh, "avery")
+
+    assert [c["unreviewed"]["amount"] for c in answer["categories"]] == ["1.00", "1.00"]
+    assert (answer["spending"], answer["unreviewed"]["spending"]) == ("2.00", "2.00")
+    summary = summary_unreviewed(fresh)
+    assert (summary["spending"], summary["expenses"]) == ("2.00", "2.00")
+    crawled(fresh, ("spending", {}), SUMMARY)
+
+
+def test_a_move_nothing_converts_is_counted_and_said_to_be_left_out(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    fresh = june(
+        tmp_path,
+        clock,
+        "2026-01-01 open Assets:Avery:Zq:XA XQZ\n2026-01-01 open Assets:Avery:Zq:XB XQZ\n"
+        '2026-01-01 * "Zq Opening" "X"\n  Assets:Avery:Zq:XA  1000 XQZ\n  Equity:Zq:Opening\n'
+        '2026-06-10 * "Zq Sweep" ""\n  Assets:Avery:Zq:XA  -100 XQZ\n'
+        "  Assets:Avery:Zq:XB  100 XQZ\n",
+        "Assets:Avery:Zq:XA",
+        "Assets:Avery:Zq:XB",
+    )
+    moved = ask(fresh, "avery")["not_counted"][2]
+
+    assert (moved["key"], moved["amount"], moved["rows"]) == ("moved", "0.00", 1)
+    assert moved["left_out"] == [{"currency": "XQZ", "rows": 1}]
+    crawled(fresh, ("spending", {}))
+
+
+def test_money_moved_is_its_rows_added_up_never_cut(tmp_path: Path, clock: FakeClock) -> None:
+    sweep = (
+        '2026-06-1{d} * "Zq Sweep" ""\n'
+        "  Assets:Avery:Zq:Checking  -10.005 USD\n"
+        "  Assets:Avery:Zq:Savings  10.005 USD\n"
+    )
+    fresh = june(tmp_path, clock, "".join(sweep.format(d=d) for d in range(3)))
+    moved = ask(fresh, "avery")["not_counted"][2]
+
+    assert (moved["amount"], moved["rows"], moved["left_out"]) == ("30.015", 3, [])
+    crawled(fresh, ("spending", {}))
+
+
+def test_spending_converted_at_a_later_first_price_says_so(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Groceries in euros before anything priced euros: converted on their own day at the
+    first price there was, and said beside the month and its column, as statements say it:
+    two amounts, the money out and the groceries."""
+    fresh = june(
+        tmp_path,
+        clock,
+        EURO + '2026-06-05 * "Zq Market" ""\n  Assets:Avery:Zq:Euro  -50.00 EUR\n'
+        "  Expenses:Zq:Food:Groceries\n"
+        "2026-06-10 price EUR 1.10 USD\n",
+        "Assets:Avery:Zq:Euro",
+    )
+    answer = ask(fresh, "avery")
+
+    assert (answer["spending"], answer["later"]) == ("55.00", 2)
+    assert answer["columns"][-1]["later"] == 2
+
+
+def test_a_category_refunded_to_nothing_is_listed_with_its_rows(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    fresh = june(
+        tmp_path,
+        clock,
+        '2026-06-08 * "Zq Bistro" ""\n  Assets:Avery:Zq:Checking  -30.00 USD\n'
+        "  Expenses:Zq:Food:Dining\n"
+        '2026-06-09 * "Zq Bistro" "Refund"\n  Assets:Avery:Zq:Checking  30.00 USD\n'
+        "  Expenses:Zq:Food:Dining\n",
+    )
+    (meals,) = ask(fresh, "avery")["categories"]
+
+    assert (meals["name"], meals["amount"], meals["rows"]) == ("Expenses:Zq:Food:Dining", "0.00", 2)
+    crawled(fresh, ("spending", {}))
+
+
+def test_on_a_months_last_day_it_is_still_so_far(tmp_path: Path, clock: FakeClock) -> None:
+    """The month is over only once its last day has passed for the books' own day: on
+    February 28th it is so far, set against the usual month by the 28th."""
+    answer = ask(household(tmp_path, clock, today=date(2026, 2, 28)), "avery")
+
+    assert answer["period"] == {"from": "2026-02-01", "to": "2026-02-28"}
+    last = answer["columns"][-1]
+    assert (answer["so_far"], answer["through"], last["partial"]) == (True, 28, True)
+    january = answer["columns"][-2]
+    assert january["leads"]["by_day"]["days"] == {"from": "2026-01-01", "to": "2026-01-28"}
+    # The late groceries on the 28th are by the 28th.
+    assert D(january["by_day"]) == spent_by(1, 28) == month_spent(1)
+    assert last["by_day"] == answer["spending"]
+
+
+def test_a_security_bought_with_a_fee_is_its_fee_alone_here(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A row that books to a category is that category's row: a security bought with a fee
+    is the fee, spending, and what it paid for the security is in no line of the screen, as
+    it is what the brokerage holds. Bought with no fee, it is a move between Avery's own
+    accounts, by what moved."""
+    fresh = june(
+        tmp_path,
+        clock,
+        "2026-01-01 open Assets:Avery:Zq:Broker\n2026-01-01 open Expenses:Zq:Fees\n"
+        "2026-01-01 price ZQSTK 100.00 USD\n"
+        '2026-06-11 * "Zq Broker" "Bought, with a fee"\n'
+        "  Assets:Avery:Zq:Checking  -1001.00 USD\n"
+        "  Assets:Avery:Zq:Broker  10 ZQSTK {100.00 USD}\n  Expenses:Zq:Fees  1.00 USD\n"
+        '2026-06-12 * "Zq Broker" "Bought"\n  Assets:Avery:Zq:Checking  -500.00 USD\n'
+        "  Assets:Avery:Zq:Broker  5 ZQSTK {100.00 USD}\n",
+        "Assets:Avery:Zq:Broker",
+    )
+    answer = ask(fresh, "avery")
+
+    assert answer["spending"] == "1.00"
+    assert [(c["name"], c["rows"]) for c in answer["categories"]] == [("Expenses:Zq:Fees", 1)]
+    assert kept(answer)["moved"] == (D("500.00"), 1)
+    crawled(fresh, ("spending", {}))

@@ -20,6 +20,7 @@ The screen never names a month the books do not reach yet, so in the minutes aft
 A month asked before the year the viewer's statements begin in, or after the books' own day, is missing, as a statement's period is (`statements.period_of`).
 
 The month is its days so far while it is not over (`so_far`), through the books' own day, and its whole days once it is.
+It is over only once its last day has passed for the books' own day: on that day, at noon, it is still so far, its every day already among its days, and it is set against the usual month by that day.
 `through` is the day of the month it has reached while it is not over, and null once it is.
 
 ## Spending, and each category
@@ -27,7 +28,7 @@ The month is its days so far while it is not over (`so_far`), through the books'
 Spending is what the statements call spending: expenses of kind spending (`Books.spends`, `Flows.spending`), never tax and never money kept rather than spent (`docs/reports.md`, "Spending is what was spent").
 Each category is one spending account of the books, with its money over the month, a leaf written once to the cent (`amounts.leaf`), and spending is the sum of those leaves as written, so the list foots to the total exactly.
 The list is flat, in the books' own order of names, so each category comes beneath its branch; `parent` names the branch it is beneath and `depth` how far down, so the app can indent it.
-It holds every spending category any of the twelve months books to, so a category spent last month and not yet this one is listed at nothing beside its usual month.
+It holds every spending category any of the twelve months books to, whatever it comes to, so a category spent last month and not yet this one is listed at nothing beside its usual month, and so is one refunded to nothing, with its rows, as the statements keep a category booked to (`Ledger.books_to`).
 `share` is its money over spending, a ratio, and null while spending is not more than nothing.
 `rows` counts the rows that book to it, each once however it is split, as the journal narrowed to it lists them (`Ledger.rows`).
 `months` is its money in each of the twelve months, the last being the month asked.
@@ -50,6 +51,7 @@ A category's `usual` is the mean of its own money over the same months, in whole
 
 `columns` are the eleven calendar months before the one asked and the month asked, oldest first, the last being the month asked, its days so far while it is not over (`partial`).
 Each says its `spending`, its `income` and, while the month asked is not over, its `by_day`, which `usual.by_day` is the mean of.
+Each, and the month itself, says `later`: how many amounts were booked before anything priced what they are in, converted on their own day at the first price there was, as a statement says it (`Flows.later`).
 Income is every income account under `Income`, as the income statement's income row adds it up, so a month here is that month there to the cent, and so is its spending, the income statement's spending total (`IncomeStatement.totals`).
 Each also says what of it rests on rows nobody has checked yet, as an income statement's column does.
 
@@ -65,16 +67,19 @@ Saved from work counts pay alone, so where income holds investment income or oth
 
 - `tax`, expenses of kind tax, as the statements' tax line, each row once however many tax categories it books to;
 - `not_spending`, "Saving and investing", expenses of kind not spending, such as a retirement contribution, as the statements' "Not counted as spending" line;
-- `moved`, "Between your accounts", what moved between accounts the statement reads, each move by what moved (`journal.Show.MOVED`): a move nets to nothing, so it is no line of any statement, and it is the journal's own sum of those rows, read for the month on the ask as a summary's adjustments are;
+- `moved`, "Between your accounts", what moved between accounts the statement reads, each move by what moved (`journal.Show.MOVED`): a move nets to nothing, so it is no line of any statement, and it is the journal's own sum of those rows, read for the month on the ask as a summary's adjustments are.
+  It is a sum of rows the viewer sees listed, so it is exact, never cut to the cent (`amounts.written`), and `left_out` says how many moves in a currency nothing converts it leaves out, by currency, as the journal says it;
 - `unplaced`, "No category yet", money out that nobody has said what it was yet, waiting against Review's accounts, in no total at all (`Unreviewed.unplaced_out`, `unplaced_rows_out`).
 
 A move that crosses the statement's edge, to another member's account or one hearth does not see, is none of these: it moved money out of what the statement reads, and the statements say it on their own line.
+A row that books to any category is that category's row and no move: a security bought with a fee is its fee, spending, and what it paid for the security is in no line here, as it is what the brokerage holds, on the balance sheet; bought with no fee, it is a move, by what left the account it was paid from.
 
 ## Rows nobody has checked yet
 
 What of each figure rests on rows nobody has reviewed is said beside it, at their suggested category (`docs/review.md`, "Totals that lean on unreviewed rows").
 The month's `unreviewed` is the statements' own: how many rows, and what of income, spending, tax and money not spending rests on them, and what nothing has placed yet.
 Each category's `unreviewed` says what of its money, and how many of its rows, wait so; each of the twelve months says the same of itself.
+What rests on one category is a leaf, written once, and every figure of what rests on unchecked rows is the sum of its leaves as written, so it is never more than the spending it is part of, and a row split across currencies rests on each of its categories, counted once.
 The scope holds only parts the viewer may see in full, every row of which already shows its flag to them, so none of this tells anyone of another member's queue.
 
 ## What each figure leads to
