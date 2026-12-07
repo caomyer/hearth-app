@@ -317,7 +317,7 @@ struct JournalFilterTests {
 /// A journal answer with `count` entries from `offset` of `total`, all on one day but the
 /// first, computed at `minute` past noon. Its entries carry no `reason`, as an engine from before
 /// reasons sends them, which the app reads as none.
-private func journal(offset: Int, count: Int, total: Int, minute: Int = 0, payee: String = "Row") -> String {
+private func journal(offset: Int, count: Int, total: Int, minute: Int = 0, payee: String = "Row", unreviewed: Int = 0) -> String {
     let entries = (0..<count).map { i in
         let day = offset + i == 0 ? "2026-10-15" : "2026-10-14"
         return """
@@ -329,7 +329,7 @@ private func journal(offset: Int, count: Int, total: Int, minute: Int = 0, payee
     return """
         {"state":"ready","computed_at":"2026-10-15T12:\(String(format: "%02d", minute)):00Z","as_of":"2026-10-15",
          "currency":"USD","recomputing":false,"from":"2026-01-01","to":"2026-10-15","total":\(total),"sum":"-\(total).00","offset":\(offset),
-         "counts":{"everything":\(total),"unreviewed":0,"transfers":0,"balance_checks":0},
+         "counts":{"everything":\(total),"unreviewed":\(unreviewed),"transfers":0,"balance_checks":0},
          "entries":[\(entries.joined(separator: ","))]}
         """
 }
@@ -497,6 +497,55 @@ struct JournalModelTests {
         _ = await first.value
 
         #expect(model.entries.map(\.payee) == ["New 0"])
+    }
+
+    @Test("a decision that changes only what waits for review is taken up, even in books computed at the same moment")
+    func countsChanged() async {
+        let engine = Scripted([
+            journal(offset: 0, count: 2, total: 2, unreviewed: 2),
+            journal(offset: 0, count: 1, total: 2, unreviewed: 1),
+            journal(offset: 0, count: 2, total: 2, unreviewed: 1),
+        ])
+        let model = JournalModel(engine: engine)
+        await model.reload()
+        #expect(model.counts.unreviewed == 2)
+
+        await model.refresh()
+
+        #expect(model.counts.unreviewed == 1)
+        #expect(await engine.given.map { $0["limit"] } == [.number(100), .number(1), .number(100)])
+    }
+
+    @Test("newer books a refresh finds while an older first page is being asked for are still taken up")
+    func newerWhileReloading() async {
+        let engine = Gated()
+        let model = JournalModel(engine: engine)
+        let opened = Task { await model.reload() }
+        await engine.waitForAsk()
+        await engine.answer(journal(offset: 0, count: 2, total: 2, payee: "Before"), at: 0)
+        _ = await opened.value
+
+        // A decision's follow-up asks whether the books are newer; meanwhile the journal is
+        // asked for its first page again, from the books as they were.
+        let followed = Task { await model.refresh() }
+        await engine.waitForAsk(count: 2)
+        let again = Task { await model.reload() }
+        await engine.waitForAsk(count: 3)
+        await engine.answer(journal(offset: 0, count: 2, total: 2, payee: "Before"), at: 2)
+        _ = await again.value
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 1)
+        let wait = await followed.value
+
+        // Whoever follows it up asks again soon, never in a quarter of a minute, and the next
+        // ask takes the newer books.
+        #expect(wait != nil && wait! < .seconds(1))
+        let next = Task { await model.refresh() }
+        await engine.waitForAsk(count: 4)
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 3)
+        await engine.waitForAsk(count: 5)
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 4)
+        _ = await next.value
+        #expect(model.entries.map(\.payee) == ["After 0"])
     }
 }
 

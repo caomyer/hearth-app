@@ -164,7 +164,9 @@ public final class Desk {
             for page in pages where page.state != .starting {
                 await Self.follow(pause: pause) { await page.refresh() }
             }
-            for journal in journals where journal.state == .ready {
+            for journal in journals {
+                KeyRecord.shared.note("journal: followed after a decision (\(journal.state))")
+                guard journal.state == .ready else { continue }
                 await Self.follow(pause: pause) { await journal.refresh() }
             }
         }
@@ -178,8 +180,10 @@ public final class Desk {
             await screen.refresh()
         }
         await overview.refresh()
+        // Asked for afresh, never only asked whether anything changed: a label changes no
+        // books, so their moment, the rows they list and their counts all stay as they were.
         for journal in journals.compactMap({ $0() }) where journal.state == .ready {
-            await journal.refresh()
+            await journal.reload()
         }
     }
 
