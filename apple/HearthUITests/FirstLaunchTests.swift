@@ -1121,8 +1121,6 @@ final class FirstLaunchTests: XCTestCase {
         app.terminate()
     }
 
-    /// Waits until the window's title, which says where the window is, is `title`.
-    @MainActor
     /// The Banks popover's Update now, once the engine may ask the banks and is not asking
     /// them already: the popover opened from the toolbar's item, and again when an engine
     /// started anew, its books' window drawn afresh, closed it.
@@ -1141,6 +1139,8 @@ final class FirstLaunchTests: XCTestCase {
         return now
     }
 
+    /// Waits until the window's title, which says where the window is, is `title`.
+    @MainActor
     private func waitForPlace(_ app: XCUIApplication, _ title: String, timeout: TimeInterval = 30) {
         let there = expectation(for: NSPredicate(format: "title == %@", title), evaluatedWith: app.windows.firstMatch)
         wait(for: [there], timeout: timeout)
