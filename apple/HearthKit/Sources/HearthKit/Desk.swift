@@ -172,8 +172,8 @@ public final class Desk {
         }
     }
 
-    /// After an act on how categories read, which starts no recompute: every screen that reads
-    /// a category's label, asked again at once.
+    /// After an act on the categories: every screen that reads a category's label, asked again
+    /// at once, a display act starting no recompute.
     ///
     /// A kind, a forget or an Undo of one changes the books, and the engine works them out
     /// again: every screen on hand then asks again while it does, so what changed shows the
