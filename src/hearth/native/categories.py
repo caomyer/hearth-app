@@ -21,14 +21,24 @@ from hearth.categories import KINDS, Kind, root
 from hearth.db import storable
 from hearth.disclosure import Disclosure
 from hearth.disclosure.categories import (
+    CHOSEN,
+    EXISTS,
+    IN_USE,
+    KEEPS_LEDGER,
     LONGEST_LABEL,
     MERGE_NOT_HELD,
     MERGE_NOTICE,
     MERGE_ROOTS,
     MERGE_SAME,
     MOST_ORDERED,
+    NAME_REFUSALS,
+    NO_LEDGER,
+    NOT_A_CATEGORY,
     NOT_A_KIND,
+    NOT_MADE,
     OTHER_SECTION,
+    SECTION,
+    SECTION_OF,
     SOURCES,
     Act,
     Action,
@@ -41,6 +51,7 @@ from hearth.disclosure.categories import (
     Refused,
     Section,
     Sections,
+    Starters,
     Subject,
     Told,
     rule_name,
@@ -49,7 +60,7 @@ from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import Show
 from hearth.disclosure.spending import Spending
 from hearth.months import Month
-from hearth.names import labelled
+from hearth.names import SAID, labelled
 from hearth.native import leads
 from hearth.native.common import (
     LONGEST_TEXT,
@@ -74,9 +85,10 @@ from hearth.native.common import told as tell
 from hearth.native.spending import NOT_COUNTED
 from hearth.native.statements import period_answer, scope_answer
 from hearth.proposals import Rule, Source
+from hearth.starters import LEDGER_LABEL, LEDGER_SUMMARY, SETS, Start
 from hearth.told import resolve_name, told_name
 
-__all__ = ["categories_screen", "says"]
+__all__ = ["categories_screen", "says", "starters_screen"]
 
 
 def categories_screen(view: Disclosure, asked: object, around: Around) -> Answer:
@@ -257,6 +269,11 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         },
         # Each category merged into it that the viewer is told of: its rows are this one's.
         "merged_from": [{"name": n, "label": labelled(n)} for n in category.merged_from],
+        # Whether a member made it, so it is listed for everyone whatever books to it, and
+        # `remove_category` removes it while nothing of the viewer's books to it.
+        "made": category.made,
+        # Each of the bank's own categories the household's map sends here, in words.
+        "bank": [{"category": b, "says": words} for b, words in category.banks],
         # Its own merge on record that the books set aside, changing nothing: where it would
         # have gone, and why, in words.
         "merge_aside": _aside(found, category),
@@ -317,6 +334,12 @@ def _told(found: Categories, told: Told, teller: Viewer) -> Answer:
 
 def did(found: Categories, told: Told) -> str:
     """What an act did, in words, as a category's history says it."""
+    started = next((a.value for a in told.batch if a.action is Action.START), None)
+    if started is not None:
+        said = f"Came with the {SETS[Start(started)].label} set" if Start(started) in SETS else ""
+        if told.act.action is Action.UNDO:
+            return f"Took back: {said[:1].lower()}{said[1:]}"
+        return said
     words = [_did(found, act) for act in told.batch if act.subject is Subject.CATEGORY]
     said = "; ".join(dict.fromkeys(w for w in words if w)) or "Changed how it reads"
     if told.act.action is Action.UNDO:
@@ -343,6 +366,8 @@ def _did(found: Categories, act: Act) -> str:
             if value is None:
                 return "Counted it as its name suggests again"
             return f"Counted it as {Kind(value).label}"
+        case Action.MAKE:
+            return "Made it" if value else "Removed it"
         case Action.MERGE:
             # A category is named only to whoever is told of it, merged away or not.
             merged = labelled(act.name) if act.name in found.named else "a category"
@@ -443,6 +468,24 @@ REFUSALS: Mapping[str, str] = {
     MERGE_SAME: "A category cannot be merged into itself, or into one merged into it.",
     MERGE_ROOTS: "Spending merges only into spending, and income only into income.",
     MERGE_NOT_HELD: "The books cannot hold this merge now, so nothing was changed.",
+    NOT_A_CATEGORY: (
+        "A category's name is its section's root, then its parts, each starting with a"
+        " capital letter or a number, as in Expenses:Groceries."
+    ),
+    SECTION: (
+        "Spending and what is not counted as spending are under Expenses, income under Income."
+    ),
+    EXISTS: "That category is there already.",
+    IN_USE: ("Transactions are booked to it, so it stays; merge it into another category instead."),
+    NOT_MADE: (
+        "Only a category made in hearth can be removed; merge this one into another instead."
+    ),
+    CHOSEN: (
+        "Your household has chosen how to start its categories already; change them in Categories."
+    ),
+    KEEPS_LEDGER: "Your household keeps its own ledger, so its categories come from it.",
+    NO_LEDGER: "Your household keeps no ledger of its own to start from.",
+    **{why: SAID[unlike] for unlike, why in NAME_REFUSALS.items()},
 }
 """Why an act on a category was not saved, by the engine's word, in the app's words."""
 
@@ -542,6 +585,45 @@ def read_set_kind(given: Given) -> object:
     return _name_in(given, "category"), kind
 
 
+def _optional_text(given: Given, key: str) -> str | None:
+    """Text a key may carry, or null, or nothing at all."""
+    value = given.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not 0 < len(value) <= LONGEST_TEXT or not storable(value):
+        raise Malformed
+    return value
+
+
+def read_new_category(given: Given) -> object:
+    only(given, frozenset({"category", "section", "kind", "group", "label"}))
+    try:
+        section = Sections(_name_in(given, "section"))
+    except ValueError:
+        raise Malformed from None
+    label = _label_in(given, "label") if "label" in given else None
+    return (
+        _name_in(given, "category"),
+        section,
+        _optional_text(given, "kind"),
+        _optional_text(given, "group"),
+        label,
+    )
+
+
+def read_remove_category(given: Given) -> object:
+    only(given, frozenset({"category"}))
+    return _name_in(given, "category")
+
+
+def read_start_categories(given: Given) -> object:
+    only(given, frozenset({"start"}))
+    try:
+        return Start(_name_in(given, "start"))
+    except ValueError:
+        raise Malformed from None
+
+
 def read_merge_category(given: Given) -> object:
     only(given, frozenset({"category", "into"}))
     return _name_in(given, "category"), _name_in(given, "into")
@@ -622,6 +704,27 @@ def merge_category(view: Disclosure, asked: object, around: Around) -> Decided:
     return _saved(_desk(view, around).merge(name, into), around)
 
 
+def new_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Make a category no row need book to yet: a change of the books, which open it, so the
+    doorway recomputes them behind the app."""
+    assert isinstance(asked, tuple)  # noqa: S101 - read by `read_new_category`
+    name, section, kind, group, label = asked
+    return _saved(_desk(view, around).make(name, section, kind, group, label), around)
+
+
+def remove_category(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Remove a category a member made, while nothing of the viewer's books to it."""
+    assert isinstance(asked, str)  # noqa: S101 - read by `read_remove_category`
+    return _saved(_desk(view, around).remove(asked), around)
+
+
+def start_categories(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Start the household's categories from a set, or from its own ledger: a set is one
+    batch, which Undo by its maker takes back whole."""
+    assert isinstance(asked, Start)  # noqa: S101 - read by `read_start_categories`
+    return _saved(_desk(view, around).start(asked), around)
+
+
 def forget_rule(view: Disclosure, asked: object, around: Around) -> Decided:
     """Forget one of the viewer's own rules, named by the token they were told of it, resolved
     against their own rules alone (``hearth.told``): anything else is missing."""
@@ -664,11 +767,88 @@ ACTS: Mapping[str, Shape] = {
     "set_kind": Shape(read_set_kind, set_kind),
     "forget_rule": Shape(read_forget_rule, forget_rule),
     "merge_category": Shape(read_merge_category, merge_category),
+    "new_category": Shape(read_new_category, new_category),
+    "remove_category": Shape(read_remove_category, remove_category),
+    "start_categories": Shape(read_start_categories, start_categories),
     "undo_category": Shape(read_undo, undo),
 }
 """Every act the app may make on the household's categories, by the name it asks with. Only
-`set_kind`, `forget_rule` and `merge_category` change the books (``catalogue.BOOKS``), and so
-start a recompute, as does an Undo of one; every other is display alone."""
+`set_kind`, `forget_rule`, `merge_category`, `new_category`, `remove_category` and a set
+chosen with `start_categories` change the books (``catalogue.BOOKS``), and so start a
+recompute, as does an Undo of one; every other is display alone."""
+
+
+def starters_screen(view: Disclosure, asked: object, around: Around) -> Answer:
+    """How the household started its categories, and what each way to start makes: what the
+    first run's "How you think about spending" draws, and Categories' "Start from a set"."""
+    return _starters(view.starters(around.conn))
+
+
+def _starters(found: Starters) -> Answer:
+    free = found.chosen is None
+    ways: list[Answer] = []
+    for chosen in found.sets:
+        sections: list[Answer] = []
+        for section in Sections:
+            among = [c for c in chosen.categories if SECTION_OF[c.kind] is section]
+            labels = list(dict.fromkeys(c.group for c in among))
+            sections.append(
+                {
+                    "key": section.value,
+                    "label": section.label,
+                    "groups": [
+                        {
+                            "label": group,
+                            "categories": [
+                                {
+                                    "name": c.name,
+                                    "label": labelled(c.name),
+                                    "kind": c.kind.value,
+                                    "kind_label": c.kind.label,
+                                }
+                                for c in among
+                                if c.group == group
+                            ],
+                        }
+                        for group in labels
+                    ],
+                }
+            )
+        ways.append(
+            {
+                "key": chosen.key.value,
+                "label": chosen.label,
+                "summary": chosen.summary,
+                "offered": free and not found.ledger,
+                "sections": sections,
+                # The categories the viewer is shown that the set's map folds into its own.
+                "folds": [
+                    {
+                        "name": fold.name,
+                        "label": labelled(fold.name),
+                        "into": {"name": fold.into, "label": labelled(fold.into)},
+                    }
+                    for fold in found.folds.get(chosen.key, ())
+                ],
+            }
+        )
+    ways.append(
+        {
+            "key": Start.LEDGER.value,
+            "label": LEDGER_LABEL,
+            "summary": LEDGER_SUMMARY,
+            "offered": free and found.ledger,
+            "sections": [],
+            "folds": [],
+        }
+    )
+    return {
+        # How the household started its categories, null while nobody has chosen: what the
+        # first run asks before it asks anything else of categories.
+        "chosen": found.chosen,
+        "ledger": found.ledger,
+        "ways": ways,
+    }
 
 
 def shape(view: Disclosure, action: str, given: Given, around: Around) -> Done:

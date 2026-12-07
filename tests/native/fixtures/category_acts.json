@@ -44,5 +44,36 @@
     "rows": 0,
     "changed": 0,
     "act": "QPO2B6QNU5INQGCY"
+  },
+  "new_category": {
+    "outcome": "amended",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "act": "QPO2B6QNU5INQGCY"
+  },
+  "remove_category": {
+    "outcome": "amended",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "act": "QPO2B6QNU5INQGCY"
+  },
+  "start_categories": {
+    "outcome": "amended",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "act": "QPO2B6QNU5INQGCY"
+  },
+  "refused_name": {
+    "outcome": "refused",
+    "ruling": null,
+    "rows": 0,
+    "changed": 0,
+    "refused": {
+      "why": "name_taken",
+      "said": "That name reads the same as one you already have, differing only in capitals, width, accents written another way or characters that show nothing. Choose that one, or a name that reads differently."
+    }
   }
 }

@@ -42,7 +42,7 @@ MADE_LISTS = frozenset({"accounts", "rows"})
 """The keys whose value, where it is a list of text, is a list of such ids; where it is a list
 of choices, each choice's `value` is one."""
 
-EVERY = ("overview", "accounts", "banks", "review", "where", "statement_summary")
+EVERY = ("overview", "accounts", "banks", "review", "where", "statement_summary", "starters")
 """The screens asked with nothing given."""
 
 GIVEN: tuple[tuple[str, dict[str, Any]], ...] = (

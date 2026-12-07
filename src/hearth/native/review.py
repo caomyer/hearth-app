@@ -390,17 +390,20 @@ def row_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     )
     told = desk.left(asked)
     hidden = view.hidden_categories(around.conn)
+    made = view.made_categories(around.conn)
     return {
         "row": _row(found, left=told, may_leave=desk.may_leave(found), viewer=around.teller),
         "decision": _standing(found),
         "booked": _category(found.decision.account),
-        # Only the viewer's own rows name a category here, as the page's list does: the most
-        # used first, each saying whether the desk would book this row there (`NotOpen`).
+        # Only the viewer's own rows name a category here, as the page's list does, and every
+        # category a member made, the household's, whatever books to it: the most used first,
+        # each saying whether the desk would book this row there (`NotOpen`).
         "categories": [
             _offered(desk, found, name, used[name])
             for name in sorted(
                 {i.item.proposed for i in items if i.item.proposed}
-                | {i.decision.account for i in items if i.decision.account},
+                | {i.decision.account for i in items if i.decision.account}
+                | made,
                 key=lambda name: (-used[name], category_label(name).casefold(), name),
             )
             if name.split(":")[0] in FREE

@@ -67,6 +67,11 @@ No reason is ever a percentage.
 A merge of one category into another (`docs/categories.md`, "Merging") is a fact of the books, not something learned: once the merge declares both names, every member's suggestions read the category merged as the one it went into, a decision that booked it agreeing with one that booked the other.
 What is learned from decisions and the ledger is still only what `access.may_learn` allows; a merge set aside steers no suggestion.
 
+The household's map of the bank's categories, written when it starts from a set (`docs/categories.md`, "Starting from a set"), is laid as merges of the same kind: each line merges hearth's own name for a Plaid category into the set's category while that category stands made.
+So it steers step 4 alone, which reads `FOOD_AND_DRINK_RESTAURANT` as the set's Dining rather than `Expenses:FoodAndDrink:Restaurant`, and a decision that booked either name agrees with one that booked the other.
+Steps 1 to 3, their order and every threshold are as they were, so what was learned always comes first and the map never overrides it; the map is a fact of the household's, never learned from anyone's rulings, so it routes no member's rows by what another decided.
+An accepted row stays accepted, and moves only as a merge moves it, back with Undo of the set.
+
 A member who owns a rule may forget it (`docs/categories.md`, "Acts that change the books").
 Its owners' decisions on its merchant up to the newest ruling then count for nothing in step 1, neither among the newest 5 nor in how many times a category was booked, and the ones made since count as they always do, so the rule is learned again from them; a forget of how the ledger books the merchant leaves step 2 nothing for those owners.
 Steps 3 and 4, the order and every threshold are as they were, and a forget never accepts, changes or unbooks a decided row.
