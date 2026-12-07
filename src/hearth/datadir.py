@@ -46,14 +46,9 @@ KEPT_FOLDERS = ("ledger-base", "statements")
 INTERRUPTED = frozenset(
     {DATABASE_FILE, f"{DATABASE_FILE}-wal", f"{DATABASE_FILE}-shm", f"{DATABASE_FILE}-journal"}
 )
-"""All an interrupted founding can leave: the app database, as far as its schema had come,
-and SQLite's own files beside it. Founding writes nothing else before the one transaction
-that makes the household (``hearth.native.founding``)."""
-
-FILLED_BY_SCHEMA = {db.KEY_TABLE: 1, "sqlite_sequence": 0}
-"""The most rows each table a schema fills by itself may hold in an app database nobody used:
-the household's key, made by the migration that adds its table. Every other table is filled
-only by a household's use, so a row in any of them is something a founder must not inherit."""
+"""All an interrupted founding can leave: the app database, empty or with no more than its
+header, and SQLite's own files beside it. Founding writes nothing else before the one
+transaction that lays the schema and adds the founder (``auth.found_household``)."""
 
 NOT_OURS_SAID = (
     "This folder belongs to another user of this Mac, so Hearth cannot keep it private."
@@ -111,55 +106,38 @@ def _tighten(path: Path, mode: int) -> int:
 def foundable(data_dir: Path) -> bool:
     """Whether a household may be founded in `data_dir`: it is absent, or empty, or holds no
     more than an interrupted founding leaves, judged by what the files hold, not their names
-    alone: an app database of this schema or an older one, no row in any table but those its
-    schema fills by itself (`FILLED_BY_SCHEMA`), and SQLite's own files beside it."""
-    if not data_dir.exists():
-        return True
-    if not data_dir.is_dir():
+    alone: SQLite's own files (`alone`), and an app database nobody has used (``db.unused``),
+    read as the next process to open it will find it and changing nothing."""
+    try:
+        with db.snapshot(data_dir / DATABASE_FILE) as conn:
+            return (conn is None or db.unused(conn)) and _alone_or_absent(data_dir)
+    except sqlite3.DatabaseError:
         return False
+
+
+def alone(data_dir: Path) -> bool:
+    """Whether the folder holds nothing but what founding writes before its one transaction:
+    the app database and SQLite's files beside it (`INTERRUPTED`), each a file, not a link."""
     names = {entry.name for entry in data_dir.iterdir()}
     if not names <= INTERRUPTED:
         return False
-    if any(not (data_dir / n).is_file() or (data_dir / n).is_symlink() for n in names):
-        return False
-    database = data_dir / DATABASE_FILE
-    if not database.exists():
-        # SQLite's files with no database beside them hold nothing a founding needs.
-        return True
-    if database.stat().st_size == 0:
-        return True
-    return _unused(database)
+    return all((data_dir / n).is_file() and not (data_dir / n).is_symlink() for n in names)
 
 
-def _unused(database: Path) -> bool:
-    try:
-        db.refuse_newer(database)
-    except db.Newer, db.NotHousehold:
-        return False
-    conn = sqlite3.connect(database)
-    try:
-        tables = [
-            name
-            for (name,) in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            ).fetchall()
-        ]
-        for name in tables:
-            quoted = name.replace('"', '""')
-            (rows,) = conn.execute(f'SELECT count(*) FROM "{quoted}"').fetchone()  # noqa: S608
-            if rows > FILLED_BY_SCHEMA.get(name, 0):
-                return False
-    except sqlite3.DatabaseError:
-        return False
-    finally:
-        conn.close()
-    return True
+def _alone_or_absent(data_dir: Path) -> bool:
+    if not data_dir.exists():
+        return True
+    return data_dir.is_dir() and not data_dir.is_symlink() and alone(data_dir)
 
 
 def start_for(data_dir: Path) -> tuple[Start, str | None]:
     """Which start `data_dir` needs, and, when it is none, why, in the engine's word:
-    `not_ours`, `not_empty`, `newer`, `not_household` or `no_key`. Reads nothing of a household
-    but whether it has a member (``db.holds_household``)."""
+    `not_ours`, `not_empty`, `newer`, `not_household` or `no_key`.
+
+    Reads nothing of a household but whether it has a member, and writes nothing at all: the
+    app database is read as the next process to open it will find it (``db.snapshot``), its
+    log and any transaction a crash left undone as that process would recover them, so what it
+    says is what ``hearth bridge`` and ``hearth bridge --found`` then do."""
     for path in (data_dir, *(data_dir / name for name in KEPT)):
         if path.exists() and path.stat().st_uid != os.getuid():
             return Start.REFUSED, "not_ours"
@@ -168,15 +146,17 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     try:
         db.refuse_newer(data_dir / DATABASE_FILE)
         db.refuse_newer(data_dir / FEED_FILE, feed.MIGRATIONS)
-        db.refuse_keyless(data_dir / DATABASE_FILE)
+        with db.snapshot(data_dir / DATABASE_FILE) as conn:
+            if conn is not None:
+                db.require_key(conn)
+            if conn is not None and db.has_member(conn):
+                return Start.SIGN_IN, None
+            if (conn is None or db.unused(conn)) and _alone_or_absent(data_dir):
+                return Start.FOUND, None
     except db.Newer:
         return Start.REFUSED, "newer"
-    except db.NotHousehold:
+    except db.NotHousehold, sqlite3.DatabaseError:
         return Start.REFUSED, "not_household"
     except db.KeyMissing:
         return Start.REFUSED, "no_key"
-    if db.holds_household(data_dir / DATABASE_FILE):
-        return Start.SIGN_IN, None
-    if foundable(data_dir):
-        return Start.FOUND, None
     return Start.REFUSED, "not_empty"

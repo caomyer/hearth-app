@@ -944,8 +944,9 @@ def _bridge(approval: Approval, *, found: bool = False) -> None:
     """The Mac app's engine over the household in the data directory, signed out until the app
     signs in; or, with `found`, where there is no household yet, until the app founds one.
 
-    Exactly one of the two starts on any data directory: a bridge only where a household is,
-    one that founds only where none is (``db.holds_household``)."""
+    At most one of the two starts on any data directory, the one ``hearth bridge --which``
+    names (``datadir.start_for``): a bridge only where a household is, one that founds only
+    where a household may be founded."""
     data_dir = data_dir_from_environment()
     start, why = datadir.start_for(data_dir)
     plaid = PlaidSetup(approval=approval)

@@ -10,10 +10,13 @@ Schema changes are append-only migrations keyed by SQLite's ``user_version``.
 """
 
 import os
+import shutil
 import sqlite3
+import tempfile
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
+from functools import cache
 from pathlib import Path
 
 MIGRATIONS: tuple[str, ...] = (
@@ -687,18 +690,16 @@ def require_key(conn: sqlite3.Connection) -> None:
 
 
 def refuse_keyless(path: Path) -> None:
-    """Refuse the database at `path` if its key is missing (`KeyMissing`), read as the file
-    stands, `immutable`, so the refusal itself writes nothing beside it, not even the
-    shared-memory file a write-ahead log keeps; one not there yet, or empty, passes. A key taken
-    out since the log was last written back is refused when the database is opened
-    (`initialise`)."""
-    if not path.is_file() or path.stat().st_size == 0:
-        return
-    conn = sqlite3.connect(f"{path.as_uri()}?immutable=1", uri=True)
+    """Refuse the database at `path` if its key is missing (`KeyMissing`), read as the next
+    process to open it will find it (`snapshot`), so the refusal itself writes nothing at or
+    beside it; one not there yet, or empty, passes. One SQLite cannot read for damage is no
+    household this hearth can open (`NotHousehold`)."""
     try:
-        require_key(conn)
-    finally:
-        conn.close()
+        with snapshot(path) as conn:
+            if conn is not None:
+                require_key(conn)
+    except sqlite3.DatabaseError as error:
+        raise NotHousehold(path) from error
 
 
 NEWER_SAID = "This household was last opened by a newer Hearth. Update this copy to open it."
@@ -739,23 +740,117 @@ def holds_household(path: Path) -> bool:
 
     A data directory with no app database, an empty one, or one with no member yet holds no
     household, whatever else is in it: nobody can sign in to it, and nothing in it is anyone's.
-    That is what a founding that stopped before its one transaction leaves (``auth.create_member``
-    with ``first``), so the next founding takes it up, bringing its schema up to date. Read as
-    any reader does, the write-ahead log included, so a member a crash left only in the log is
-    found; nothing is made where no database is."""
-    if not path.is_file() or path.stat().st_size == 0:
+    Read as the next process to open it will find it (`snapshot`), a member a crash left only in
+    the write-ahead log included, and writing nothing at or beside it."""
+    with snapshot(path) as conn:
+        return conn is not None and has_member(conn)
+
+
+def has_member(conn: sqlite3.Connection) -> bool:
+    """Whether the database on `conn` has a member: its members table, and a row in it."""
+    (tables,) = conn.execute(
+        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'members'"
+    ).fetchone()
+    if not tables:
         return False
-    conn = connect(path)
+    (found,) = conn.execute("SELECT EXISTS (SELECT 1 FROM members)").fetchone()
+    return bool(found)
+
+
+@contextmanager
+def snapshot(path: Path) -> Iterator[sqlite3.Connection | None]:
+    """A connection to what the database at `path` holds as the next process to open it will
+    find it, or None where no database is (none there, or an empty file).
+
+    It reads a copy, made in a folder of its own outside the household's: SQLite opening the
+    database itself, even read only, may make its shared-memory file, write back its
+    write-ahead log and delete it on closing, or roll back a transaction a crash left undone,
+    while a copy of the database, its log and its journal is recovered as the next opening
+    would recover the database, and nothing at or beside `path` changes, not a byte and not a
+    file. Copied whole a moment apart, it is for a database nobody is writing to as it is
+    read, as when the app asks which start a folder needs before it starts one."""
+    if not path.is_file() or path.stat().st_size == 0:
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="hearth-read-") as folder:
+        copy = Path(folder) / path.name
+        for suffix in ("", "-wal", "-journal"):
+            source = path.with_name(path.name + suffix)
+            if source.is_file():
+                shutil.copyfile(source, copy.with_name(copy.name + suffix))
+        conn = sqlite3.connect(copy, autocommit=True)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+
+FILLED_BY_SCHEMA = {KEY_TABLE: 1}
+"""The most rows each table the schema fills by itself may hold in an app database nobody used:
+the household's key, made by the migration that adds its table. Every other table is filled
+only by a household's use, so a row in any of them is something a founder must not inherit."""
+
+
+@cache
+def schema() -> tuple[tuple[str, str, str, str | None], ...]:
+    """Every object this hearth's schema makes, each by its kind, name, table and the SQL that
+    made it, built afresh in memory by the same migrations every database is."""
+    conn = sqlite3.connect(":memory:", autocommit=True)
     try:
-        (tables,) = conn.execute(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'members'"
-        ).fetchone()
-        if not tables:
-            return False
-        (found,) = conn.execute("SELECT EXISTS (SELECT 1 FROM members)").fetchone()
-        return bool(found)
+        migrate(conn)
+        return schema_of(conn)
     finally:
         conn.close()
+
+
+def schema_of(conn: sqlite3.Connection) -> tuple[tuple[str, str, str, str | None], ...]:
+    """Every object in the database on `conn`: its kind, name, table and SQL, in order."""
+    rows = conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_schema").fetchall()
+    return tuple(sorted((tuple(row) for row in rows), key=lambda row: (row[0], row[1])))
+
+
+def unused(conn: sqlite3.Connection) -> bool:
+    """Whether the database on `conn` is one nobody has used, so a founder may take it up:
+    nothing in it at all, as founding leaves it before its one transaction, or exactly what this
+    hearth's schema makes (`schema`), every table, column, index, view and trigger, holding no
+    row but its key (`FILLED_BY_SCHEMA`). Anything else is somebody's, never a founder's to
+    inherit: an older schema, anything the schema does not make, a row, a damaged page or a
+    broken reference."""
+    if {row[1] for row in conn.execute("PRAGMA database_list")} - {"main", "temp"}:
+        return False
+    if conn.execute("PRAGMA application_id").fetchone()[0] != 0:
+        return False
+    if [tuple(row) for row in conn.execute("PRAGMA integrity_check")] != [("ok",)]:
+        return False
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        return False
+    found = schema_of(conn)
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    if not found:
+        return int(version) == 0
+    if version != len(MIGRATIONS) or found != schema():
+        return False
+    for kind, name, _table, _sql in found:
+        if kind != "table":
+            continue
+        quoted = name.replace('"', '""')
+        (rows,) = conn.execute(f'SELECT count(*) FROM "{quoted}"').fetchone()  # noqa: S608
+        if rows > FILLED_BY_SCHEMA.get(name, 0):
+            return False
+    return True
+
+
+def lay_schema(conn: sqlite3.Connection) -> None:
+    """In the transaction open on `conn`, over a database nobody has used (`unused`), lay this
+    hearth's whole schema and give it a key of its own, whatever key was there: so a household
+    is founded with its schema in the one transaction that adds its founder, and nobody who
+    could read the folder before it was founded knows the key every token is told through."""
+    (version,) = conn.execute("PRAGMA user_version").fetchone()
+    for script in MIGRATIONS[version:]:
+        conn.executescript(script)
+    conn.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+    conn.execute(f"DELETE FROM {KEY_TABLE}")  # noqa: S608 - a literal
+    conn.execute(f"INSERT INTO {KEY_TABLE} (one, key) VALUES (1, randomblob(32))")  # noqa: S608
 
 
 def create_private(path: Path) -> None:

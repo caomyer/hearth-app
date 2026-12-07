@@ -10,23 +10,25 @@ of start and the engine's never disagree. And no input to `found`, `add_member` 
 import io
 import json
 import os
+import shutil
 import socket
 import sqlite3
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from hearth import cli, datadir, db
+from hearth import auth, cli, datadir, db
 from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE, FEED_FILE, LEDGER_VARIABLE
 from hearth.datadir import Start
 from hearth.native.common import Kept
 from hearth.native.founding import NOT_EMPTY, NOT_OURS
 from hearth.plaid import feed
 from tests.conftest import FakeClock, World
-from tests.native.test_founding import NAME, PASSWORD, USERNAME, founding, interrupted
+from tests.household import NOW
+from tests.native.test_founding import NAME, PASSWORD, USERNAME, founding, memberless
 
 FOUND = {"name": NAME, "username": USERNAME, "password": PASSWORD}
 
@@ -49,13 +51,16 @@ def every_file(data_dir: Path) -> Iterator[Path]:
     yield from data_dir.rglob("*")
 
 
-def picture(data_dir: Path) -> dict[str, tuple[int, int, bytes | None]]:
-    """Every file and folder as it stands: mode, size and bytes, so "nothing was touched" is
-    a comparison of two pictures."""
+def picture(data_dir: Path) -> dict[str, tuple[int, int, int, bytes | None]]:
+    """Every file and folder as it stands: mode, size, when it was last changed and its bytes,
+    so "nothing was touched" is a comparison of two pictures."""
+    if not data_dir.exists():
+        return {}
     return {
         str(p.relative_to(data_dir)): (
             p.stat().st_mode,
             p.stat().st_size,
+            p.stat().st_mtime_ns,
             p.read_bytes() if p.is_file() else None,
         )
         for p in every_file(data_dir)
@@ -151,7 +156,7 @@ def _planted_feed(data: Path) -> None:
 
 
 def _planted_credentials(data: Path) -> None:
-    interrupted(data)
+    memberless(data)
     conn = sqlite3.connect(data / DATABASE_FILE)
     try:
         conn.execute("PRAGMA foreign_keys = OFF")
@@ -166,18 +171,18 @@ def _planted_credentials(data: Path) -> None:
 
 
 def _planted_base(data: Path) -> None:
-    interrupted(data)
+    memberless(data)
     (data / "ledger-base").mkdir()
     (data / "ledger-base" / "main.beancount").write_text("2026-01-01 open Assets:Zq:Cash\n")
 
 
 def _planted_key(data: Path) -> None:
-    interrupted(data)
+    memberless(data)
     (data / "signing.key").write_bytes(b"k" * 32)
 
 
 def _planted_vault(data: Path) -> None:
-    interrupted(data)
+    memberless(data)
     conn = sqlite3.connect(data / DATABASE_FILE)
     try:
         (table,) = [
@@ -197,8 +202,39 @@ def _planted_vault(data: Path) -> None:
 
 
 def _planted_stranger(data: Path) -> None:
-    interrupted(data)
+    memberless(data)
     (data / "notes.txt").write_text("somebody's\n")
+
+
+def _planted_in_schema(statement: str) -> Callable[[Path], None]:
+    """An app database nobody used, but for one thing its schema does not make."""
+
+    def plant(data: Path) -> None:
+        memberless(data)
+        conn = sqlite3.connect(data / DATABASE_FILE)
+        try:
+            conn.execute(statement)
+            conn.commit()
+        finally:
+            conn.close()
+
+    return plant
+
+
+# The review's probe: a member whose password the planter chose, added as the founder is.
+_TRIGGER = """CREATE TRIGGER zq_t AFTER INSERT ON members WHEN NEW.username != 'zqplant'
+BEGIN INSERT INTO members (username, display_name, password_hash, is_admin,
+ must_change_password, created_at)
+ VALUES ('zqplant', 'Zq Plant', 'planted', 1, 0, NEW.created_at); END"""
+
+
+def _older_schema(data: Path) -> None:
+    data.mkdir()
+    conn = db.connect(data / DATABASE_FILE)
+    try:
+        db.migrate(conn, db.MIGRATIONS[: len(db.MIGRATIONS) // 2])
+    finally:
+        conn.close()
 
 
 PLANTED = {
@@ -208,6 +244,13 @@ PLANTED = {
     "a signing key from elsewhere": _planted_key,
     "a vault's identity": _planted_vault,
     "a file hearth does not know": _planted_stranger,
+    "a trigger adding a member": _planted_in_schema(_TRIGGER),
+    "a view": _planted_in_schema("CREATE VIEW zq_v AS SELECT username FROM members"),
+    "a table": _planted_in_schema("CREATE TABLE zq_t (x)"),
+    "a column": _planted_in_schema("ALTER TABLE members ADD COLUMN zq TEXT"),
+    "an index": _planted_in_schema("CREATE INDEX zq_i ON members (display_name)"),
+    "an earlier version": _planted_in_schema("PRAGMA user_version = 1"),
+    "an older schema": _older_schema,
 }
 
 
@@ -237,6 +280,24 @@ def test_a_folder_holding_hearth_data_but_no_household_is_never_founded_in(
     assert picture(data) == before
 
 
+def test_a_trigger_planted_in_an_unused_database_never_makes_a_second_admin(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Had founding taken up a database whose schema adds a member of the planter's choosing
+    as the founder is added, the planter would sign in to the household as an admin."""
+    data = tmp_path / "data"
+    _planted_in_schema(_TRIGGER)(data)
+    conn = sqlite3.connect(data / DATABASE_FILE)
+    try:
+        assert not db.unused(conn)
+    finally:
+        conn.close()
+
+    with founding(data, clock) as door:
+        assert door.found(NAME, USERNAME, PASSWORD) == NOT_EMPTY
+    assert not db.holds_household(data / DATABASE_FILE)
+
+
 def test_what_an_interrupted_founding_leaves_is_founded_in(
     tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
@@ -244,8 +305,8 @@ def test_what_an_interrupted_founding_leaves_is_founded_in(
         ("absent", lambda d: None),
         ("empty", lambda d: d.mkdir()),
         ("an empty database file", _empty_database),
-        ("a whole schema", interrupted),
-        ("half a schema", _half_a_schema),
+        ("a database's header alone", _header_alone),
+        ("an unused database", memberless),
     ]
     for name, made in made_by:
         data = tmp_path / name
@@ -262,13 +323,227 @@ def _empty_database(data: Path) -> None:
     (data / DATABASE_FILE).touch()
 
 
-def _half_a_schema(data: Path) -> None:
+def _header_alone(data: Path) -> None:
+    """As founding leaves it just before its one transaction: the database put in write-ahead
+    logging, which writes its header, and nothing else."""
     data.mkdir()
     conn = db.connect(data / DATABASE_FILE)
     try:
-        db.migrate(conn, db.MIGRATIONS[: len(db.MIGRATIONS) // 2])
+        db.use_wal(conn)
     finally:
         conn.close()
+
+
+def _key_of(data: Path) -> bytes:
+    conn = sqlite3.connect(data / DATABASE_FILE)
+    try:
+        (key,) = conn.execute(f"SELECT key FROM {db.KEY_TABLE}").fetchone()  # noqa: S608
+        return bytes(key)
+    finally:
+        conn.close()
+
+
+def test_a_household_founded_over_an_unused_database_has_a_key_nobody_chose(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Whoever wrote the unused database could have chosen its key, and with it read every
+    token the household's members are told (``hearth.told``): founding makes a new one."""
+    data = tmp_path / "data"
+    memberless(data)
+    chosen = b"z" * 32
+    conn = sqlite3.connect(data / DATABASE_FILE)
+    try:
+        conn.execute(f"UPDATE {db.KEY_TABLE} SET key = ?", (chosen,))  # noqa: S608
+        conn.commit()
+    finally:
+        conn.close()
+    assert datadir.foundable(data)
+
+    with founding(data, clock) as door:
+        assert door.found(NAME, USERNAME, PASSWORD).outcome is Kept.SIGNED_IN
+
+    key = _key_of(data)
+    assert len(key) == 32
+    assert key != chosen
+
+
+def test_a_household_founded_has_a_signing_key_of_its_own(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A signing key put beside the database while it was founded is replaced, never used:
+    whoever put it there could sign a session cookie for the household's pages."""
+    data = tmp_path / "data"
+    planted = b"k" * 32
+    real = auth.found_household
+
+    def and_a_key(*arguments: Any, **keywords: Any) -> object:
+        founded = real(*arguments, **keywords)
+        (data / "signing.key").write_bytes(planted)
+        return founded
+
+    monkeypatch.setattr(auth, "found_household", and_a_key)
+    with founding(data, clock) as door:
+        assert door.found(NAME, USERNAME, PASSWORD).outcome is Kept.SIGNED_IN
+
+    key = (data / "signing.key").read_bytes()
+    assert len(key) == 32
+    assert key != planted
+    assert stat.S_IMODE((data / "signing.key").stat().st_mode) == 0o600
+
+
+# Asking which start writes nothing, and says what the bridges then do.
+
+
+def _held(data: Path, write: Callable[[sqlite3.Connection], object], *, shm: bool) -> None:
+    """`data` as a process killed while it had the database open leaves it: what `write`
+    committed in the write-ahead log alone, its shared-memory file there or not."""
+    staging = data.with_name(f"{data.name}-staging")
+    memberless(staging)
+    conn = db.connect(staging / DATABASE_FILE)
+    try:
+        conn.execute("PRAGMA wal_autocheckpoint = 0")
+        write(conn)
+        data.mkdir(mode=0o700)
+        for file in staging.iterdir():
+            if shm or not file.name.endswith("-shm"):
+                shutil.copy2(file, data / file.name)
+    finally:
+        conn.close()
+    assert (data / f"{DATABASE_FILE}-wal").stat().st_size > 0
+
+
+def _rekeyed(conn: sqlite3.Connection) -> None:
+    conn.execute(f"UPDATE {db.KEY_TABLE} SET key = randomblob(32)")  # noqa: S608
+
+
+def _founded_in_log(conn: sqlite3.Connection) -> None:
+    auth.found_household(
+        conn,
+        username=USERNAME,
+        display_name=NAME,
+        password=PASSWORD,
+        now=FakeClock(NOW)(),
+        alone=lambda: True,
+    )
+
+
+def _founded(data: Path) -> None:
+    with founding(data, FakeClock(NOW)) as door:
+        assert door.found(NAME, USERNAME, PASSWORD).outcome is Kept.SIGNED_IN
+
+
+def _hot_journal(data: Path) -> None:
+    """A household whose database was being written, outside write-ahead logging, when its
+    process was killed: its journal beside it, which the next opening rolls back."""
+    staging = data.with_name(f"{data.name}-staging")
+    _founded(staging)
+    conn = sqlite3.connect(staging / DATABASE_FILE, autocommit=True)
+    try:
+        conn.execute("PRAGMA journal_mode = DELETE")
+        conn.execute("PRAGMA cache_size = 2")
+        conn.execute("BEGIN IMMEDIATE")
+        conn.executemany(
+            "INSERT INTO members (username, display_name, password_hash, is_admin,"
+            " must_change_password, created_at) VALUES (?, ?, 'x', 0, 0, '2026-12-01')",
+            [(f"zq{n}", "z" * 2000) for n in range(200)],
+        )
+        data.mkdir(mode=0o700)
+        for file in staging.iterdir():
+            if file.name.startswith(DATABASE_FILE):
+                shutil.copy2(file, data / file.name)
+        conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+    assert (data / f"{DATABASE_FILE}-journal").stat().st_size > 0
+
+
+def _newer(data: Path) -> None:
+    memberless(data)
+    conn = sqlite3.connect(data / DATABASE_FILE)
+    try:
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) + 1}")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _not_a_database(data: Path) -> None:
+    data.mkdir()
+    (data / DATABASE_FILE).write_text("not a database")
+
+
+STATES: dict[str, tuple[Callable[[Path], object], str]] = {
+    "absent": (lambda d: None, "found"),
+    "empty": (lambda d: d.mkdir(), "found"),
+    "memberless": (memberless, "found"),
+    "memberless, in its log": (lambda d: _held(d, _rekeyed, shm=True), "found"),
+    "memberless, in its log, no shared memory": (
+        lambda d: _held(d, _rekeyed, shm=False),
+        "found",
+    ),
+    "a member in its log alone": (lambda d: _held(d, _founded_in_log, shm=True), "sign-in"),
+    "a member in its log alone, no shared memory": (
+        lambda d: _held(d, _founded_in_log, shm=False),
+        "sign-in",
+    ),
+    "a hot journal": (_hot_journal, "sign-in"),
+    "founded": (_founded, "sign-in"),
+    "a newer schema": (_newer, "refused newer"),
+    "not a database": (_not_a_database, "refused not_household"),
+    "somebody's data": (_planted_feed, "refused not_empty"),
+}
+
+
+def _started(
+    data: Path,
+    flags: list[str],
+    request: Mapping[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: Any,
+) -> str:
+    """What a bridge started with `flags` on a copy of `data` does with `request`: the
+    outcome it answers, or why it stopped."""
+    copy = data.with_name(f"{data.name}-{'-'.join(f.strip('-') for f in flags) or 'plain'}")
+    if data.exists():
+        shutil.copytree(data, copy)
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(copy))
+    monkeypatch.setattr("sys.stdin", _wire({"id": 1, **request}))
+    try:
+        cli.main(["bridge", *flags])
+    except SystemExit as stopped:
+        capsys.readouterr()
+        return f"stopped: {stopped.code}"
+    (told,) = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    return str(told["outcome"])
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_which_changes_nothing_and_says_what_the_bridges_then_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, state: str
+) -> None:
+    made, says = STATES[state]
+    data = tmp_path / "data"
+    made(data)
+    before = picture(data)
+
+    assert which(data, monkeypatch, capsys) == says
+    assert picture(data) == before
+
+    sign_in = {"sign_in": {"username": USERNAME, "password": PASSWORD}}
+    plain = _started(data, [], sign_in, monkeypatch, capsys)
+    found = _started(data, ["--found"], {"found": FOUND}, monkeypatch, capsys)
+    match says.split():
+        case ["sign-in"]:
+            assert plain == "signed_in"
+            assert "already; sign in to it" in found
+        case ["found"]:
+            assert "there is no household in" in plain
+            assert found == "signed_in"
+        case ["refused", "not_empty"]:
+            assert "there is no household in" in plain
+            assert "already holds hearth data but no household" in found
+        case ["refused", why]:
+            assert (plain, found) == (why, why)
 
 
 @pytest.mark.parametrize(

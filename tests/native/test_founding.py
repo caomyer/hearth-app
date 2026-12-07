@@ -24,10 +24,17 @@ from fastapi.testclient import TestClient
 from hearth import audit, auth, books, cli, datadir, db, members
 from hearth.app import create_app
 from hearth.audit import EventKind
-from hearth.config import DATA_DIR_VARIABLE, DATABASE_FILE, LEDGER_VARIABLE, Settings
+from hearth.config import (
+    DATA_DIR_VARIABLE,
+    DATABASE_FILE,
+    LEDGER_VARIABLE,
+    Settings,
+    new_signing_key,
+)
 from hearth.datadir import Start
 from hearth.disclosure import may_learn, rulings_in
 from hearth.native import doorway as asks
+from hearth.native import founding as founding_module
 from hearth.native import stdio
 from hearth.native.bridge import ACTIONS, SIGNED_OUT, Acted, Bridge, Outcome
 from hearth.native.common import HOUSEHOLD, Kept, Settled
@@ -65,9 +72,10 @@ def founding(data_dir: Path, clock: FakeClock) -> Iterator[Founder]:
         )
 
 
-def interrupted(data_dir: Path) -> None:
-    """What a founding stopped just before its one transaction leaves: the folder and an app
-    database whose schema is whole, and nothing else."""
+def memberless(data_dir: Path) -> None:
+    """A folder holding an app database nobody has used and nothing else: this hearth's whole
+    schema, its key and no member, as any start that opens a database leaves one before anybody
+    is added to it."""
     data_dir.mkdir(mode=0o700)
     db.initialise(data_dir / DATABASE_FILE)
 
@@ -202,10 +210,10 @@ def test_a_household_that_is_founded_and_nothing_more_is_computed_without_fail(
 ) -> None:
     """No accounts, no keys, no ledger, and before that no member at all: a recompute holds."""
     data = tmp_path / "data"
-    interrupted(data)
-    memberless = tmp_path / "memberless"
-    shutil.copytree(data, memberless)
-    assert recompute(memberless, clock).failure is None
+    memberless(data)
+    nobody = tmp_path / "nobody"
+    shutil.copytree(data, nobody)
+    assert recompute(nobody, clock).failure is None
     with founding(data, clock) as door:
         assert door.found(NAME, USERNAME, PASSWORD) == Settled(Kept.SIGNED_IN)
 
@@ -345,14 +353,30 @@ def test_a_founding_stopped_at_any_write_leaves_what_the_next_start_takes_up(
         conn.set_trace_callback(stopped_here)
         return conn
 
+    real_key = new_signing_key
+
+    def stopped_at_key(data_dir: Path) -> None:
+        # The one write after the founding transaction that is no statement: a stop there too.
+        stopped_here("signing key")
+        real_key(data_dir)
+
+    monkeypatch.setattr(founding_module, "new_signing_key", stopped_at_key)
     _copy(data, stops / "before")
     monkeypatch.setattr(sqlite3, "connect", connect)
     with founding(data, clock) as door:
         assert door.found(NAME, USERNAME, PASSWORD) == Settled(Kept.SIGNED_IN)
     monkeypatch.setattr(sqlite3, "connect", real)
+    monkeypatch.setattr(founding_module, "new_signing_key", real_key)
     _copy(data, stops / "after")
     every = [stops / "before", *taken, stops / "after"]
     assert len(every) > 100, "founding sends more statements than this; the hook missed them"
+
+    # Among them, founded and stopped before its signing key, its feed or its log was written.
+    later = {"signing.key", "feed.sqlite3", "hearth.log"}
+    assert any(
+        db.holds_household(stop / DATABASE_FILE) and not later & {f.name for f in stop.iterdir()}
+        for stop in every
+    )
 
     seen: set[tuple[object, ...]] = set()
     founded = 0
@@ -362,7 +386,7 @@ def test_a_founding_stopped_at_any_write_leaves_what_the_next_start_takes_up(
         holds = db.holds_household(stop / DATABASE_FILE)
         assert start == ((Start.SIGN_IN if holds else Start.FOUND), None), stop.name
         founded += holds
-        state = (holds, *_versions(stop))
+        state = (holds, (stop / "signing.key").exists(), *_versions(stop))
         if state in seen:
             continue
         seen.add(state)
@@ -377,7 +401,7 @@ def test_a_founding_stopped_at_any_write_leaves_what_the_next_start_takes_up(
         assert recompute(stop, clock).failure is None, stop.name
     # Stopped before its one transaction committed it holds no household, and after, one.
     assert 0 < founded < len(every)
-    assert len(seen) > 10
+    assert len(seen) > 8
 
 
 def _versions(data_dir: Path) -> tuple[object, ...]:
@@ -473,7 +497,7 @@ def test_an_error_nobody_expected_while_founding_is_failed_and_says_nothing_of_t
     def broken(*arguments: object, password: str, **keywords: object) -> object:
         raise RuntimeError(f"the password was {password}")
 
-    monkeypatch.setattr(auth, "create_member", broken)
+    monkeypatch.setattr(auth, "found_household", broken)
     found = {"name": NAME, "username": USERNAME, "password": PASSWORD}
     monkeypatch.setattr("sys.stdin", _wire({"id": 1, "found": found}))
 
@@ -513,6 +537,38 @@ def test_founding_starts_only_where_no_household_is(
     assert member_count(world.settings.data_dir) == before
 
 
+def test_a_founding_killed_once_founded_is_a_household_a_bridge_signs_the_founder_in_to(
+    tmp_path: Path,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Killed between its one transaction and the writes after it (its signing key, its feed,
+    its log): the app asks which start the folder needs, and a plain bridge signs in."""
+    data = tmp_path / "data"
+
+    class Killed(BaseException):
+        pass
+
+    def killed(_data_dir: Path) -> None:
+        raise Killed
+
+    monkeypatch.setattr(founding_module, "new_signing_key", killed)
+    with pytest.raises(Killed), founding(data, clock) as door:
+        door.found(NAME, USERNAME, PASSWORD)
+    assert {f.name for f in data.iterdir()} <= datadir.INTERRUPTED
+    monkeypatch.undo()
+
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(data))
+    cli.main(["bridge", "--which"])
+    assert capsys.readouterr().out == "sign-in\n"
+    sign_in = {"username": USERNAME, "password": PASSWORD}
+    monkeypatch.setattr("sys.stdin", _wire({"id": 1, "sign_in": sign_in}))
+    cli.main(["bridge"])
+    assert json.loads(capsys.readouterr().out) == {"id": 1, "outcome": "signed_in"}
+    assert {"signing.key", "feed.sqlite3", "hearth.log"} <= {f.name for f in data.iterdir()}
+
+
 def test_a_folder_with_no_member_is_no_household_for_a_bridge_to_sign_in_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -520,7 +576,7 @@ def test_a_folder_with_no_member_is_no_household_for_a_bridge_to_sign_in_to(
     forever with nobody to sign in as, so it refuses, and a founding bridge takes it up."""
     data = tmp_path / "data"
     monkeypatch.setenv(DATA_DIR_VARIABLE, str(data))
-    interrupted(data)
+    memberless(data)
     monkeypatch.setattr("sys.stdin", _wire({"id": 1, "ask": "overview"}))
 
     with pytest.raises(SystemExit, match="there is no household in"):

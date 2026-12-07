@@ -77,6 +77,18 @@ def _signing_key(data_dir: Path) -> bytes:
     path = data_dir / _SIGNING_KEY_FILE
     if path.exists():
         return path.read_bytes()
+    return _write_signing_key(data_dir, replacing=False)
+
+
+def new_signing_key(data_dir: Path) -> None:
+    """Give a household just founded a signing key of its own, in place of any key there:
+    nobody who could write in its folder before it was founded may know the key its session
+    cookies are signed with. Written whole beside its place and moved into it, as any is."""
+    _write_signing_key(data_dir, replacing=True)
+
+
+def _write_signing_key(data_dir: Path, *, replacing: bool) -> bytes:
+    path = data_dir / _SIGNING_KEY_FILE
     staged = data_dir / f".{_SIGNING_KEY_FILE}.{secrets.token_hex(8)}"
     descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -85,6 +97,9 @@ def _signing_key(data_dir: Path) -> bytes:
             file.write(key)
             file.flush()
             os.fsync(file.fileno())
+        if replacing:
+            staged.replace(path)
+            return key
         try:
             os.link(staged, path)
         except FileExistsError:

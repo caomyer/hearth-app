@@ -1,23 +1,25 @@
 """Founding a household from the native app, over the bridge's own wire.
 
-``hearth bridge --found`` starts only on a data directory that holds no household
-(``db.holds_household``: no app database, or one with no member yet), and answers the app as
-any bridge does while nobody is signed in: every ask ``signed_out``, every act ``signed_out``,
-and a ``sign_in`` ``rejected``, as there is nobody to sign in as. Until it founds, it writes
-nothing at all, not even the data directory.
+``hearth bridge --found`` starts only on a data directory where a household may be founded
+(``datadir.foundable``: absent, empty, or holding no more than an interrupted founding leaves),
+and answers the app as any bridge does while nobody is signed in: every ask ``signed_out``,
+every act ``signed_out``, and a ``sign_in`` ``rejected``, as there is nobody to sign in as.
+Until it founds, it writes nothing at all, not even the data directory.
 
 It takes one request more than a bridge, ``{"found": {"name", "username", "password"}}``: the
 founder's name, the username they sign in with and the password they chose. Founding is
-``auth.create_member`` making them the household's first member and an admin, with that
-password and not a one-time one, then ``auth.sign_in`` signing them in exactly as ``sign_in``
-does; the reply is ``signed_in``, and from then on the bridge is a bridge over the household.
+``auth.found_household`` laying the household's schema, giving it a key of its own and making
+the founder its first member and an admin, with that password and not a one-time one, all in
+one transaction; then ``auth.sign_in`` signing them in exactly as ``sign_in`` does. The reply
+is ``signed_in``, and from then on the bridge is a bridge over the household.
 
-Founding is whole or nothing. Every write before the one transaction that adds the founder (the
-data directory, 0700, and the app database's schema, 0600) leaves a directory with no member,
-which holds no household, so the next ``--found`` takes it up where it stopped; that
-transaction asks that no member exists before it adds one (``create_member``, ``first``), so
-of two bridges founding one directory at once exactly one does, and the other is told the
-household is there; and every write after it is a sign-in, which signing in again does again.
+Founding is whole or nothing. Before that one transaction it writes only the data directory,
+0700, and an app database, 0600, holding no more than its header, which the next ``--found``
+takes up; the transaction asks that the database is one nobody has used and that nothing is
+beside it, so nothing a founder did not make is inherited, and that no member exists, so of
+two bridges founding one directory at once exactly one does, and the other is told the
+household is there. After it, the household's signing key is made new, whatever is there,
+and every other write is a sign-in's or a bridge's start, which starting again does again.
 
 The password is checked by the rules every password is (``passwords.check_acceptable``), used
 once to make the founder and once to sign them in, and never kept, logged or told back; a
@@ -30,7 +32,7 @@ from pathlib import Path
 
 from hearth import auth, datadir, db, passwords
 from hearth.clock import Clock
-from hearth.config import DATABASE_FILE, Settings
+from hearth.config import DATABASE_FILE, Settings, new_signing_key
 from hearth.native.bridge import SIGNED_OUT, Bridge, Outcome
 from hearth.native.common import HOUSEHOLD, Acted, Answer, Done, Given, Kept, Settled
 from hearth.native.household import member_refusal
@@ -80,30 +82,34 @@ class Founder:
                 # Somebody's hearth data, but no household: never a founder's to inherit.
                 return NOT_EMPTY
             return self._founded_by_another()
-        # Nothing but the app database is written before the transaction that founds, so an
-        # interrupted founding leaves no more than the next one takes up (`foundable`).
+        # Nothing but the app database is written before the transaction that founds, and it
+        # holds no more than its header till then, so an interrupted founding leaves no more
+        # than the next one takes up (`foundable`).
         self.data_dir.mkdir(mode=datadir.PRIVATE_DIRECTORY, parents=True, exist_ok=True)
         try:
             datadir.keep_private(self.data_dir)
         except datadir.NotOurs:
             return NOT_OURS
-        db.initialise(database)
+        db.create_private(database)
         conn = db.connect(database)
         try:
-            auth.create_member(
+            db.use_wal(conn)
+            auth.found_household(
                 conn,
-                actor=None,
                 username=username,
                 display_name=name,
-                is_admin=True,
                 password=password,
                 now=self.clock(),
-                first=True,
+                alone=lambda: datadir.alone(self.data_dir),
             )
         except auth.HouseholdExists:
             return self._founded_by_another()
+        except auth.NotUnused:
+            return NOT_EMPTY
         finally:
             conn.close()
+        # Its signing key is its own, whatever was put beside it meanwhile.
+        new_signing_key(self.data_dir)
         # Founded: only now its settings, which write its signing key, and a bridge over it.
         self._bridge = self.open_bridge(self.settings())
         # The founder was made with this very password a moment ago, so the one thing that can
