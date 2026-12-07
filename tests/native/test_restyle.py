@@ -26,6 +26,7 @@ from tests.native.test_click_through import Crawl, foots
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
 from tests.native.test_spending import HEAD, kept_as
 from tests.native.test_spending import household as months_of_spending
+from tests.native.untold import untold
 
 D = Decimal
 EVERYTHING = frozenset(Facet)
@@ -43,7 +44,7 @@ def door_of(fresh: FirstDay | World, viewer: str) -> Doorway:
 
 
 def bare(answer: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in answer.items() if k != "computed_at"}
+    return {k: v for k, v in untold(answer).items() if k != "computed_at"}
 
 
 # Holdings by class of asset

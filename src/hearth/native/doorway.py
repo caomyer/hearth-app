@@ -65,6 +65,7 @@ from hearth.native import (
     editing,
     leads,
     ledger,
+    narrowing,
     review,
     spending,
     statements,
@@ -135,8 +136,13 @@ class Doorway:
         screen = SCREENS.get(ask)
         if screen is None:
             return dict(MISSING)
+        given = given or {}
+        whose: str | None = None
         try:
-            asked = screen.read(given or {})
+            # Read apart from the rest, so a screen's own reader never sees it; the worker's
+            # key below is of all it was given, `whose` with it.
+            rest, whose = narrowing.read(given) if screen.narrows else (given, None)
+            asked = screen.read(rest)
         except Malformed:
             return dict(MISSING)
         if screen.slow and self.worker is not None:
@@ -145,11 +151,11 @@ class Doorway:
                 return dict(MISSING)
             found = self.worker.answer(
                 self._key(screen, ask, given),
-                lambda: self._answer_now(screen, asked),
+                lambda: self._answer_now(screen, asked, whose),
                 (self.viewer, ask),
             )
             return dict(LOADING) if found is None else found
-        return self._answer_now(screen, asked)
+        return self._answer_now(screen, asked, whose)
 
     def _admits(self, screen: Screen) -> bool:
         """Whether the viewer may be answered `screen` at all, asked of their own view."""
@@ -179,14 +185,16 @@ class Doorway:
         standing = (screen.stands or standing_of)(self.settings)
         return (self.viewer, admin, standing, today, ask, json.dumps(given or {}, sort_keys=True))
 
-    def _answer_now(self, screen: Screen, asked: object) -> Answer:
+    def _answer_now(self, screen: Screen, asked: object, whose: str | None = None) -> Answer:
         conn = db.connect(self.settings.database)
         try:
-            return self._answer(conn, screen, asked)
+            return self._answer(conn, screen, asked, whose)
         finally:
             conn.close()
 
-    def _answer(self, conn: sqlite3.Connection, screen: Screen, asked: object) -> Answer:
+    def _answer(
+        self, conn: sqlite3.Connection, screen: Screen, asked: object, whose: str | None
+    ) -> Answer:
         member = members.find(conn, self.viewer)
         if member is None:
             # A viewer who is no longer a member is told what anyone else would be: nothing.
@@ -207,7 +215,13 @@ class Doorway:
                     return dict(LOADING)
                 return {"state": "failed", "summary": notice.summary}
             try:
-                return {"state": "ready", **_books(view), **screen.write(view, asked, around)}
+                if not screen.narrows:
+                    return {"state": "ready", **_books(view), **screen.write(view, asked, around)}
+                # Narrowed by `hearth.disclosure` alone; every lead asks the same narrowing.
+                view, choices = narrowing.narrow(view, whose, around.teller)
+                with leads.under(whose if view.chosen.narrows else None):
+                    found = screen.write(view, asked, around)
+                return {"state": "ready", **_books(view), **found, "whose": choices}
             except Concealed:
                 return dict(MISSING)
 
@@ -1212,23 +1226,25 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
 
 
 SCREENS: Mapping[str, Screen] = {
-    "overview": Screen(_nothing, overview),
-    "accounts": Screen(_nothing, accounts),
+    "overview": Screen(_nothing, overview, narrows=True),
+    "accounts": Screen(_nothing, accounts, narrows=True),
     "account": Screen(_account_asked, account),
-    "transactions": Screen(window, transactions),
+    "transactions": Screen(window, transactions, narrows=True),
     "banks": Screen(_nothing, banks, of_books=False),
-    "review": Screen(review.read_queue, review.queue_screen),
+    "review": Screen(review.read_queue, review.queue_screen, narrows=True),
     "review_row": Screen(_one, review.row_screen),
     "where": Screen(_nothing, review.where_screen),
     "review_sitting": Screen(review.read_sitting, review.sitting_screen),
-    "statement_summary": Screen(statements.read_valued, statements.summary_screen),
-    "income_statement": Screen(statements.read_columns, statements.income_statement_screen),
-    "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
-    "year_by_year": Screen(statements.read_years, statements.years_screen),
-    "spending": Screen(spending.read_month, spending.spending_screen),
-    "categories": Screen(spending.read_month, categories.categories_screen),
+    "statement_summary": Screen(statements.read_valued, statements.summary_screen, narrows=True),
+    "income_statement": Screen(
+        statements.read_columns, statements.income_statement_screen, narrows=True
+    ),
+    "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen, narrows=True),
+    "year_by_year": Screen(statements.read_years, statements.years_screen, narrows=True),
+    "spending": Screen(spending.read_month, spending.spending_screen, narrows=True),
+    "categories": Screen(spending.read_month, categories.categories_screen, narrows=True),
     "starters": Screen(_nothing, categories.starters_screen),
-    "holdings": Screen(_nothing, holdings),
+    "holdings": Screen(_nothing, holdings, narrows=True),
     "entry": Screen(editing.read_entry, editing.entry_screen),
     "kept": Screen(_nothing, editing.kept_screen),
     "price_history": Screen(_symbol, price_history),

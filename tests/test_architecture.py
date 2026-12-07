@@ -197,6 +197,41 @@ def test_what_a_figure_leads_to_is_made_of_what_its_answer_says() -> None:
     }, found
 
 
+def test_a_view_is_narrowed_in_one_place() -> None:
+    """Whose money a screen shows is one definition (`Disclosure.narrowed` over
+    `hearth.disclosure.whose`), taken by every narrowing screen through the doorway's one
+    reader, `hearth.native.narrowing`: no screen asks for the choices or narrows a view itself,
+    and no page or disclosure module but disclosure's own view cuts a household's parts, so
+    two screens can never mean different things by the same choice."""
+    callers = {
+        name: {_called(node) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        for name, tree in modules()
+    }
+    assert {n for n, called in callers.items() if "narrowed" in called} == {
+        "hearth.native.narrowing"
+    }
+    assert {n for n, called in callers.items() if "choices" in called} <= {
+        "hearth.disclosure",
+        "hearth.native.narrowing",
+    }
+    cutting = {
+        name
+        for name, tree in modules()
+        if any(_imports(name, p) for p in (*PAGES, "hearth.disclosure"))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and _called(node) == "replace"
+        and any(k.arg == "parts" for k in node.keywords)
+    }
+    assert cutting == {"hearth.disclosure"}
+    assert importers_of("hearth.disclosure.whose") <= {
+        "hearth.disclosure",
+        "hearth.native.narrowing",
+        "hearth.native.review",
+    }
+    assert importers_of("hearth.native.narrowing") == {"hearth.native.doorway"}
+
+
 def test_only_the_review_desk_reads_a_leave() -> None:
     """A leave decides nothing, and its note is the row's reviewers' alone: only the desk,
     which tells it to its author and those it is for, asks the rulings for the leaves; no

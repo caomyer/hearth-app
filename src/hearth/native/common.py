@@ -91,6 +91,9 @@ class Screen:
     """For a slow screen, where what its answer is worked out from stands, when that is less
     than everything a recompute reads (``books.standing``, the default): an answer worked out
     under anything else is never handed out."""
+    narrows: bool = False
+    """Whether it takes `whose`, whose money to show (``hearth.native.narrowing``): its answer
+    is then of the view narrowed to the choice, and says the choices."""
 
 
 class Acted(StrEnum):

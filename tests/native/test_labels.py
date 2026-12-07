@@ -26,6 +26,7 @@ from tests.firstday import FirstDay
 from tests.household import noon
 from tests.learned import Learned
 from tests.native.test_spending import TODAY, books_text, household, kept_as
+from tests.native.untold import untold
 
 PANTRY = learned_household.PANTRY
 GROCERIES = "Expenses:Zq:Food:Groceries"
@@ -250,7 +251,7 @@ def every_screen(fresh: FirstDay) -> list[Any]:
     found = []
     for screen, given in CATEGORY_SCREENS:
         answer = avery.answer(screen, given)
-        found.append({k: v for k, v in answer.items() if k != "computed_at"})
+        found.append({k: v for k, v in untold(answer).items() if k != "computed_at"})
     return found
 
 

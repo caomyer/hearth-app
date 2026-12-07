@@ -978,6 +978,15 @@
         "within": "statements",
         "show": "moved"
       }
-    ]
+    ],
+    "whose": {
+      "chosen": "EVERYTHINGAAAAAA",
+      "choices": [
+        {"key": "EVERYTHINGAAAAAA", "label": "Everything I can see", "kind": "all"},
+        {"key": "MINEAAAAAAAAAAAA", "label": "Mine", "kind": "yours"},
+        {"key": "JOINTAAAAAAAAAAA", "label": "Joint", "kind": "joint"},
+        {"key": "BLAKESAAAAAAAAAA", "label": "Blake’s", "kind": "member"}
+      ]
+    }
   }
 }

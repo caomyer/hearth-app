@@ -29,7 +29,9 @@ not; whether the rows it asks for are theirs to see is for the journal to decide
 """
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -87,6 +89,27 @@ Days = str | Mapping[str, str]
 the figure is in, or days of its own (`days`)."""
 
 
+_WHOSE: ContextVar[str | None] = ContextVar("whose", default=None)
+"""The token of whose money the answer being written is narrowed to, if it is narrowed
+(``docs/native.md``, "Whose money"), which every `rows` and `sheet` lead it gives carries."""
+
+
+@contextmanager
+def under(whose: str | None) -> Iterator[None]:
+    """Every lead written within is asked `whose`, the token the answer was narrowed by, so a
+    figure opens onto the rows and the sheet of the same narrowing; None for none."""
+    reset = _WHOSE.set(whose)
+    try:
+        yield
+    finally:
+        _WHOSE.reset(reset)
+
+
+def _narrowed(asked: Mapping[str, object]) -> dict[str, object]:
+    whose = _WHOSE.get()
+    return {**asked, "whose": whose} if whose is not None else dict(asked)
+
+
 @dataclass
 class Asks:
     """The journal asks an answer's figures lead to, each once, by its place in `found`."""
@@ -102,7 +125,8 @@ class Asks:
         negated: bool = False,
     ) -> Answer:
         """A lead to the rows `asked` picks out, over `days`: everything a `transactions` ask
-        takes but its days, which are the lead's."""
+        takes but its days, which are the lead's, and the `whose` the answer is narrowed by."""
+        asked = _narrowed(asked)
         key = json.dumps(asked, sort_keys=True)
         if key not in self._at:
             self._at[key] = len(self.found)
@@ -162,7 +186,7 @@ def sheet(
     `without` the accounts it shows with no start, which the figure claims nothing for, as the
     sheet's own rows of the others add up to it. With `group`, not its net worth but the
     group of accounts it names by its label ("Cash", "Credit", ...), at its start or end."""
-    asked = {**days(start, end), "valuation": "market" if market else "cost"}
+    asked = _narrowed({**days(start, end), "valuation": "market" if market else "cost"})
     found: Answer = {"sheet": asked, "at": at}
     if without:
         found["without"] = list(without)

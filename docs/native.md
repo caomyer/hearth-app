@@ -439,6 +439,7 @@ What an ask takes is read strictly in `hearth.native.doorway`, and anything else
 - `valuation` that is not `market` or `cost`, and `columns` that is not `month`, `quarter` or `year`;
 - `path` that is not an absolute path of 1 to 1,024 characters with no NUL;
 - `month` that is not a real month written `YYYY-MM`.
+- `whose` that is not a token, one that names none of the viewer's choices, or any `whose` given a screen that does not take it (see "Whose money").
 
 Whether the viewer may see what an ask names is for `hearth.disclosure` to decide, never the doorway.
 An account they may not see, or for `transactions` one whose transactions they may not see, is answered `missing`, exactly like an id that names nothing.
@@ -781,6 +782,110 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
 
 Every figure with tax counted in it is sent beside the one without, never worked out by the app.
 That costs a few more figures on the wire and leaves no arithmetic to the app: no sum to round or to get wrong, no rate to divide, and nothing to keep in step when what spending means changes.
+
+### Whose money
+
+The scope bar's second control says whose money a screen shows.
+The app draws it and sends what was chosen; the engine decides what each choice is and works out every figure under it.
+
+#### The choices
+
+A viewer is offered one choice for the whole of what they may see, and one for each part of the household their statements read in full (`statements.scope`, decided by `access.may_read_statements` through the gate), each part that has accounts (`hearth.disclosure.whose`), in this order, each kind in household order:
+
+| Kind | Label | Which part |
+|---|---|---|
+| `all` | "Everything I can see" | No narrowing: every answer exactly as it is today, byte for byte. |
+| `yours` | "Mine" | The viewer's own part, the accounts they alone own. |
+| `joint` | "Joint", or "Joint with Blake" where the viewer is in more than one joint set | One joint set the viewer is in. |
+| `member` | "Blake’s" | Another member's own part, offered only where that member shares every facet, so the viewer already reads it in full. |
+| `joint` | "Blake and Casey, joint" | A joint set the viewer is not in, offered only where every owner shares every facet. |
+
+A part the viewer sees only in total, or only some facets of, is never a choice: a narrowing to a figure with nothing behind it would be a screen of one number, the locked line Home already shows.
+Under every choice but `all` such a part is in no figure and is not named, as the screen is no longer of the household.
+So the choices are made only from what the viewer's statements already tell them, and whether another member has private accounts, rows or connections changes none of them.
+
+Each choice is told as a token of the viewer's own, `told.told_name("whose", key, viewer)`, where `key` is `all` or the part's owners, never a member's number and never a household-wide count.
+The app sends it back as `whose` in an ask's `with`; an ask without `whose` is `all`.
+The engine resolves it against the viewer's choices now (`told.resolve_name`), never decoding it: a forged token, another member's, or one for a part no longer offered (its sharing withdrawn, its last account gone) names nothing, and the ask is `missing`, exactly like a screen that is not there.
+A token stays the same while the part is offered, so the app may keep the choice across launches.
+The day it no longer resolves, its sharing changed or its accounts closed, the ask is `missing` and nothing in the answer says why; the app then asks again without `whose`, which is `all`, and shows that.
+
+Every answer that takes `whose` says it, `whose`: `chosen`, the token of the choice it was answered under, `all`'s when asked without one, and `choices`, each `key`, `label` and `kind`, in order.
+The app draws the menu from it and sorts nothing.
+
+#### One definition
+
+A narrowing is one part, and is made in one place: `Disclosure.narrowed(choice)` returns the viewer's view with its household's parts cut to the chosen one before any figure is worked out, and refuses a choice not among `Disclosure.choices()`.
+Its accounts are the chosen part's: the journal reads them alone, the review desk holds their rows alone, and every household figure adds up that part alone; every member and account stays known to it for naming, exactly as the whole view holds it.
+The viewer's own page (`Disclosure.you`, `own_month`) and the categories a viewer is told of are of the whole view whatever the narrowing, as each is the viewer's own.
+The parts offered are `statements.scope(h).parts`, so the narrowed set is always one of the parts the gate already let into the viewer's statements, and nothing is let in that was not.
+The doorway (`hearth.native.narrowing`) only resolves the token, hands the choice to `hearth.disclosure` and writes `whose`; it decides nothing, and `tests/test_architecture.py` holds every other module of `hearth.native` to never narrowing a view itself.
+A screen takes `whose` where `doorway.SCREENS` says it `narrows`.
+A narrowed answer is the whole answer's figures over fewer accounts: it tells no word and no row the whole view does not, and the crawl holds every narrowed answer to that.
+Its totals are new sums, one part's alone, which the whole view may never write as one figure, so each is held instead to what the viewer may see, as every figure is.
+
+#### What each screen narrows to
+
+| Screen | Under a narrowing |
+|---|---|
+| `overview` | Net worth, its history, `made_of` and `parts` are the chosen part's alone, with no `shared` totals; `stale` names only its holdings; `latest` is the narrowed journal's newest five; `review.waiting` counts the rows on the viewer's desk on its accounts. |
+| `accounts` | Its accounts alone, in the same groups; `total` adds up those listed; `withheld` is empty. |
+| `transactions` | Its accounts' rows (below); `within` reads within the narrowed set. |
+| `holdings` | Its investment accounts alone, `allocation` of them; `withheld` is empty. |
+| `statement_summary`, `income_statement`, `balance_sheet`, `year_by_year` | The statements over the chosen part alone (below). |
+| `spending` | The month over the chosen part alone, usual month and twelve months included, as its statements read it. |
+| `categories` | The same categories, labelled, grouped and ordered as for `all`, each with the Spending screen's figures under the narrowing, null where the chosen part books nothing to it. |
+| `review` | The rows on the viewer's desk whose account is one of the chosen part's, grouped, counted and summed as the `account` filter already narrows them; a part the viewer does not review has an empty queue. |
+
+`account`, `review_row`, `review_sitting`, `where`, `entry`, `kept`, `price_history`, `banks` and every first-run and ledger screen do not take `whose`: each is one thing already, or not of the books, and is `missing` when asked with it.
+
+How a row reads under a narrowing is how it reads to a viewer who sees the chosen part's accounts alone:
+
+- A row is in the journal when it moves money in one of the chosen part's accounts.
+- A move between one of them and an account outside the part, the viewer's own or not, reads as the journal has always read a move to an account it does not read: a `transfer` whose outside side is one side `elsewhere`, by the amount the whole journal gave it, never named, so `sum` counts it as money in or out of the part.
+- A move of an account hearth does not see (`seen: "moves-only"`) whose other side the narrowing leaves out is that account's move alone, told as it always is told on its own: "Transfer from another account" or "Transfer to another account", by the way it moved.
+  It is the statements' existing rule, "moved to or from accounts outside the statement", applied to the chosen part: a narrowed figure never counts a move to a part beside it as spending or income, as spending counts only `Books.spends` over the part's own accounts.
+- A move between two of the chosen part's accounts names both and nets to nothing.
+- A row waiting to be told where its money went is on the desk of its own account's part, and "Where did it go?" groups the rows the narrowed queue holds, each answered as it is under `all`.
+- A joint account is counted whole in the joint choice it belongs to, and in no other; nothing is apportioned to its owners, as nothing anywhere is.
+- `within: "statements"` and `"across"` read the chosen part as the statement's edge, and `"yours"` the viewer's own accounts within it, so a figure's lead opens onto exactly its rows.
+- An `account` outside the chosen part is `missing` under it, as it is not among the accounts the answer reads.
+
+The caveats each read of the chosen part alone:
+
+- `unreviewed`: how many of its rows nobody has checked, and what rests on them; the chosen part is always one whose review state the viewer may know, as they read it in full.
+- `leaves_out`: its accounts hearth does not see, by count ("2 accounts hearth does not see", "1 of the joint accounts hearth does not see"); `awaiting`, its balances not known yet.
+- `without`: empty, as nothing in a narrowed answer is held back from the viewer; what is not in it is out by their choice, which `whose.chosen` says.
+- Stale prices: only its holdings', counted and named; where its data ends, only its accounts'.
+- The overview's month figures that rest on review (`review.spending`, `review.unplaced_spending` and the rest) are of the viewer's own month, the accounts they alone own: told under `all` and `yours`, and null under any other choice, where the Spending screen's own `unreviewed` is the figure.
+  `review.own_month` says whether they are told, and `review.own_month_said`, where they are not, says why in the engine's words, so the app draws a sentence where they would be, never an empty place.
+
+Every figure that leads somewhere leads under the same narrowing: each entry of `asks` and each `sheet` lead carries the `whose` it was worked out under, so a figure opens onto exactly the rows and the sheet that make it up.
+
+#### How the choices foot
+
+Every household figure is a written sum of leaves (`hearth.amounts`): one account's holding of a commodity on a day, or its money under one line over one period, each rounded once.
+A narrowed figure is the written sum of the same leaves over fewer accounts, so the choices other than `all`, which never share an account, add up exactly, leaf for leaf, to the figure over the parts the viewer reads in full:
+
+- Net worth, each balance sheet line and group, each statement line, each category's month and twelve months of spending, the accounts list's total and each holdings total: the narrowed figures add up to `all`'s figure exactly where `all` adds up the parts read in full alone.
+- A move between two chosen parts is a move across on each, one in and one out, which cancel in the sum of the choices, as it is no line of `all`.
+- What cannot add up, and is said so here rather than made to: Overview's net worth and Accounts and Holdings under `all` also hold parts seen only in total or by balance, which no choice holds, so the choices add up to `all` less those parts; the journal under `all` also holds rows of a part whose transactions alone are shared; a usual month is a mean, written once over its own scope, and a savings rate, a share and a price are ratios, none of which adds up across choices.
+
+#### Statements
+
+`access.may_read_statements` decides the parts of a viewer's statements once, before any figure (`statements.scope`).
+A narrowing is chosen from those parts and applied right after that decision, still before any figure: the scope it leaves is one part the gate let in, so no figure of it, and no difference of two choices, two periods or cost against market value, holds anything of a part left out.
+The floor of a statement's days is of what it reads, so a narrowed statement may begin later than the whole one, and a period before it is `missing`, as it is for `all`.
+`scope.parts` names the chosen part; `shared`, another part's shared net worth total, is `all`'s alone.
+
+#### Proving it
+
+- `tests/native/test_doorway.py` asks every screen that takes `whose` under every choice of every member, under every sharing scenario, plainly and narrowed every way the crawl narrows it, and holds each answer to every rule the whole answers are held to: no secret the viewer may not see, no number of a sequence, no word of the household the whole view does not tell, and no row of a narrowed journal that is no row of the whole one.
+- `tests/test_architecture.py` holds `Disclosure.narrowed` to being the one place a view is narrowed: only `hearth.native.narrowing` calls it, and no page or other part of disclosure cuts a household's parts.
+- `tests/native/test_click_through.py` follows every lead of every narrowed answer under every choice, for every member under the sharing that offers each a different set of choices, and in households with money in two currencies, one carried on from its own ledger, and the sample: each lead must ask the same `whose`, and what it opens must add up to the figure clicked, in every currency.
+- `tests/native/test_whose.py` holds the choices and their labels; a pair of households alike but for other members' private accounts, rows, a joint set the viewer is not in and a connection, which must tell the viewer the same choices, by the same tokens, and the same narrowed answers, byte for byte; the choices adding up to `all`; a move between two choices, which is spending in neither; forged, stale and another member's tokens, `missing` on every screen; and what a narrowed answer costs, counted with `tests/work.py`, never timed: the journal under a narrowing grows with the chosen part's rows alone, and no narrowed answer costs much more than the whole one, Categories working out the whole month beside the narrowed one to keep its list.
+
+The owner's calls, taken as recommended: another member's part is a choice only where they share everything, and a part shared in total alone is never one, leaving every narrowed screen without a word of it; under a choice other than everything or Mine, Home's figures of the viewer's own month are not told, and says why; and a joint choice names its other owners only where the viewer is in more than one joint set ("Joint" in the mock's household).
 
 ## Connecting a bank from the app (proposed, not built)
 

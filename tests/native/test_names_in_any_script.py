@@ -38,6 +38,7 @@ from tests.conftest import FakeClock
 from tests.firstday import FirstDay
 from tests.household import noon
 from tests.native.test_spending import kept_as
+from tests.native.untold import untold
 
 CAFE = "Expenses:Zq:Café"
 KAFE = "Expenses:Еда:Кафе"
@@ -503,7 +504,7 @@ def figures(fresh: FirstDay) -> list[Any]:
         ("income_statement", {"columns": "month"}),
         ("statement_summary", {}),
     ):
-        answer = json.loads(json.dumps(door(fresh).answer(screen, given)))
+        answer = untold(json.loads(json.dumps(door(fresh).answer(screen, given))))
         answer.pop("computed_at", None)
         found.append(answer)
     return found

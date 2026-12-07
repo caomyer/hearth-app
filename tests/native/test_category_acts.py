@@ -23,6 +23,7 @@ from tests.firstday import FirstDay
 from tests.household import noon
 from tests.native.test_spending import HEAD, household, kept_as
 from tests.native.test_spending import TODAY as TODAY_SPENT
+from tests.native.untold import untold
 
 GROCERIES = "Expenses:Zq:Food:Groceries"
 DINING = "Expenses:Zq:Food:Dining"
@@ -557,8 +558,8 @@ def test_what_members_do_to_categories_tells_nobody_anyone_elses_activity(
             (
                 before,
                 blakes,
-                unnamed(ask(fresh, "avery")),
-                unnamed(ask(fresh, "avery", month="2026-06")),
+                unnamed(untold(ask(fresh, "avery"))),
+                unnamed(untold(ask(fresh, "avery", month="2026-06"))),
             )
         )
 
@@ -935,7 +936,7 @@ def test_a_branch_only_another_members_categories_are_in_never_reaches_a_member(
         act(fresh, "blake", "label_category", category=HOME, label="Rent")
         act(fresh, "blake", "group_category", category=HOME, group=None)
         answers = [ask(fresh, "avery"), ask(fresh, "avery", month="2026-02")]
-        told.append((moved, unnamed(answers)))
+        told.append((moved, unnamed(untold(answers))))
         text = json.dumps(answers)
         assert "Hobby" not in text
         assert "Secret birds" not in text

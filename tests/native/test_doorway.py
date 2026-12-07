@@ -21,6 +21,7 @@ from hearth import accounts, books, ledger_import
 from hearth.books import LedgerError
 from hearth.disclosure import may_learn, rulings_in
 from hearth.disclosure.journal import Show
+from hearth.figures import MOVED_IN, MOVED_OUT
 from hearth.native import doorway as asks
 from hearth.native import editing
 from hearth.native.bridge import Acted, Bridge, Outcome
@@ -653,6 +654,95 @@ def assert_within(narrowed: dict[str, object], whole: dict[str, object]) -> None
     assert all(row in held for row in rows(narrowed)), "a narrowed journal found more"
 
 
+def within_whole(narrowed: dict[str, Any], whole: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows of a narrowed journal that are no row of the whole one. A narrowed row is the
+    whole's row of its day whose accounts' sides hold its own, told by the same words, unless
+    the narrowing leaves it a move of an account hearth does not see alone, which is told as
+    such by which way it moved (``hearth.figures.MOVED_IN``), as it is to anyone it is all of."""
+
+    def named(e: dict[str, Any]) -> list[tuple[str, str]]:
+        return [(s["account"]["id"], s["amount"]) for s in e["sides"] if s["account"]]
+
+    def holds(row: dict[str, Any], e: dict[str, Any]) -> bool:
+        words = row["payee"] in (MOVED_IN, MOVED_OUT) or (
+            (row["payee"], row["narration"]) == (e["payee"], e["narration"])
+        )
+        return (
+            words
+            and (row["date"], row["unreviewed"]) == (e["date"], e["unreviewed"])
+            and all(side in named(e) for side in named(row))
+        )
+
+    return [row for row in narrowed["entries"] if not any(holds(row, e) for e in whole["entries"])]
+
+
+def whose_crawl(
+    door: Bridge | Doorway, world: World, whole: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Every narrowing screen asked under every choice the viewer is offered, plainly and
+    narrowed every way the crawl narrows it, each answer held to the whole: it is there, a
+    narrowed journal holds no row the whole one does not, and together they hold no word of the
+    household's (a name, a payee, a note) that `whole`, what the viewer was told of
+    everything, and the same screens asked of everything do not (``docs/native.md``, "Whose
+    money"). A screen of the newest few may list under a narrowing what the whole lists past
+    its few, so words are held to all the whole tells, not screen by screen. A narrowed figure
+    is the sum of one part's accounts, which the whole may never write as one total: the
+    caller's leak checks hold every figure to what the viewer may see. The answers, for them."""
+    whose: Any = door.answer("overview")["whose"]
+    offered = whose["choices"]
+    assert offered[0]["key"] == whose["chosen"]
+    narrowing = [name for name, screen in asks.SCREENS.items() if screen.narrows]
+    asked: list[tuple[str, dict[str, object]]] = [(name, {}) for name in narrowing]
+    asked += [(ask, given) for ask, given in narrowings(world) if ask in narrowing]
+    texts = [
+        text.replace(",", "")
+        for secret in [
+            *household.secrets(world.account_ids),
+            *household.history_secrets(),
+            *positions(),
+            *ledger_secrets(),
+            *hand_secrets(),
+        ]
+        for text in secret.texts
+        if any(c.isalpha() for c in text)
+    ]
+    found: list[dict[str, Any]] = []
+    for ask, given in asked:
+        # A journal is asked for all its rows, so a narrowed page of them is not compared with
+        # a different page of the whole; one asked at an offset is a page of either.
+        paged = "offset" in given
+        if ask == "transactions" and not paged:
+            given = {**given, "limit": asks.MOST}
+        everything = door.answer(ask, given)
+        whole = [*whole, everything]
+        for choice in offered[1:]:
+            answer = door.answer(ask, {**given, "whose": choice["key"]})
+            found.append(answer)
+            if answer["state"] != "ready":
+                # Only what is missing of everything, or names an account or a row of one
+                # outside the part, is not there under it.
+                assert answer == {"state": "missing"}, (ask, given, choice["label"])
+                naming = {"account", "merchant_of"} & set(given)
+                assert everything["state"] != "ready" or naming, (ask, given, choice["label"])
+                continue
+            assert everything["state"] == "ready", (ask, given)
+            told: Any = answer["whose"]
+            assert told["chosen"] == choice["key"]
+            assert told["choices"] == offered
+            if ask == "transactions" and not paged:
+                # Words are found in what a row is told as, which a narrowing may tell as a move.
+                unworded = {k: v for k, v in given.items() if k != "text"}
+                extra = within_whole(
+                    answer, door.answer(ask, unworded) if "text" in given else everything
+                )
+                assert not extra, (ask, given, choice["label"], extra)
+    held = household.Seen("\n".join(json.dumps(answer) for answer in whole))
+    seen = household.Seen("\n".join(json.dumps(answer) for answer in found))
+    beyond = [text for text in texts if text in seen and text not in held]
+    assert not beyond, f"a narrowed answer told words the whole did not: {beyond}"
+    return found
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS)
 @pytest.mark.parametrize("viewer", household.USERNAMES)
 def test_no_answer_holds_what_its_viewer_may_not_see(
@@ -704,6 +794,7 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
             # Narrowing the journal only ever leaves out: it never finds what the whole of it
             # did not hold, whatever it is asked to look for.
             assert_within(answer, whole)
+    answers += whose_crawl(door, world, answers)
     # Every decision there is, on every row: one on a row on nobody's desk, or anyone else's,
     # changes nothing and is told what a row that does not exist is told.
     conn = world.connect()
