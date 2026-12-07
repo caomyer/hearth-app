@@ -40,7 +40,8 @@ The only people who can type a name are the household's own members, so such a n
 
 The screen reads exactly what the viewer's statements read (`docs/reports.md`, "Statements"; `docs/privacy-boundary.md`, "Statements"), as the Spending screen does (`docs/spending.md`).
 That is the parts of the household the viewer may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares every facet.
-It lists every category those parts book to, at any time, whatever it comes to (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
+It lists every category those parts book to, at any time, whatever it comes to, one booked only in a currency nothing converts among them (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
+The screen lists exactly `told_of` and the desk acts on exactly `told_of`: one definition, so a category a member is shown is one every act reaches.
 So a category that only another member's rows name, or only rows of a part shared short of everything, is never named, counted or given a figure, and that part is named in `scope.without`.
 `tests/native/test_categories.py` proves it on a pair of households, one where Blake spends and is paid from an account of Blake's own and one where Blake does not: whatever Blake shares short of everything, every field of every month Avery can ask for is the same in both, and Blake's own category is never in it.
 A category booked only before the twelve months is still listed, at nothing in each of them.
@@ -231,6 +232,10 @@ What it means for everything else:
   An accepted row changes category only by the merge, and back with its Undo.
 - **Suggestions**: every category a decision or an entry names is read through the merges (`Proposer.merges`), so decisions that booked A agree with those that booked B, a suggestion of A reads as B, and a rule learned of A is B's.
   This changes only what an unruled row suggests.
+- **A kind changed after a merge**: B's kind, set afterwards, decides how A's rows count too, as they are B's.
+  A is listed nowhere while merged, so its kind, like any act on it, answers missing until the merge is taken back; the kind it had returns then.
+- **A forget after a merge**: a row waiting in Review suggested as A by its owners' decisions is suggested as B once A is merged, and the rule reads as B's.
+  Forgotten, the row is suggested neither; Undo of the merge leaves it so, as the forget stands; Undo of the forget suggests A again, or B while the merge stands.
 - **Chains**: A into B, then B into C, lays A's and B's rows on C; a merge into a category already merged goes on to where that one went; a merge of A again replaces its first.
   A merge into itself, or into anything that resolves to it, would close a loop and is refused.
 - **Refused at the desk, and set aside at the recompute should one on record stop holding**, with its reason and never failing a recompute (`Books.merged.aside`): A into itself or a loop; the two under different roots, or either no category; B not open on the day of every posting it would take, or not taking its currency; or a balance checked on A, on B, or on any account above either short of the branch they share.

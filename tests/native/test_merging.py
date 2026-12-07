@@ -352,9 +352,11 @@ def test_no_sequence_of_acts_makes_a_recompute_fail(fresh: FirstDay) -> None:
     ledger = fresh.settings.ledger
     for step in range(60):
         kind = rng.choice(ACTS)
-        a, b = rng.choice(names), rng.choice(names)
+        a = rng.choice(names)
         if kind == "merge":
-            done = act(fresh, "merge_category", category=a, into=b)
+            # Between categories listed now, so most merges are ones that can be made.
+            now = sorted(listed(fresh))
+            done = act(fresh, "merge_category", category=rng.choice(now), into=rng.choice(now))
         elif kind == "undo" and made:
             done = act(fresh, "undo_category", act=made.pop(rng.randrange(len(made))))
         elif kind == "kind":
@@ -508,3 +510,212 @@ def test_a_row_booked_to_the_merged_category_after_the_merge_lands_where_it_went
     assert held.decisions["zq-row-1"].account == CAFE
     assert "Zq Bakery" in {e["payee"] for e in journal(fresh, DINING)}
     assert journal(fresh, CAFE) == []
+
+
+def test_a_category_only_a_currency_nothing_converts_books_is_one_every_act_reaches(
+    fresh: FirstDay,
+) -> None:
+    """Euros is booked only from Avery's purse of euros, which nothing converts into dollars.
+    The screen lists it and the desk acts on it by one definition (``categories.told_of``):
+    every act on it is made, and the merge into it of a category in dollars is refused in
+    words, through the app."""
+    assert EUROS in listed(fresh)
+    made = act(fresh, "new_group", section="spending", label="Zq Abroad")["group"]
+    for action, given in (
+        ("label_category", {"category": EUROS, "label": "Zq Travel"}),
+        ("group_category", {"category": EUROS, "group": made}),
+        ("hide_category", {"category": EUROS, "hide": True}),
+        ("order_categories", {"categories": [EUROS, CAFE]}),
+        ("set_kind", {"category": EUROS, "kind": "not-spending"}),
+    ):
+        done = act(fresh, action, **given)
+        assert isinstance(done, dict), (action, done)
+        assert done["outcome"] == "amended", (action, done)
+    recomputed(fresh)
+    found = listed(fresh)[EUROS]
+    assert (found["label"], found["kind"], found["hides"]) == ("Zq Travel", "not-spending", True)
+    # As B: a category in dollars cannot go into one that keeps euros.
+    refused = act(fresh, "merge_category", category=CAFE, into=EUROS)
+    assert refused["refused"]["why"] == "merge_not_open", refused
+    # As A: its rows in euros go into a category that keeps any currency.
+    done = act(fresh, "merge_category", category=EUROS, into=DINING)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    assert listed(fresh)[DINING]["merged_from"] == [{"name": EUROS, "label": "Zq Travel"}]
+    assert "Zq Gelato" in {e["payee"] for e in journal(fresh, DINING)}
+    # Its rules: none is learned of it here, and a rule nobody was told of is missing.
+    assert act(fresh, "forget_rule", rule="AAAAAAAAAAAAAAAA") == "missing"
+
+
+def test_any_sequence_of_merges_rulings_forgets_and_entries_holds_and_undoes_to_the_start(
+    tmp_path: Path,
+) -> None:
+    """In the household whose suggestions are learned: random merges, kinds, labels, forgets,
+    bookings and splits of review rows naming categories merged or not, moves of a group,
+    entries made by hand, and undos of rulings and of acts, in any order. Every recompute
+    succeeds, the screens foot and lead on a sample of steps, and undoing everything in
+    reverse gives back the first books byte for byte."""
+    from tests import learned as household
+    from tests.native.test_click_through import Crawl
+
+    learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
+    fresh = learned.fresh
+    named = door(fresh).answer("kept", {})["naming"]
+    alone = next(c["key"] for c in named["owners"] if c["label"].startswith("Just"))
+    jar = act(fresh, "name_account", kind="cash", name="Zq Jar", owners=alone)
+    assert jar["outcome"] == "named", jar
+    recomputed(fresh)
+    first = digest(fresh)
+    names = sorted(listed(fresh))
+    rng = random.Random(107)  # noqa: S311 - acts to try, not a secret
+    done_list: list[tuple[str, Any]] = []
+
+    def rows() -> list[dict[str, Any]]:
+        found = door(fresh).answer("review", {}).get("rows", [])
+        assert isinstance(found, list)
+        return found
+
+    merged = 0
+    for step in range(90):
+        a, b = rng.choice(names), rng.choice(names)
+        kind = rng.choice(
+            ("merge", "merge", "kind", "label", "forget", "book", "split", "move", "enter", "undo")
+        )
+        done: Any = None
+        if kind == "merge":
+            # Between categories listed now, so most merges are ones that can be made.
+            now = sorted(listed(fresh))
+            done = act(fresh, "merge_category", category=rng.choice(now), into=rng.choice(now))
+        elif kind == "kind":
+            done = act(fresh, "set_kind", category=a, kind="tax" if a.startswith("Exp") else "pay")
+        elif kind == "label":
+            done = act(fresh, "label_category", category=a, label=f"Zq {step}")
+        elif kind == "forget":
+            tokens = [r["forget"] for c in listed(fresh).values() for r in c["rules"]]
+            if tokens:
+                done = act(fresh, "forget_rule", rule=rng.choice(tokens))
+        elif kind in ("book", "split") and rows():
+            row = rng.choice(rows())
+            if kind == "book":
+                shown = door(fresh).answer("review_row", {"id": row["id"]})["row"]
+                done = act(fresh, "book", row=row["id"], says=shown["says"], category=a)
+            else:
+                entry = door(fresh).answer("entry", {"id": row["id"]})
+                if entry.get("state") == "ready":
+                    entry = entry["entry"]
+                    parts = [{"category": a, "amount": "-1.00"}, {"category": b, "rest": True}]
+                    done = act(
+                        fresh,
+                        "amend",
+                        entry=row["id"],
+                        version=entry["version"],
+                        says=entry["says"],
+                        set={"parts": parts},
+                    )
+        elif kind == "move" and rows():
+            row = rng.choice(rows())
+            shown = door(fresh).answer("review_row", {"id": row["id"]})["row"]
+            done = act(fresh, "move_group", title="Zq", rows={row["id"]: shown["says"]}, category=a)
+        elif kind == "enter":
+            done = act(
+                fresh,
+                "enter",
+                account=jar["account"],
+                date="2026-10-0" + str(1 + step % 9),
+                amount="-2.00",
+                category=a,
+            )
+        elif kind == "undo" and done_list:
+            what, token = done_list.pop()
+            undone = _undone(fresh, what, token)
+            assert undone in {"undone", "put_back"}, (step, what, undone)
+        if isinstance(done, dict):
+            merged += kind == "merge" and done.get("outcome") == "amended"
+            if done.get("act"):
+                done_list.append(("act", done["act"]))
+            elif done.get("outcome") == "entered":
+                done_list.append(("entry", done["entry"]))
+            elif done.get("ruling"):
+                done_list.append(("ruling", done["ruling"]))
+        recomputed(fresh)
+        if step % 6 == 5:
+            crawl = Crawl(door(fresh))
+            for screen in ("categories", "spending"):
+                assert crawl.crawl(screen, {}) > 0, (step, screen)
+
+    assert merged >= 3, merged
+    while done_list:
+        what, token = done_list.pop()
+        assert _undone(fresh, what, token) in {"undone", "put_back"}, (what, token)
+        recomputed(fresh)
+    assert digest(fresh) == first
+
+
+def _undone(fresh: FirstDay, what: str, token: str) -> str:
+    """Take back one act, ruling or entry made by hand; its outcome."""
+    if what == "act":
+        found = act(fresh, "undo_category", act=token)
+    elif what == "ruling":
+        found = act(fresh, "undo", ruling=token)
+    else:
+        entry = door(fresh).answer("entry", {"id": token})["entry"]
+        found = act(fresh, "put_back", entry=token, version=entry["version"], says=entry["says"])
+    return str(found["outcome"] if isinstance(found, dict) else found)
+
+
+def test_a_kind_changed_after_a_merge_is_the_merged_into_ones_or_waits(fresh: FirstDay) -> None:
+    """After Cafe is merged into Dining, Dining's kind decides how Cafe's rows count: set to
+    tax, both leave spending. Cafe is listed nowhere while merged, so its kind, like any act
+    on it, answers missing until the merge is taken back; a kind it had before returns then."""
+    spent = door(fresh).answer("spending", {})["spending"]
+    done = act(fresh, "merge_category", category=CAFE, into=DINING)
+    recomputed(fresh)
+    merged = door(fresh).answer("spending", {})["spending"]
+    assert merged == spent
+    assert act(fresh, "set_kind", category=DINING, kind="tax")["outcome"] == "amended"
+    recomputed(fresh)
+    assert "Zq Corner Cafe" in {e["payee"] for e in journal(fresh, DINING)}
+    assert "Expenses:Zq:Food:Dining" not in {
+        c["name"] for c in door(fresh).answer("spending", {})["categories"]
+    }
+    assert act(fresh, "set_kind", category=CAFE, kind="tax") == "missing"
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    found = listed(fresh)
+    assert (found[CAFE]["kind"], found[DINING]["kind"]) == ("spending", "tax")
+
+
+def test_a_merge_and_a_forget_of_what_suggested_the_merged_category(tmp_path: Path) -> None:
+    """The grocer's next row waits in Review suggested as Pantry, which Avery's decisions
+    taught. Pantry merged into Marzipan, it is suggested as Marzipan, and the rule reads as
+    Marzipan's; forgotten, the row is suggested neither; the merge taken back, still neither,
+    as the forget stands; the forget taken back, Pantry again."""
+    from tests import learned as household
+
+    marzipan = "Expenses:Zq:Marzipan"
+    learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
+    fresh = learned.fresh
+    recomputed(fresh)
+
+    def suggested() -> str | None:
+        return learned.row(household.AVERY_CHK, household.GROCER, "22.00").proposed
+
+    assert suggested() == household.PANTRY
+    merge = act(fresh, "merge_category", category=household.PANTRY, into=marzipan)
+    recomputed(fresh)
+    assert suggested() == marzipan
+    (rule,) = [
+        r
+        for r in listed(fresh)[marzipan]["rules"]
+        if r["source"] == "decisions" and r["merchant"] == household.GROCER
+    ]
+    forget = act(fresh, "forget_rule", rule=rule["forget"])
+    assert forget["outcome"] == "amended", forget
+    recomputed(fresh)
+    assert suggested() not in {marzipan, household.PANTRY}
+    assert act(fresh, "undo_category", act=merge["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert suggested() not in {marzipan, household.PANTRY}
+    assert act(fresh, "undo_category", act=forget["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert suggested() == household.PANTRY

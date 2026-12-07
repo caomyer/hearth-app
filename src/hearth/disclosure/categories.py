@@ -269,9 +269,12 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     figures of it, and what the viewer has taught hearth of it."""
     catalogue = catalogue or Catalogue()
     s = found.scope
-    every = {c.name: c for c in found.every}
+    # One definition of what the viewer is told of, the desk's (`told_of`): the screen lists
+    # exactly those, with the figures `found` holds of each, and nothing else.
+    listing = told_of(h, catalogue)
+    every = {c.name: c for c in found.every if c.name in listing}
     zero = Decimal(0)
-    for name in told_of(h, catalogue) - every.keys():
+    for name in listing - every.keys():
         # Booked to only before the twelve months, or by no row the viewer may see: nothing
         # of it in any of them.
         months = tuple(zero for _ in found.columns)
