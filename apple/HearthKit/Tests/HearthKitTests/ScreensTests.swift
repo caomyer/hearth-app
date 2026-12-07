@@ -498,6 +498,38 @@ struct JournalModelTests {
 
         #expect(model.entries.map(\.payee) == ["New 0"])
     }
+
+    @Test("newer books a refresh finds while an older first page is being asked for are still taken up")
+    func newerWhileReloading() async {
+        let engine = Gated()
+        let model = JournalModel(engine: engine)
+        let opened = Task { await model.reload() }
+        await engine.waitForAsk()
+        await engine.answer(journal(offset: 0, count: 2, total: 2, payee: "Before"), at: 0)
+        _ = await opened.value
+
+        // A decision's follow-up asks whether the books are newer; meanwhile the journal is
+        // asked for its first page again, from the books as they were.
+        let followed = Task { await model.refresh() }
+        await engine.waitForAsk(count: 2)
+        let again = Task { await model.reload() }
+        await engine.waitForAsk(count: 3)
+        await engine.answer(journal(offset: 0, count: 2, total: 2, payee: "Before"), at: 2)
+        _ = await again.value
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 1)
+        let wait = await followed.value
+
+        // Whoever follows it up asks again soon, never in a quarter of a minute, and the next
+        // ask takes the newer books.
+        #expect(wait != nil && wait! < .seconds(1))
+        let next = Task { await model.refresh() }
+        await engine.waitForAsk(count: 4)
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 3)
+        await engine.waitForAsk(count: 5)
+        await engine.answer(journal(offset: 0, count: 1, total: 1, minute: 5, payee: "After"), at: 4)
+        _ = await next.value
+        #expect(model.entries.map(\.payee) == ["After 0"])
+    }
 }
 
 private actor Pauses {

@@ -178,7 +178,10 @@ public final class JournalModel {
         do {
             switch try await engine.ask("transactions", with: filter.given(offset: 0, limit: 1), as: Journal.self) {
             case .ready(let journal):
-                guard mine == generation else { return Self.whileReady }
+                // Asked for again while this ask was out, by a reload that may have taken the
+                // books as they were before: whoever follows this up asks again soon, rather
+                // than leave rows a decision has settled on screen for a quarter of a minute.
+                guard mine == generation else { return Self.whileLoading }
                 if journal.computedAt != shown.computedAt || journal.total != total {
                     return await reload()
                 }
