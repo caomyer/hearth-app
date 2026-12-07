@@ -1187,6 +1187,7 @@ SCREENS: Mapping[str, Screen] = {
     "year_by_year": Screen(statements.read_years, statements.years_screen),
     "spending": Screen(spending.read_month, spending.spending_screen),
     "categories": Screen(spending.read_month, categories.categories_screen),
+    "starters": Screen(_nothing, categories.starters_screen),
     "holdings": Screen(_nothing, holdings),
     "entry": Screen(editing.read_entry, editing.entry_screen),
     "kept": Screen(_nothing, editing.kept_screen),

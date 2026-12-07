@@ -28,7 +28,7 @@ import re
 import secrets
 import sqlite3
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -62,6 +62,12 @@ class Subject(StrEnum):
     RULE = "rule"
     """What a set of owners taught hearth of a merchant (``proposals.Rule``), named by its
     source, its owners and its merchant (`rule_name`)."""
+    BANK = "bank"
+    """One of Plaid's own detailed categories, by its name, `FOOD_AND_DRINK_GROCERIES`: a line
+    of the household's map of the bank's categories (`Action.MAP`). No category of anyone's,
+    so an act on one declares nothing."""
+    HOUSEHOLD = "household"
+    """The household itself: how it started its categories (`Action.START`)."""
 
 
 class Action(StrEnum):
@@ -85,29 +91,68 @@ class Action(StrEnum):
     MERGE = "merge"
     """A category merged into another, its value: every posting on it is laid on that one at
     each recompute (``hearth.merging``); with no value, merged into none again."""
+    MAKE = "make"
+    """A category made, with the value "1", before any row books to it: the books open it at
+    each recompute, so a ruling may book to it and a merge may go into it; with no value,
+    removed again (`Catalogue.unmade`)."""
+    MAP = "map"
+    """A Plaid category's rows go to a category, its value: hearth's own name for the bank's
+    category (``booking.proposal``) is merged into it at each recompute while it stands made
+    (`Catalogue.laid`); with no value, as hearth names it again."""
+    START = "start"
+    """How the household started its categories, its value one of `STARTS`, on the household
+    named `SPENDING`: a set chosen, or its own ledger."""
 
 
 ACTIONS: Mapping[Subject, frozenset[Action]] = {
     Subject.CATEGORY: frozenset(
-        {Action.LABEL, Action.GROUP, Action.POSITION, Action.HIDE, Action.KIND, Action.MERGE}
+        {
+            Action.LABEL,
+            Action.GROUP,
+            Action.POSITION,
+            Action.HIDE,
+            Action.KIND,
+            Action.MERGE,
+            Action.MAKE,
+        }
     ),
     Subject.GROUP: frozenset({Action.DECLARE, Action.LABEL, Action.POSITION, Action.SECTION}),
     Subject.RULE: frozenset({Action.FORGET}),
+    Subject.BANK: frozenset({Action.MAP}),
+    Subject.HOUSEHOLD: frozenset({Action.START}),
 }
 """What may be done to each subject."""
 
-BOOKS = frozenset({Action.KIND, Action.FORGET, Action.MERGE})
+BOOKS = frozenset({Action.KIND, Action.FORGET, Action.MERGE, Action.MAKE, Action.MAP})
 """The acts that change the books, which every recompute reads (`BOOKS_STANDING`): every other
 act is display alone, read by no recompute and part of no ``books.standing``."""
 
 BOOKS_STANDING = (
-    "SELECT max(id), count(*) FROM category_acts WHERE action IN ('kind', 'forget', 'merge')"
-    " OR withdraws IN"
-    " (SELECT id FROM category_acts WHERE action IN ('kind', 'forget', 'merge'))"
+    "SELECT max(id), count(*) FROM category_acts"
+    " WHERE action IN ('kind', 'forget', 'merge', 'make', 'map')"
+    " OR withdraws IN (SELECT coalesce(batch, id) FROM category_acts"
+    " WHERE action IN ('kind', 'forget', 'merge', 'make', 'map'))"
 )
 """Where the acts that change the books stand, for ``books.standing``: every one, and every
-undo of one, by the log's own order, so an act made in another process, as by
-``hearth categories``, starts a serving hearth's recompute, and a display act never does."""
+undo of a batch that holds one, whatever act heads it, by the log's own order, so an act made
+in another process, as by ``hearth categories``, starts a serving hearth's recompute, and a
+display act never does."""
+
+SPENDING = "spending"
+"""The one name `Subject.HOUSEHOLD` takes: how the household thinks about its spending."""
+
+STARTS = frozenset({"simple", "detailed", "ledger"})
+"""How a household may start its categories (``hearth.starters.Start``)."""
+
+PLAID_CATEGORY = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+")
+"""How one of Plaid's detailed categories is written: `FOOD_AND_DRINK_GROCERIES`."""
+
+
+def bank_root(category: str) -> str:
+    """The root hearth names a Plaid category under (``booking.proposal``): income's is
+    `Income`, every other's `Expenses`."""
+    return "Income" if category.startswith("INCOME_") else "Expenses"
+
 
 SOURCES = frozenset({"decisions", "ledger"})
 """What a rule may be forgotten of: its owners' decisions, or how the ledger books it."""
@@ -240,6 +285,38 @@ class Catalogue:
     merges: tuple[tuple[str, str], ...] = ()
     """Each merge that stands, as the category merged and the one it was merged into, in the
     log's own order, which decides how a chain resolves (``hearth.merging``)."""
+    made: frozenset[str] = frozenset()
+    """Every category made that stands (`Action.MAKE`): the books open each, and it is listed
+    for every member, whatever books to it."""
+    unmade: frozenset[str] = frozenset()
+    """Every category made once that no longer stands made, removed or taken back: listed
+    only where the viewer's own rows still book to it (``disclosure.categories.listed``)."""
+    start: str | None = None
+    """How the household started its categories, where that stands (`STARTS`)."""
+    mapped: Mapping[str, str] = field(default_factory=dict)
+    """Each of Plaid's categories the household's map sends to a category, standing, with it."""
+    lines: tuple[tuple[int, str, str, bool], ...] = ()
+    """Each standing merge and line of the map, the latest of each name, in the log's order:
+    its act, what it names, its value, and whether it is a line of the map (`laid`)."""
+
+    def laid(self, proposal: Callable[[str], str | None]) -> tuple[tuple[str, str], ...]:
+        """Every merge the books lay, in the log's order (``hearth.merging``): each standing
+        merge of a category, and each line of the household's bank map whose category stands
+        made, as a merge of the name hearth gives that Plaid category (`proposal`) into it;
+        of the two for one name, the later. A line whose category was removed steers nothing,
+        whatever books to it, so where a member's rows go never rests on anyone else's
+        rulings."""
+        latest: dict[str, tuple[int, str]] = {}
+        for at, name, value, bank in self.lines:
+            if bank:
+                if value not in self.made:
+                    continue
+                found = proposal(name)
+                if found is None:
+                    continue
+                name = found
+            latest[name] = (at, value)
+        return tuple((name, value) for name, (_, value) in sorted(latest.items(), key=_first))
 
     @classmethod
     def read(cls, rows: Iterable[sqlite3.Row]) -> Catalogue:
@@ -300,9 +377,11 @@ class Catalogue:
                 if act.action is Action.MERGE and act.value is not None:
                     # A merge is told in the history of the category it went into too.
                     on.setdefault(act.value, []).append(act)
-                if act.member_id is not None and act.action not in BOOKS:
-                    # How it reads makes it the household's; its kind, which changes figures
-                    # its members are told already, does not.
+                if act.member_id is not None and (
+                    act.action not in BOOKS or act.action is Action.MAKE
+                ):
+                    # How it reads, or its making, makes it the household's; its kind, which
+                    # changes figures its members are told already, does not.
                     declared.add(act.name)
                 if act.action is Action.MERGE and act.value is not None:
                     # A merge reaches every member's rows on it, now and later: it makes both
@@ -310,6 +389,12 @@ class Catalogue:
                     declared.update((act.name, act.value))
             if act.batch not in withdrawn:
                 standing[act.subject, act.name, act.action] = act.value
+        ever_made = {a.name for a in acts.values() if a.action is Action.MAKE}
+        made_now = {
+            name
+            for (subject, name, action), value in standing.items()
+            if subject is Subject.CATEGORY and action is Action.MAKE and value is not None
+        }
         made = tuple(
             dict.fromkeys(
                 a.name
@@ -342,6 +427,15 @@ class Catalogue:
                 and (rule := read_rule(name)) is not None
             },
             _merges(acts.values(), withdrawn),
+            frozenset(made_now),
+            frozenset(ever_made - made_now),
+            standing.get((Subject.HOUSEHOLD, SPENDING, Action.START)),
+            {
+                name: value
+                for (subject, name, action), value in standing.items()
+                if subject is Subject.BANK and action is Action.MAP and value is not None
+            },
+            _lines(acts.values(), withdrawn),
         )
 
     def value(self, subject: Subject, name: str, action: Action) -> str | None:
@@ -377,9 +471,18 @@ class Catalogue:
         return self.value(Subject.GROUP, group, Action.SECTION)
 
     def of(self, name: str) -> tuple[Act, ...]:
-        """Every act on category `name`, oldest first, each batch's undo after its head."""
+        """Every act on category `name`, oldest first, each batch's undo after its head; and
+        the head of a batch the household's own act heads, as a set chosen is, in place of
+        its first act on `name`, so that batch is told once, by its head."""
         found: list[Act] = []
+        heads: set[int] = set()
         for act in self.on.get(name, ()):
+            batch = self.batches.get(act.batch, ())
+            if act.id != act.batch and batch and batch[0].subject is Subject.HOUSEHOLD:
+                if act.batch in heads:
+                    continue
+                heads.add(act.batch)
+                act = batch[0]
             found.append(act)
             undo = self.undos.get(act.id)
             if undo is not None:
@@ -411,6 +514,26 @@ def _merges(acts: Iterable[Act], withdrawn: Collection[int]) -> tuple[tuple[str,
         for act in sorted(latest.values(), key=lambda a: a.id)
         if act.value is not None
     )
+
+
+def _lines(
+    acts: Iterable[Act], withdrawn: Collection[int]
+) -> tuple[tuple[int, str, str, bool], ...]:
+    """Each category's latest standing merge and each Plaid category's latest standing line
+    of the map, in the log's order, those with a value: what `Catalogue.laid` reads."""
+    latest: dict[tuple[bool, str], Act] = {}
+    for act in acts:
+        if act.action in (Action.MERGE, Action.MAP) and act.batch not in withdrawn:
+            latest[act.action is Action.MAP, act.name] = act
+    return tuple(
+        (act.id, act.name, act.value, act.action is Action.MAP)
+        for act in sorted(latest.values(), key=lambda a: a.id)
+        if act.value is not None
+    )
+
+
+def _first(item: tuple[str, tuple[int, str]]) -> int:
+    return item[1][0]
 
 
 def _act(row: sqlite3.Row) -> Act | None:
@@ -451,6 +574,10 @@ def _named(subject: Subject, name: str) -> bool:
             return is_group(name)
         case Subject.RULE:
             return read_rule(name) is not None
+        case Subject.BANK:
+            return len(name) <= 100 and PLAID_CATEGORY.fullmatch(name) is not None
+        case Subject.HOUSEHOLD:
+            return name == SPENDING
 
 
 def _readable(action: Action, value: str | None, name: str = "") -> bool:
@@ -485,6 +612,12 @@ def _readable(action: Action, value: str | None, name: str = "") -> bool:
             )
         case Action.SECTION:
             return value in SECTIONS
+        case Action.MAKE:
+            return value is None or value == "1"
+        case Action.MAP:
+            return value is None or (is_category(value) and root(value) == bank_root(name))
+        case Action.START:
+            return value in STARTS
         case Action.UNDO:
             return False
 

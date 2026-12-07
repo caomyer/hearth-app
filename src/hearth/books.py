@@ -58,7 +58,7 @@ from hearth.clock import Clock
 from hearth.config import Settings
 from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
-from hearth.names import is_account
+from hearth.names import is_account, is_category
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
 from hearth.proposals import Forgets, MayLearn, Rule, learn_nothing
@@ -1559,11 +1559,25 @@ def _derived(
     learns: MayLearn,
     made_on: Mapping[str, date],
     forgets: Forgets,
+    made: frozenset[str],
     merges: merging.Merged,
 ) -> Entries:
     return household_entries(
-        settings, today, learns=learns, made_on=made_on, forgets=forgets, merges=merges
+        settings,
+        today,
+        learns=learns,
+        made_on=made_on,
+        forgets=forgets,
+        merges=merges,
+        made=made,
     )
+
+
+def bank_named(category: str) -> str | None:
+    """The category hearth names one of Plaid's detailed categories (``booking.proposal``),
+    or None where it names none: what a line of the household's bank map merges."""
+    found = booking.proposal(category)
+    return found if is_category(found) else None
 
 
 def _merged_entries(
@@ -1633,7 +1647,7 @@ def from_household(
             for _ in range(2):
                 days = by_hands.made_on(made, without)
                 household, merged = _merged_entries(
-                    facts.merges,
+                    facts.laid(bank_named),
                     partial(
                         _derived,
                         settings,
@@ -1641,6 +1655,7 @@ def from_household(
                         learns,
                         days,
                         facts.forgets,
+                        facts.made,
                     ),
                 )
                 noted = synced
@@ -1851,6 +1866,7 @@ def household_entries(
     made_on: Mapping[str, date] | None = None,
     forgets: Forgets | None = None,
     merges: merging.Merged | None = None,
+    made: Collection[str] = (),
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1867,6 +1883,8 @@ def household_entries(
 
     `made_on` is the earliest day of the entries made by hand and counts that stand on each
     account they name (``review.hand.made_on``), by which an account a member named opens.
+    `made` is every category members made that stands (``catalogue.Catalogue.made``), which
+    hearth opens beside the categories its rows and rulings name.
     """
     today = today or datetime.now().astimezone().date()
     ledger = inherited(settings)
@@ -1894,6 +1912,7 @@ def household_entries(
                 learns=learns,
                 forgets=forgets,
                 merges=merges,
+                made=made,
                 opens=opens_of(theirs),
                 made_on=made_on,
                 currency=CURRENCY,

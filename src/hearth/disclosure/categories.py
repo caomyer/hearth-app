@@ -18,21 +18,23 @@ the members who review the rows it would be suggested for (``access.may_review``
 of the accounts it learned on, and no one else, whatever anyone shares.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 
-from beancount.core.data import Transaction
+from beancount.core.data import Open, Transaction
 
 from hearth import merging
 from hearth.accounts import Account
+from hearth.books import bank_named
 from hearth.catalogue import (
     BOOKS,
     GROUP_ID,
     LONGEST_LABEL,
     MOST_ORDERED,
     SOURCES,
+    SPENDING,
     Act,
     Action,
     Catalogue,
@@ -49,7 +51,7 @@ from hearth.catalogue import (
     skeleton,
     tidy,
 )
-from hearth.categories import Kind, check, root
+from hearth.categories import Kind, check, guess, root
 from hearth.clock import Clock
 from hearth.disclosure.common import Household, MemberRef
 from hearth.disclosure.gate import Concealed
@@ -66,16 +68,20 @@ from hearth.disclosure.statements import ledger, scope
 from hearth.members import MemberId
 from hearth.merging import MERGED_FROM
 from hearth.months import Month
-from hearth.names import category_label
+from hearth.names import NewName, Unlike, category_label, check_named
+from hearth.ownbooks import ORIGIN
+from hearth.plaid.booking import group as bank_words
 from hearth.proposals import Owners, Rule, Source
 from hearth.reports.common import is_balance_sheet
 from hearth.reports.statements import Period
+from hearth.starters import SETS, Start, StarterSet
 
 __all__ = [
     "LONGEST_LABEL",
     "MOST_ORDERED",
     "NOT_A_KIND",
     "OTHER_SECTION",
+    "SECTION_OF",
     "SOURCES",
     "Act",
     "Action",
@@ -88,6 +94,7 @@ __all__ = [
     "Refused",
     "Section",
     "Sections",
+    "Starters",
     "Subject",
     "Told",
     "categories",
@@ -144,6 +151,13 @@ class Category:
     stays: merging.Stays = field(default_factory=merging.Stays)
     """What of its rows stay on it, as the one it was merged into cannot take them, from that
     one's directives alone (``merging.stays``)."""
+    made: bool = False
+    """Whether a member made it, and it stands made: the books open it, it is listed for
+    every member whatever books to it, and it may be removed while nothing of the viewer's
+    books to it."""
+    banks: tuple[tuple[str, str], ...] = ()
+    """Each of Plaid's categories the household's map sends to it, while it stands made, with
+    it in words: the bank's rows of each are merged into it (``catalogue.Catalogue.laid``)."""
 
     @property
     def name(self) -> str:
@@ -247,11 +261,12 @@ def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
 def listed(h: Household, catalogue: Catalogue) -> frozenset[str]:
     """Every category the screen lists: each the viewer is told of (`told_of`), but one merged
     into another that none of the rows their statements read stay on, which they are told of
-    through the one it went into (`merged_from`) and may still act on."""
+    through the one it went into (`merged_from`) and may still act on; and but one made once
+    and removed or taken back since that none of those rows book to, as a category nobody
+    made is listed only by what books to it."""
     found = own(h)
-    return frozenset(
-        n for n in told_of(h, catalogue) if n not in h.books.merged.steps or n in found
-    )
+    gone = h.books.merged.steps.keys() | catalogue.unmade
+    return frozenset(n for n in told_of(h, catalogue) if n not in gone or n in found)
 
 
 def merged_told(h: Household, catalogue: Catalogue) -> frozenset[str]:
@@ -300,6 +315,9 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     merged = merged_told(h, catalogue)
     opens = merging.opens_of(h.books.entries)
     ends = h.books.merged.into
+    banks: dict[str, list[str]] = {}
+    for bank, into in catalogue.mapped.items():
+        banks.setdefault(into, []).append(bank)
     by_section: dict[Sections, list[Category]] = {key: [] for key in Sections}
     for name in sorted(every):
         kind = h.books.kind(name)
@@ -319,6 +337,10 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
                 tuple(sorted(a for a in merged if ends[a] == name)),
                 h.books.merged.steps.get(name),
                 merging.stays(h.books.merged, opens, name),
+                name in catalogue.made,
+                tuple((b, bank_words(b)) for b in sorted(banks.get(name, ())))
+                if name in catalogue.made
+                else (),
             )
         )
     sections = tuple(
@@ -488,6 +510,117 @@ OTHER_SECTION = "other_section"
 """A category goes into a group of its own section only: moving it out of its section is
 changing its kind, which this desk does not do."""
 
+NOT_A_CATEGORY = "not_a_category"
+"""A name made a category that is no category's name: not one beancount reads as a single
+account under Income or Expenses (``names.is_category``)."""
+
+SECTION = "section"
+"""A category made under a root its section is not of: spending and not counted as spending
+are under Expenses, income under Income."""
+
+EXISTS = "exists"
+"""A category made that the member is shown already."""
+
+IN_USE = "in_use"
+"""A made category removed while rows the member's statements read book to it."""
+
+NOT_MADE = "not_made"
+"""A category removed that no member made, or that stands removed already: its rows name it,
+so it is merged into another instead."""
+
+CHOSEN = "chosen"
+"""A set chosen, or the household's ledger, when the household started its categories
+already: Undo by whoever chose takes it back first."""
+
+KEEPS_LEDGER = "ledger"
+"""A set chosen by a household that keeps its own ledger, whose categories it already names."""
+
+NO_LEDGER = "no_ledger"
+"""The household's ledger chosen by a household that keeps none."""
+
+NAME_REFUSALS: Mapping[Unlike, str] = {
+    Unlike.UNSEEN: "name_unseen",
+    Unlike.MIXED: "name_mixed",
+    Unlike.TAKEN: "name_taken",
+}
+"""Why a newly typed name is not taken (``names.check_named``), as the desk refuses it."""
+
+SECTION_KINDS: Mapping[Sections, tuple[Kind, ...]] = {
+    Sections.SPENDING: (Kind.SPENDING,),
+    Sections.INCOME: (Kind.OTHER_INCOME, Kind.PAY, Kind.INVESTMENT_INCOME),
+    Sections.NOT_SPENDING: (Kind.NOT_SPENDING, Kind.TAX),
+}
+"""The kinds a category of each section may be, the one a new category of it is unless its
+name says another of them first."""
+
+SECTION_ROOT: Mapping[Sections, str] = {
+    Sections.SPENDING: "Expenses",
+    Sections.INCOME: "Income",
+    Sections.NOT_SPENDING: "Expenses",
+}
+
+
+def keeps_ledger(h: Household) -> bool:
+    """Whether the household keeps its own ledger: one the books open an account of that
+    hearth did not derive, an imported base or one inherited where it is."""
+    return any(
+        isinstance(e, Open) and isinstance(e.meta, dict) and e.meta.get("filename") != ORIGIN
+        for e in h.books.entries
+    )
+
+
+def section_kind(name: str, section: Sections, kind: str | None) -> Kind:
+    """The kind a category made in `section` is: `kind` where given, one the section takes;
+    else its guess, where the section takes it; else the section's first."""
+    kinds = SECTION_KINDS[section]
+    if kind is not None:
+        try:
+            found = Kind(kind)
+        except ValueError:
+            raise NotSaved(NOT_A_KIND) from None
+        if found not in kinds:
+            raise NotSaved(NOT_A_KIND)
+        return found
+    guessed = guess(name)
+    return guessed if guessed in kinds else kinds[0]
+
+
+@dataclass(frozen=True, slots=True)
+class Fold:
+    """A category the viewer is shown that a set's map would merge into one of the set's."""
+
+    name: str
+    into: str
+
+
+@dataclass(frozen=True, slots=True)
+class Starters:
+    """How the household started its categories, and what each way to start would make."""
+
+    chosen: str | None
+    """`Start`'s value that stands, or None while the household has chosen none."""
+    ledger: bool
+    """Whether the household keeps its own ledger, which "From my ledger" needs and a set
+    may not be chosen beside."""
+    sets: tuple[StarterSet, ...]
+    folds: Mapping[Start, tuple[Fold, ...]]
+    """Of each set, the categories the viewer is shown that its map would merge into its
+    own: what "37 categories become 13" counts, over the viewer's own scope alone."""
+
+
+def starters(h: Household, catalogue: Catalogue) -> Starters:
+    """The sets a household may start from, and how it started (`Starters`)."""
+    shown = listed(h, catalogue)
+    folds = {
+        found.key: tuple(
+            Fold(name, into)
+            for bank, into in sorted(found.bank.items())
+            if (name := bank_named(bank)) is not None and name in shown and name != into
+        )
+        for found in SETS.values()
+    }
+    return Starters(catalogue.start, keeps_ledger(h), tuple(SETS.values()), folds)
+
 
 class CategoryDesk:
     """Where a member changes how the household's categories read (``hearth.catalogue``):
@@ -496,12 +629,19 @@ class CategoryDesk:
     ``access.may_shape_categories`` says. Nothing here changes a figure or starts a recompute.
     """
 
-    def __init__(self, h: Household, store: CatalogueStore, clock: Clock) -> None:
+    def __init__(
+        self,
+        h: Household,
+        store: CatalogueStore,
+        clock: Clock,
+        told: Callable[[], frozenset[str]] | None = None,
+    ) -> None:
         self._h = h
         self._store = store
         self._clock = clock
         self._catalogue = store.read()
         self._told = told_of(h, self._catalogue)
+        self._accounts = told or (lambda: self._told)
 
     @property
     def catalogue(self) -> Catalogue:
@@ -665,11 +805,142 @@ class CategoryDesk:
             raise NotSaved(MERGE_SAME)
         if root(name) != root(into):
             raise NotSaved(MERGE_ROOTS)
-        merges = (*self._catalogue.merges, (name, into))
+        merges = (*self._catalogue.laid(bank_named), (name, into))
         why = merging.standing(self._h.books.entries, merges).aside.get(name)
         if why is not None:
             raise NotSaved(MERGE_REFUSALS.get(why, MERGE_SAME))
         return self._record(Change(Subject.CATEGORY, name, Action.MERGE, into))
+
+    def _named(self, name: str, told: frozenset[str]) -> None:
+        """Refuse `name` as a category a member makes unless it is one (``names.check_named``,
+        against every account they are told of, `told`)."""
+        try:
+            check_named(name, told)
+        except NewName as refused:
+            raise NotSaved(NAME_REFUSALS[refused.why]) from None
+        except ValueError:
+            raise NotSaved(NOT_A_CATEGORY) from None
+        if not is_category(name):
+            raise NotSaved(NOT_A_CATEGORY)
+
+    def _shown(self, name: str) -> bool:
+        """Whether the member is shown `name` already, or told of it otherwise than as a
+        category made once and removed or taken back since that none of their rows book to."""
+        if name not in self._told:
+            return False
+        return name not in self._catalogue.unmade or name in own(self._h)
+
+    def make(
+        self,
+        name: str,
+        section: Sections,
+        kind: str | None = None,
+        group: str | None = None,
+        label: str | None = None,
+    ) -> Act:
+        """Make category `name`, which no row need book to yet, in `section`, of `kind`, one
+        the section takes, or as its name says where the section takes that, in `group`, a
+        made group of the section, labelled `label`: one batch, which Undo takes back whole.
+
+        A change of the books (``catalogue.BOOKS``): the books open it at each recompute, so a
+        ruling may book to it and a merge may go into it, and it is the household's, listed
+        for every member at what their own scope books to it. A name is checked as every name
+        a member gives is (``names.check_named``); one the member is shown already is
+        refused, `EXISTS`, and any other they are not told of is made, so the act says
+        nothing of another member's private category of that name: the ledger's names are one
+        namespace, and the books simply open it, as they already do."""
+        member = self._member()
+        self._named(name, self._accounts())
+        if root(name) != SECTION_ROOT[section]:
+            raise NotSaved(SECTION)
+        if self._shown(name):
+            raise NotSaved(EXISTS)
+        wanted = section_kind(name, section, kind)
+        changes = [Change(Subject.CATEGORY, name, Action.MAKE, "1")]
+        if (self._catalogue.kinds.get(name) or guess(name)) != wanted:
+            changes.append(Change(Subject.CATEGORY, name, Action.KIND, wanted.value))
+        if group:
+            if group not in self._catalogue.made_groups:
+                raise Concealed
+            if self._catalogue.section(group) != section.value:
+                raise NotSaved(OTHER_SECTION)
+            changes.append(Change(Subject.CATEGORY, name, Action.GROUP, group))
+        if label is not None:
+            text = self._label(label, self._read_in({section}, name))
+            changes.append(Change(Subject.CATEGORY, name, Action.LABEL, text))
+        return self._store.record(member, changes, at=self._clock())
+
+    def remove(self, name: str) -> Act:
+        """Remove category `name`, which a member made, while nothing the member's statements
+        read books to it: the books stop opening it for its making, though a ruling or an entry
+        that books to it still opens it, and the bank's categories its map sent to it go back
+        to the names hearth gives them. Refused `IN_USE` while the member's own rows book to it,
+        when it is merged into another instead, and `NOT_MADE` where nobody made it."""
+        self._category(name)
+        if name not in self._catalogue.made:
+            raise NotSaved(NOT_MADE)
+        if name in own(self._h):
+            raise NotSaved(IN_USE)
+        return self._record(Change(Subject.CATEGORY, name, Action.MAKE, None))
+
+    def start(self, key: Start) -> Act:
+        """Start the household's categories: from a set (``hearth.starters``), one batch that
+        makes its categories and groups, places them, sets each kind its name does not say,
+        and maps Plaid's categories onto them, which Undo by its maker takes back whole; or
+        from the household's own ledger, which makes nothing household-wide, as a ledger's
+        names may be private, and only says the household has started.
+
+        Refused `CHOSEN` once the household has started; a set `KEEPS_LEDGER` beside a ledger
+        of the household's own, whose categories it names already, and the ledger `NO_LEDGER`
+        without one. A category of the set the member is told of by the very name is adopted
+        as it is, its rows staying where they are; one that only reads the same as one they
+        are told of refuses the whole set, as a name typed would be (``names.check_named``),
+        so a set never stands beside a look-alike of the household's own."""
+        member = self._member()
+        if self._catalogue.start is not None:
+            raise NotSaved(CHOSEN)
+        ledger = keeps_ledger(self._h)
+        head = Change(Subject.HOUSEHOLD, SPENDING, Action.START, key.value)
+        if key is Start.LEDGER:
+            if not ledger:
+                raise NotSaved(NO_LEDGER)
+            return self._store.record(member, [head], at=self._clock())
+        if ledger:
+            raise NotSaved(KEEPS_LEDGER)
+        chosen = SETS[key]
+        told = self._accounts()
+        for starter in chosen.categories:
+            self._named(starter.name, told)
+        changes = [head]
+        groups: dict[str, str] = {}
+        for label in chosen.groups:
+            same = next(
+                (
+                    g
+                    for g in self._catalogue.made_groups
+                    if self._catalogue.section(g) == Sections.SPENDING.value
+                    and skeleton(self._catalogue.group_label(g) or "") == skeleton(label)
+                ),
+                None,
+            )
+            if same is None:
+                same = new_group_id()
+                changes.append(Change(Subject.GROUP, same, Action.DECLARE, label))
+                changes.append(Change(Subject.GROUP, same, Action.SECTION, Sections.SPENDING.value))
+            groups[label] = same
+        for place, starter in enumerate(chosen.categories):
+            name = starter.name
+            changes.append(Change(Subject.CATEGORY, name, Action.MAKE, "1"))
+            if (self._catalogue.kinds.get(name) or guess(name)) != starter.kind:
+                changes.append(Change(Subject.CATEGORY, name, Action.KIND, starter.kind.value))
+            if starter.group is not None:
+                changes.append(Change(Subject.CATEGORY, name, Action.GROUP, groups[starter.group]))
+            changes.append(Change(Subject.CATEGORY, name, Action.POSITION, str(place)))
+        for place, label in enumerate(chosen.groups):
+            changes.append(Change(Subject.GROUP, groups[label], Action.POSITION, str(place)))
+        for bank, into in sorted(chosen.bank.items()):
+            changes.append(Change(Subject.BANK, bank, Action.MAP, into))
+        return self._store.record(member, changes, at=self._clock())
 
     def rules(self) -> dict[str, Rule]:
         """Every rule the member may forget, by its name in the log (`catalogue.rule_name`):
