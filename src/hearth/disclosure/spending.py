@@ -18,6 +18,7 @@ from decimal import Decimal
 from hearth.amounts import leaf, written_sum
 from hearth.categories import Kind
 from hearth.disclosure.common import Household
+from hearth.disclosure.grouping import Placed
 from hearth.disclosure.statements import (
     Period,
     Scope,
@@ -29,7 +30,7 @@ from hearth.disclosure.statements import (
     taxed,
 )
 from hearth.months import Month
-from hearth.names import category_label
+from hearth.names import labelled
 from hearth.reports.statements import Flows
 
 __all__ = ["FEWEST_USUAL", "USUAL_MONTHS", "Category", "Column", "Spending", "spending"]
@@ -120,6 +121,9 @@ class Spending:
     pay_categories: tuple[str, ...]
     tax: Kept
     not_spending: Kept
+    groups: tuple[Placed, ...] = ()
+    """Its spending categories by the household's groups and order (``disclosure.grouping``),
+    where the household's acts were read; each group's money is its categories' as written."""
     moved: Decimal = Decimal(0)
     """What moved between accounts the statement reads, the journal's own sum of those rows
     (`journal.Show.MOVED`): a move nets to nothing, so it is no line of any statement."""
@@ -266,7 +270,7 @@ def spending(h: Household, month: Month | None) -> Spending:
     every = tuple(
         Category(
             name=name,
-            label=category_label(name),
+            label=labelled(name),
             parent=name.rsplit(":", 1)[0],
             amount=flows.by_account.get(name, Decimal(0)),
             rows=rows.get(name, 0),

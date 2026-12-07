@@ -40,7 +40,7 @@ from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import Show
 from hearth.disclosure.spending import Spending
 from hearth.months import Month
-from hearth.names import category_label
+from hearth.names import labelled
 from hearth.native import leads
 from hearth.native.common import (
     LONGEST_TEXT,
@@ -277,7 +277,7 @@ def _rule(found: Categories, rule: Rule) -> Answer:
         "source": rule.source.value,
         "merchant": rule.named,
         "suggested": rule.account is not None,
-        "among": [{"name": name, "label": category_label(name)} for name in rule.among],
+        "among": [{"name": name, "label": labelled(name)} for name in rule.among],
         "latest": rule.latest,
         "agree": rule.agree,
         "in_all": rule.in_all,
@@ -292,13 +292,13 @@ def says(rule: Rule) -> str:
     many of the latest decisions or entries it rests on."""
     named = rule.named
     if rule.account is None:
-        among = " and ".join(category_label(name) for name in rule.among) or "nothing"
+        among = " and ".join(labelled(name) for name in rule.among) or "nothing"
         of = "decisions" if rule.source is Source.DECISIONS else "entries in your ledger"
         return (
             f"{named} was booked more than one way in the last {rule.latest} {of} ({among}),"
             " so hearth suggests nothing for it from them."
         )
-    label = category_label(rule.account)
+    label = labelled(rule.account)
     if rule.source is Source.BANK:
         return (
             f"What the bank calls {named} is usually {label}: hearth suggests it when nothing"

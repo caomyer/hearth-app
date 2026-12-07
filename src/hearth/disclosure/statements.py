@@ -16,7 +16,7 @@ account's balance is not known yet, nothing that adds up balances is a figure.
 """
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
@@ -26,12 +26,14 @@ from beancount.core.data import Directive
 from hearth import figures
 from hearth.accounts import Account
 from hearth.amounts import leaf
+from hearth.catalogue import Catalogue
 from hearth.categories import Kind
 from hearth.disclosure.common import Household, LeftOut, PartRef, left_out
 from hearth.disclosure.gate import Concealed
+from hearth.disclosure.grouping import Placed, placed
 from hearth.figures import Part
 from hearth.months import Month
-from hearth.names import readable
+from hearth.names import labelled, last_part
 from hearth.reports.common import root
 from hearth.reports.statements import (
     Better,
@@ -661,7 +663,7 @@ def _branches(
     if len(rest) == 1:
         named, rest = ranked, []
     found = [
-        (f"spending:{b}", readable(b.split(":")[-1]), by[b][0], by[b][1], tuple(sorted(under[b])))
+        (f"spending:{b}", labelled(b, last_part), by[b][0], by[b][1], tuple(sorted(under[b])))
         for b in named
     ]
     if rest:
@@ -733,9 +735,25 @@ class IncomeStatement:
     """Whether the scope's books hold any tax (`taxed`)."""
     totals: tuple[Total, ...] = ()
     """Spending without tax, tax, and spending with tax, each column worked out here."""
+    groups: tuple[Grouped, ...] = ()
+    """Every category by section and group, as members grouped and ordered them
+    (``disclosure.grouping``), each group the sum of its categories' leaves as written."""
 
 
-def income_statement(h: Household, period: Period, by: Columns) -> IncomeStatement:
+@dataclass(frozen=True, slots=True)
+class Grouped:
+    """One group of categories of the income statement: its categories' money in each
+    column, each one account's money over one column, a leaf written once, added up as
+    written, and the whole period's as its columns add up, as every total here."""
+
+    placed: Placed
+    cells: tuple[Decimal, ...]
+    total: Decimal
+
+
+def income_statement(
+    h: Household, period: Period, by: Columns, catalogue: Catalogue | None = None
+) -> IncomeStatement:
     s = scope(h)
     books = h.books
     spans = columns(period, by)
@@ -767,7 +785,23 @@ def income_statement(h: Household, period: Period, by: Columns) -> IncomeStateme
         later=whole.later,
         taxed=taxed(h, s),
         totals=_totals(per, whole),
+        groups=_grouped(per, whole, books.kind, catalogue or Catalogue()),
     )
+
+
+def _grouped(
+    per: Sequence[Flows], whole: Flows, kind: Callable[[str], Kind], catalogue: Catalogue
+) -> tuple[Grouped, ...]:
+    """Every category any column or the whole period books to, by section and group."""
+    names = {a for f in (*per, whole) for a in f.by_account}
+    found = []
+    for group in placed(names, kind, catalogue):
+        cells = tuple(
+            sum((f.by_account.get(name, Decimal(0)) for name in group.names), Decimal(0))
+            for f in per
+        )
+        found.append(Grouped(group, cells, sum(cells, Decimal(0))))
+    return tuple(found)
 
 
 def _totals(per: Sequence[Flows], whole: Flows) -> tuple[Total, ...]:
@@ -823,7 +857,7 @@ def _tree(top: str, per: Sequence[Flows], whole: Flows) -> Node:
         )
         return Node(
             name=name,
-            label=readable(name.split(":")[-1]),
+            label=labelled(name, last_part),
             kind=whole.kinds.get(name)
             or next((f.kinds[name] for f in per if name in f.kinds), None),
             cells=cells,

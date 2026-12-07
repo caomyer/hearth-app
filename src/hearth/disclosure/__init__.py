@@ -21,11 +21,11 @@ from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
 from hearth.books import Books, Failure, Ruled, Status, indexed
-from hearth.catalogue import CatalogueStore
+from hearth.catalogue import Catalogue, CatalogueStore
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import categories as categories_view
+from hearth.disclosure import grouping, statements
 from hearth.disclosure import spending as spending_view
-from hearth.disclosure import statements
 from hearth.disclosure.balances import (
     AccountGroup,
     AccountHistory,
@@ -311,6 +311,7 @@ class Disclosure:
         self._choices = choices
         self._gate = Gate(viewer, choices)
         self.status = status
+        self._catalogue: Catalogue | None = None
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, viewer: Member, status: Status) -> Disclosure:
@@ -564,10 +565,17 @@ class Disclosure:
         return replace(found, adjusted=adjusted, crossed=crossed)
 
     def income_statement(
-        self, start: date | None, end: date | None, by: Columns
+        self,
+        start: date | None,
+        end: date | None,
+        by: Columns,
+        conn: sqlite3.Connection | None = None,
     ) -> statements.IncomeStatement:
+        """The income statement of the period, its categories also by the household's groups,
+        as `conn`'s acts on them say (``hearth.catalogue``)."""
         h = self._household()
-        return statements.income_statement(h, _period(h, start, end), by)
+        found = self.catalogue(conn) if conn is not None else None
+        return statements.income_statement(h, _period(h, start, end), by, found)
 
     def balance_sheet(
         self, start: date | None, end: date | None, *, market: bool
@@ -578,12 +586,20 @@ class Disclosure:
     def years(self, *, market: bool) -> statements.Years:
         return statements.years(self._household(), market=market)
 
-    def spending(self, month: Month | None) -> spending_view.Spending:
+    def spending(
+        self, month: Month | None, conn: sqlite3.Connection | None = None
+    ) -> spending_view.Spending:
         """A month of spending, the books' own month unless told, by category and against the
         usual month, over the parts the viewer may see in full, as their statements read them
-        (``hearth.disclosure.spending``)."""
+        (``hearth.disclosure.spending``); its categories also by the household's groups, as
+        `conn`'s acts on them say (``hearth.catalogue``)."""
         h = self._household()
         found = spending_view.spending(h, month)
+        if conn is not None:
+            names = [c.name for c in found.categories]
+            spends = (grouping.Sections.SPENDING,)
+            groups = grouping.placed(names, h.books.kind, self.catalogue(conn), spends)
+            found = replace(found, groups=groups)
         # What moved between the accounts the statement reads: no line of any statement, as a
         # move nets to nothing, so it is the journal's own sum of those rows, as the openings'
         # rows are a summary's.
@@ -604,8 +620,29 @@ class Disclosure:
         with the spending screen's figures of it over the month asked, the books' own unless
         told, and what the viewer has taught hearth to suggest as it
         (``hearth.disclosure.categories``)."""
-        catalogue = CatalogueStore(conn).read() if conn is not None else None
+        catalogue = self.catalogue(conn) if conn is not None else None
         return categories_view.categories(self._household(), self.spending(month), catalogue)
+
+    def catalogue(self, conn: sqlite3.Connection) -> Catalogue:
+        """Every act on how the household's categories read, read once for this view, which is
+        one ask's (``hearth.catalogue``)."""
+        if self._catalogue is None:
+            self._catalogue = CatalogueStore(conn).read()
+        return self._catalogue
+
+    def hidden_categories(self, conn: sqlite3.Connection) -> frozenset[str]:
+        """Every category hidden from the viewer's pickers and lists, as unused by them
+        (``categories.hidden``)."""
+        return categories_view.hidden(self._household(), self.catalogue(conn))
+
+    def labels(self, conn: sqlite3.Connection) -> dict[str, str]:
+        """The label members gave each category that has one, by its ledger name.
+
+        Told to every viewer alike: a category is labelled only by an act on it, and every
+        act makes its category the household's, told to every member from then on
+        (``categories.told_of``), so no label names a category its viewer is not told of."""
+        found = self.catalogue(conn)
+        return {name: label for name in found.declared if (label := found.label(name))}
 
     def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
         """Where the viewer changes how the household's categories read, which changes no

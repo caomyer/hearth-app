@@ -28,7 +28,7 @@ from hearth.amounts import places
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.naming import Draft
 from hearth.disclosure.naming import NotTheirs as NotTheirsToName
-from hearth.names import category_label
+from hearth.names import labelled
 from hearth.native.common import (
     DAY,
     LONGEST_ID,
@@ -473,7 +473,7 @@ def _posting(desk: EntryDesk, posting: Posting) -> Answer:
 
 
 def _category(name: str) -> Answer:
-    return {"name": name, "label": category_label(name)}
+    return {"name": name, "label": labelled(name)}
 
 
 # Acts.

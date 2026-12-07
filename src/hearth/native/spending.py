@@ -53,9 +53,9 @@ def read_month(given: Given) -> Month | None:
         raise Malformed from None
 
 
-def spending_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
+def spending_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     assert asked is None or isinstance(asked, Month)  # noqa: S101 - read by `read_month`
-    return _spending(view.spending(asked))
+    return _spending(view.spending(asked, around.conn))
 
 
 class _Asks:
@@ -139,12 +139,47 @@ def _spending(found: Spending) -> Answer:
             "by_day": money(usual_by_day),
         },
         "categories": [_category(found, i, c, asks) for i, c in enumerate(found.categories)],
+        # The same categories by the household's groups, in its order: each group's figures
+        # the sums of its categories' as written, leading to them.
+        "groups": _groups(found),
         "not_counted": _not_counted(found, asks),
         "columns": [_column(found, i, column, asks) for i, column in enumerate(found.columns)],
         "unreviewed": unreviewed_answer(flows.unreviewed, rows),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.asks.found,
     }
+
+
+def _groups(found: Spending) -> list[Answer]:
+    at = {c.name: i for i, c in enumerate(found.categories)}
+    listed = []
+    for group in found.groups:
+        own = [at[name] for name in group.names if name in at]
+        each = [c for c in found.categories if c.name in group.names]
+        months = [sum((c.months[i] for c in each), Decimal(0)) for i in range(len(found.columns))]
+        usuals = [found.category_usual(c) for c in each]
+        usual = None
+        if found.usual:
+            usual = sum((u for u in usuals if u is not None), Decimal(0))
+        figures: Answer = {
+            "amount": leads.of(*(leads.pointer("categories", i, "amount") for i in own)),
+            "months": leads.of(*(leads.pointer("categories", i, "months") for i in own)),
+        }
+        if usual is not None:
+            figures["usual"] = leads.of(*(leads.pointer("categories", i, "usual") for i in own))
+        listed.append(
+            {
+                **leads.told(figures),
+                "name": group.key,
+                "label": group.label,
+                "made": group.made,
+                "amount": money(sum((c.amount for c in each), Decimal(0))),
+                "usual": money(usual),
+                "months": [money(n) for n in months],
+                "categories": [c.name for c in each],
+            }
+        )
+    return listed
 
 
 def _income(account: str) -> bool:

@@ -22,11 +22,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
 
 from hearth.accounts import Account
 from hearth.catalogue import (
-    FAR,
     GROUP_ID,
     LONGEST_LABEL,
     MOST_ORDERED,
@@ -48,12 +46,21 @@ from hearth.categories import Kind
 from hearth.clock import Clock
 from hearth.disclosure.common import Household, MemberRef
 from hearth.disclosure.gate import Concealed
+from hearth.disclosure.grouping import (
+    SECTION_OF,
+    Sections,
+    group_label,
+    group_of,
+    placed,
+)
+from hearth.disclosure.spending import USUAL_MONTHS, Spending, first_day
 from hearth.disclosure.spending import Category as Booked
-from hearth.disclosure.spending import Spending
 from hearth.disclosure.statements import ledger, scope
 from hearth.members import MemberId
-from hearth.names import category_label, readable
+from hearth.months import Month
+from hearth.names import category_label
 from hearth.proposals import Owners, Rule, Source
+from hearth.reports.statements import Period
 
 __all__ = [
     "LONGEST_LABEL",
@@ -75,33 +82,12 @@ __all__ = [
 ]
 
 
-class Sections(StrEnum):
-    """The three fixed sections every category is in, by its root and kind, never stored."""
-
-    SPENDING = "spending"
-    INCOME = "income"
-    NOT_SPENDING = "not_spending"
-    """Expenses of kind tax and of kind not spending: money out that is not spending."""
-
-    @property
-    def label(self) -> str:
-        return LABELS[self]
-
-
-LABELS = {
-    Sections.SPENDING: "Spending",
-    Sections.INCOME: "Income",
-    Sections.NOT_SPENDING: "Not counted as spending",
+SECTION_KIND = {
+    Sections.SPENDING: Kind.SPENDING,
+    Sections.INCOME: Kind.OTHER_INCOME,
+    Sections.NOT_SPENDING: Kind.TAX,
 }
-
-SECTION_OF = {
-    Kind.SPENDING: Sections.SPENDING,
-    Kind.PAY: Sections.INCOME,
-    Kind.INVESTMENT_INCOME: Sections.INCOME,
-    Kind.OTHER_INCOME: Sections.INCOME,
-    Kind.TAX: Sections.NOT_SPENDING,
-    Kind.NOT_SPENDING: Sections.NOT_SPENDING,
-}
+"""A kind of each section, for placing categories already known to be in it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,22 +173,25 @@ class Categories:
         return group_label(key, self.catalogue) or key
 
 
-def group_of(name: str, among: Iterable[str]) -> str | None:
-    """The group `name` is guessed to be in: the first part of its name below its root, its
-    branch, where the name goes deeper than that or another of `among` is beneath it;
-    otherwise none. "Expenses:Food:Dining" is in "Expenses:Food", and so is "Expenses:Food"
-    when "Expenses:Food:Dining" is among them; "Expenses:Groceries" alone is in none."""
-    parts = name.split(":")
-    if len(parts) > 2:
-        return ":".join(parts[:2])
-    if len(parts) == 2 and any(other.startswith(f"{name}:") for other in among):
-        return name
-    return None
-
-
 def own(h: Household) -> frozenset[str]:
     """Every category the parts the viewer's statements read book to, at any time."""
     return frozenset(name for name in ledger(h).books_to(scope(h).ledger) if is_category(name))
+
+
+def hidden(h: Household, catalogue: Catalogue) -> frozenset[str]:
+    """Every category hidden from the viewer's pickers and lists: one a member said to hide
+    when unused that none of the viewer's own twelve months books to, the months the
+    Categories screen draws, judged over what the viewer may see alone. Never a row's own:
+    whatever books to a category shows it, hidden or not."""
+    hides = {name for name in catalogue.declared if catalogue.hides(name)}
+    if not hides:
+        return frozenset()
+    today = h.books.as_of
+    start = Month.of(today)
+    for _ in range(USUAL_MONTHS):
+        start = start.previous()
+    span = Period(first_day(start), today)
+    return frozenset(hides - set(ledger(h).rows(span, scope(h).ledger)))
 
 
 def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
@@ -232,7 +221,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     for name in sorted(every):
         kind = h.books.kind(name)
         booked = every[name]
-        guessed = booked.label
+        guessed = category_label(name)
         booked = replace(booked, label=catalogue.label(name) or guessed)
         hides = catalogue.hides(name)
         by_section[SECTION_OF[kind]].append(
@@ -257,55 +246,14 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     return Categories(found, sections, on, catalogue)
 
 
-def placed_in(
-    name: str, section: Sections, among: Iterable[str], catalogue: Catalogue
-) -> str | None:
-    """The group `name` is in: the made group of its section a member put it in; none where
-    a member said none; and otherwise its guess (`group_of`). A branch of the ledger's tree is
-    only ever a guess, so a group a viewer is shown is one their own categories are in."""
-    chosen = catalogue.group(name)
-    if chosen == "":
-        return None
-    if chosen in catalogue.made_groups and catalogue.section(chosen) == section.value:
-        return chosen
-    return group_of(name, among)
-
-
 def _groups(
     section: Sections, found: Sequence[Category], catalogue: Catalogue
 ) -> tuple[Group, ...]:
-    names = [c.name for c in found]
-    grouped: dict[str | None, list[Category]] = {}
-    for category in found:
-        grouped.setdefault(placed_in(category.name, section, names, catalogue), []).append(category)
-    for made in catalogue.made_groups:
-        if catalogue.section(made) == section.value:
-            grouped.setdefault(made, [])
-    first = {key: i for i, key in enumerate(grouped)}
-
-    def order(key: str | None) -> tuple[int, int, str]:
-        at = catalogue.position(Subject.GROUP, key) if key is not None else None
-        return (FAR + 1 if at is None else at, first[key], key or "")
-
-    def inside(category: Category) -> tuple[int, str]:
-        at = catalogue.position(Subject.CATEGORY, category.name)
-        return (FAR + 1 if at is None else at, category.name)
-
+    by_name = {c.name: c for c in found}
     return tuple(
-        Group(
-            key,
-            tuple(sorted(grouped[key], key=inside)),
-            group_label(key, catalogue),
-            key is not None and GROUP_ID.fullmatch(key) is not None,
-        )
-        for key in sorted(grouped, key=order)
+        Group(group.key, tuple(by_name[n] for n in group.names), group.label, group.made)
+        for group in placed(by_name, lambda name: SECTION_KIND[section], catalogue, (section,))
     )
-
-
-def group_label(key: str | None, catalogue: Catalogue) -> str | None:
-    if key is None:
-        return None
-    return catalogue.group_label(key) or readable(key.split(":", 1)[-1])
 
 
 def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:

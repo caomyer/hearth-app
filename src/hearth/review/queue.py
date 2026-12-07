@@ -18,7 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 from hearth.merchants import merchant
-from hearth.names import readable
+from hearth.names import labelled, last_part, told_label
 from hearth.review.decision import (
     KEPT_IN,
     KEPT_OFF,
@@ -30,7 +30,7 @@ from hearth.review.decision import (
     State,
 )
 from hearth.review.desk import ItemView, one_decision, summed
-from hearth.review.reasons import Why
+from hearth.review.reasons import Reason, Why
 
 PAGE_SIZE = 50
 """Rows on one page of the one-by-one view: enough to work through, few enough to render."""
@@ -165,6 +165,16 @@ def said(view: ItemView) -> str:
         return band.value
     if view.item.proposed is None and reason.why not in (Why.NEW, Why.MIXED, Why.ELSEWHERE):
         return band.value
+    return relabelled(reason, view.item.proposed)
+
+
+def relabelled(reason: Reason, proposed: str | None) -> str:
+    """A reason's words, its category as it reads now: one the books wrote naming what a
+    member decided before ("Dining twice before") names the category by its label, as every
+    other place does (``names.labelled``); every other reason names none."""
+    guess = last_part(proposed) if proposed else None
+    if reason.why is Why.REMEMBERED and guess and reason.words.startswith(f"{guess} "):
+        return labelled(proposed or "", last_part) + reason.words[len(guess) :]
     return reason.words
 
 
@@ -214,7 +224,11 @@ def merchant_of(view: ItemView) -> str | None:
 
 
 def _described(view: ItemView) -> str:
-    return f"{view.item.payee or ''}\n{view.item.narration}".casefold()
+    """What the queue's search reads of a row: its words, and the label a member gave the
+    category it is suggested as, where it has one, so a row is found by what the member
+    calls its category as well as by its own words."""
+    label = told_label(view.item.proposed) if view.item.proposed else None
+    return f"{view.item.payee or ''}\n{view.item.narration}\n{label or ''}".casefold()
 
 
 NOTHING_SUGGESTED = "-"
@@ -457,7 +471,7 @@ def _category_label(view: ItemView) -> str:
 def category_label(account: str | None) -> str:
     """A suggested or chosen account as review names it: its most specific part, so wages and
     interest read apart, which on review is the whole point."""
-    return readable(account.rsplit(":", 1)[-1]) if account else "Nothing suggested"
+    return labelled(account, last_part) if account else "Nothing suggested"
 
 
 def _choices(
