@@ -1027,16 +1027,45 @@ class Connector:
             if owners is None or not self._policy.may_feed(owners):
                 raise Refused(Refusal.NOT_UNDERSTOOD)
             owned.append((row, owners))
-        for row, owners in owned:
-            account = row.chosen.account or hearth_accounts.register(
+        # A new account comes to be owned the one way any does (``accounts.claim_all``), and
+        # every Plaid account is filed with it in the claim's one transaction, so a failure of
+        # any row leaves nothing: never an account owned that nothing feeds, which, as owners
+        # are never changed, could not be undone. Filing is not audited: an admin reads the
+        # whole log, and a line there would tell one who shares nothing with its owners that
+        # the account exists (``docs/privacy-boundary.md``). One claimed meanwhile is a
+        # target taken.
+        new = [(row, owners) for row, owners in owned if row.chosen.account is None]
+        now = self._clock()
+
+        def file(claimed: list[hearth_accounts.Account]) -> None:
+            made = {
+                row.account.account_id: account
+                for (row, _), account in zip(new, claimed, strict=True)
+            }
+            for row, _owners in owned:
+                account = row.chosen.account or made[row.account.account_id]
+                self._registry.confirm_within(
+                    row.account.account_id, account.id, by=self._viewer.id, now=now
+                )
+
+        try:
+            hearth_accounts.claim_all(
                 self._db,
-                ledger_account=row.chosen.ledger_account,
-                name=_account_name(row.name) or row.default_name,
-                owners=owners,
+                [
+                    hearth_accounts.Claim(
+                        row.chosen.ledger_account,
+                        _account_name(row.name) or row.default_name,
+                        owners,
+                    )
+                    for row, owners in new
+                ],
+                now=now,
+                audited=False,
+                by=self._viewer.id,
+                along=file,
             )
-            self._registry.confirm(
-                row.account.account_id, account.id, by=self._viewer.id, now=self._clock()
-            )
+        except hearth_accounts.AccountRejectedError as error:
+            raise Refused(Refusal.TARGET_TAKEN) from error
         return len(owned)
 
     def upload_statement(self, account_id: str, filename: str, data: bytes) -> None:

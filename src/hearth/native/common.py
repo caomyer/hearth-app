@@ -221,6 +221,8 @@ class Kept(StrEnum):
     """The member is added. Nobody can sign in as them yet: nobody was told a password."""
     SAVED = "saved"
     """The Plaid account's keys are sealed in the vault; they are never told again."""
+    CLAIMED = "claimed"
+    """Whose each connected account named is, and what the household calls it, is said."""
     SIGNED_IN = "signed_in"
     """The household is founded and its founder signed in, as a `sign_in` signs in."""
     THROTTLED = "throttled"
@@ -237,12 +239,18 @@ class Settled:
 
     outcome: Kept
     refused: tuple[str, str] | None = None
+    about: str | None = None
+    """The id of what the refusal is about, as the app was told it, where it is one of
+    several the act was given: so the app puts the words beside the right field."""
     said: str | None = None
 
     def wire(self) -> Answer:
         told: Answer = {"outcome": self.outcome.value}
         if self.refused is not None:
-            told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
+            refused: Answer = {"why": self.refused[0], "said": self.refused[1]}
+            if self.about is not None:
+                refused["account"] = self.about
+            told["refused"] = refused
         if self.said is not None:
             told["said"] = self.said
         return told

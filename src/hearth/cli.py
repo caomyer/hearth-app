@@ -960,8 +960,10 @@ def _bridge(approval: Approval, *, found: bool = False) -> None:
             sys.exit(f"hearth: {data_dir} already holds hearth data but no household.")
         _found_and_answer(data_dir, Settings.from_environment, plaid)
         return
-    if start is not Start.SIGN_IN:
-        # Signing in to a household that is not there must not make an empty one.
+    # Signing in to a household that is not there must not make an empty one. `start_for` read
+    # the file as it stands; the household opened as the bridge opens it, its log included,
+    # is the authority, so a stale view of one whose members are gone is refused in words.
+    if start is not Start.SIGN_IN or not db.opened_with_member(data_dir / DATABASE_FILE):
         sys.exit(f"hearth: there is no household in {data_dir}.")
     settings = Settings.from_environment()
     _answer_the_app(settings, _establish(settings), plaid)

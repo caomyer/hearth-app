@@ -45,9 +45,12 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, 
 - `hearth bridge --found` is the opposite: it starts only where no household is and nothing is in the way of founding one, and founds one over the wire (see "Founding a household").
   So at most one of the two starts on any data directory, and the other exits with a sentence on standard error and nothing on standard output.
 - `hearth bridge --which` starts neither and says, on one line of standard output with exit 0, which the data directory needs: `found`, `sign-in`, or `refused` and why, `not_ours` (another user owns it), `not_empty` (it holds hearth data but no household), `newer`, `not_household` or `no_key` (`hearth.datadir.start_for`).
-  It reads nothing of a household but whether it has a member; the app asks it before every start, and starts what it says, so the app's choice and the engine's can never disagree (`apple/README.md`).
-  It writes nothing at all, not a byte and not a file: SQLite opening the database, even read only, may make its shared-memory file, write its log back and delete it, or roll back a transaction a crash left undone, so it reads a copy, made in a folder of its own, which it recovers as the next start would recover the database (`db.snapshot`).
-  What it says is therefore what `hearth bridge` and `hearth bridge --found` then do, a member held only in the log or a journal to roll back included.
+  It reads nothing of a household but whether it has a member and its key; the app asks it before every start, and starts what it says (`apple/README.md`).
+  It writes nothing at all, not a byte and not a file: SQLite opening the database, even read only, may make its shared-memory file, write its log back and delete it, or roll back a transaction a crash left undone.
+  So it reads the database file as it stands, `immutable` (`db.as_it_stands`), which ignores the write-ahead log, and goes by it wherever a member is in that file.
+  Only a folder whose file holds no member, one nobody has used or one founded a moment ago, is read from a copy, which it recovers as the next start would recover the database (`db.snapshot`), made again until no file changed while it was copied, so a founder writing its log back meanwhile is never read half before and half after: the copy is in a folder its owner alone may open, 0700, removed on every way out, an error included, and a household's finances are never copied.
+  What it says is a forecast, and the start it names is the authority: that start decides again from the database it opens itself, log and all.
+  A forecast the log has made stale, or a folder another process changed meanwhile, fails closed, in words, never founding over a household and never losing one: founding asks in its own transaction that nobody is a member (`auth.found_household`), and answers as over a household another founded; a bridge over a household it finds with no member exits with "there is no household", and one with no key answers `no_key` (`tests/native/test_datadir.py`).
 - Every start that opens a household keeps its folder its owner's alone: the folder 0700, and the app database, the feed, their log files, the signing key, the books file and the log 0600 (`hearth.datadir.keep_private`, from `hearth.runlog.configure`).
   A database is made 0600 from the start, and SQLite makes its files beside it alike.
   Any that are looser, as a household before this kept them, where only the folder kept others out, are tightened at the next start, and `hearth.log` says how many, never where; a folder or a file another user owns is refused in words and left as it is.
@@ -117,6 +120,7 @@ A new person has no household and no terminal, so the app founds one through the
   Everything written before it, the data directory (0700) and the app database (0600) with no more than its header, leaves a directory with no member, which holds no household, so the next `--found` takes it up; everything after it is the household's own: its signing key, made new whatever is there and written whole beside its place, then its feed and its log, which any start writes, so a bridge signs the founder in with the password they chose.
   So a crash at any write leaves either no household or a whole one, and never anything a recompute fails on (`tests/native/test_founding.py` copies the directory before every statement founding sends and starts each copy again).
 - Of two bridges founding one directory at once, SQLite's own lock on that transaction lets exactly one add its founder; the other is told `refused`, `household`, and is from then on a bridge over that household, which its person signs in to.
+  It is told `household` whenever it looks, never `not_empty`: the other's log and shared memory, which come and go as it opens and closes its database, are nothing in the way when gone (`datadir.alone`, `datadir.keep_private`), and the copy it reads is of one moment, never half from before the other wrote its log back and half after (`db.snapshot`).
 - The password is used once to make the founder and once to sign them in, and is never kept, logged, written to an argument or a variable of the environment, or told back; a line holding one that is no request is refused without repeating it, and an error nobody expected while founding is answered `failed` and logged by its kind alone, as every request's is.
 - Before founding nothing about any household is told, as there is none to tell of; after it, the founder is answered as any member signed in.
 
@@ -170,13 +174,14 @@ These two outcomes are any action's:
 
 ### The household itself
 
-Two actions act on the household itself, beside founding it (`hearth.native.household`), each through the call the web pages make for it, so the two ways in are one.
-Neither changes what the books are computed from, so neither starts a recompute, and neither asks anything of Plaid, so neither needs the bridge approved for anything.
+Three actions act on the household itself, beside founding it (`hearth.native.household`), each through the call the web pages make for it, so the two ways in are one.
+None asks anything of Plaid, so none needs the bridge approved for anything; `claim_accounts` alone changes what the books are computed from, so it alone recomputes them, behind the app.
 
 | Action | Takes | Does |
 |---|---|---|
 | `add_member` | `name`, `username` | Adds a member by name, for an admin alone, as `/admin/members` adds one (`Disclosure.add_member`, `auth.create_member`), so that an account may be theirs and the viewer's, Joint. |
 | `plaid_keys` | `client_id`, `secret`, `environment`, and optionally `scope`, `allowance`, `used_elsewhere` | Seals a Plaid account's client id and secret in the vault, as `/connect/credentials` does, through the same `Connector.save_credentials`: the viewer's own account, or with `scope` `household` the household's, for an admin alone. |
+| `claim_accounts` | `accounts`: each `{"id", "owners", "name"}`, and `ledger` if the member gives one | Says whose each of the viewer's own connected accounts named is, and what the household calls it, all at once or none, as `/connect/map` does, through the same `Connector.confirm`: each becomes a new account of the household's, claimed through `accounts.claim_all`, owned by the viewer and whoever else the choice names, and every Plaid account filed into it, in one transaction. |
 
 - A member added is given a one-time password that is let go at once: it is in no reply, no screen, no log and no file in the clear, so nobody, the admin who added them included, can sign in as them.
   A bridge never signs in with a one-time password anyway (`must_change_password`).
@@ -186,13 +191,22 @@ Neither changes what the books are computed from, so neither starts a recompute,
   Keys are read straight into `Secret`, stripped as the web form strips them, and checked in shape alone: each 1 to 128 printable ASCII characters with no space (`Refusal.KEYS_MALFORMED`).
   Whether Plaid knows them is learned only at the first call made with them, which needs that call approved; saving them makes none.
   They are never told back, logged or put in an error: the vault seals them under the Keychain's master key, bound to their set (`docs/vault.md`).
+- `claim_accounts` names each account by the `id` the `whose` screen gives it, its `owners` by the `key` of one of the choices `whose` offered it, and its `name` as the household will call it, empty for the one proposed, and, if the member gives one, its `ledger` name, where the books keep it, else the one `whose` proposed.
+  A choice's key is a token of the viewer's own (`hearth.told`), never a member's number: a key told to another member, or one from before a member was added, names nobody and is refused `changed`.
+  Where the books keep the account is held to the mapping page's one rule, no second one (`Connector.confirm`, `mapping.check_new`, `names.check_named`): a ledger name the books cannot keep is refused for that account in the page's words, and nothing is written for any.
+  A name in use is refused `in_use`, one answer whether the account in the way is at the name, under it or above it, and whoever owns it: the residue `docs/privacy-boundary.md` accepts for the page, and no more.
+  The proposal itself tells nothing, as it is made from the accounts the viewer may see alone, so it can meet one they cannot and be refused like any typed name; the member then gives another.
+  Owners said once are never said again; there is no way to change them here, as there is none anywhere.
+  The claim and every account's filing are one transaction, so a failure of any of them, a crash or a database busy included, leaves nothing, never an account owned that nothing feeds, and the next try lands on the same names.
+  Filing a connection's account is not in the audit log, here or on `/connect/map`: an admin reads the whole log, and a line there would tell one who shares nothing with its owners that the account exists (`docs/privacy-boundary.md`).
 
 | Outcome | Meaning |
 |---|---|
 | `added` | The member is added; nobody can sign in as them yet, which `said` tells the admin in the app's words, with the one way a password reaches them. |
 | `saved` | The keys are sealed; the `plaid` screen says what may be shown of the account. |
-| `refused` | Nothing was written, for the reason in `refused`, `{"why", "said"}`. For `add_member`, `why` is `username`, `name` or `taken`; for `plaid_keys`, `incomplete` (a key of blanks), `malformed`, `not_understood` (an environment not offered, or an allowance outside 1 to 1,000) or `in_use` (the account has connections, so its client id and environment stay as they are). |
-| `missing` | Given something the act does not take, or, for `add_member` and the household's keys, asked by anyone but an admin. |
+| `claimed` | Whose each account named is, and what it is called, is said; the books are recomputed behind the app. |
+| `refused` | Nothing was written, for the reason in `refused`, `{"why", "said"}`. For `add_member`, `why` is `username`, `name` or `taken`; for `plaid_keys`, `incomplete` (a key of blanks), `malformed`, `not_understood` (an environment not offered, or an allowance outside 1 to 1,000) or `in_use` (the account has connections, so its client id and environment stay as they are); for `claim_accounts`, `not_ready` (the books are still being worked out), `set` (an account's owners were said already), `changed` (a choice names nobody, or what was offered changed since) or `name` (a name too long, or one the books cannot hold); or, for the ledger name of one account, the mapping page's own word for what is wrong with it, `in_use`, `malformed`, `under_assets`, `under_liabilities`, `missing`, `twice`, `unseen`, `mixed` or `reads_like`, in the page's words (`household.LEDGER_REFUSALS`). A refusal about one account of several, `name` or a ledger name's, says which, `account`, by the `id` `whose` gave it. |
+| `missing` | Given something the act does not take, or, for `add_member` and the household's keys, asked by anyone but an admin; for `claim_accounts`, an account that is not one of the viewer's own connected accounts. |
 
 These outcomes, and every `why`, are listed in `tests/native/fixtures/first_run.json` with example replies, apart from `acted.json`, which lists what the app already decodes.
 
@@ -406,6 +420,8 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `ledger_owners` | nothing | To an admin alone, each of the imported ledger's accounts nobody owns yet, by name, and every member, to say whose each is. |
 | `setup` | nothing | What the household holds that the first run goes by, for the viewer alone (see "The first run"). |
 | `plaid` | nothing | The Plaid accounts the viewer may connect through, as `/connect` shows them: never a key (see "The first run"). |
+| `whose` | nothing | Each of the viewer's own connected accounts, whose it is if that is said, and whom it may be if not (see "The first run"). |
+| `ready` | nothing | What the books hold for the viewer once they are set up: how many of the rows on their own desk have a suggestion and how many none, all waiting for them (see "The first run"). |
 | `entry` | `id`, or `account` | One entry on the viewer's own desk of entries to change, as the books hold it now and as it came, what of it may change, where its parts may go, and its history; or, asked with one of the viewer's accounts kept by hand, what a new entry on it may say (`Disclosure.entry_desk`). |
 | `kept` | nothing | The viewer's own accounts kept by hand, each with the currency it is kept in, who else owns it, the day it was last counted and what that count and the books disagree by while it waits in Review; the entries made by hand and counts of theirs the books set aside, with why; and how they may name an account hearth does not see. |
 
@@ -614,16 +630,28 @@ Evidence that points at any other account, someone else's or one nobody has clai
 
 `setup` and `plaid` are not of the books, so each is answered before the first recompute ends, and both are written from the viewer's own view and their own connector (`Disclosure.connector`).
 
-`setup` says only what the household already holds, never a step: the app works out from it which step of its first run to show, so quitting halfway, or a step that failed, resumes where the household stands, and the one thing the app keeps of the first run is whether it was finished and which way it was begun.
+`setup` says only what the household already holds, and which of the first run's steps that makes done: so quitting halfway, or a step that failed, resumes where the household stands, and the one thing the app keeps of the first run is whether it was finished and which way it was begun.
 
 - `you`: the viewer's `username`, `name`, `hue` and whether they are an `admin`;
 - `others`: each other member's `name` and `hue`, which every page already names to every member, and nothing more: never their username, whether they are an admin or can sign in yet, or anything of their connections or keys;
 - `keys`: whether the viewer's next connection has a Plaid account to go through, their own or the household's once chosen;
 - `connections`: how many working connections of the viewer's own hearth holds, `accounts`, how many accounts those reach, and `confirmed`, how many of those feed an account in the books;
-- `ledger`: whether the household's ledger is `imported`, and whether one is `inherited` at `HEARTH_LEDGER`.
+- `named`: how many accounts the viewer owns that a member named, which hearth does not see (`accounts.name_account`);
+- `ledger`: whether the household's ledger is `imported`, whether one is `inherited` at `HEARTH_LEDGER`, and, to an admin, how many of its accounts nobody owns yet, `unclaimed` (null to anyone else);
+- `steps`: each of the first run's steps, `household`, `banks` and `whose`, in order, and whether it is `done`: the household is founded; some account is in it, connected, named by hand or the ledger's; and every account the viewer's connections reach, and, for an admin, every account of the ledger, has its owners;
+- `next`: the first step not done, or `ready` once every one is, and what it is in the app's words, `said`.
 
-Signed in as the founder of a household founded a moment ago, every count is 0 and `keys` false.
-On the banks path the app shows the keys step while `keys` is false, then connecting while `connections` is 0, then whose each account is while `confirmed` is short of `accounts`.
+A step is done only by what it writes, never by being shown.
+Signed in as the founder of a household founded a moment ago, every count is 0, `keys` false, and `next` is `banks`.
+Categories are not a step yet: they come from the bank until the household's own are chosen.
+
+`whose` lists each of the viewer's own connected accounts: its `id`, `institution`, the bank's `name` for it, its `mask` and `kind`, and whether whose it is is `set`.
+One that is set says what the household `called` it and its `owners`, in words ("Joint with Blake"); one that is not says the name proposed for it, `called`, where the books would keep it, `ledger`, as `/connect/map` proposes it, and its `choices`, each a `key` and a `label`: the viewer alone, or joint with any of the other members, as `/connect/map` offers them.
+`waiting` counts those not set.
+Nothing of another member's connections is in it, and no member is named by a number.
+
+`ready` says, of the rows on the viewer's own desk, how many have a suggestion, `suggested`, how many none, `unsuggested`, and how many wait to be told where their money went, `where`, all of them waiting for the viewer, as nothing is accepted until a person accepts it; how many are `reviewed`, and the `total`; how many of the viewer's own `connections` there are and whether their history is still `arriving`; and all of it in the app's words, `said`, which never says anything is decided.
+Nothing of another member's queue or connections is in it.
 
 `plaid` says `own` and `household`, each the Plaid account the viewer may connect through or null: its `environment`, `allowance`, connections `used_elsewhere` and held `in_hearth`, how many are `remaining`, who it was `registered_by`, by name, and when it was `saved_at`; `chose_household`, whether the viewer chose the household's; `using`, `own`, `household` or null, which one their next connection would use; `may_set_household`, whether they may enter the household's (an admin); and `environments`, those a Plaid account may be in on this engine, `production` and `sandbox`, and the stand-in's `demo` first in the sample.
 A member's own Plaid account is told to them alone; the household's to every member, who may choose it, with how many of its connections are left, never whose connections use the rest.
@@ -754,6 +782,74 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
 Every figure with tax counted in it is sent beside the one without, never worked out by the app.
 That costs a few more figures on the wire and leaves no arithmetic to the app: no sum to round or to get wrong, no rate to divide, and nothing to keep in step when what spending means changes.
 
+## Connecting a bank from the app (proposed, not built)
+
+This section is a design, for review before any of it is built.
+Nothing in the engine does it yet; the app connects no bank, and a member connects one only in the web pages, `/connect/link`, under `hearth serve --approve-plaid link --approve-plaid read`.
+
+### What it has to keep
+
+- The bridge opens no port, and is never approved for `link` or `remove`: approval is decided by how a process starts, never on the wire (`hearth.plaid.approval`).
+- An Item enters hearth only through `Connector.finish_link` or `Connector.adopt`, sealed with `TokenVault.put` and registered with `Registry.add`.
+- A token, a key or a password is never a command-line argument, and never logged.
+- A bank's sign-in page never runs inside hearth's own process, so the mock's promise that hearth never sees a bank password stays true.
+- Every sync goes through `hearth.refresh.sync_then_recompute` and says whether the books now hold it.
+
+### The two ways considered
+
+**Plaid's Hosted Link in the person's own browser (recommended).**
+The engine asks Plaid for a Link token with `hosted_link`, which comes back with a `hosted_link_url`, and the app opens that address in the person's default browser.
+Plaid hosts Link there, OAuth banks included, on its own domain, so hearth registers no redirect address and serves no page.
+The engine learns how the session ended by asking Plaid, `/link/token/get`, every few seconds until the session ends or its address expires (30 minutes), and on success calls the very `finish_link` the web's `/connect/exchange` calls, with the public token Plaid returned.
+So the public token goes from Plaid to the engine, server to server, and never through the app, the wire, a browser of hearth's or a port.
+The address the app opens holds a single-use Link token that expires, which is no credential to anyone's money.
+Its cost: Plaid says Hosted Link converts worse than its SDKs, which have no macOS build; a browser tab the person comes back from; and polling.
+
+**The existing `/connect/link` page, served on this Mac for the length of one connection (the fallback).**
+The app would start `hearth serve` on `localhost` and open `/connect/link` in the browser.
+It reuses every page and the OAuth return already proven, but it opens a port for as long as it runs, the browser holds no session so the person signs in again there (handing one over in an address would put a session secret in the browser's history), and Plaid's production OAuth with a redirect needs HTTPS on `localhost`, which needs a certificate the Mac's browsers trust, an administrator's password and a change to the system's trust store, on every Mac.
+Without the redirect, Link uses a pop-up window alone, which Plaid says it prefers on a desktop anyway, so this stays the fallback if Hosted Link fails a live OAuth bank.
+
+An embedded web view was rejected: the bank's sign-in page would run inside hearth's own process, Plaid advises against its web SDK in a web view, and some banks refuse OAuth inside one.
+
+### How the app approves `link`
+
+The bridge stays unapprovable for `link`, word for word.
+One new, short-lived process may be: `hearth link`, started by the app once per click on "Connect a bank", with `--approve-plaid link --approve-plaid read` and no other argument, so its argument list holds no token, key or password.
+
+- The person's click is the approval for that one connection: the first time, the app shows a native confirmation that says what it spends, "Connecting a bank uses one of your Plaid account's connections (6 of 10 left)", from the `plaid` screen's `remaining`; after that the button is plain.
+- `hearth link` speaks the bridge's wire on its own standard input and output.
+  It starts signed out and takes exactly one `sign_in`, through `auth.sign_in` with the member's username and password from the app's keychain, as a bridge's does, then exactly one `act: "connect"`.
+  It answers `{"outcome": "opening", "url": ...}`, then one final outcome, `connected`, `closed`, `left`, `failed`, `expired`, `no_slot` or `no_keys`, and exits, revoking its session.
+- It builds no `Doorway`, answers no ask and tells nothing of the household: it can only connect a bank for the member signed in to it.
+- Every check `start_link` makes is made first, before Plaid is asked anything: approval, which Plaid account, and a connection left (`NO_SLOT`).
+- It does not sync or recompute.
+  `finish_link` registers the Item; the serving bridge sees it through `books.standing`, and syncs it through its own `Refresher`, and so through `sync_then_recompute`, if it is approved for `read`, the person's Settings switch; if not, Banks says it is connected and its history comes once they allow Hearth to ask their banks.
+  So `finish_link` gains a way to register an Item without starting its first sync, used only here.
+- In the engine, two calls of the `link` operation, so the client refuses them unless approved: `Connector.start_hosted`, every check `start_link` makes and then the Link token with `hosted_link`; and `Connector.follow_hosted`, which polls `/link/token/get` and maps how the session ended to the outcomes `/connect/exited` already uses, logging only what `runlog` allows.
+- An architecture test holds that only `hearth.native.linking` and `hearth.web.routes.connect` call `start_link`, `start_hosted`, `follow_hosted` or `finish_link`.
+- With the stand-in, `hearth demo --bridge --from-zero`, `hearth link` opens no browser: it answers with the stand-in's invented banks, as `/connect/link` offers them today, and finishing one goes through the same `follow_hosted`, so the app's whole first run is tested against `hearth.plaid.fake`.
+
+Quitting while Link is open is the one moment Plaid holds what hearth does not: once a person allows access at their bank, the Item exists at Plaid and holds a connection, exchanged or not.
+`/link/token/get` keeps a session's result for six hours, so `hearth link` seals its Link token in the vault before it hands out the address and forgets it once the session is finished or expired; `setup` then says a connection may be waiting, and "Finish connecting" starts `hearth link` again to ask Plaid once and exchange it.
+That changes "hearth keeps no Link token" (`docs/connections.md`) for this path alone.
+
+### What changes in `AGENTS.md` when it is built
+
+- Plaid Link opens on `/connect/link` and `/connect/oauth`, or as Plaid's Hosted Link in the person's own browser, made and finished only by `hearth link`.
+- `hearth link` is the one process besides `hearth serve` that may be approved for `link`, for one session, started by the app per click; the bridge still cannot be.
+
+### What needs the owner at a keyboard
+
+Each step is a live call that needs its own approval, and each spends at most one connection.
+
+1. Sandbox: sandbox keys, `hearth link` approved for `link` and `read`, Hosted Link in the default browser, one OAuth institution and one without OAuth.
+2. Whether the household's Plaid plan allows Hosted Link at all, which may need a word with Plaid.
+3. Production, one bank without OAuth: a connection spent, history arriving, the first sync through the bridge.
+4. Production, one OAuth bank of the kind that takes over the page: whether Hosted Link needs no redirect address in a desktop browser; if it fails, the fallback above.
+5. Production, closing Link after allowing access at the bank, then checking the Plaid dashboard: that the resume path exchanges the Item rather than leaking a connection.
+6. Production, quitting the app while Link is open, opening it again within six hours, and "Finish connecting".
+
 ## The boundary
 
 The doorway is a page by another name, and is held to everything a page is.
@@ -777,7 +873,7 @@ It is not an HTTP endpoint and must not become one: a bridge that listened on a 
 
 ## One shape, checked from both sides
 
-`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `spending.json`, `ledger.json`, `ledger_check.json`, `matching.json`, `setup.json`, `plaid.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, `acted.json` every outcome of an action the app decodes, and `first_run.json` how a founding bridge is started and every outcome and refusal of `found`, `add_member` and `plaid_keys`, with example replies.
+`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `spending.json`, `ledger.json`, `ledger_check.json`, `matching.json`, `setup.json`, `plaid.json`, `whose.json`, `ready.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, `acted.json` every outcome of an action the app decodes, and `first_run.json` how a founding bridge is started and every outcome and refusal of `found`, `add_member`, `plaid_keys` and `claim_accounts`, with example replies, and the steps `setup` names.
 The Python tests check that the bridge still answers in their shape; the Swift tests (`apple/HearthKit`) decode the same files.
 A change of shape that only one side has been taught fails that side's tests.
 

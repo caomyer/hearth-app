@@ -109,6 +109,7 @@ Connecting institutions adds three more (`docs/connections.md`):
 - The ledger account hearth proposes for a new account is computed only from the accounts the member may see, so it discloses nothing and is not part of the residue.
   A proposal can therefore meet an account the member cannot see and be refused on submit, like any typed name; the member edits the field.
 - The residue, accepted on 2026-10-24: a name a member types and submits may be refused as unavailable, which tells them something is at, under or above that name and nothing else.
+  The Mac app's `claim_accounts` holds a ledger name to the page's very rule and tells the same one bit, in the page's words, never where a name lands instead.
   It is accepted because beancount's account names are one namespace, so a taken name must be refused, and the check must consult accounts the member cannot see, or a member could create a name that makes the ledger invalid.
   The declined alternative was namespacing every new account under its member, which closes the probe but breaks inheriting an existing ledger's chart of accounts.
 
@@ -119,7 +120,7 @@ Accounts hearth does not see add three more (`docs/books.md`, `docs/review.md`):
   A member who wants it kept to its owners simply does not share that facet.
   Its ledger name is the accepted name probe above, with one refusal for every collision.
   Naming one is deliberately not recorded in the audit log, unlike claiming an account from the command line.
-  Admins read the whole log (`access.may_read_event`), so a line saying a member named an account would tell an admin its owners share nothing with that the account exists, which sharing is what decides; filing a connection's account is not audited for the same reason.
+  Admins read the whole log (`access.may_read_event`), so a line saying a member named an account would tell an admin its owners share nothing with that the account exists, which sharing is what decides; filing a connection's account is not audited for the same reason, on `/connect/map` and in the Mac app alike, though it claims a new account through `accounts.claim_all` as the command line does: each caller says at the call whether its claim is audited (`audited=`), and only the command line's and an admin's are.
   Do not add an audit event here for consistency with `ACCOUNT_CLAIMED`.
 - The accounts a member may answer "where did it go?" with, and every proposal, are accounts they may move rows to, from their own desk, so another member's account is never offered or proposed, not even on a joint account's row.
 - A row one owner moves from their own account into a joint account hearth does not see is shown to the other owner as the joint account's side alone: its day, its amount, and "Transfer from another account" (`access.may_name_other_side`).

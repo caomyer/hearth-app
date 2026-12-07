@@ -18,7 +18,6 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from hearth import runlog
-from hearth.names import SAID, Unlike
 from hearth.plaid.client import Environment
 from hearth.plaid.connector import (
     NEW,
@@ -31,7 +30,7 @@ from hearth.plaid.connector import (
     Refused,
     address_of,
 )
-from hearth.plaid.mapping import Problem
+from hearth.plaid.mapping import PROBLEM_SAID
 from hearth.plaid.setup import DAYS_REQUESTED
 from hearth.vault.secret import Secret
 from hearth.web.deps import Acting, App, Conn, Session, SignedIn, Viewing
@@ -122,24 +121,8 @@ OUTCOMES = {
 }
 """Fixed messages for what a step did; the query names one, it never carries text."""
 
-PROBLEMS = {
-    Problem.MISSING: "Name the new ledger account.",
-    Problem.MALFORMED: "Use names joined by colons, each starting with a capital letter or a"
-    " digit, then only letters, digits and hyphens.",
-    Problem.UNDER_ASSETS: "A bank or investment account goes under Assets.",
-    Problem.UNDER_LIABILITIES: "A card or loan goes under Liabilities.",
-    Problem.IN_USE: "That name is not available: the books already use it, or a name inside or"
-    " above it. Choose another, or pick one of your accounts from the list.",
-    Problem.TWICE: "Another account on this page goes here too, or inside or above it. Each"
-    " needs its own.",
-    Problem.NAME_TOO_LONG: "Keep the name to 80 characters or fewer.",
-    Problem.NAME_NOT_NEW: "A name is given only to a new ledger account; one already in your"
-    " books keeps its own. Clear it, or choose New ledger account.",
-    Problem.UNSEEN: SAID[Unlike.UNSEEN],
-    Problem.MIXED: SAID[Unlike.MIXED],
-    Problem.READS_LIKE: SAID[Unlike.TAKEN],
-}
-"""Fixed messages for what is wrong with one row of the mapping form."""
+PROBLEMS = PROBLEM_SAID
+"""Fixed messages for what is wrong with one row of the mapping form (``mapping.PROBLEM_SAID``)."""
 
 
 _LINK_PROBLEMS = {"link-left", "link-failed", "link-lost"}

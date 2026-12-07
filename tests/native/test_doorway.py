@@ -598,7 +598,36 @@ def decisions(world: World) -> list[tuple[str, frozenset[str], dict[str, object]
     found += [("add_member", admin, {"name": "Dana Moor", "username": "dana"})]
     found += [("plaid_keys", admin, {**CRAWLED_KEYS, "environment": "demo", "scope": "household"})]
     found += [("plaid_keys", frozenset(USERNAMES), {**CRAWLED_KEYS, "environment": "demo"})]
+    # Whose a connected account is is said by its connection's member alone; a choice that
+    # names nobody is refused, so nothing is claimed whoever asks.
+    found += [
+        ("claim_accounts", frozenset({u}), {"accounts": [{"id": i, "owners": STALE, "name": ""}]})
+        for u, ids in plaid_accounts(world).items()
+        for i in [*ids, "no-such-account"]
+    ]
     return found
+
+
+def plaid_accounts(world: World) -> dict[str, list[str]]:
+    """Each member's connected accounts, by their Plaid ids."""
+    from hearth.members import find
+    from hearth.plaid.registry import Registry
+
+    conn = world.connect()
+    try:
+        registry = Registry(conn)
+        found: dict[str, list[str]] = {}
+        for username in USERNAMES:
+            member = find(conn, username)
+            assert member is not None
+            found[username] = sorted(
+                a.account_id
+                for item in registry.items_of(member.id)
+                for a in registry.accounts_of(item.item_id)
+            )
+        return found
+    finally:
+        conn.close()
 
 
 CRAWLED_KEYS = {"client_id": "crawled-client-id", "secret": "crawled-secret"}
