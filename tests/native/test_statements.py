@@ -200,6 +200,7 @@ def test_caseys_statement_with_rows_waiting(world: World) -> None:
         "unplaced": 2,
         "unplaced_out": "79.00",
         "unplaced_in": "0.00",
+        "unplaced_left_out": [],
         "spending": "0.00",
         "tax": "0.00",
         "spending_with_tax": "0.00",

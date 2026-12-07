@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from hearth.amounts import leaf, written_sum
 from hearth.categories import Kind
 from hearth.disclosure.common import Household
 from hearth.disclosure.statements import (
@@ -28,7 +29,7 @@ from hearth.disclosure.statements import (
     taxed,
 )
 from hearth.months import Month
-from hearth.names import readable
+from hearth.names import category_label
 from hearth.reports.statements import Flows
 
 __all__ = ["FEWEST_USUAL", "USUAL_MONTHS", "Category", "Column", "Spending", "spending"]
@@ -66,7 +67,7 @@ class Column:
 
 @dataclass(frozen=True, slots=True)
 class Category:
-    """One spending category over the month asked and each of the twelve."""
+    """One income or expense category over the month asked and each of the twelve."""
 
     name: str
     """Its ledger name, which narrows the journal to it."""
@@ -95,6 +96,8 @@ class Kept:
 
 @dataclass(frozen=True, slots=True)
 class Spending:
+    currency: str
+    """The books' own, which every figure is in and written to."""
     month: Month
     period: Period
     scope: Scope
@@ -108,6 +111,9 @@ class Spending:
     categories: tuple[Category, ...]
     """Every spending category any of the twelve months books to, in the books' own order of
     names, so each comes beneath its branch."""
+    every: tuple[Category, ...]
+    """Every income and expense category any of the twelve months books to, of every kind, in
+    the books' own order of names: `categories` among them (``hearth.disclosure.categories``)."""
     spending_categories: tuple[str, ...]
     """Every spending category of the twelve months, for the journal: one ask for every
     spending figure, which books nothing to those a span does not."""
@@ -139,14 +145,58 @@ class Spending:
         return found if len(found) >= FEWEST_USUAL else ()
 
     def usual_month(self) -> Decimal | None:
-        return _mean([self.columns[i].flows.spending for i in self.usual])
+        """The usual month of spending: its categories' usual months as written, added up
+        (`amounts.written_sum`), so it is the sum of the figures listed beneath it. None
+        while there is no usual month."""
+        return self.usual_sum(self.categories)
+
+    def usual_sum(self, among: Iterable[Category]) -> Decimal | None:
+        """The usual month of `among` together: the sum of each one's usual month as written."""
+        if not self.usual:
+            return None
+        found = [self.usual_of(c.months) for c in among]
+        return written_sum((n for n in found if n is not None), self.currency)
 
     def usual_by_day(self) -> Decimal | None:
-        found = [self.columns[i].by_day for i in self.usual]
-        return _mean([f.spending for f in found if f is not None]) if self.so_far else None
+        """The usual month by this day: the spending categories' usual months by this day as
+        written, added up, as `usual_month` adds up their whole months; so it is never more
+        than the usual month while no category is refunded after the day, and is it once every
+        usual month's rows have fallen. None while the month asked is over, or there is no
+        usual month."""
+        if not self.so_far or not self.usual:
+            return None
+        found = [self.category_by_day(c) for c in self.categories]
+        return written_sum((n for n in found if n is not None), self.currency)
+
+    def by_day_of(self, category: Category) -> tuple[Decimal, ...] | None:
+        """A category's money in each of the twelve months through the day of the month the
+        month asked has reached, each a leaf; None while the month asked is over."""
+        if not self.so_far:
+            return None
+        found = [
+            c.by_day.by_account.get(category.name, Decimal(0)) for c in self.columns if c.by_day
+        ]
+        return tuple(found) if len(found) == len(self.columns) else None
+
+    def category_by_day(self, category: Category) -> Decimal | None:
+        """A category's usual month by this day: the mean of its money through the day over
+        the usual months, written once (`amounts.leaf`)."""
+        days = self.by_day_of(category)
+        if days is None or not self.usual:
+            return None
+        found = _mean([days[i] for i in self.usual])
+        return None if found is None else leaf(found, self.currency)
 
     def category_usual(self, category: Category) -> Decimal | None:
-        return _mean([category.months[i] for i in self.usual])
+        """A category's usual month: the mean of its own months, a leaf written once
+        (`amounts.leaf`), which every usual month above it adds up."""
+        found = self.usual_of(category.months)
+        return None if found is None else leaf(found, self.currency)
+
+    def usual_of(self, months: Sequence[Decimal]) -> Decimal | None:
+        """The usual month of a figure, by its money in each of the twelve months: their mean
+        over the months the usual month is the mean of; None when there is no usual month."""
+        return _mean([months[i] for i in self.usual])
 
 
 def _mean(amounts: Sequence[Decimal]) -> Decimal | None:
@@ -213,10 +263,10 @@ def spending(h: Household, month: Month | None) -> Spending:
     spent = of_kind(Kind.SPENDING, booked)
     rows = books.rows(period, s.ledger)
     waiting = books.rows(period, s.ledger, unreviewed=True)
-    categories = tuple(
+    every = tuple(
         Category(
             name=name,
-            label=readable(name.rsplit(":", 1)[-1]),
+            label=category_label(name),
             parent=name.rsplit(":", 1)[0],
             amount=flows.by_account.get(name, Decimal(0)),
             rows=rows.get(name, 0),
@@ -224,7 +274,7 @@ def spending(h: Household, month: Month | None) -> Spending:
             waiting_rows=waiting.get(name, 0),
             months=tuple(c.flows.by_account.get(name, Decimal(0)) for c in columns),
         )
-        for name in spent
+        for name in sorted(booked)
     )
 
     # Of the month asked, every category booked to, whatever it comes to.
@@ -235,6 +285,7 @@ def spending(h: Household, month: Month | None) -> Spending:
         return Kept(names, amount, books.rows_of(period, s.ledger, names) if names else 0)
 
     return Spending(
+        currency=h.books.currency,
         month=asked,
         period=period,
         scope=s,
@@ -243,7 +294,8 @@ def spending(h: Household, month: Month | None) -> Spending:
         pay_label=pay_label(h, s),
         flows=flows,
         columns=tuple(columns),
-        categories=categories,
+        categories=tuple(c for c in every if c.name in spent),
+        every=every,
         spending_categories=spent,
         pay_categories=of_kind(Kind.PAY, month_booked),
         tax=kept(Kind.TAX, flows.tax),

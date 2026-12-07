@@ -28,7 +28,7 @@ from hearth.amounts import places
 from hearth.disclosure import Concealed, Disclosure
 from hearth.disclosure.naming import Draft
 from hearth.disclosure.naming import NotTheirs as NotTheirsToName
-from hearth.names import readable
+from hearth.names import category_label
 from hearth.native.common import (
     DAY,
     LONGEST_ID,
@@ -473,10 +473,7 @@ def _posting(desk: EntryDesk, posting: Posting) -> Answer:
 
 
 def _category(name: str) -> Answer:
-    root, _, rest = name.partition(":")
-    if root == "Income" and rest:
-        return {"name": name, "label": ": ".join(readable(part) for part in rest.split(":"))}
-    return {"name": name, "label": readable(name.rsplit(":", 1)[-1])}
+    return {"name": name, "label": category_label(name)}
 
 
 # Acts.

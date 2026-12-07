@@ -96,11 +96,14 @@ def _spending(found: Spending) -> Answer:
     }
     usual_figures: Answer = {}
     if usual_month is not None:
-        made = (leads.pointer("columns", i, "spending") for i in usual)
-        usual_figures["month"] = leads.of(*made, by="mean")
+        # The sum of the categories' usual months, as written, each the mean of its months.
+        count = range(len(found.categories))
+        usual_figures["month"] = leads.of(*(leads.pointer("categories", i, "usual") for i in count))
     if usual_by_day is not None:
-        made = (leads.pointer("columns", i, "by_day") for i in usual)
-        usual_figures["by_day"] = leads.of(*made, by="mean")
+        # The sum of the categories' usual months by this day, as written.
+        count = range(len(found.categories))
+        made = (leads.pointer("categories", i, "usual_by_day") for i in count)
+        usual_figures["by_day"] = leads.of(*made)
     rows = UnreviewedRows(
         asks.asks,
         leads.PERIOD,
@@ -135,7 +138,7 @@ def _spending(found: Spending) -> Answer:
             "month": money(usual_month),
             "by_day": money(usual_by_day),
         },
-        "categories": [_category(found, c, asks) for c in found.categories],
+        "categories": [_category(found, i, c, asks) for i, c in enumerate(found.categories)],
         "not_counted": _not_counted(found, asks),
         "columns": [_column(found, i, column, asks) for i, column in enumerate(found.columns)],
         "unreviewed": unreviewed_answer(flows.unreviewed, rows),
@@ -148,9 +151,10 @@ def _income(account: str) -> bool:
     return account.split(":", 1)[0] == "Income"
 
 
-def _category(found: Spending, category: Category, asks: _Asks) -> Answer:
+def _category(found: Spending, index: int, category: Category, asks: _Asks) -> Answer:
     own = [category.name]
     usual = found.category_usual(category)
+    by_day = found.category_by_day(category)
     spending = found.flows.spending
     share = category.amount / spending if spending > 0 else None
     figures: Answer = {
@@ -163,6 +167,12 @@ def _category(found: Spending, category: Category, asks: _Asks) -> Answer:
     if usual is not None:
         made = (leads.relative(0, "months", i) for i in found.usual)
         figures["usual"] = leads.of(*made, by="mean")
+    if by_day is not None:
+        # The mean of its money through the day in the usual months, each told in its column.
+        cells = (
+            leads.pointer("columns", i, "by_day_categories", index, "amount") for i in found.usual
+        )
+        figures["usual_by_day"] = leads.of(*cells, by="mean")
     waiting = asks.rows(leads.PERIOD, True, show=Show.UNREVIEWED.value, categories=own)
     return {
         **leads.told(figures),
@@ -173,6 +183,9 @@ def _category(found: Spending, category: Category, asks: _Asks) -> Answer:
         "amount": money(category.amount),
         "share": _ratio(share),
         "usual": money(usual),
+        # Its usual month by this day, while the month asked is not over: a leaf of the usual
+        # month by this day.
+        "usual_by_day": money(by_day),
         "rows": category.rows,
         "months": [money(n) for n in category.months],
         # What of it rests on rows nobody has checked yet, at their suggested category.
@@ -226,6 +239,21 @@ def _not_counted(found: Spending, asks: _Asks) -> list[Answer]:
     ]
 
 
+def _by_day(found: Spending, column: Column, asks: _Asks) -> list[Answer] | None:
+    if column.by_day is None:
+        return None
+    early = column.by_day.period
+    days = leads.days(early.start, early.end)
+    return [
+        {
+            "leads": {"amount": asks.categories([c.name], days)},
+            "name": c.name,
+            "amount": money(column.by_day.by_account.get(c.name, Decimal(0))),
+        }
+        for c in found.categories
+    ]
+
+
 def _column(found: Spending, index: int, column: Column, asks: _Asks) -> Answer:
     flows = column.flows
     figures: Answer = {
@@ -252,6 +280,9 @@ def _column(found: Spending, index: int, column: Column, asks: _Asks) -> Answer:
         "spending": money(flows.spending),
         "income": money(sum((n for a, n in flows.by_account.items() if _income(a)), Decimal(0))),
         "by_day": money(column.by_day.spending) if column.by_day is not None else None,
+        # Each spending category's money through the same day, in the order of `categories`,
+        # while the month asked is not over: what its usual month by this day is the mean of.
+        "by_day_categories": _by_day(found, column, asks),
         "later": flows.later,
         "unreviewed": unreviewed_answer(flows.unreviewed, rows),
     }

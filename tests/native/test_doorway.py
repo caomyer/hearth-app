@@ -195,6 +195,7 @@ STATEMENTS = (
     "balance_sheet",
     "year_by_year",
     "spending",
+    "categories",
 )
 """Screens that read the viewer's statements, there for every viewer whatever they share."""
 
@@ -302,8 +303,9 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
             ("income_statement", {**period, "columns": c}) for c in ("month", "quarter", "year")
         ]
     asked += [("year_by_year", {"valuation": v}) for v in ("market", "cost")]
-    # Spending, this month and every month the books hold, and one before any of them.
-    asked += [("spending", {"month": m}) for m in ("2026-02", "2026-08", "2026-09", "2026-10")]
+    # Spending and categories, this month and every month the books hold, and one before any.
+    months = ("2026-02", "2026-08", "2026-09", "2026-10")
+    asked += [(screen, {"month": m}) for screen in ("spending", "categories") for m in months]
     groups = [*sorted({row[4] for row in REVIEW_ROWS}), "Kites", "zz-nothing"]
     asked += [("review", {})]
     orders = ("confidence", "sure", "amount", "date", "oldest", "account")

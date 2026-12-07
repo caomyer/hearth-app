@@ -2,7 +2,10 @@
   "id": 6,
   "answer": {
     "state": "ready",
-    "asking": ["holdings", "read"],
+    "asking": [
+      "holdings",
+      "read"
+    ],
     "running": false,
     "finished_at": "2026-10-15T13:00:00Z",
     "stopped": null,
@@ -12,14 +15,26 @@
         "synced_at": "2026-10-15T13:00:00Z",
         "needs_sign_in": false,
         "added": 3,
-        "trouble": null
+        "trouble": null,
+        "accounts": [
+          {
+            "id": "pR3mKq8VxT1aZcLe",
+            "name": "Everyday checking"
+          }
+        ]
       },
       {
         "institution": "Wrenfield Brokerage",
         "synced_at": "2026-10-14T13:00:00Z",
         "needs_sign_in": true,
         "added": 0,
-        "trouble": "sign_in"
+        "trouble": "sign_in",
+        "accounts": [
+          {
+            "id": "Wn4bYs2HuJ6oDfGi",
+            "name": "Brokerage"
+          }
+        ]
       }
     ]
   }
