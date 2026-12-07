@@ -83,6 +83,8 @@ states=(
     review-end          "-startScreen review -reviewState decide:1,leave"
     review-not-held     "-startScreen review -reviewNotHeld YES"
     review-end-not-held "-startScreen review -reviewState decide:1,leave -reviewNotHeld YES"
+    review-not-held-drawer "-startScreen review -reviewNotHeld YES -reviewState rail"
+    review-end-skipped  "-startScreen review -reviewState end"
     review-where        "-fixture -startScreen review:where"
     review-choose       "-startScreen review:choose:Kibble_Co"
     review-count        "-unusual -startScreen review:row:Difference_with_your_count"

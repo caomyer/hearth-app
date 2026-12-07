@@ -1,0 +1,28 @@
+{
+  "id": 6,
+  "answer": {
+    "state": "ready",
+    "own": {
+      "environment": "production",
+      "allowance": 10,
+      "used_elsewhere": 0,
+      "in_hearth": 0,
+      "remaining": 10,
+      "registered_by": "Avery Quill",
+      "saved_at": "2026-12-07T14:41:50Z"
+    },
+    "household": {
+      "environment": "production",
+      "allowance": 10,
+      "used_elsewhere": 3,
+      "in_hearth": 2,
+      "remaining": 5,
+      "registered_by": "Avery Quill",
+      "saved_at": "2026-12-06T09:12:00Z"
+    },
+    "chose_household": false,
+    "using": "own",
+    "may_set_household": true,
+    "environments": ["production", "sandbox"]
+  }
+}

@@ -53,12 +53,24 @@ def configure(data_dir: Path) -> Path:
     path = data_dir / LOG_FILE
     if path in _handlers:
         return path
+    # Every start that opens a household writes its log, so here its folder is kept its
+    # owner's alone, refused if another user owns it; what was looser is said, by count,
+    # never by path.
+    from hearth.datadir import keep_private
+
+    tightened = keep_private(data_dir)
     handler = _OwnerOnly(path, maxBytes=_MAX_BYTES, backupCount=_KEPT, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     logger = logging.getLogger("hearth")
     logger.setLevel(logging.INFO)
     logger.addHandler(handler)
     _handlers[path] = handler
+    if tightened:
+        logger.info(
+            "the household's folder was readable by others: %d of its files and folders are"
+            " its owner's alone now",
+            tightened,
+        )
     return path
 
 
