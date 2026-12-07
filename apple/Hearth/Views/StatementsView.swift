@@ -112,28 +112,32 @@ private struct StatementsHead: View {
     private var asOf: Day? { model.asOf }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The title beside what every tab is asked for, and the tabs under them, so the
-            // head is never wider than the narrowest window.
-            // The period, which every tab but Year by year reads, stays beside the title on
-            // every tab and while one is worked out; only what a tab alone is asked for sits
-            // apart, at the right.
-            // The tabs, and what one tab alone is asked for at the right; the period and the
-            // valuation every tab reads are the scope bar's.
+        // The tabs, and what one tab alone is asked for at the right, or under them where the
+        // window is too narrow for both, so the head is never wider than the narrowest window;
+        // the period and the valuation every tab reads are the scope bar's.
+        ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 12) {
-                Picker("Statement", selection: tab) {
-                    ForEach(StatementsModel.Tab.allCases) { tab in
-                        Text(tab.title).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("statements.tabs")
+                tabs
                 Spacer(minLength: 12)
                 choices
             }
+            VStack(alignment: .leading, spacing: 10) {
+                tabs
+                HStack(spacing: 12) { choices }
+            }
         }
+    }
+
+    private var tabs: some View {
+        Picker("Statement", selection: tab) {
+            ForEach(StatementsModel.Tab.allCases) { tab in
+                Text(tab.title).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("statements.tabs")
     }
 
     @ViewBuilder

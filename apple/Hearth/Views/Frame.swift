@@ -125,13 +125,18 @@ struct ScopeBar<Period: View, Extra: View>: View {
             extra
             Spacer(minLength: 8)
             if let say {
-                Text(say)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(-1)
-                    .accessibilityIdentifier("scope.say")
+                // Whole or not at all: where an inspector leaves the bar too narrow, what the
+                // screen covers is said by the screen itself.
+                ViewThatFits(in: .horizontal) {
+                    Text(say)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityIdentifier("scope.say")
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .layoutPriority(-1)
             }
         }
         .padding(.leading, FrameMetrics.margin)
