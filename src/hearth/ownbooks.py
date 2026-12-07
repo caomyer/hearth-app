@@ -57,7 +57,7 @@ from hearth.carrying import Carry, Held
 from hearth.plaid import booking, opening
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import Registry
-from hearth.proposals import MayLearn, Opens, learn_nothing
+from hearth.proposals import MayLearn, Opens, Rule, learn_nothing
 from hearth.reports.common import is_balance_sheet
 from hearth.review.pile import FORMERLY, LEDGER_BANK, WAITING
 from hearth.review.rulings import RulingStore
@@ -106,6 +106,8 @@ class Derived:
     """Each ledger account a confirmed connection feeds, whether hearth books its rows or
     leaves them to an inherited ledger: its balance is its bank's, so no entry on it has its
     facts changed (``hearth.review.entries``)."""
+    learned: tuple[Rule, ...] = ()
+    """What every set of owners has taught the suggestions (``booking.Booked.learned``)."""
 
 
 def derive(
@@ -179,6 +181,7 @@ def derive(
         today=today or date.max,
         learns=learns,
         opens=opens,
+        currency=CURRENCY,
     )
     openings = opening.derive(registry, feed, booked)
     proved = opening.carried(registry, feed, booked)
@@ -226,6 +229,7 @@ def derive(
         dict(proved.unknown),
         dict(booked.postponed),
         frozenset(fed),
+        booked.learned,
     )
 
 

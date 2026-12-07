@@ -70,6 +70,7 @@ from hearth.proposals import (
     Opens,
     Proposal,
     Proposer,
+    Rule,
     Ruled,
     Target,
     learn_nothing,
@@ -149,6 +150,9 @@ class Booked:
     """Each ledger account a bank sent rows for that the books cannot book on it (`strays`):
     in no currency, or in another than the account's. Counted, never booked: the account's
     balance is then not known (``opening.Unknown.UNBOOKED``), never a failed recompute."""
+    learned: tuple[Rule, ...] = ()
+    """What every set of owners has taught the suggestions, as a row arriving now would be
+    suggested (``Proposer.rules``): told only to those owners (``hearth.disclosure``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -380,6 +384,7 @@ def book(
     today: date = date.max,
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
+    currency: str = "USD",
 ) -> Booked:
     """Every posted row on an account a member has mapped into the books, as an entry.
 
@@ -396,7 +401,8 @@ def book(
     `learns`, the access policy, lets its owners learn, from the rulings and from `base`.
     `opens` are the
     days each account of the ledger hearth reads opens and closes, and the currencies it takes,
-    which a suggestion must keep to.
+    which a suggestion must keep to. What each set of owners has taught is read as a row of
+    theirs dated `today`, in `currency`, the books' own, would be suggested (`Booked.learned`).
     """
     carried = _carried(conn, feed, opened, base, today)
     feeds, taken_rows = taken_once(conn, feed, opened=set(opened) - carried)
@@ -405,8 +411,18 @@ def book(
     succeeded = succession(registry, feed, feeds, _gives_way(registry, feed))
     plans = _plans(Registry(conn), base, carried, feeds, rows)
     paired = pairing.staged(conn, rows)
-    propose = _proposer(
-        conn, feed, feeds, rows, base, plans, learns, opens or {}, succeeded.formerly
+    propose, learned = _proposer(
+        conn,
+        feed,
+        feeds,
+        rows,
+        base,
+        plans,
+        learns,
+        opens or {},
+        succeeded.formerly,
+        today,
+        currency,
     )
 
     def status(row: Transaction) -> Status:
@@ -484,7 +500,9 @@ def book(
         ledger_account = feeds[row.account_id][1]
         stray[ledger_account] = (*stray[ledger_account], row)
     entries = [_succeeding(entry, succeeded) for entry in entries]
-    return Booked(tuple(entries), frozenset(accounts), fed, taken, kept, later, succeeded, stray)
+    return Booked(
+        tuple(entries), frozenset(accounts), fed, taken, kept, later, succeeded, stray, learned
+    )
 
 
 def _succeeding(entry: Entry, succeeded: Succession) -> Entry:
@@ -512,10 +530,13 @@ def _proposer(
     learns: MayLearn,
     opens: Opens,
     formerly: Mapping[str, tuple[str, ...]],
-) -> Callable[[Transaction, str], Proposal]:
+    today: date,
+    currency: str,
+) -> tuple[Callable[[Transaction, str], Proposal], tuple[Rule, ...]]:
     """How each row on a ledger account is suggested a category (``hearth.proposals``): from
     the rulings on every row hearth books and every row the base set aside for review, and
-    from the base's own entries and the bank's rows it holds."""
+    from the base's own entries and the bank's rows it holds; and what every set of owners has
+    taught it, as a row of theirs dated `today` in `currency` would be suggested."""
     owned = {account.ledger_account: account.owners for account in all_accounts(conn)}
 
     def owners(ledger_account: str) -> frozenset[MemberId]:
@@ -525,12 +546,13 @@ def _proposer(
         found = [owners(a) for a in accounts]
         return frozenset.intersection(*found) if found else frozenset()
 
-    sources: dict[str, tuple[str | None, date, frozenset[MemberId]]] = {}
+    sources: dict[str, tuple[str | None, date, frozenset[MemberId], str | None]] = {}
     for row in rows:
         sources[plaid_review_id(row.transaction_id)] = (
             _merchant(row),
             row.day,
             owners(feeds[row.account_id][1]),
+            (row.merchant_name or "").strip() or row.name,
         )
     if base is not None:
         for entry in base.entries:
@@ -539,13 +561,14 @@ def _proposer(
                     merchant(entry.payee, entry.narration),
                     entry.day,
                     all_own(entry.accounts),
+                    (entry.payee or "").strip() or entry.narration,
                 )
     covering: dict[str, list[Covered]] = {}
     for covered in RulingStore(conn).covering(sources, formerly):
         covering.setdefault(covered.review_id, []).append(covered)
     ruled = [
-        Ruled(review_id, name, day, held, tuple(covering[review_id]))
-        for review_id, (name, day, held) in sources.items()
+        Ruled(review_id, name, day, held, tuple(covering[review_id]), said)
+        for review_id, (name, day, held, said) in sources.items()
         if review_id in covering
     ]
     ledger = None
@@ -567,6 +590,9 @@ def _proposer(
                     held.append((found.category, number))
         ledger = Ledger(base.entries, {n: frozenset(m) for n, m in named.items()}, held, owners)
     proposer = Proposer(learns, ruled, ledger, opens)
+    learned = proposer.rules(
+        {frozenset(o) for o in owned.values()}, today, currency, says=bank_says
+    )
     arrived: dict[str, datetime] = {}
     for account_id in sorted({row.account_id for row in rows}):
         arrived |= feed.arrived(account_id)
@@ -591,7 +617,7 @@ def _proposer(
             )
         )
 
-    return propose
+    return propose, learned
 
 
 UNSUGGESTED = "{}, nothing suggested"

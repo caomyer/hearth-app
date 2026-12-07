@@ -66,7 +66,8 @@ COUNTS = frozenset({"rows", "waiting", "unplaced"})
 accounts not known yet (`NOT_COUNTS`)."""
 
 NOT_COUNTS = re.compile(
-    r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting|/not_counted/\d+/left_out/\d+/rows"
+    r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting"
+    r"|/not_counted/\d+/left_out/\d+/rows|/sections/\d+/moved/left_out/\d+/rows"
 )
 """Where `waiting` counts a brokerage's accounts not known yet, which no row makes up; and
 where `rows` counts what a sum of rows leaves out in a currency nothing converts, which is the
@@ -151,6 +152,7 @@ HOUSEHOLD_FIGURES = frozenset(
         "balance_sheet",
         "year_by_year",
         "spending",
+        "categories",
     }
 )
 """Screens every figure of money on which is a household figure, to its currency's places
@@ -158,7 +160,10 @@ HOUSEHOLD_FIGURES = frozenset(
 exactly (``amounts.written``)."""
 
 
-SUMS_OF_ROWS = {"spending": (re.compile(r"/not_counted/2/amount"),)}
+SUMS_OF_ROWS = {
+    "spending": (re.compile(r"/not_counted/2/amount"),),
+    "categories": (re.compile(r"/sections/\d+/moved/amount"),),
+}
 """Figures on a screen of household figures that are no household figure but a sum of rows
 the viewer sees listed, written exactly (``amounts.written``): what moved between accounts,
 which no statement line is, so no leaf either."""
@@ -272,6 +277,8 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert category["months"][-1] == category["amount"], (screen, category["name"])
         # What `SUMS_OF_ROWS` holds exact is where it says.
         assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
+    if screen == "categories":
+        footed_categories(answer)
     if screen == "income_statement":
 
         def walk(node: dict[str, Any]) -> None:
@@ -287,6 +294,36 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         for row in answer.get("totals", []):
             cells = [Decimal(c) for c in row["cells"]]
             assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
+
+
+def footed_categories(answer: dict[str, Any]) -> None:
+    """Every section is its groups and every group its categories, each month and in all,
+    as written; each category's month asked is its last of the twelve; and the one line
+    beside them, what moved between accounts, is the not counted section's alone."""
+    screen = "categories"
+    twelve = len(answer["columns"])
+    last = answer["columns"][-1]
+    assert (last["from"], last["to"]) == (answer["period"]["from"], answer["period"]["to"])
+    for section in answer["sections"]:
+        groups = section["groups"]
+        assert Decimal(section["amount"]) == sum((Decimal(g["amount"]) for g in groups), Decimal(0))
+        for i in range(twelve):
+            each = sum((Decimal(g["months"][i]) for g in groups), Decimal(0))
+            assert Decimal(section["months"][i]) == each, (screen, section["key"], i)
+        for group in groups:
+            listed = group["categories"]
+            assert listed, (screen, group["name"])
+            total = sum((Decimal(c["amount"]) for c in listed), Decimal(0))
+            assert Decimal(group["amount"]) == total, (screen, group["name"])
+            for i in range(twelve):
+                each = sum((Decimal(c["months"][i]) for c in listed), Decimal(0))
+                assert Decimal(group["months"][i]) == each, (screen, group["name"], i)
+            for category in listed:
+                assert category["months"][-1] == category["amount"], (screen, category["name"])
+    keys = [s["key"] for s in answer["sections"]]
+    assert keys == ["spending", "income", "not_spending"], keys
+    moved = [s["key"] for s in answer["sections"] if s["moved"] is not None]
+    assert moved == ["not_spending"], moved
 
 
 class Crawl:
@@ -742,7 +779,10 @@ class Crawl:
         found = list(figures(answer))
         for figure in found:
             self.follow(screen, answer, figure)
-        for kept in answer.get("not_counted", []) if screen == "spending" else []:
+        moves = (
+            [s["moved"] for s in answer["sections"] if s["moved"]] if screen == "categories" else []
+        )
+        for kept in [*(answer.get("not_counted", []) if screen == "spending" else []), *moves]:
             if "left_out" not in kept:
                 continue
             # What a sum of rows leaves out is what the journal it leads to says it leaves out.
@@ -955,6 +995,7 @@ def asked(
     # Spending, this month so far and every month the periods touch.
     months = {str(p[k])[:7] for p in periods for k in ("from", "to") if k in p}
     found += [("spending", {}), *(("spending", {"month": m}) for m in sorted(months))]
+    found += [("categories", {}), *(("categories", {"month": m}) for m in sorted(months))]
     return found
 
 

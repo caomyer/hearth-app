@@ -28,7 +28,7 @@ from hearth.disclosure.statements import (
     taxed,
 )
 from hearth.months import Month
-from hearth.names import readable
+from hearth.names import category_label
 from hearth.reports.statements import Flows
 
 __all__ = ["FEWEST_USUAL", "USUAL_MONTHS", "Category", "Column", "Spending", "spending"]
@@ -66,7 +66,7 @@ class Column:
 
 @dataclass(frozen=True, slots=True)
 class Category:
-    """One spending category over the month asked and each of the twelve."""
+    """One income or expense category over the month asked and each of the twelve."""
 
     name: str
     """Its ledger name, which narrows the journal to it."""
@@ -108,6 +108,9 @@ class Spending:
     categories: tuple[Category, ...]
     """Every spending category any of the twelve months books to, in the books' own order of
     names, so each comes beneath its branch."""
+    every: tuple[Category, ...]
+    """Every income and expense category any of the twelve months books to, of every kind, in
+    the books' own order of names: `categories` among them (``hearth.disclosure.categories``)."""
     spending_categories: tuple[str, ...]
     """Every spending category of the twelve months, for the journal: one ask for every
     spending figure, which books nothing to those a span does not."""
@@ -146,7 +149,12 @@ class Spending:
         return _mean([f.spending for f in found if f is not None]) if self.so_far else None
 
     def category_usual(self, category: Category) -> Decimal | None:
-        return _mean([category.months[i] for i in self.usual])
+        return self.usual_of(category.months)
+
+    def usual_of(self, months: Sequence[Decimal]) -> Decimal | None:
+        """The usual month of a figure, by its money in each of the twelve months: their mean
+        over the months the usual month is the mean of; None when there is no usual month."""
+        return _mean([months[i] for i in self.usual])
 
 
 def _mean(amounts: Sequence[Decimal]) -> Decimal | None:
@@ -213,10 +221,10 @@ def spending(h: Household, month: Month | None) -> Spending:
     spent = of_kind(Kind.SPENDING, booked)
     rows = books.rows(period, s.ledger)
     waiting = books.rows(period, s.ledger, unreviewed=True)
-    categories = tuple(
+    every = tuple(
         Category(
             name=name,
-            label=readable(name.rsplit(":", 1)[-1]),
+            label=category_label(name),
             parent=name.rsplit(":", 1)[0],
             amount=flows.by_account.get(name, Decimal(0)),
             rows=rows.get(name, 0),
@@ -224,7 +232,7 @@ def spending(h: Household, month: Month | None) -> Spending:
             waiting_rows=waiting.get(name, 0),
             months=tuple(c.flows.by_account.get(name, Decimal(0)) for c in columns),
         )
-        for name in spent
+        for name in sorted(booked)
     )
 
     # Of the month asked, every category booked to, whatever it comes to.
@@ -243,7 +251,8 @@ def spending(h: Household, month: Month | None) -> Spending:
         pay_label=pay_label(h, s),
         flows=flows,
         columns=tuple(columns),
-        categories=categories,
+        categories=tuple(c for c in every if c.name in spent),
+        every=every,
         spending_categories=spent,
         pay_categories=of_kind(Kind.PAY, month_booked),
         tax=kept(Kind.TAX, flows.tax),

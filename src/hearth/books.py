@@ -58,7 +58,7 @@ from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
-from hearth.proposals import MayLearn, learn_nothing
+from hearth.proposals import MayLearn, Rule, learn_nothing
 from hearth.reports import statements
 from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
@@ -239,6 +239,10 @@ class Books:
     counts: tuple[Covered, ...] = field(default=(), compare=False)
     """Every count on record its author may make, before any was proved: what a desk proves a
     new count beside, as the recompute does (``review.hand.counted``)."""
+    learned: tuple[Rule, ...] = field(default=(), compare=False)
+    """What every set of owners has taught the suggestions, as a row of theirs arriving now
+    would be suggested (``Proposer.rules``): told to nobody but those owners
+    (``hearth.disclosure.categories``), and never read to suggest or decide anything."""
 
     def kind(self, account: str) -> Kind:
         """What kind of money an income or expense account is (``hearth.categories``)."""
@@ -509,6 +513,7 @@ def compute(
     held_back: Mapping[str, tuple[date, date]] | None = None,
     kinds: Mapping[str, Kind] | None = None,
     price_sources: Sequence[str] = PRICE_SOURCES,
+    learned: tuple[Rule, ...] = (),
 ) -> Books:
     """Lay the rulings over the ledger, check it, and value the household today and at each
     recent month end. `synced` is each fed ledger account's connection and its last successful
@@ -516,10 +521,11 @@ def compute(
     derived, with why; `invested`, each account a brokerage account feeds; `unfed`, each the
     household holds that nothing opens; `carried`, each account of the base hearth carries on;
     `unproved`, each of those its bank's balance cannot prove yet, with why; `kinds`, each
-    income or expense account a person said the kind of (``hearth.categories``); and
-    `price_sources`, the sources `lookup` reads stored prices from. Every price the ledger
-    states is laid beside them (``valuation.ledgerprices``), so a holding is unpriced only when
-    no source, the ledger included, has a price for it.
+    income or expense account a person said the kind of (``hearth.categories``);
+    `price_sources`, the sources `lookup` reads stored prices from; and `learned`, what every
+    set of owners has taught the suggestions, kept as it is (`Books.learned`). Every price the
+    ledger states is laid beside them (``valuation.ledgerprices``), so a holding is unpriced
+    only when no source, the ledger included, has a price for it.
 
     `amend` decides how members changed each entry they may change (``hearth.review.entries``),
     laid after the rulings; `fed`, each account a confirmed connection feeds, with `carried`,
@@ -686,6 +692,7 @@ def compute(
         amended=laid.amended,
         resolved=resolved,
         decisions=dict(decided),
+        learned=learned,
         fixed=fixed,
         counted=dict(counts.first),
         count_waits=by_hands.unsettled(entries),
@@ -1461,6 +1468,7 @@ def from_household(
                     held_back=household.held_back,
                     kinds=categories.stored(conn),
                     price_sources=sources,
+                    learned=household.learned,
                 )
                 dropped = {made_id for made_id in books.by_hand if made_id not in without}
                 if by_hands.made_on(made, without | dropped) == days:
@@ -1609,6 +1617,8 @@ class Entries:
     fed: frozenset[str] = frozenset()
     """Each ledger account a confirmed connection feeds, whether hearth books its rows or
     leaves them to the ledger: its balance is its bank's (``ownbooks.Derived.fed``)."""
+    learned: tuple[Rule, ...] = ()
+    """What every set of owners has taught the suggestions (``ownbooks.Derived.learned``)."""
 
 
 BOTH = (
@@ -1720,6 +1730,7 @@ def household_entries(
         held_back,
         options_map,
         derived.fed,
+        derived.learned,
     )
 
 
