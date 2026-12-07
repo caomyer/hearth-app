@@ -53,6 +53,7 @@ states=(
     home                "-startScreen home"
     sync                "-startScreen home -showSync YES"
     spending            "-startScreen spending"
+    spending-groceries  "-startScreen spending:Groceries"
     categories          "-startScreen categories"
     settings            "-startScreen settings"
     review              "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState decide:1"

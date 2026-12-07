@@ -7,9 +7,10 @@ import Foundation
 /// the banks were last updated. Only what needs the person is a warning.
 ///
 /// The sample's banks are invented: asking them is said as such, and its bank that wants a
-/// sign-in shows what that looks like without asking anything of anyone.
+/// sign-in needs the person as one of their own would, said as what it shows, so the sample
+/// looks as the books do when a bank needs them.
 extension SyncModel {
-    /// The control's one line: "Updating…", "Cedar Card needs you", "Not asking your banks",
+    /// The control's one line: "Updating…", "1 bank needs you", "Not asking your banks",
     /// "Updated today, 6:02 AM".
     public func label(
         sample: Bool = false, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
@@ -60,8 +61,7 @@ extension Banks {
         for bank in banksToSignIn {
             if sample {
                 say(
-                    "\(bank.institution) shows a bank that wants you to sign in again. With your own banks, you do that in Hearth in the browser.",
-                    needsYou: false)
+                    "\(bank.institution) needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in Hearth in the browser.")
             } else {
                 say("\(bank.institution) needs you to sign in again. Do that in Hearth in the browser.")
             }
@@ -78,16 +78,15 @@ extension Banks {
     }
 
     /// The banks that want their member to sign in again.
-    private var banksToSignIn: [Bank] { banks.filter { $0.needsSignIn || $0.trouble == .signIn } }
+    public var banksToSignIn: [Bank] { banks.filter { $0.needsSignIn || $0.trouble == .signIn } }
 
     /// What the control says in place of how fresh the banks are when something needs the
-    /// person: who to sign in to again, or that the last update went wrong.
+    /// person: how many banks to sign in to again, or that the last update went wrong.
     func headline(sample: Bool) -> String? {
-        let waiting = sample ? [] : banksToSignIn
-        switch waiting.count {
+        switch banksToSignIn.count {
         case 0: break
-        case 1: return "\(waiting[0].institution) needs you"
-        default: return "\(waiting.count) banks need you"
+        case 1: return "1 bank needs you"
+        default: return "\(banksToSignIn.count) banks need you"
         }
         return notes(sample: sample).contains(where: \.needsYou) ? "Last update went wrong" : nil
     }
