@@ -5,11 +5,11 @@ import SwiftUI
 struct KeysWindow: View {
     static let id = "keys"
 
-    /// The places of the books, in the sidebar's order, which Command and their number open.
+    /// The places of the books Command and their number open, each on the key it has always
+    /// had; Spending and Categories, which are not built yet, have none.
     static let places: [(name: String, place: Place)] = [
-        ("Overview", .overview), ("Review", .review), ("Transactions", .transactions),
-        ("Holdings", .holdings), ("Statements", .statements), ("Accounts", .accounts),
-    ]
+        Place.overview, .review, .transactions, .holdings, .statements, .accounts,
+    ].map { ($0.name, $0) }
 
     private struct Group: Identifiable {
         let title: String
@@ -24,7 +24,7 @@ struct KeysWindow: View {
                 keys: [("\u{2318}[", "Back"), ("\u{2318}]", "Forward")]
                     + Self.places.enumerated().map { ("\u{2318}\($0.offset + 1)", $0.element.name) }
                     + StatementsModel.Tab.allCases.enumerated().map {
-                        ("\u{2325}\u{2318}\($0.offset + 1)", "Statements: \($0.element.title)")
+                        ("\u{2325}\u{2318}\($0.offset + 1)", "Reports: \($0.element.title)")
                     }),
             Group(
                 title: "The sidebar and lists",
@@ -37,7 +37,7 @@ struct KeysWindow: View {
                     ("Space", "Show or hide the chosen transaction's sides"),
                 ]),
             Group(
-                title: "Trees: Accounts, and the statements' accounts",
+                title: "Trees: Accounts, and the reports' accounts",
                 keys: [
                     ("\u{2192}", "Open the chosen row"),
                     ("\u{2190}", "Close the chosen row, or go up to the row it is beneath"),

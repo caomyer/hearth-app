@@ -29,7 +29,7 @@ final class FirstLaunchTests: XCTestCase {
             figure.wholeMatch(of: /\$\d{1,3}(,\d{3})+/), "\(figure) is not a total in whole dollars")
         XCTAssertTrue(app.staticTexts["sample.banner"].exists || app.otherElements["sample.banner"].exists)
         let freshness = text(of: app.staticTexts["overview.freshness"])
-        XCTAssertTrue(freshness.hasPrefix("Computed "), "\(freshness) does not say when it was computed")
+        XCTAssertTrue(freshness.hasPrefix("Figures as of "), "\(freshness) does not say when it was computed")
     }
 
     /// A household hearth already keeps on this Mac opens in place once a member signs in, and
@@ -98,7 +98,8 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertNotEqual(status.value as? String, "Needs you", "a choice the person made was drawn as needing them")
         XCTAssertFalse(app.buttons["sync.now"].exists, "a sync was offered that may not run")
 
-        // Its button leads to Settings, where asking is switched on.
+        // Its popover leads to Settings, where asking is switched on.
+        status.click()
         app.buttons["sync.settings"].click()
         let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
         XCTAssertTrue(transactions.waitForExistence(timeout: 20), "Settings did not open on Banks")
@@ -107,10 +108,10 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey("w", modifierFlags: .command)
 
         // The engine starts again, approved, syncs as it starts, and then may be asked again.
-        let now = app.buttons["sync.now"]
+        let now = updateNow(in: app)
         XCTAssertTrue(
-            now.waitForExistence(timeout: 90),
-            "no way to ask the banks; the sync control says \(status.exists ? status.label : "nothing")")
+            now.exists && now.isEnabled,
+            "no way to ask the banks; the Banks item says \(status.exists ? status.label : "nothing")")
         now.click()
         let bank = app.descendants(matching: .any)["sync.bank.Northfield Bank"].firstMatch
         XCTAssertTrue(bank.waitForExistence(timeout: 90), "the sync did not say how it went")
@@ -144,14 +145,15 @@ final class FirstLaunchTests: XCTestCase {
         let status = app.buttons["sync.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
         XCTAssertEqual(status.label, "Not asking your banks")
+        status.click()
         app.buttons["sync.settings"].click()
         let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
         XCTAssertTrue(transactions.waitForExistence(timeout: 20), "Settings did not open on Banks")
         transactions.click()
         app.typeKey("w", modifierFlags: .command)
 
-        let now = app.buttons["sync.now"]
-        XCTAssertTrue(now.waitForExistence(timeout: 90), "no way to ask the banks")
+        let now = updateNow(in: app)
+        XCTAssertTrue(now.exists && now.isEnabled, "no way to ask the banks")
         now.click()
         let trouble = app.descendants(matching: .any).matching(identifier: "sync.trouble").firstMatch
         XCTAssertTrue(trouble.waitForExistence(timeout: 90), "what went wrong was not said")
@@ -408,7 +410,7 @@ final class FirstLaunchTests: XCTestCase {
 
         app.buttons["statements.spending"].click()
         XCTAssertTrue(
-            app.buttons["Remove Spending, in Statements"].waitForExistence(timeout: 30),
+            app.buttons["Remove Spending, in Reports"].waitForExistence(timeout: 30),
             "the journal was not narrowed to the summary's spending")
     }
 
@@ -487,7 +489,7 @@ final class FirstLaunchTests: XCTestCase {
 
         app.typeKey("[", modifierFlags: .command)
         XCTAssertTrue(netWorth.waitForExistence(timeout: 30), "Back did not return to the Summary")
-        let period = app.popUpButtons["statements.period"]
+        let period = app.descendants(matching: .any)["statements.period"].firstMatch
         XCTAssertTrue(period.waitForExistence(timeout: 10))
         XCTAssertTrue(text(of: period).hasSuffix(" so far"), "\(text(of: period)) is not the period the Summary was on")
     }
@@ -542,10 +544,10 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(text(of: app.staticTexts["holdings.gain"]).hasSuffix(" gain"))
 
         // The lots the sample bought, at what they cost, whatever the prices did since.
-        app.radioButtons["At cost"].click()
+        app.radioButtons["Cost"].click()
         waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Positions you can see, at cost")
         XCTAssertEqual(text(of: total), "$235,860")
-        app.radioButtons["At market value"].click()
+        app.radioButtons["Market value"].click()
         waitFor(app.staticTexts["holdings.basisLabel"], toSay: "Positions you can see")
 
         app.descendants(matching: .any)["holdings.row.BIDX"].firstMatch.click()
@@ -835,7 +837,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(chosen.waitForExistence(timeout: 10), "clicking Groceries did not choose its row")
         statements.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
-            statements.buttons["Remove Groceries, in Statements"].waitForExistence(timeout: 30),
+            statements.buttons["Remove Groceries, in Reports"].waitForExistence(timeout: 30),
             "Return did not open the chosen row's transactions")
         statements.terminate()
 
@@ -851,7 +853,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10), "the arrow chose no row of the statement")
         shown.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
-            shown.buttons["Remove Income, in Statements"].waitForExistence(timeout: 30),
+            shown.buttons["Remove Income, in Reports"].waitForExistence(timeout: 30),
             "Return did not open the row the arrow chose")
     }
 
@@ -898,9 +900,9 @@ final class FirstLaunchTests: XCTestCase {
         // Left gives the statement's keyboard back to the sidebar.
         app.typeKey(.leftArrow, modifierFlags: [])
         for _ in 0..<4 { app.typeKey(.upArrow, modifierFlags: []) }
-        waitForPlace(app, "Overview")
+        waitForPlace(app, "Home")
         for _ in 0..<3 { app.typeKey(.downArrow, modifierFlags: []) }
-        waitForPlace(app, "Holdings")
+        waitForPlace(app, "Investments")
         for _ in 0..<2 { app.typeKey(.downArrow, modifierFlags: []) }
         waitForPlace(app, "Accounts")
         // Accounts is the last place: the sidebar lists no account, so Down goes nowhere, and
@@ -927,13 +929,13 @@ final class FirstLaunchTests: XCTestCase {
         app.typeKey(.downArrow, modifierFlags: [])
         waitForPlace(app, "Accounts")
         app.typeKey(.upArrow, modifierFlags: [])
-        waitForPlace(app, "Statements")
+        waitForPlace(app, "Reports")
         app.typeKey(.rightArrow, modifierFlags: [])
         XCTAssertTrue(
             chosenRow(of: income).waitForExistence(timeout: 10), "Right chose no row of the statement")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(
-            app.buttons["Remove Income, in Statements"].waitForExistence(timeout: 30),
+            app.buttons["Remove Income, in Reports"].waitForExistence(timeout: 30),
             "Return after Right did not open the statement's first row")
 
         // Back to the statement, whose list has the keyboard; Shift-Tab to the sidebar, Down
@@ -961,7 +963,7 @@ final class FirstLaunchTests: XCTestCase {
         let overview = app.descendants(matching: .any)["sidebar.overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 30), "the sidebar is not shown")
         overview.click()
-        waitForPlace(app, "Overview")
+        waitForPlace(app, "Home")
         app.descendants(matching: .any)["sidebar.statements"].firstMatch.click()
         XCTAssertTrue(
             income.waitForExistence(timeout: 30), "a click in the sidebar did not open the statement")
@@ -971,10 +973,10 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             chosenRow(of: income).waitForExistence(timeout: 10),
             "after a click in the sidebar, the arrow chose no row of the statement")
-        waitForPlace(app, "Statements")
+        waitForPlace(app, "Reports")
 
         app.typeKey("1", modifierFlags: .command)
-        waitForPlace(app, "Overview")
+        waitForPlace(app, "Home")
         app.typeKey("5", modifierFlags: .command)
         XCTAssertTrue(income.waitForExistence(timeout: 30), "Command-5 did not open the statement")
         XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
@@ -982,7 +984,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             chosenRow(of: income).waitForExistence(timeout: 10),
             "after Command-5, the arrow chose no row of the statement")
-        waitForPlace(app, "Statements")
+        waitForPlace(app, "Reports")
 
         app.typeKey("6", modifierFlags: .command)
         waitForPlace(app, "Accounts")
@@ -993,7 +995,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(
             chosenRow(of: income).waitForExistence(timeout: 10),
             "after Back, the arrow chose no row of the statement")
-        waitForPlace(app, "Statements")
+        waitForPlace(app, "Reports")
     }
 
     /// A chosen row of a statement's table.
@@ -1042,7 +1044,7 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [expectation(for: gone, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.leftArrow, modifierFlags: [])
         app.typeKey(.upArrow, modifierFlags: [])
-        waitForPlace(app, "Statements")
+        waitForPlace(app, "Reports")
 
         // Accounts again: Cash as it was left, closed and chosen. Right opens it, and Avery
         // beneath it is still closed until Down and Right open it.
@@ -1074,7 +1076,7 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [expectation(for: chosen, evaluatedWith: investing)], timeout: 20)
         XCTAssertFalse(avery.isSelected, "Cash's Avery is chosen with Investments'")
         app.typeKey("1", modifierFlags: .command)
-        waitForPlace(app, "Overview")
+        waitForPlace(app, "Home")
         app.typeKey("[", modifierFlags: .command)
         waitForPlace(app, "Accounts")
         wait(for: [expectation(for: chosen, evaluatedWith: investing)], timeout: 20)
@@ -1121,6 +1123,24 @@ final class FirstLaunchTests: XCTestCase {
 
     /// Waits until the window's title, which says where the window is, is `title`.
     @MainActor
+    /// The Banks popover's Update now, once the engine may ask the banks and is not asking
+    /// them already: the popover opened from the toolbar's item, and again when an engine
+    /// started anew, its books' window drawn afresh, closed it.
+    @MainActor
+    private func updateNow(in app: XCUIApplication, timeout: TimeInterval = 90) -> XCUIElement {
+        let status = app.buttons["sync.status"]
+        let now = app.buttons["sync.now"]
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while Date.now < deadline {
+            if now.exists, now.isEnabled { return now }
+            if !now.exists, !app.buttons["sync.settings"].exists, status.exists, status.isHittable {
+                status.click()
+            }
+            _ = now.waitForExistence(timeout: 1)
+        }
+        return now
+    }
+
     private func waitForPlace(_ app: XCUIApplication, _ title: String, timeout: TimeInterval = 30) {
         let there = expectation(for: NSPredicate(format: "title == %@", title), evaluatedWith: app.windows.firstMatch)
         wait(for: [there], timeout: timeout)
@@ -1201,7 +1221,7 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(window.maxX, screen.width, "the window hangs off the trailing edge: \(window)")
         XCTAssertLessThanOrEqual(window.maxY, screen.height, "the window hangs off the bottom: \(window)")
         XCTAssertTrue(sidebar.isHittable, "the sidebar cannot be clicked")
-        XCTAssertTrue(app.buttons["sync.settings"].isHittable, "the toolbar's last control cannot be clicked")
+        XCTAssertTrue(app.buttons["sync.status"].isHittable, "the toolbar's Banks item cannot be clicked")
     }
 
     /// The day the sample stands on for the tests that work its Review. The sample is drawn

@@ -18,36 +18,49 @@ struct HoldingsView: View {
     @AppStorage("holdings.atCost") private var atCost = false
 
     var body: some View {
-        content
-            .task { await model.watch() }
-            .modifier(SettlesInspector(resting: $resting, shown: selected != nil))
-            .inspector(isPresented: inspecting) {
-                if let selected, let holdings = model.content, let found = holdings.find(selected) {
-                    PriceDetail(
-                        desk: navigator.desk, held: found.held, account: found.account,
-                        currency: holdings.currency
-                    )
-                    .id(selected)
-                    // Opened at its narrowest, so that beside the list's narrowest fit and the
-                    // sidebar it fits the smallest window: an inspector given more takes it from
-                    // the sidebar, which is then cut. It can be drawn wider.
-                    .inspectorColumnWidth(
-                        min: InspectorFit.holdings.least, ideal: InspectorFit.holdings.opens,
-                        max: InspectorFit.holdings.most)
-                }
+        ScreenFrame {
+            ScopeBar(
+                valuation: .live(atCost: $atCost, identifier: "holdings.basis"),
+                say: model.content.map { "As of \(Figures.date($0.asOf))" }
+            ) {
+                // What is held is what is held today, whatever period another screen is on.
+                ScopeGreyed(symbol: "calendar", text: "As of today")
+                    .help("Investments shows what is held today.")
+                    .accessibilityIdentifier("scope.period")
             }
-            .onChange(of: model.content) { _, holdings in
-                // A holding no longer held, or no longer the viewer's to see, is not shown.
-                if let selected, holdings?.find(selected) == nil { self.selected = nil }
-                // A debug build asked to open on a holding opens it once it is listed.
-                guard !openedStart, let symbol = StartScreen.holding, let holdings else { return }
-                openedStart = true
-                openingInspector {
-                    selected = holdings.accounts.lazy.flatMap { account in
-                        account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
-                    }.first { $0.symbol == symbol }
-                }
+        } content: {
+            content
+                .footnote(model.content.flatMap { FrameWords.prices($0) }.map { [FootnoteLine(text: $0, identifier: "holdings.provenance")] } ?? [])
+        }
+        .task { await model.watch() }
+        .modifier(SettlesInspector(resting: $resting, shown: selected != nil))
+        .inspector(isPresented: inspecting) {
+            if let selected, let holdings = model.content, let found = holdings.find(selected) {
+                PriceDetail(
+                    desk: navigator.desk, held: found.held, account: found.account,
+                    currency: holdings.currency
+                )
+                .id(selected)
+                // Opened at its narrowest, so that beside the list's narrowest fit and the
+                // sidebar it fits the smallest window: an inspector given more takes it from
+                // the sidebar, which is then cut. It can be drawn wider.
+                .inspectorColumnWidth(
+                    min: InspectorFit.holdings.least, ideal: InspectorFit.holdings.opens,
+                    max: InspectorFit.holdings.most)
             }
+        }
+        .onChange(of: model.content) { _, holdings in
+            // A holding no longer held, or no longer the viewer's to see, is not shown.
+            if let selected, holdings?.find(selected) == nil { self.selected = nil }
+            // A debug build asked to open on a holding opens it once it is listed.
+            guard !openedStart, let symbol = StartScreen.holding, let holdings else { return }
+            openedStart = true
+            openingInspector {
+                selected = holdings.accounts.lazy.flatMap { account in
+                    account.held.map { HoldingKey(account: account.id, symbol: $0.symbol) }
+                }.first { $0.symbol == symbol }
+            }
+        }
     }
 
     private var inspecting: Binding<Bool> {
@@ -180,31 +193,15 @@ private struct HoldingsList: View {
                     WithheldLine(withheld: withheld)
                         .padding(.top, 16)
                 }
-                if let provenance {
-                    Text(provenance)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 24)
-                        .accessibilityIdentifier("holdings.provenance")
-                }
             }
             .font(.system(size: 13))
             .frame(maxWidth: 980, alignment: .leading)
             .environment(\.fit, Fit(width: min(width - 56, 980)))
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
+            .padding(.horizontal, FrameMetrics.margin)
+            .padding(.top, FrameMetrics.top)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    /// Where the prices shown come from, and when the newest was fetched, as the net worth
-    /// page's footer says it.
-    private var provenance: String? {
-        let prices = holdings.accounts.flatMap(\.held).compactMap(\.price)
-        guard let fetched = prices.map(\.fetchedAt).max() else { return nil }
-        let sources = Set(prices.map(\.source)).sorted().map(Holdings.source)
-        let named = sources.count == 1 ? "Source: \(sources[0])" : "Sources: \(sources.joined(separator: "; "))"
-        return "Each price is stored with its source and time. \(named). Fetched \(Figures.moment(fetched))."
     }
 }
 
@@ -217,28 +214,11 @@ private struct HoldingsHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Holdings")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                Spacer(minLength: 16)
-                Picker("Value holdings", selection: $atCost) {
-                    Text("At market value").tag(false)
-                    Text("At cost").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .accessibilityIdentifier("holdings.basis")
-            }
-            Text(HoldingsText.about)
-                .foregroundStyle(Palette.ink2)
-                .padding(.top, 2)
+            // The screen's name is the toolbar's, and Market value or Cost the scope bar's.
             if !holdings.accounts.isEmpty {
                 Text(atCost ? "Positions you can see, at cost" : "Positions you can see")
-                    .font(.callout)
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 16)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink2)
                     .accessibilityIdentifier("holdings.basisLabel")
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     // Not made selectable, as the Overview's figure is: this one changes with the

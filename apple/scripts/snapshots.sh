@@ -50,8 +50,10 @@ mkdir -p $out
 # Name, then the launch arguments that reach it. The sample stands on one day, so every
 # snapshot is of the same books.
 states=(
-    overview            "-startScreen overview"
-    sync                "-startScreen overview -showSync YES"
+    home                "-startScreen home"
+    sync                "-startScreen home -showSync YES"
+    spending            "-startScreen spending"
+    categories          "-startScreen categories"
     settings            "-startScreen settings"
     review              "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState decide:1"
     review-search       "-startScreen review:row:Greenleaf_Market -firstReview YES -reviewState search:din"

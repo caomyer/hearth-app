@@ -372,16 +372,14 @@ struct ReviewList: View {
     var body: some View {
         @Bindable var ui = ui
         VStack(spacing: 0) {
+            // The screen's name is the toolbar's.
             HStack(spacing: 14) {
-                Text("Review")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
                 ReviewProgress(review: review, queue: queue)
             }
             .padding(.horizontal, 28)
-            .padding(.top, 18)
-            .padding(.bottom, 10)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")

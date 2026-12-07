@@ -15,17 +15,15 @@ struct ReviewFocusPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // The screen's name is the toolbar's; where the person is in the queue stands at the
+            // right, over the row.
             HStack(alignment: .center, spacing: 16) {
-                Text("Review")
-                    .font(.system(size: 22, weight: .semibold))
-                    .tracking(-0.2)
-                    .foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
                 ReviewProgress(review: review, queue: queue)
             }
             .padding(.horizontal, 32)
-            .padding(.top, compact ? 14 : 18)
-            .padding(.bottom, compact ? 6 : 10)
+            .padding(.top, compact ? 10 : 14)
+            .padding(.bottom, compact ? 4 : 6)
             stage
             // Room for what was just done, while it is said, so it never covers a row's text.
             if ReviewToast.shows(desk.decisions.notice, review: review) {

@@ -7,7 +7,7 @@ import SwiftUI
 /// what it answered (`LedgerWords`).
 struct LedgerSheet: View {
     let flow: LedgerFlow
-    /// What "Open My Books" does once the ledger is in: the Overview.
+    /// What "Open My Books" does once the ledger is in: Home.
     let openBooks: () -> Void
 
     var body: some View {
@@ -634,7 +634,7 @@ private struct OwnerRow: View {
 }
 
 /// The ledger is in, but the books could not be worked out from it yet: matching waits on
-/// them, and the Overview says why.
+/// them, and Home says why.
 private struct InButBooksFailed: View {
     let flow: LedgerFlow
     let openBooks: () -> Void

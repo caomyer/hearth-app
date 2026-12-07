@@ -8,13 +8,13 @@ struct TransactionsView: View {
     let accounts: Accounts?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Transactions")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 28)
-                .padding(.top, 24)
+        ScreenFrame {
+            ScopeBar {
+                PeriodMenu(model: model)
+            }
+        } content: {
             JournalView(model: model, accounts: accounts, identifier: "transactions")
+                .footnote(JournalSummary.footnote(model))
         }
     }
 }
@@ -25,6 +25,21 @@ struct AccountsView: View {
     let model: ScreenModel<Accounts>
 
     var body: some View {
+        ScreenFrame {
+            // Balances are as of today, whatever period another screen is on.
+            ScopeBar(say: model.content.map { "Balances as of \(Figures.day($0.asOf))" }) {
+                ScopeGreyed(symbol: "calendar", text: "As of today")
+                    .help("Every balance here is as of today.")
+                    .accessibilityIdentifier("scope.period")
+            }
+        } content: {
+            content
+                .footnote(model.content.map { [FootnoteLine(text: "Balances as of \(Figures.moment($0.computedAt)).", identifier: "accounts.asOf")] } ?? [])
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch model.state {
         case .starting, .loading:
             Waiting(text: "Working out the books", identifier: "accounts.loading")
@@ -99,8 +114,8 @@ private struct AccountList: View {
         let outline = tree.outline
         VStack(alignment: .leading, spacing: 0) {
             head(tree)
-                .padding(.horizontal, 28)
-                .padding(.top, 24)
+                .padding(.horizontal, FrameMetrics.margin)
+                .padding(.top, FrameMetrics.top)
             if outline.isEmpty {
                 Text(filter.isEmpty ? "Every account is closed or holds nothing." : "No account matches \u{201C}\(filter)\u{201D}.")
                     .foregroundStyle(Palette.ink3)
@@ -299,24 +314,7 @@ private struct AccountList: View {
 
     private func head(_ tree: AccountTree) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center) {
-                Text("Accounts")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                Spacer(minLength: 16)
-                Button("Name an Account…") { navigator.byHand = .name }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .help("Name an account Hearth does not see, such as cash or a loan between family")
-                    .accessibilityIdentifier("accounts.name")
-            }
-            .padding(.bottom, 4)
-            // Whether a balance agrees with its bank only where some balance is checked by one.
-            Text(
-                checks
-                    ? "Each account says when it was last updated and whether its balance agrees with its bank."
-                    : "Each account says when it was last updated.")
-                .foregroundStyle(Palette.ink2)
-                .padding(.bottom, 14)
+            // The screen's name is the toolbar's; what can be done here stands at the right.
             HStack(spacing: 12) {
                 FilterField(text: $filter, focused: $filtering) {
                     // Down, from the filter, into the outline, on its first account, which
@@ -332,6 +330,10 @@ private struct AccountList: View {
                 .frame(width: 260)
                 Spacer(minLength: 0)
                 QuietToggle(count: tree.quietCount, shows: $showsQuiet)
+                Button("Name an Account…") { navigator.byHand = .name }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .help("Name an account Hearth does not see, such as cash or a loan between family")
+                    .accessibilityIdentifier("accounts.name")
             }
             if narrowed {
                 Text("Totals are of everything, not only what is shown.")
@@ -723,10 +725,23 @@ struct AccountView: View {
     @State private var height: CGFloat = .infinity
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-            .task { await screen.account.watch() }
+        ScreenFrame {
+            ScopeBar {
+                // The period is its journal's, where its transactions are shown.
+                if screen.account.content?.account.transactions == true {
+                    PeriodMenu(model: screen.journal)
+                } else {
+                    ScopeGreyed(symbol: "calendar", text: "As of today")
+                        .accessibilityIdentifier("scope.period")
+                }
+            }
+        } content: {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .footnote(screen.account.content?.account.transactions == true ? JournalSummary.footnote(screen.journal) : [])
+        }
+        .task { await screen.account.watch() }
     }
 
     @ViewBuilder
