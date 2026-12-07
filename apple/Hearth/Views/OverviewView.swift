@@ -60,7 +60,7 @@ private struct Home: View {
         ScrollView {
             HStack(alignment: .top, spacing: 32) {
                 NetWorthSection(overview: overview)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 NeedsYou(overview: overview, isSample: isSample)
                     .frame(width: Self.side, alignment: .leading)
             }
@@ -113,6 +113,7 @@ private struct NetWorthSection: View {
                 .padding(.top, 2)
             if overview.history.count > 1 {
                 NetWorthChart(points: overview.history, currency: overview.currency)
+                    .frame(minWidth: 0)
                     .padding(.top, 10)
             }
         }

@@ -1216,7 +1216,12 @@ final class FirstLaunchTests: XCTestCase {
     func testTheWindowOpensWhollyOnItsScreen() {
         let app = sample(startingOn: "overview")
         let sidebar = app.descendants(matching: .any)["sidebar.overview"].firstMatch
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 60), "the books did not open")
+        guard sidebar.waitForExistence(timeout: 60) else {
+            // Where everything is, to say whether the books opened without their sidebar.
+            print(app.debugDescription)
+            XCTFail("the books did not open, or opened without the sidebar")
+            return
+        }
         let screen = XCUIScreen.main.screenshot().image.size
         let window = app.windows.firstMatch.frame
         XCTAssertGreaterThanOrEqual(window.minX, 0, "the window hangs off the leading edge: \(window)")
