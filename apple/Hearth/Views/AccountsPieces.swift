@@ -77,8 +77,8 @@ struct AccountsFoot: View {
 }
 
 /// What is private to another member, said on one line behind a lock, as the mock's `.lock`
-/// lines are: quiet words, the lock in the privacy colour, a hairline under it. Its whole is
-/// in its help, where a narrow window cuts it.
+/// lines are: quiet words, the lock in the privacy colour, a hairline under it. It wraps rather
+/// than cut, as what a total is without is never left to a help.
 struct LockedLine: View {
     let text: String
     let identifier: String
@@ -91,11 +91,14 @@ struct LockedLine: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Palette.privacy)
                 .accessibilityHidden(true)
-            Text(text)
+            // Never cut: what it says the totals are without is said whole, on a second line
+            // where the width asks for one.
+            Text(text.unorphaned)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Palette.ink3)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 7)
         }
         .rowStyle(.row)
         .help(help ?? text)
