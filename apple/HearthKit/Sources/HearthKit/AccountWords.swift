@@ -80,7 +80,7 @@ extension Account {
         case "unfinished": return "Its bank's latest update did not finish."
         case "currency": return "Its bank reports its balance in another currency."
         case "gap": return "It was connected again, and not all its transactions are in yet."
-        case "unbooked": return "Its bank sent a transaction in another currency than the account's, or in none, which Hearth cannot add to it."
+        case "unbooked": return "Its bank sent a transaction in another currency than the account's, or in none, which hearth cannot add to it."
         default: return nil
         }
     }

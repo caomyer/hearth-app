@@ -1,0 +1,106 @@
+import Foundation
+import Observation
+
+/// What came of an act on how categories read.
+public enum CategoryActed: Equatable, Sendable {
+    /// Saved; the token Undo takes back, and for a new group, its id.
+    case saved(act: String?, group: String?)
+    /// Taken back.
+    case undone
+    /// Not saved, as no label may be that: the engine's word and its sentence.
+    case refused(why: String, said: String)
+    /// Not there for this viewer, exactly as something that does not exist.
+    case missing
+    /// The engine could not be asked, or answered in a way this app does not know.
+    case failed
+}
+
+/// The viewer's own desk of categories: how a category or a group reads, which group a
+/// category is in, their order, and hiding when unused, each display alone, never a figure and
+/// never a recompute (`hearth.native.categories.ACTS`, `docs/categories.md`). After each act
+/// saved or taken back, every screen that reads a category's label asks again.
+@MainActor
+@Observable
+public final class CategoryDesk {
+    /// True while an act is with the engine.
+    public private(set) var isActing = false
+
+    private let engine: any Acting
+    private let signedOut: @MainActor () -> Void
+    @ObservationIgnored private let after: @MainActor () async -> Void
+
+    public init(
+        engine: any Acting, signedOut: @escaping @MainActor () -> Void = {},
+        after: @escaping @MainActor () async -> Void = {}
+    ) {
+        self.engine = engine
+        self.signedOut = signedOut
+        self.after = after
+    }
+
+    /// Labels a category; nil reads it as its name says again.
+    public func label(_ category: String, _ label: String?) async -> CategoryActed {
+        await act("label_category", ["category": .text(category), "label": label.map(Asked.text) ?? .nothing])
+    }
+
+    /// Puts a category in a group made in its section, in no group (`""`), or back in its
+    /// guess (nil).
+    public func group(_ category: String, in group: String?) async -> CategoryActed {
+        await act("group_category", ["category": .text(category), "group": group.map(Asked.text) ?? .nothing])
+    }
+
+    public func hide(_ category: String, _ hide: Bool) async -> CategoryActed {
+        await act("hide_category", ["category": .text(category), "hide": .flag(hide)])
+    }
+
+    /// Puts those categories in that order.
+    public func order(categories: [String]) async -> CategoryActed {
+        await act("order_categories", ["categories": .list(categories)])
+    }
+
+    /// A group of `section`, whose id the reply says.
+    public func newGroup(in section: String, label: String) async -> CategoryActed {
+        await act("new_group", ["section": .text(section), "label": .text(label)])
+    }
+
+    /// Labels a made group, or a branch the viewer's own categories are guessed into; nil
+    /// reads a branch as the ledger names it again.
+    public func label(group: String, _ label: String?) async -> CategoryActed {
+        await act("label_group", ["group": .text(group), "label": label.map(Asked.text) ?? .nothing])
+    }
+
+    public func order(groups: [String]) async -> CategoryActed {
+        await act("order_groups", ["groups": .list(groups)])
+    }
+
+    /// Takes back one of the viewer's own acts, whole.
+    public func undo(_ act: String) async -> CategoryActed {
+        await self.act("undo_category", ["act": .text(act)])
+    }
+
+    private func act(_ action: String, _ given: Given) async -> CategoryActed {
+        isActing = true
+        defer { isActing = false }
+        let result: ActResult
+        do {
+            result = try await engine.act(action, with: given)
+        } catch {
+            return .failed
+        }
+        let acted: CategoryActed
+        switch result.outcome {
+        case .signedOut:
+            signedOut()
+            return .failed
+        case .amended: acted = .saved(act: result.act, group: result.group)
+        case .undone: acted = .undone
+        case .refused:
+            guard let refused = result.refused else { return .failed }
+            return .refused(why: refused.why, said: refused.said)
+        case .missing: return .missing
+        default: return .failed
+        }
+        await after()
+        return acted
+    }
+}

@@ -16,18 +16,21 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from hearth.categories import root
+from hearth.categories import KINDS, Kind, root
 from hearth.db import storable
 from hearth.disclosure import Disclosure
 from hearth.disclosure.categories import (
     LONGEST_LABEL,
     MOST_ORDERED,
+    NOT_A_KIND,
     OTHER_SECTION,
+    SOURCES,
     Act,
     Action,
     Categories,
     Category,
     CategoryDesk,
+    Forgotten,
     Group,
     NotSaved,
     Refused,
@@ -35,6 +38,7 @@ from hearth.disclosure.categories import (
     Sections,
     Subject,
     Told,
+    rule_name,
 )
 from hearth.disclosure.gate import Concealed
 from hearth.disclosure.journal import Show
@@ -65,6 +69,7 @@ from hearth.native.common import told as tell
 from hearth.native.spending import NOT_COUNTED
 from hearth.native.statements import period_answer, scope_answer
 from hearth.proposals import Rule, Source
+from hearth.told import resolve_name, told_name
 
 __all__ = ["categories_screen", "says"]
 
@@ -117,6 +122,13 @@ def _categories(found: Categories, teller: Viewer) -> Answer:
         "usual": {"months": len(spending.usual)},
         "columns": columns,
         "sections": [_section(found, section, asks) for section in found.sections],
+        # The kinds a category of each root may be, which `set_kind` sets.
+        "kinds": {
+            root_name: [{"kind": k.value, "label": k.label} for k in kinds]
+            for root_name, kinds in KINDS.items()
+        },
+        # Each rule of the viewer's own owner sets forgotten, which Undo by its maker remembers.
+        "forgotten": [_forgotten(found, f, teller) for f in found.forgotten],
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.asks.found,
     }
@@ -208,12 +220,14 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         "hides": category.hides,
         "hidden": category.hidden,
         "kind": category.kind.value,
+        # Whether a person set its kind, rather than its name suggesting it.
+        "kind_set": found.catalogue.kinds.get(booked.name) is not None,
         "kind_label": category.kind.label,
         "amount": money(booked.amount),
         "usual": money(usual),
         "months": [money(n) for n in booked.months],
         "rows": booked.rows,
-        "rules": [_rule(found, rule) for rule in category.rules],
+        "rules": [_rule(found, rule, asks.teller) for rule in category.rules],
         "history": [_told(found, told, asks.teller) for told in category.history],
     }
 
@@ -254,6 +268,10 @@ def _did(found: Categories, act: Act) -> str:
             return "Moved it in the list"
         case Action.HIDE:
             return "Hid it when unused" if value == "1" else "Showed it when unused"
+        case Action.KIND:
+            if value is None:
+                return "Counted it as its name suggests again"
+            return f"Counted it as {Kind(value).label}"
         case _:
             return ""
 
@@ -272,7 +290,7 @@ def _moved(spending: Spending, asks: _Asks) -> Answer:
     }
 
 
-def _rule(found: Categories, rule: Rule) -> Answer:
+def _rule(found: Categories, rule: Rule, teller: Viewer) -> Answer:
     return {
         "source": rule.source.value,
         "merchant": rule.named,
@@ -284,6 +302,24 @@ def _rule(found: Categories, rule: Rule) -> Answer:
         # The accounts it learned on: those its owners own together and alone.
         "on": [{"id": a.id, "name": a.name} for a in found.on.get(rule.owners, ())],
         "says": says(rule),
+        # What `forget_rule` forgets it by: its owners' token for it (``hearth.told``).
+        "forget": (
+            told_name("rule", rule_name(rule.source.value, rule.owners, rule.key), teller)
+            if rule.source.value in SOURCES
+            else None
+        ),
+    }
+
+
+def _forgotten(found: Categories, forgotten: Forgotten, teller: Viewer) -> Answer:
+    act = forgotten.act
+    return {
+        "source": forgotten.source,
+        "merchant": forgotten.merchant,
+        "on": [{"id": a.id, "name": a.name} for a in found.on.get(forgotten.owners, ())],
+        "by": forgotten.by.display_name if forgotten.by is not None else None,
+        "at": moment(act.at),
+        "act": tell(Numbered.ACT, act.id, teller, act.at) if forgotten.yours else None,
     }
 
 
@@ -326,6 +362,7 @@ REFUSALS: Mapping[str, str] = {
     OTHER_SECTION: (
         "A category goes in a group of its own section; what counts as spending is its kind."
     ),
+    NOT_A_KIND: "That is no kind a category of its kind of money may be.",
 }
 """Why an act on a category was not saved, by the engine's word, in the app's words."""
 
@@ -415,6 +452,21 @@ def read_order_groups(given: Given) -> object:
     return _names_in(given, "groups")
 
 
+def read_set_kind(given: Given) -> object:
+    only(given, frozenset({"category", "kind"}))
+    if "kind" not in given:
+        raise Malformed
+    kind = given["kind"]
+    if kind is not None and not (isinstance(kind, str) and 0 < len(kind) <= LONGEST_TEXT):
+        raise Malformed
+    return _name_in(given, "category"), kind
+
+
+def read_forget_rule(given: Given) -> object:
+    only(given, frozenset({"rule"}))
+    return token_in(given, "rule")
+
+
 def read_undo(given: Given) -> object:
     only(given, frozenset({"act"}))
     return token_in(given, "act")
@@ -471,6 +523,24 @@ def order_groups(view: Disclosure, asked: object, around: Around) -> Decided:
     return _saved(_desk(view, around).order_groups(asked), around)
 
 
+def set_kind(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Say what kind of money a category is: a change of the books, which the doorway then
+    recomputes behind the app, as `books.standing` changed."""
+    name, kind = _pair(asked)
+    return _saved(_desk(view, around).set_kind(name, kind), around)
+
+
+def forget_rule(view: Disclosure, asked: object, around: Around) -> Decided:
+    """Forget one of the viewer's own rules, named by the token they were told of it, resolved
+    against their own rules alone (``hearth.told``): anything else is missing."""
+    assert isinstance(asked, str)  # noqa: S101 - read by `read_forget_rule`
+    desk = _desk(view, around)
+    name = resolve_name(asked, "rule", desk.rules(), around.teller)
+    if name is None:
+        raise Concealed
+    return _saved(desk.forget(name, around.rulings.newest()), around)
+
+
 def undo(view: Disclosure, asked: object, around: Around) -> Decided:
     """Take back one of the viewer's own acts, named by the token they were told of it,
     resolved against their own acts alone."""
@@ -499,10 +569,13 @@ ACTS: Mapping[str, Shape] = {
     "new_group": Shape(read_new_group, new_group),
     "label_group": Shape(read_label_group, label_group),
     "order_groups": Shape(read_order_groups, order_groups),
+    "set_kind": Shape(read_set_kind, set_kind),
+    "forget_rule": Shape(read_forget_rule, forget_rule),
     "undo_category": Shape(read_undo, undo),
 }
-"""Every act the app may make on how the household's categories read, by the name it asks with.
-None changes the books, so none starts a recompute."""
+"""Every act the app may make on the household's categories, by the name it asks with. Only
+`set_kind` and `forget_rule` change the books (``catalogue.BOOKS``), and so start a recompute,
+as does an Undo of one; every other is display alone."""
 
 
 def shape(view: Disclosure, action: str, given: Given, around: Around) -> Done:

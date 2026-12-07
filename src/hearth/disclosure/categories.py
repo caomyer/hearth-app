@@ -25,9 +25,11 @@ from decimal import Decimal
 
 from hearth.accounts import Account
 from hearth.catalogue import (
+    BOOKS,
     GROUP_ID,
     LONGEST_LABEL,
     MOST_ORDERED,
+    SOURCES,
     Act,
     Action,
     Catalogue,
@@ -39,10 +41,12 @@ from hearth.catalogue import (
     is_category,
     label_problem,
     new_group_id,
+    read_rule,
+    rule_name,
     skeleton,
     tidy,
 )
-from hearth.categories import Kind
+from hearth.categories import Kind, check
 from hearth.clock import Clock
 from hearth.disclosure.common import Household, MemberRef
 from hearth.disclosure.gate import Concealed
@@ -65,12 +69,15 @@ from hearth.reports.statements import Period
 __all__ = [
     "LONGEST_LABEL",
     "MOST_ORDERED",
+    "NOT_A_KIND",
     "OTHER_SECTION",
+    "SOURCES",
     "Act",
     "Action",
     "Categories",
     "Category",
     "CategoryDesk",
+    "Forgotten",
     "Group",
     "NotSaved",
     "Refused",
@@ -79,6 +86,7 @@ __all__ = [
     "Subject",
     "Told",
     "categories",
+    "rule_name",
 ]
 
 
@@ -167,6 +175,8 @@ class Categories:
     accounts it learned on."""
     catalogue: Catalogue = field(default_factory=Catalogue)
     """The acts every label, group and place was read from, for saying what each did."""
+    forgotten: tuple[Forgotten, ...] = ()
+    """Every rule the viewer's owner sets forgot that stands, newest first."""
 
     def group_label(self, key: str) -> str:
         """How group `key` reads: as a member labelled it, or as the ledger names it."""
@@ -258,7 +268,49 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
         owners: tuple(a for a in s.accounts if a.owners == owners)
         for owners in sorted(told, key=sorted)
     }
-    return Categories(found, sections, on, catalogue)
+    forgotten = _forgotten(h, catalogue)
+    on |= {
+        f.owners: tuple(a for a in s.accounts if a.owners == f.owners)
+        for f in forgotten
+        if f.owners not in on
+    }
+    return Categories(found, sections, on, catalogue, forgotten)
+
+
+@dataclass(frozen=True, slots=True)
+class Forgotten:
+    """A rule forgotten that stands: what it was of, and the act that forgot it."""
+
+    source: str
+    owners: frozenset[MemberId]
+    merchant: str
+    act: Act
+    by: MemberRef | None
+    yours: bool
+    """Whether the viewer made it, so may take it back."""
+
+
+def _forgotten(h: Household, catalogue: Catalogue) -> tuple[Forgotten, ...]:
+    """Every forget that stands of a rule of owners the viewer is one of (``access.may_review``),
+    newest first: only its owners are told a rule, and so a rule forgotten."""
+    found: list[Forgotten] = []
+    for act in reversed(catalogue.acts):
+        if act.subject is not Subject.RULE or act.action is not Action.FORGET:
+            continue
+        rule = read_rule(act.name)
+        if rule is None or act.batch in catalogue.withdrawn:
+            continue
+        source, owners, merchant = rule
+        if (source, owners, merchant) not in catalogue.forgets or any(
+            f.source == source and f.owners == owners and f.merchant == merchant for f in found
+        ):
+            continue
+        members = frozenset(MemberId(o) for o in owners)
+        if not h.gate.may_review(members):
+            continue
+        mine = act.member_id == h.viewer.id
+        found.append(Forgotten(source, members, merchant, act, h.ref_for(act.member_id), mine))
+    return tuple(found)
 
 
 def _groups(
@@ -273,8 +325,15 @@ def _groups(
 
 def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
     """Every act on `name`, oldest first, by whom: an act on the household's categories is
-    nobody's money, so whoever is told of the category is told who did what to it, and when."""
+    nobody's money, so whoever is told of the category is told who did what to it, and when.
+
+    But a kind, which declares nothing (``catalogue.Catalogue.declared``), is the household's
+    by nature: whoever books to the category sees how it counts, never who said so or when.
+    A kind act, and its undo, is told as an act only to its author and to members for whom a
+    display act stands or stood on the category; to anyone else the category merely counts
+    as it does, as it would had nobody named set it from the command line."""
     found = []
+    attributed = name in catalogue.declared
     for act in catalogue.of(name):
         if act.action is Action.UNDO:
             batch = catalogue.batch(act.withdraws or 0)
@@ -283,6 +342,10 @@ def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
             continue
         else:
             batch = catalogue.batch(act.id)
+        books_alone = all(a.action in BOOKS for a in batch)
+        author = batch[0].member_id if batch else act.member_id
+        if books_alone and not attributed and (author is None or author != h.viewer.id):
+            continue
         undone = act.id in catalogue.withdrawn
         yours = act.member_id == h.viewer.id and act.action is not Action.UNDO and not undone
         found.append(Told(act, batch, h.ref_for(act.member_id), undone, yours))
@@ -325,6 +388,10 @@ class NotSaved(Exception):  # noqa: N818 - it names an outcome, as `Concealed` d
         super().__init__(why)
         self.why = why
 
+
+NOT_A_KIND = "kind"
+"""A kind no category of its root may be: spending, tax or not spending for an expense; pay,
+investment income or other income for income."""
 
 OTHER_SECTION = "other_section"
 """A category goes into a group of its own section only: moving it out of its section is
@@ -477,6 +544,37 @@ class CategoryDesk:
         return self._record(
             *(Change(Subject.GROUP, g, Action.POSITION, str(i)) for i, g in enumerate(groups))
         )
+
+    def set_kind(self, name: str, kind: str | None) -> Act:
+        """Say category `name` is of `kind`, one its root takes, or with None, as its name
+        says again: a change of figures, which every recompute reads (``catalogue.BOOKS``)."""
+        self._category(name)
+        if kind is not None:
+            try:
+                check(name, Kind(kind))
+            except ValueError:
+                raise NotSaved(NOT_A_KIND) from None
+        return self._record(Change(Subject.CATEGORY, name, Action.KIND, kind))
+
+    def rules(self) -> dict[str, Rule]:
+        """Every rule the member may forget, by its name in the log (`catalogue.rule_name`):
+        what their own decisions, or how the ledger books a merchant, taught hearth for
+        accounts they own, together or alone; never anyone else's (``access.may_review``)."""
+        return {
+            rule_name(rule.source.value, rule.owners, rule.key): rule
+            for rule in self._h.books.learned
+            if rule.source.value in SOURCES and self._h.gate.may_review(rule.owners)
+        }
+
+    def forget(self, name: str, newest: int) -> Act:
+        """Forget the rule `name`, one of the member's own (`rules`): its owners' decisions on
+        its merchant up to the newest ruling now, `newest`, or the ledger's entries for it,
+        teach nothing while the forget stands; later decisions teach again."""
+        rule = self.rules().get(name)
+        if rule is None:
+            raise Concealed
+        upto = str(newest) if rule.source.value == "decisions" else "0"
+        return self._record(Change(Subject.RULE, name, Action.FORGET, upto))
 
     def own_acts(self) -> list[tuple[int, datetime]]:
         """Every act the member may take back, newest first: their own, standing, never

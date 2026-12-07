@@ -11,8 +11,30 @@ This document states what a category is, what the screen tells whom, and what la
 A category is an income or expense account of the books, under `Income` or `Expenses`, nothing more.
 Hearth keeps no list of categories: the books open every category an entry names, every one a ruling names, and every one the household's own ledger opens.
 For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`).
-The one thing stored about a category is its kind, and only when a person sets it (`hearth.categories`); otherwise its kind is guessed from its name.
+What a person may set about a category is in one log of acts (`hearth.catalogue`): how it reads, and its kind, which is guessed from its name unless a person set one (`hearth.categories`).
 Its ledger name is its identity everywhere: in rulings, splits, the books file, statements and the journal.
+A name is an account's, or a category's, by two rules and no others, each a function of `hearth.names`.
+
+1. **A name the books already hold is an account's, whatever it looks like** (`names.is_account`, and `names.is_category` for one under Income or Expenses).
+   It is exactly a name beancount's own parser, which every ledger hearth reads goes through, reads as one account under one of the five roots: the name is opened on a line of its own and parsed, and must give no error and that one account back, the very string given (cached; nothing re-implements the lexer).
+   No name is normalised: an NFC and an NFD "Café" are two names, as they are to beancount.
+   So `Expenses:Zq:Café`, `Expenses:Zq:食費`, `Expenses:Zq:กินข้าว`, `Expenses:Zq:खाना-पीना`, `Expenses:Zq:ǅemal`, `Expenses:Zq:Ⅳ-Fonds` and a name holding a zero-width or right-to-left mark are categories as `Expenses:Groceries` is.
+   `Expenses:Zq:my_fund`, `Expenses:Zq:cafe` and `Expenses:食費` are none: beancount's parser refuses each, the last as its first part under the root must begin with an upper-case letter or a digit, though a later part need not.
+   A name holding a line's end, a comment or anything more reads as more than one account, so is refused, and no accepted name can carry a directive into the books file.
+   Everything that refers to an account or a category asks this rule: a kind, a label and every display act, a ruling, a split, the journal's narrowing, the review filter, what may be learned or suggested, the migration and the check of hearth's own books.
+2. **A name a member gives hearth is checked by one function, `names.check_named`**, on every path that takes one: a review booking, a move to a category, a split, a change to an entry, an entry made by hand, naming an account, and any later way of making a category.
+   Which rule applies is decided by the name, never by the act: a name exactly one of the accounts and categories the member is told of (`Disclosure.told_accounts`: the categories their statements or any member's act tell them of, and their own accounts) needs the first rule alone, whatever it looks like.
+   Any other name is newly typed, and must also hold no character that shows nothing or turns a line's direction (`names.unseen`: Unicode's control, format, private, unassigned and separator characters, a no-break space among them, and every default ignorable code point, such as a combining grapheme joiner, a variation selector or a Hangul filler, from one fixed table of Unicode 16.0.0's ranges, `names.IGNORABLE`), mix no scripts whose letters pass for one another's within a part (`names.mixes_scripts`), and not read the same as any account the member is told of (`names.reads_as`: in Unicode's compatible form, so width and how an accent is written do not count, with those characters removed and case folded, as labels are compared).
+   So `Expenses:Zq:Home` cannot be opened again with a zero-width space, a direction mark, a line separator, a no-break space, a Cyrillic "о", in capitals or in full width; where the books already hold one of those very names, it is booked to as it is.
+   A refusal says which of the three it is, in words a person can act on (`names.SAID`).
+   An account the member is not told of counts for neither rule, so a refusal never says that another member's private category exists: a name is answered exactly as it would be if that category did not.
+   So a member may open a category that reads as one only another member is told of, and the two stand side by side, each read by its own members; a member who types the very name of one they are not told of books to it, as hearth always has, the ledger's names being one namespace.
+   Naming an account still refuses a name the books already use, or one inside or above it, whoever owns it (`mapping.Problem.IN_USE`), as before.
+
+What this guards against, and what it does not, is a stated limit.
+Hearth refuses a new name holding a character that shows nothing, a part mixing letters of scripts that look alike, and a name that reads the same as one the member is told of once case, width and characters that show nothing are set aside.
+It does not refuse a name written entirely in another script whose letters look alike, such as "Тах" in Cyrillic beside the household's "Tax": hearth keeps no table of letters that look alike across scripts, as it keeps none for labels.
+The only people who can type a name are the household's own members, so such a name is a member's own choice, made where everyone told of the category sees it, not a way in from outside.
 
 ## Which categories a viewer is told of
 
@@ -158,12 +180,43 @@ With no act on any category, every answer is what it was before labels were read
 
 The web pages read no label: they say every category as its name does, as before.
 
+## Acts that change the books
+
+A kind is the household's by nature: a category counts one way for everyone, so a member who books to a category sees how it counts, whoever said so.
+Who set a kind, and when, is told only to its author and to members for whom the category is declared, some display act standing or having stood on it; to anyone else told of the category by their own rows alone, the category simply counts as it does, exactly as it would had nobody named set its kind from the command line, with no line of its history for that act (`disclosure.categories._history`).
+A forget is told, with who and when, only to the owners of the rule it forgot (`forgotten`).
+
+Two acts change the books, and every other act on a category is display alone:
+
+- `set_kind`, with `category` and `kind`: the kind of money it is, one its root takes (spending, tax or not spending for an expense; pay, investment income or other income for income), or with a null kind, as its name says again;
+- `forget_rule`, with `rule`, the token a rule's `forget` gives: hearth forgets what it learned of a merchant for the rule's owners.
+
+Each replies as every act does, `amended` with the `act` Undo takes, and is offered to any member: a kind on any category they are told of, a forget only of a rule they are told, which is one of their own owner sets' (`access.may_review`).
+Anything else is `missing`, as something that is not there; a kind no category of its root may be is `refused`, with why `kind`.
+
+They are in the same log as the display acts, and the log is split by its acts, never by a second table: `catalogue.BOOKS` names the two, and `catalogue.BOOKS_STANDING`, part of `books.standing`, reads where those acts and every Undo of one stand, by the log's own order.
+So a kind, a forget or an Undo of one starts a recompute, the doorway's at once and a serving hearth's when `books.standing` changes, as when `hearth categories` sets a kind in another process; a display act leaves `books.standing` as it was and starts none.
+Each recompute reads the kinds and the forgets that stand once (`Catalogue.kinds`, `Catalogue.forgets`), and lays them as it lays rulings.
+
+A kind is the household's, as before, and there is one source of it: the log.
+The migration that made room for kinds in the log moved every kind kept before into it, losing none; a kind on record of a name beancount's parser itself would not read as an account, such as `Expenses:Zq:my_fund`, is kept as it was, decides nothing, and `hearth categories` says so beside the kinds it lists, never dropping it silently; every other stands.
+`hearth categories --kind` refuses in words a name it cannot keep a kind for, as it refuses one the books do not name.
+`hearth categories --kind` writes the very act a member makes in the app, by nobody named, and the kinds a person set before the log were moved into it so, by the migration that made room for them.
+The books, and so every page and every answer, read the kinds that stand; a kind act moves a category's money between spending, tax and not spending, and every total, foot and lead is the books' own, as for any kind.
+A kind act does not make its category the household's, as a display act does: whoever is told of the category is told of its kind, in its figures and its history, and nobody else.
+Undo by its maker gives back the books exactly, `books.beancount` byte for byte.
+
+A forget is kept by the rule's source, owners and merchant, with the newest ruling of the household when it was made, and none of those is ever told: a member is told a rule, and a forget, only by tokens of their own (`hearth.told`).
+While it stands, its owners' decisions on the merchant up to that ruling teach nothing, and later ones teach again; a forget of what the household's ledger taught makes its entries for the merchant teach those owners nothing (`docs/review.md`, "Suggestions, and why").
+It never changes a ruling, so an accepted row books what it was accepted as (`review.decision`); it changes only what an unruled row suggests, at the next recompute.
+Each forget that stands of a rule of the viewer's owners is listed in `forgotten`, with the token Undo takes where the viewer made it.
+
+No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing.
+
 ## Not answered yet
 
 Later steps add, each on its own:
 
-- setting a category's kind from the app, in the same log;
-- forgetting what was learned of a merchant, so decisions from then on teach again;
 - a monthly target, each member's own;
 - merging one category into another, in the books;
 - the household's own map of the bank's categories, and starter sets at first run;
@@ -171,4 +224,4 @@ Later steps add, each on its own:
 
 Any member may merge categories and change kinds, not only an admin.
 The web pages read no label yet.
-Until then, a kind is set only with `hearth categories`.
+A kind is set in the app or with `hearth categories`, the same act.

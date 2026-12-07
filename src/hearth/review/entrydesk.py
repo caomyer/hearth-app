@@ -14,7 +14,7 @@ change recorded since cannot make the recompute fail, as whatever no longer hold
 aside there, saying why.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -28,6 +28,7 @@ from hearth.amounts import typed, written
 from hearth.clock import Clock
 from hearth.disclosure import Concealed
 from hearth.members import MemberId
+from hearth.names import check_named
 from hearth.review.decision import NOT_OPEN, split
 from hearth.review.desk import (
     MOST_PARTS,
@@ -203,7 +204,11 @@ class EntryDesk:
         by_hand: Mapping[str, str] | None = None,
         keeping: Keeping | None = None,
         counts: Sequence[Covered] = (),
+        told: Callable[[], Collection[str]] | None = None,
     ) -> None:
+        # Every account the member is told of, asked only when a name they gave is checked
+        # (``names.check_named``); without one, every account the books open.
+        self._told = told
         self._by_hand = dict(by_hand or {})
         named_now = {a.ledger_account for a in accounts if a.named is not None}
         self._keeping = (keeping or Keeping()).with_named(named_now - set(opens))
@@ -252,6 +257,16 @@ class EntryDesk:
     @cached_property
     def _checks(self) -> Checks:
         return Checks(self._entries)
+
+    @cached_property
+    def _told_accounts(self) -> frozenset[str]:
+        return frozenset(self._told() if self._told is not None else self._opens)
+
+    def _named_by_member(self, account: str) -> None:
+        """Refuse `account` as a name the member gave, by the one test of one
+        (``names.check_named``), as an account's name the books may keep (`check_account`)."""
+        check_named(account, self._told_accounts)
+        check_account(account)
 
     @cached_property
     def _now(self) -> dict[str, Transaction]:
@@ -721,7 +736,7 @@ class EntryDesk:
         if (category is None) == (parts is None):
             raise ValueError("an entry made by hand goes to one category, or is split")
         if category is not None:
-            check_account(category)
+            self._named_by_member(category)
             if category.split(":")[0] not in CATEGORIES:
                 raise NotTheirs
             parts = [Part(category, None, currency)]
@@ -732,7 +747,7 @@ class EntryDesk:
         if any(part.currency != currency for part in parts):
             raise OtherCurrency
         for part in parts:
-            check_account(part.account)
+            self._named_by_member(part.account)
             self._new_part(part.account, currency, mine)
             self._open(part.account, day, currency)
         if account not in self._named:
@@ -927,7 +942,7 @@ class EntryDesk:
         if found.facts_kept(self._fixed):
             raise Kept
         if facts.account is not None:
-            check_account(facts.account)
+            self._named_by_member(facts.account)
             if facts.account.split(":")[0] not in HELD or facts.account not in self._held:
                 raise NotTheirs
             if facts.account in self._fixed:
@@ -979,7 +994,7 @@ class EntryDesk:
             raise Unbookable
         amount, currency = bookable
         if category is not None:
-            check_account(category)
+            self._named_by_member(category)
             if category.split(":")[0] not in CATEGORIES:
                 raise NotTheirs
             self._open(category, entry.date, currency)
@@ -990,7 +1005,7 @@ class EntryDesk:
         if len(parts) < 2 or any(part.currency != currency for part in parts):
             raise ValueError("a split is of two parts or more, in the entry's currency")
         for part in parts:
-            check_account(part.account)
+            self._named_by_member(part.account)
             if part.account.split(":")[0] not in CATEGORIES:
                 raise NotTheirs
             self._open(part.account, entry.date, currency)

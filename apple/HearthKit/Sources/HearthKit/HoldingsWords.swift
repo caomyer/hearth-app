@@ -197,11 +197,11 @@ public enum HoldingsText {
 
     /// A holding whose only price is in a currency Hearth does not convert.
     public static func pricedIn(_ currency: String, units: String, account: String) -> String {
-        "Its only price is in \(currency), which Hearth does not convert, so its \(units) units are left out, and every total that includes \(account) is a floor, labelled \u{201C}at least\u{201D}."
+        "Its only price is in \(currency), which hearth does not convert, so its \(units) units are left out, and every total that includes \(account) is a floor, labelled \u{201C}at least\u{201D}."
             .unorphaned
     }
 
     public static func chartTitle(_ name: String) -> String {
-        "Price of \(name), each close Hearth holds".unorphaned
+        "Price of \(name), each close hearth holds".unorphaned
     }
 }

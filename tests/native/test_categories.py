@@ -394,11 +394,12 @@ def taught_twice(tmp_path_factory: pytest.TempPathFactory) -> tuple[Learned, Lea
 
 def unnamed(answer: Any) -> Any:
     """`answer` without the ids of accounts, which differ between two households however
-    alike, as each is made at random (``accounts.register``)."""
+    alike, as each is made at random (``accounts.register``), nor the tokens each tells by a
+    key of its own (``hearth.told``)."""
     if isinstance(answer, list):
         return [unnamed(item) for item in answer]
     if isinstance(answer, dict):
-        return {k: unnamed(v) for k, v in answer.items() if k != "id"}
+        return {k: unnamed(v) for k, v in answer.items() if k not in {"id", "forget"}}
     return answer
 
 

@@ -59,10 +59,9 @@ from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.members import Member
-from hearth.names import labelled, labels_told
+from hearth.names import is_category_or_root, labelled, labels_told
 from hearth.native import categories, editing, leads, ledger, review, spending, statements
 from hearth.native.common import (
-    CATEGORY,
     DAY,
     LONGEST_ID,
     LONGEST_TEXT,
@@ -286,9 +285,9 @@ class Doorway:
         return done
 
     def _shape(self, action: str, given: Given) -> Done:
-        """Change how a category or a group reads, as the viewer, through their own desk of
-        categories and nothing else (``hearth.native.categories``). Display alone: nothing is
-        recomputed, nor need be, as no recompute reads it."""
+        """Change how a category or a group reads, its kind, or forget a rule, as the viewer,
+        through their own desk of categories and nothing else (``hearth.native.categories``).
+        Only an act that changes the books, which `books.standing` says, is recomputed behind."""
         conn = db.connect(self.settings.database)
         try:
             member = members.find(conn, self.viewer)
@@ -298,9 +297,15 @@ class Doorway:
             if view.books is None:
                 # What a member is told of is the books', so nothing is acted on before them.
                 return Acted.MISSING
-            return categories.shape(view, action, given, self._around(conn, member))
+            before = standing_of(self.settings)
+            done = categories.shape(view, action, given, self._around(conn, member))
         finally:
             conn.close()
+        if standing_of(self.settings) != before:
+            # A kind, a forget, or an Undo of one: the books change, so they are recomputed
+            # behind the app. A display act leaves `books.standing` as it was, and starts none.
+            self.bookkeeper.recompute_in_background()
+        return done
 
     def _ledger(self, action: str, given: Given) -> Acted:
         """Bring a ledger in, or match an account to it, as the viewer, through their own view
@@ -954,7 +959,7 @@ def window(given: Given) -> Window:
     if start is not None and end is not None and start > end:
         raise Malformed
     category = text_in(given, "category", LONGEST_TEXT)
-    if category is not None and not CATEGORY.fullmatch(category):
+    if category is not None and not is_category_or_root(category):
         raise Malformed
     show = text_in(given, "show", LONGEST_TEXT)
     if show is not None and show not in {s.value for s in Show}:
@@ -1005,7 +1010,7 @@ def _categories(given: Given) -> tuple[str, ...]:
     if not isinstance(value, list) or not 0 < len(value) <= MOST_CATEGORIES:
         raise Malformed
     for name in value:
-        if not isinstance(name, str) or len(name) > LONGEST_TEXT or not CATEGORY.fullmatch(name):
+        if not isinstance(name, str) or len(name) > LONGEST_TEXT or not is_category_or_root(name):
             raise Malformed
     return tuple(value)
 

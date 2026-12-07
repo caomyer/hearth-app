@@ -96,7 +96,7 @@ struct HoldingsView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There are no holdings for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let holdings):
             HoldingsList(holdings: holdings, atCost: atCost, selected: $selected)
         }
