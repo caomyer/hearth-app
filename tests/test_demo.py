@@ -306,10 +306,11 @@ def test_a_demo_as_of_a_day_is_a_day_of_the_invented_household(argv: list[str]) 
     assert refused.value.code == 2
 
 
-DEFAULT_LEDGER = "3934cd62941c7d3cf9951300e030e2b00b7c75ac6842d621faf8d53f2dfc14c4"
+DEFAULT_LEDGER = "3358a5f9aecfdefedfaa9f02f14dde1d7f02fc38a5d15046bf3da9cd445d8f26"
 """The digest of the invented household's ledger as it stood at noon on Nov 20, 2026, with the
 last week set aside, before how much it sets aside became a choice: what the Mac app's tests of
-the default sample, its "2 waiting" among them, are drawn on."""
+the default sample, its "2 waiting" among them, are drawn on. It changed once since, on purpose,
+when the sample's funds were given the asset classes Investments' allocation draws."""
 
 
 @pytest.mark.parametrize("set_aside", [None, demo.SET_ASIDE_DAYS])

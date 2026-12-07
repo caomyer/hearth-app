@@ -116,6 +116,14 @@ FUND_NAMES = {
     "TD55": "Target Date 2055",
 }
 
+# The class of asset each fund is, as a household's own ledger says it (`worth.ASSET_CLASS`); a
+# target-date fund holds a mix, so the ledger names none and Investments counts it unclassified.
+FUND_CLASSES = {
+    "TMIX": "US stocks",
+    "INTX": "International",
+    "BIDX": "Bonds",
+}
+
 # account that pays, category, payees, typical amount, visits a month
 SPENDING = (
     ("Liabilities:Avery:Card", "Groceries", ("Corner Grocer", "Market on Fifth"), 64, 6),
@@ -316,6 +324,8 @@ def _ledger(
     out = ['option "title" "An invented household"', 'option "operating_currency" "USD"', ""]
     for fund, name in FUND_NAMES.items():
         out += [f"{start} commodity {fund}", f'  name: "{name}"']
+        if fund in FUND_CLASSES:
+            out.append(f'  asset-class: "{FUND_CLASSES[fund]}"')
     out += [f"{start} open {account.ledger}" for account in ACCOUNTS]
     categories = sorted({category for _, category, *_ in SPENDING} | {"Housing", "Taxes"})
     out += [f"{start} open Expenses:{category}" for category in categories]

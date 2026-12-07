@@ -38,16 +38,16 @@ final class RestyleTests: XCTestCase {
             "\(said) is not a change since the month began")
     }
 
-    /// Investments draws its holdings by class of asset, nothing in the sample's ledger naming
-    /// a class, and a holding chosen shows its lots.
+    /// Investments draws its holdings by class of asset, as the sample's ledger names each
+    /// fund's, and a holding chosen shows its lots.
     @MainActor
     func testInvestmentsShowTheirAllocationAndAHoldingsLots() {
         let app = sample(startingOn: "holdings")
         let allocation = app.descendants(matching: .any)["holdings.allocation"].firstMatch
         XCTAssertTrue(allocation.waitForExistence(timeout: 60), "Investments has no allocation")
         XCTAssertTrue(
-            app.descendants(matching: .any)["holdings.allocation.Unclassified"].firstMatch.exists,
-            "a holding nothing says the class of is not Unclassified")
+            app.descendants(matching: .any)["holdings.allocation.US stocks"].firstMatch.exists,
+            "the sample ledger's classes of asset are not drawn")
         app.descendants(matching: .any)["holdings.row.BIDX"].firstMatch.click()
         let lots = app.descendants(matching: .any)["price.lots"].firstMatch
         XCTAssertTrue(lots.waitForExistence(timeout: 30), "the holding's lots are not shown")

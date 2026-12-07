@@ -149,9 +149,13 @@ struct ReviewRail: View {
                 Spacer(minLength: 8)
                 Text("\(Figures.exact(review.queue?.remaining.moved ?? Money(0), currency: review.queue?.currency ?? "USD").replacingOccurrences(of: "\u{2212}", with: "")) moved")
             }
-            // What the sum leaves out, said under it rather than left out silently.
+            // What the sum leaves out, said under it rather than left out silently, and whole:
+            // on more lines where the queue is narrow, never cut, as a footnote's caveat.
             if let words = review.queue?.remaining.notCounting {
                 Text(words)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("review.notCounting")
             }
         }
@@ -419,7 +423,13 @@ struct ReviewList: View {
                     Text(
                         "\(queue.remaining.rows.formatted()) waiting · \(Figures.exact(queue.remaining.moved, currency: queue.currency)) moved"
                             + (queue.remaining.notCounting.map { ", \($0)" } ?? ""))
-                    Text("\(queue.remaining.rows.formatted()) waiting")
+                    // What the sum leaves out never gives way: it stays, under the count.
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("\(queue.remaining.rows.formatted()) waiting")
+                        if let words = queue.remaining.notCounting {
+                            Text(words).accessibilityIdentifier("review.notCounting")
+                        }
+                    }
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
