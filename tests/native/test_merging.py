@@ -1348,3 +1348,244 @@ def test_the_banks_category_merged_into_the_imported_bases_own(tmp_path: Path) -
     ]
     assert {p.account for p in arrived.postings} & {ours, bank} == {ours}
     assert exported() != shown_export  # the bank's new row, and nothing of the merge
+
+
+def test_a_category_only_an_entry_by_hand_opens_is_one_a_merge_stands_into(
+    tmp_path: Path,
+) -> None:
+    """A category nothing but an entry made by hand books to, opened only as the books lay
+    that entry: the desk and the recompute read the same directives, so a merge into it the
+    desk takes stands, and Undo gives the books back."""
+    from tests.native.test_editing import account_id
+    from tests.test_base_entries import WALLET
+    from tests.test_by_hand import based_on
+
+    fresh = based_on(tmp_path, FakeClock(noon(date(2026, 10, 1))), "")
+    handmade = "Expenses:Zq:Handmade"
+    groceries = "Expenses:Zq:Groceries"
+    entered = act(
+        fresh,
+        "enter",
+        account=account_id(fresh, WALLET),
+        date="2025-08-20",
+        amount="-2.00",
+        category=handmade,
+    )
+    assert entered["outcome"] == "entered", entered
+    recomputed(fresh)
+    assert handmade in listed(fresh)
+    first = digest(fresh)
+    done = act(fresh, "merge_category", category=groceries, into=handmade)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    assert dict(held.merged.steps) == {groceries: handmade}, held.merged.aside
+    rows = door(fresh).answer(
+        "transactions", {"category": handmade, "from": "2025-01-01", "limit": 200}
+    )["entries"]
+    assert "Corner Shop Zq" in {e["payee"] for e in rows}
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert digest(fresh) == first
+
+
+def test_a_category_only_a_counts_difference_is_booked_to_is_one_a_merge_stands_into(
+    tmp_path: Path,
+) -> None:
+    """A count of the wallet disagrees with the books, and Avery books the difference to a
+    category nothing else books to: the recompute opens it as it opens every category a ruling
+    names, so the desk and the recompute agree, and a merge into it stands."""
+    from tests.native.test_editing import account_id
+    from tests.test_base_entries import WALLET
+    from tests.test_by_hand import based_on
+
+    fresh = based_on(tmp_path, FakeClock(noon(date(2026, 10, 1))), "")
+    counted = act(
+        fresh, "count", account=account_id(fresh, WALLET), date="2025-09-01", balance="60.00"
+    )
+    assert counted["outcome"] == "counted", counted
+    recomputed(fresh)
+    (row,) = [r for r in door(fresh).answer("review", {})["rows"] if "count" in str(r).lower()][:1]
+    shown = door(fresh).answer("review_row", {"id": row["id"]})["row"]
+    lost = "Expenses:Zq:Lost"
+    booked = act(fresh, "book", row=row["id"], says=shown["says"], category=lost)
+    assert booked["outcome"] == "booked", booked
+    recomputed(fresh)
+    assert lost in listed(fresh)
+    done = act(fresh, "merge_category", category="Expenses:Zq:Groceries", into=lost)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    assert dict(held.merged.steps) == {"Expenses:Zq:Groceries": lost}, held.merged.aside
+
+
+def test_a_split_with_parts_on_both_lands_whole_on_the_one_merged_into(fresh: FirstDay) -> None:
+    """A row split between Cafe and Dining: merged, both parts are Dining's, the one from Cafe
+    saying so, and Dining's figures and journal foot to it; Undo gives the books back."""
+    entry = door(fresh).answer("entry", {"id": "zq-row-1"})["entry"]
+    parts = [{"category": CAFE, "amount": "-1.50"}, {"category": DINING, "rest": True}]
+    split = act(
+        fresh,
+        "amend",
+        entry="zq-row-1",
+        version=entry["version"],
+        says=entry["says"],
+        set={"parts": parts},
+    )
+    assert split["outcome"] == "amended", split
+    recomputed(fresh)
+    first = digest(fresh)
+    done = act(fresh, "merge_category", category=CAFE, into=DINING)
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    (row,) = [
+        e
+        for e in held.entries
+        if isinstance(e, Transaction) and (e.meta or {}).get("review-id") == "zq-row-1"
+    ]
+    on = {(p.account, (p.meta or {}).get(MERGED_FROM)) for p in row.postings}
+    assert {(DINING, None), (DINING, CAFE)} <= on
+    from tests.native.test_click_through import Crawl
+
+    crawl = Crawl(door(fresh))
+    for screen in ("categories", "spending"):
+        assert crawl.crawl(screen, {}) > 0, screen
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert digest(fresh) == first
+
+
+def test_one_row_on_the_merged_category_in_two_currencies_moves_only_what_the_other_takes(
+    tmp_path: Path,
+) -> None:
+    """One entry posts to Cafe in dollars and in euros; Cafe is merged into a category kept in
+    dollars: the dollar posting moves and the euro one stays, in the same entry, and every
+    screen foots and leads."""
+    dollars = "Expenses:Zq:Dollars"
+    both = (
+        f"2026-01-01 open {dollars} USD\n"
+        f'2026-02-20 * "Zq Duty Free" ""\n'
+        f"  {CHECKING}  -5.00 USD\n  {CAFE}  5.00 USD\n"
+        f"  {PURSE}  -3.00 EUR\n  {CAFE}  3.00 EUR\n"
+        f'2026-03-20 * "Zq Dollars" ""\n  {CHECKING}  -1.00 USD\n  {dollars}\n'
+    )
+    fresh = kept_as(tmp_path, FakeClock(noon(TODAY)), TEXT + both, TODAY, (PURSE,))
+    done = act(fresh, "merge_category", category=CAFE, into=dollars)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    (entry,) = [e for e in held.entries if isinstance(e, Transaction) and e.payee == "Zq Duty Free"]
+    landed = {
+        (p.account, p.units.currency if p.units else None)
+        for p in entry.postings
+        if p.account in (CAFE, dollars)
+    }
+    assert landed == {(dollars, "USD"), (CAFE, "EUR")}
+    assert listed(fresh)[CAFE]["stays"]["only_in"] == ["USD"]
+    from tests.native.test_click_through import Crawl
+
+    crawl = Crawl(door(fresh))
+    for screen, given in (
+        ("categories", {}),
+        ("spending", {"month": "2026-02"}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+    ):
+        assert crawl.crawl(screen, given) > 0, screen
+
+
+def test_a_merge_into_a_category_only_its_own_suggestions_open_stands_and_is_stable(
+    tmp_path: Path,
+) -> None:
+    """The bank files rows as two of its own categories; the second is merged into, and then
+    every row of its own is booked elsewhere, so the books open it only because rows suggested
+    as the first now go there through the merge. It stands, as the recompute derives the
+    entries through the merges that resolve and keeps those still standing over what that
+    opens (``books._merged_entries``); a second recompute gives exactly the same books."""
+    from tests.firstday import first_day
+    from tests.test_booking import PATHS, SHAPE
+    from tests.test_booking import until as settled
+
+    ledger = tmp_path / "household.beancount"
+    ledger.write_text('option "operating_currency" "USD"\n')
+    clock = FakeClock(noon(date(2026, 10, 15)))
+    fresh = first_day(tmp_path, clock, institutions=(SHAPE,), inherits=ledger)
+    fresh.link("avery", "ins_willowmere")
+    fresh.map(fresh.signed_in("avery"), PATHS)
+    pile = settled(fresh, lambda b: bool(b.pile)).pile
+    by: dict[str, list[Any]] = {}
+    for item in pile:
+        if item.proposed:
+            by.setdefault(item.proposed, []).append(item)
+    spent = sorted(k for k in by if k.startswith("Expenses"))
+    assert len(spent) >= 2, by.keys()
+    a, b = spent[0], spent[1]
+    done = act(fresh, "merge_category", category=a, into=b)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    for item in by[b]:
+        shown = door(fresh).answer("review_row", {"id": item.review_id})["row"]
+        booked = act(
+            fresh, "book", row=item.review_id, says=shown["says"], category="Expenses:Zq:Else"
+        )
+        assert booked["outcome"] == "booked", booked
+        recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    assert dict(held.merged.steps) == {a: b}, held.merged.aside
+    # The bank's rows of the first are suggested as the second through the merge, which is
+    # what opens it now.
+    asked = {i.review_id for i in by[a]}
+    assert {i.proposed for i in held.pile if i.review_id in asked} == {b}
+    assert any(isinstance(e, Open) and e.account == b for e in held.entries)
+    once = digest(fresh)
+    recomputed(fresh)
+    assert digest(fresh) == once
+
+
+def test_the_bank_map_reads_a_chain_hop_by_hop_as_the_books_do() -> None:
+    """An imported base whose own rows of the bank's restaurant category all book Deli: the
+    bank's map suggests Deli for a new restaurant row. Deli is merged into Bistro, open since
+    the year began, and Bistro into Brasserie, opened only in July: a row in June is
+    suggested as Bistro, the last of the chain open on its day, exactly where the books lay a
+    posting of Deli's that day (``merging.Reach``); one in August goes on to Brasserie."""
+    from hearth.carrying import BaseEntry
+    from hearth.members import MemberId
+    from hearth.merging import Merged, Reach
+    from hearth.proposals import Ledger, Proposer, Target
+
+    deli, bistro, brasserie = "Expenses:Zq:Deli", "Expenses:Zq:Bistro", "Expenses:Zq:Brasserie"
+    owners = frozenset({MemberId(1)})
+    held = [
+        BaseEntry(
+            n, date(2026, 2, n), "Zq Deli", "", frozenset({CHECKING}), deli, True, None, "USD"
+        )
+        for n in range(1, 4)
+    ]
+    ledger = Ledger(
+        held,
+        {e.entry: frozenset({f"zq deli {e.entry}"}) for e in held},
+        [("FOOD_AND_DRINK_RESTAURANT", e.entry) for e in held],
+        lambda account: owners,
+    )
+    opens = {
+        deli: (date(2026, 1, 1), None, None),
+        bistro: (date(2026, 1, 1), None, None),
+        brasserie: (date(2026, 7, 1), None, None),
+    }
+    merged = Merged({deli: bistro, bistro: brasserie})
+    proposer = Proposer(lambda *_: True, (), ledger, opens, {}, merged)
+
+    def suggested(day: date) -> str | None:
+        row = Target(
+            "zq", "zq new place", day, "USD", owners, "FOOD_AND_DRINK_RESTAURANT", None, None, None
+        )
+        return proposer.propose(row).account
+
+    reach = Reach(merged, opens)
+    assert suggested(date(2026, 6, 10)) == bistro == reach(deli, date(2026, 6, 10), "USD")
+    assert suggested(date(2026, 8, 10)) == brasserie == reach(deli, date(2026, 8, 10), "USD")

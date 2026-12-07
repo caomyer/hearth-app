@@ -542,6 +542,11 @@ class Crawl:
             known = name is None or any(
                 c == name or c.startswith(f"{name}:") for c in self.categories
             )
+            if not known:
+                # One booked only in a currency nothing converts is told by no side; the
+                # journal narrowed to it holds its rows all the same.
+                narrowed = ask(self.door, "transactions", {"category": name, "from": "1900-01-01"})
+                known = narrowed["state"] == "ready" and bool(narrowed["total"])
             assert known, (screen, figure.at, name)
         if "account" in given:
             assert given["account"] in self.ids, (screen, figure.at)

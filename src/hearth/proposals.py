@@ -210,8 +210,14 @@ class Proposer:
     category merged agree with those that booked where it went, and a suggestion names where
     it went. It changes what an unruled row suggests, never a ruling."""
 
-    def _as(self, account: str) -> str:
-        return self._into.get(account, account)
+    def _laid(self, entry: BaseEntry) -> str | None:
+        """Where the books lay `entry`'s one category under the merges, hop by hop as for any
+        row (``merging.Reach``), by its own day and currency."""
+        if entry.category is None:
+            return None
+        if entry.currency is None:
+            return entry.category
+        return self._reach(entry.category, entry.day, entry.currency)
 
     def _for(self, account: str, row: Target) -> str:
         """Where `account` lands for `row` under the merges: as far along its chain as each
@@ -219,7 +225,6 @@ class Proposer:
         return self._reach(account, row.day, row.currency)
 
     def __post_init__(self) -> None:
-        self._into = self.merges.into
         self._reach = Reach(self.merges, self.opens)
         self._ruled: defaultdict[str, list[Ruled]] = defaultdict(list)
         for row in self.ruled:
@@ -246,6 +251,9 @@ class Proposer:
                 found.add(learned)
         if self._uses_ledger(row):
             mapped = self._map(row.owners).get(row.category or "")
+            if mapped is not None:
+                # Where the books lay the row's own posting from there, on its day.
+                mapped = self._for(mapped, row)
             if mapped is not None and self.usable(mapped, row):
                 return Proposal(mapped, self._bank(row))
         default = self._for(row.default, row) if row.default is not None else None
@@ -481,7 +489,7 @@ class Proposer:
             for category, number in self.ledger.held:
                 entry = self._by_number.get(number)
                 if entry is not None and self._theirs(entry, owners):
-                    counted[category][self._as(entry.category) if entry.category else None] += 1
+                    counted[category][self._laid(entry)] += 1
         found: dict[str, tuple[str, int, int]] = {}
         for category, booked in counted.items():
             held = sum(booked.values())
@@ -495,9 +503,9 @@ class Proposer:
         """The categories the ledger books on accounts with exactly `owners`."""
         if owners not in self._booked:
             self._booked[owners] = frozenset(
-                self._as(e.category)
+                laid
                 for e in self._by_number.values()
-                if e.category is not None and self._theirs(e, owners)
+                if self._theirs(e, owners) and (laid := self._laid(e)) is not None
             )
         return self._booked[owners]
 

@@ -223,6 +223,7 @@ The base, every ledger file and every ruling stay exactly as they are; Undo by i
 A ledger has one namespace, so a merge reaches every member's rows on A, those there now and those that arrive later, Blake's private rows as well as Avery's.
 That is why a merge declares both A and B, exactly as a display act declares its category: both names are the household's from then on, told to every member with their labels and history, the merge among it, by its author and when, and the act says so before it is made (each category's `declared` says whether it is the household's already, so the app shows the notice it shows before a first rename).
 Figures stay each viewer's own scope: Avery is told that Blake merged two of his categories, and her figures hold none of his rows.
+Before a merge the member is told so plainly (`merge_notice` in the Categories answer): both names, their labels, how each counts and their whole history, earlier kind acts with their authors and times among it, become the household's from then on, and any member may then change them; Undo of the merge leaves both declared, as Undo of a rename does.
 
 **Each posting is decided on its own** (`merging.Reach`, the one function the suggestions, the import and the books all read): a posting on A moves to B exactly when B could take it by B's own directives, open on the posting's day (opened by then, not yet closed) and taking its currency.
 It then carries `merged-from: "A"`, so `books.beancount` traces it; a posting B cannot take stays on A, untouched, with no `merged-from`.

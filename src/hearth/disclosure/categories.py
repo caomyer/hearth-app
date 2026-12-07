@@ -454,6 +454,14 @@ NOT_A_KIND = "kind"
 """A kind no category of its root may be: spending, tax or not spending for an expense; pay,
 investment income or other income for income."""
 
+MERGE_NOTICE = (
+    "Merging makes both categories the household's from now on: everyone will see their"
+    " names, their labels, how each counts and their whole history, and any member may then"
+    " change them. Each transaction moves where the other category can take it; any it cannot"
+    " stays where it is."
+)
+"""What a member is told before a merge, as before a first rename: what it declares."""
+
 MERGE_SAME = "merge_same"
 """A category merged into itself, or into one that is merged into it: a loop."""
 
@@ -641,14 +649,16 @@ class CategoryDesk:
 
     def merge(self, name: str, into: str) -> Act:
         """Merge category `name` into `into`, both ones the member is told of, under the same
-        root: every posting on `name` is laid on `into` at each recompute, the ledger
-        untouched (``hearth.merging``). It declares both: a merge reaches every member's rows
-        on `name`, now and later, so both names are the household's from then on, as a
-        display act makes one. Refused, in the engine's word, where it could not stand, by the
-        two categories' own directives alone and never any row (``merging.standing``): into
-        itself or into what resolves to it, between roots, into one that opens later, closes
-        earlier or takes fewer currencies, or where the household's ledger checks a balance
-        it would change."""
+        root (``hearth.merging``). It declares both: a merge reaches every member's rows on
+        `name`, now and later, so both names, their labels, how each counts and their whole
+        history are the household's from then on, as a display act makes one, and any member
+        may then change them (`MERGE_NOTICE`). Each posting on `name` then moves to `into`
+        exactly when `into` could take it by its own directives, open on its day and taking
+        its currency; one it cannot take stays where it is, so no day or currency refuses a
+        merge. Refused, in the engine's word, only where it could not stand by the two
+        categories' directives alone, never any row (``merging.standing``): into itself or
+        into what resolves to it, between roots, into a category the books do not open, or
+        where the household's ledger checks a balance it would change."""
         self._category(name)
         self._category(into)
         if name == into:

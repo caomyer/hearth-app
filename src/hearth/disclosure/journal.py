@@ -265,6 +265,8 @@ class Entry:
     currency: str | None = None
     """What its amounts are in, where that is not the journal's (`Journal.currency`): money in
     a currency nothing converts into the journal's, told as it is, and in no `Journal.sum`."""
+    booked: tuple[str, ...] = ()
+    """Every category it books to, a part in a currency nothing converts among them."""
 
     @property
     def suggested(self) -> bool:
@@ -272,7 +274,11 @@ class Entry:
         return self.unreviewed and self.category is not None
 
     def categories(self) -> tuple[str, ...]:
-        return tuple(s.category for s in self.sides if s.category is not None)
+        """Every category it books to: each side's, and each a part in a currency nothing
+        converts books to, which no side tells, so a journal narrowed to that category still
+        holds the row a figure counts."""
+        told = tuple(s.category for s in self.sides if s.category is not None)
+        return told + tuple(c for c in self.booked if c not in told)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1153,6 +1159,7 @@ class _Reader:
             unreviewed=entry.flag == "!",
             amount=amount,
             sides=tuple(sides),
+            booked=tuple(dict.fromkeys(categories)),
             waiting=waiting,
             review=self._review(entry),
             entry=self._entry_id(entry),

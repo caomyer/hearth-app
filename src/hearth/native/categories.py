@@ -23,6 +23,7 @@ from hearth.disclosure.categories import (
     LONGEST_LABEL,
     MERGE_CHECKED,
     MERGE_NOT_OPEN,
+    MERGE_NOTICE,
     MERGE_ROOTS,
     MERGE_SAME,
     MOST_ORDERED,
@@ -131,6 +132,10 @@ def _categories(found: Categories, teller: Viewer) -> Answer:
             root_name: [{"kind": k.value, "label": k.label} for k in kinds]
             for root_name, kinds in KINDS.items()
         },
+        # What the app tells a member before a merge, as before a first rename: that both
+        # categories, their names, labels, how each counts and their whole history, become
+        # the household's, and any member may then change them.
+        "merge_notice": MERGE_NOTICE,
         # Each rule of the viewer's own owner sets forgotten, which Undo by its maker remembers.
         "forgotten": [_forgotten(found, f, teller) for f in found.forgotten],
         # The journal asks its figures lead to, each once (`leads.Asks`).

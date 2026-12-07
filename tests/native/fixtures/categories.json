@@ -909,6 +909,7 @@
         }
       ]
     },
+    "merge_notice": "Merging makes both categories the household's.",
     "forgotten": [
       {
         "source": "decisions",
