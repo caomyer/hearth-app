@@ -287,6 +287,16 @@ def test_a_rule_is_forgotten_only_by_its_owners_and_tells_nobody_else_anything(
     tokens = [r["forget"] for c in categories_of(blakes).values() for r in c["rules"]]
     assert rule["forget"] not in tokens
 
+    # Forgotten, it is told, with who and when, to the rule's owners alone.
+    assert act(learned.fresh, "avery", "forget_rule", rule=rule["forget"])["outcome"] == "amended"
+    learned.fresh.bookkeeper.recompute(wait=True)
+    forgotten = {
+        viewer: door(learned.fresh, viewer).answer("categories", {})["forgotten"]
+        for viewer in ("avery", "blake", "casey")
+    }
+    assert [f["by"] for f in forgotten["avery"]] == ["Avery"]
+    assert forgotten["blake"] == forgotten["casey"] == []
+
 
 EVERYTHING = frozenset(Facet)
 SHORT = [frozenset(), DEFAULT_SHARED, *(EVERYTHING - {facet} for facet in Facet)]

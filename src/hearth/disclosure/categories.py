@@ -25,6 +25,7 @@ from decimal import Decimal
 
 from hearth.accounts import Account
 from hearth.catalogue import (
+    BOOKS,
     GROUP_ID,
     LONGEST_LABEL,
     MOST_ORDERED,
@@ -324,8 +325,15 @@ def _groups(
 
 def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
     """Every act on `name`, oldest first, by whom: an act on the household's categories is
-    nobody's money, so whoever is told of the category is told who did what to it, and when."""
+    nobody's money, so whoever is told of the category is told who did what to it, and when.
+
+    But a kind, which declares nothing (``catalogue.Catalogue.declared``), is the household's
+    by nature: whoever books to the category sees how it counts, never who said so or when.
+    A kind act, and its undo, is told as an act only to its author and to members for whom a
+    display act stands or stood on the category; to anyone else the category merely counts
+    as it does, as it would had nobody named set it from the command line."""
     found = []
+    attributed = name in catalogue.declared
     for act in catalogue.of(name):
         if act.action is Action.UNDO:
             batch = catalogue.batch(act.withdraws or 0)
@@ -334,6 +342,10 @@ def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
             continue
         else:
             batch = catalogue.batch(act.id)
+        books_alone = all(a.action in BOOKS for a in batch)
+        author = batch[0].member_id if batch else act.member_id
+        if books_alone and not attributed and (author is None or author != h.viewer.id):
+            continue
         undone = act.id in catalogue.withdrawn
         yours = act.member_id == h.viewer.id and act.action is not Action.UNDO and not undone
         found.append(Told(act, batch, h.ref_for(act.member_id), undone, yours))

@@ -24,12 +24,17 @@ A name is an account's, or a category's, by two rules and no others, each a func
    Everything that refers to an account or a category asks this rule: a kind, a label and every display act, a ruling, a split, the journal's narrowing, the review filter, what may be learned or suggested, the migration and the check of hearth's own books.
 2. **A name a member gives hearth is checked by one function, `names.check_named`**, on every path that takes one: a review booking, a move to a category, a split, a change to an entry, an entry made by hand, naming an account, and any later way of making a category.
    Which rule applies is decided by the name, never by the act: a name exactly one of the accounts and categories the member is told of (`Disclosure.told_accounts`: the categories their statements or any member's act tell them of, and their own accounts) needs the first rule alone, whatever it looks like.
-   Any other name is newly typed, and must also hold no character that shows nothing or turns a line's direction (Unicode's control, format, private, unassigned and separator characters, a no-break space among them, `names.UNSEEN`), mix no scripts whose letters pass for one another's within a part (`names.mixes_scripts`), and not read the same as any account the member is told of (`names.reads_as`: in Unicode's compatible form, so width and how an accent is written do not count, with those characters removed and case folded, as labels are compared).
+   Any other name is newly typed, and must also hold no character that shows nothing or turns a line's direction (`names.unseen`: Unicode's control, format, private, unassigned and separator characters, a no-break space among them, and every default ignorable code point, such as a combining grapheme joiner, a variation selector or a Hangul filler, from one fixed table of Unicode 16.0.0's ranges, `names.IGNORABLE`), mix no scripts whose letters pass for one another's within a part (`names.mixes_scripts`), and not read the same as any account the member is told of (`names.reads_as`: in Unicode's compatible form, so width and how an accent is written do not count, with those characters removed and case folded, as labels are compared).
    So `Expenses:Zq:Home` cannot be opened again with a zero-width space, a direction mark, a line separator, a no-break space, a Cyrillic "о", in capitals or in full width; where the books already hold one of those very names, it is booked to as it is.
    A refusal says which of the three it is, in words a person can act on (`names.SAID`).
    An account the member is not told of counts for neither rule, so a refusal never says that another member's private category exists: a name is answered exactly as it would be if that category did not.
    So a member may open a category that reads as one only another member is told of, and the two stand side by side, each read by its own members; a member who types the very name of one they are not told of books to it, as hearth always has, the ledger's names being one namespace.
    Naming an account still refuses a name the books already use, or one inside or above it, whoever owns it (`mapping.Problem.IN_USE`), as before.
+
+What this guards against, and what it does not, is a stated limit.
+Hearth refuses a new name holding a character that shows nothing, a part mixing letters of scripts that look alike, and a name that reads the same as one the member is told of once case, width and characters that show nothing are set aside.
+It does not refuse a name written entirely in another script whose letters look alike, such as "Тах" in Cyrillic beside the household's "Tax": hearth keeps no table of letters that look alike across scripts, as it keeps none for labels.
+The only people who can type a name are the household's own members, so such a name is a member's own choice, made where everyone told of the category sees it, not a way in from outside.
 
 ## Which categories a viewer is told of
 
@@ -176,6 +181,10 @@ With no act on any category, every answer is what it was before labels were read
 The web pages read no label: they say every category as its name does, as before.
 
 ## Acts that change the books
+
+A kind is the household's by nature: a category counts one way for everyone, so a member who books to a category sees how it counts, whoever said so.
+Who set a kind, and when, is told only to its author and to members for whom the category is declared, some display act standing or having stood on it; to anyone else told of the category by their own rows alone, the category simply counts as it does, exactly as it would had nobody named set its kind from the command line, with no line of its history for that act (`disclosure.categories._history`).
+A forget is told, with who and when, only to the owners of the rule it forgot (`forgotten`).
 
 Two acts change the books, and every other act on a category is display alone:
 

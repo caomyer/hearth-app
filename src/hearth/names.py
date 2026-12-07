@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -51,11 +52,47 @@ UNSEEN = frozenset({"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp", "Zs"})
 characters (zero-width joiners and spaces, the marks that turn a line's direction),
 unassigned and private ones, and every kind of space."""
 
+IGNORABLE: tuple[tuple[int, int], ...] = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
+"""Unicode's Default_Ignorable_Code_Point, every range of it, inclusive: the characters a
+renderer shows nothing for unless it can do something with them, such as the combining
+grapheme joiner, the variation selectors and the Hangul fillers, whatever their category.
+Taken from DerivedCoreProperties.txt of Unicode 16.0.0, the version Python 3.14's
+`unicodedata` ships (``unicodedata.unidata_version``); a test checks it against what
+`unicodedata` itself can say of each."""
+
+
+def unseen(char: str) -> bool:
+    """Whether `char` shows nothing, or shows as nothing: of one of the `UNSEEN` categories,
+    or default ignorable (`IGNORABLE`)."""
+    if unicodedata.category(char) in UNSEEN:
+        return True
+    code = ord(char)
+    found = bisect_right(IGNORABLE, (code, 0x10FFFF)) - 1
+    return found >= 0 and IGNORABLE[found][0] <= code <= IGNORABLE[found][1]
+
 
 def is_typed_account(name: str) -> bool:
     """Whether a member may newly type `name` into hearth as an account's: an account's name
     (`is_account`), holding no character that shows nothing or turns a line's direction
-    (`UNSEEN`), no part of which mixes scripts that pass for one another's (`mixes_scripts`).
+    (`unseen`), no part of which mixes scripts that pass for one another's (`mixes_scripts`).
     The second test is for what a member types alone, never for a name the books already
     hold, which `is_account` decides by itself; `check_named` decides which applies, and adds
     that a new name must not read as one the member is told of."""
@@ -70,7 +107,7 @@ class Unlike(StrEnum):
     """Why a name a member newly types is not one hearth takes, though beancount would."""
 
     UNSEEN = "unseen"
-    """It holds a character that shows nothing or turns a line's direction (`UNSEEN`)."""
+    """It holds a character that shows nothing or turns a line's direction (`unseen`)."""
     MIXED = "mixed"
     """A part mixes letters of scripts that pass for one another's (`mixes_scripts`)."""
     TAKEN = "taken"
@@ -109,9 +146,9 @@ class NewName(ValueError):  # noqa: N818 - it names a refusal, as Concealed does
 def reads_as(name: str) -> str:
     """How `name` reads to a person, as labels are compared (``catalogue.tidy``): in
     Unicode's compatible form, so width and how an accent is written do not count, without
-    the characters that show nothing (`UNSEEN`), and with case folded."""
+    the characters that show nothing (`unseen`), and with case folded."""
     shown = unicodedata.normalize("NFKC", name)
-    return "".join(c for c in shown if unicodedata.category(c) not in UNSEEN).casefold()
+    return "".join(c for c in shown if not unseen(c)).casefold()
 
 
 def check_named(name: str, told: Collection[str]) -> None:
@@ -130,7 +167,7 @@ def check_named(name: str, told: Collection[str]) -> None:
         raise ValueError(f"{name!r} is not a beancount account name")
     if name in told:
         return
-    if any(unicodedata.category(char) in UNSEEN for char in name):
+    if any(map(unseen, name)):
         raise NewName(Unlike.UNSEEN)
     if any(map(mixes_scripts, name.split(":")[1:])):
         raise NewName(Unlike.MIXED)

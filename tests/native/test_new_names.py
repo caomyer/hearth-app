@@ -38,9 +38,21 @@ ALIKE = {
     "cyrillic_o": ("Expenses:Zq:H\u043eme", Unlike.MIXED),
     "capitals": ("Expenses:Zq:HOME", Unlike.TAKEN),
     "full_width": ("Expenses:Zq:\uff28\uff4f\uff4d\uff45", Unlike.TAKEN),
+    "grapheme_joiner": ("Expenses:Zq:Ho\u034fme", Unlike.UNSEEN),
+    "variation_selector": ("Expenses:Zq:Home\ufe00", Unlike.UNSEEN),
+    "hangul_filler": ("Expenses:Zq:Home\u3164", Unlike.UNSEEN),
+    "halfwidth_hangul_filler": ("Expenses:Zq:Ho\uffa0me", Unlike.UNSEEN),
+    "hangul_choseong_filler": ("Expenses:Zq:Ho\u115fme", Unlike.UNSEEN),
 }
-"""The reviewer's six names that read as `HOME` and are not it, and two more that differ from
-it only in capitals or width, each with why it is refused as a new name."""
+"""Names that read as `HOME` and are not it, each with why it is refused as a new name: the
+reviewer's six of the third pass, two that differ only in capitals or width, and the fourth
+pass's characters that show nothing outside Unicode's C and Z categories (default ignorable:
+a combining grapheme joiner, a variation selector, the Hangul fillers)."""
+
+LIMIT = "Expenses:Zq:\u0422\u0430\u0445"
+""""Tax" written wholly in Cyrillic, beside the household's Latin `Expenses:Zq:Tax`: a stated
+limit (``docs/categories.md``, "Names a member types"). Hearth keeps no table of letters that
+look alike across scripts, so a name written entirely in one other script is a name."""
 
 TODAY = date(2026, 6, 20)
 
@@ -129,11 +141,32 @@ def page(fresh: FirstDay, name: str) -> Any:
     return {"outcome": location.split("outcome=", 1)[1].split("&", 1)[0]}
 
 
+def where_page(fresh: FirstDay, name: str) -> Any:
+    """The "Where did it go?" page's form for one group, as a browser posts it."""
+    client = fresh.signed_in("avery")
+    response = client.post(
+        "/review/where/move",
+        data={
+            "csrf": fresh.csrf(client),
+            "group": "zq",
+            "title": "Zq",
+            "rows": [f"zq-row-1 {says(fresh, 'zq-row-1')}"],
+            "answer": "category",
+            "category": name,
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303, response.text
+    location = response.headers["location"]
+    return {"outcome": location.split("outcome=", 1)[1].split("&", 1)[0].split("#", 1)[0]}
+
+
 REVIEW_PATHS: dict[str, Callable[[FirstDay, str], Any]] = {
     "book": book,
     "move_group": move_group,
     "split": split,
     "review_page": page,
+    "where_page": where_page,
 }
 """Every path of a review row that takes a category's name from a member."""
 
@@ -181,6 +214,8 @@ def test_every_review_path_takes_the_same_names_where_the_books_hold_them(
     for case, (name, _) in ALIKE.items():
         done = REVIEW_PATHS[path](fresh, name)
         assert done.get("outcome") in {"booked", "amended", "moved"}, (path, case, done)
+        if path == "where_page":
+            break
         undo = done.get("ruling")
         if path != "review_page" and undo is not None:
             act(fresh, "avery", "undo", ruling=undo)
@@ -354,3 +389,176 @@ def test_naming_an_account_refuses_a_new_name_that_reads_as_one_the_member_owns(
     assert name_account(fresh, "blake", WALLET)["refused"]["why"] == "ledger_name"
     assert name_account(fresh, "blake", "Assets:Zq:WALLET")["outcome"] == "named"
     assert refused_as(name_account(fresh, "blake", "Assets:Zq:Wallet\u200b"), Unlike.UNSEEN)
+
+
+def test_a_name_written_wholly_in_a_look_alike_script_is_the_stated_limit(tmp_path: Path) -> None:
+    """The limit, pinned: "Tax" in Cyrillic letters alone beside the household's Latin "Tax"
+    is taken as a new category. Hearth refuses what shows nothing, scripts mixed within a part
+    and a name that reads the same after case, width and what shows nothing; it does not
+    refuse a name that looks alike written wholly in another script, as only the household's
+    own members type names (``docs/categories.md``)."""
+    fresh = household(tmp_path, held=("Expenses:Zq:Tax",))
+    assert book(fresh, LIMIT)["outcome"] == "booked"
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+
+
+def test_unseen_is_unicodes_default_ignorable_as_python_ships_it() -> None:
+    """`names.IGNORABLE` is DerivedCoreProperties.txt's Default_Ignorable_Code_Point for the
+    Unicode version `unicodedata` ships, checked where `unicodedata` can say: every format
+    character is in it but those Unicode keeps out (the prepended concatenation marks, the
+    interlinear annotation marks, the Egyptian hieroglyph format controls and the Arabic and
+    Aramaic marks above), every variation selector is, and every one of it shows nothing."""
+    import unicodedata
+
+    from hearth.names import IGNORABLE, unseen
+
+    assert unicodedata.unidata_version == "16.0.0"
+    table = {code for start, end in IGNORABLE for code in range(start, end + 1)}
+    kept_out = {
+        *range(0x0600, 0x0606),
+        0x06DD,
+        0x070F,
+        0x0890,
+        0x0891,
+        0x08E2,
+        *range(0xFFF9, 0xFFFC),
+        0x110BD,
+        0x110CD,
+        *range(0x13430, 0x13441),
+    }
+    for code in range(0x110000):
+        char = chr(code)
+        category = unicodedata.category(char)
+        if category == "Cf" and code not in kept_out:
+            assert code in table, hex(code)
+        if unicodedata.name(char, "").startswith("VARIATION SELECTOR"):
+            assert code in table, hex(code)
+        if code in table:
+            assert category in {"Cf", "Mn", "Lo", "Cn"}, (hex(code), category)
+            assert unseen(char), hex(code)
+    for code in (0x034F, 0xFE00, 0x3164, 0x115F, 0x1160, 0xFFA0):
+        assert unseen(chr(code)), hex(code)
+    for char in "AzÉ食\u0422-1":
+        assert not unseen(char), char
+
+
+def test_a_name_already_on_record_that_the_rule_would_now_refuse_still_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ruling recorded before the new-name rule, booking a row to a name it would now refuse,
+    stands: the recompute lays it over without failing, the books hold the category, and it
+    is a name the member is told of from then on, so booking another row to it is taken."""
+    from hearth.review import desk as review_desk
+
+    name = ALIKE["zero_width_space"][0]
+    fresh = household(tmp_path)
+    # As the app was before: the name tested as an account's alone.
+    monkeypatch.setattr(review_desk, "check_named", lambda name, told: None)
+    assert book(fresh, name)["outcome"] == "booked"
+    monkeypatch.undo()
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+
+    door: Any = Doorway(fresh.settings, fresh.bookkeeper, "avery", clock=fresh.clock)
+    listed = {
+        c["name"]
+        for s in door.answer("categories", {})["sections"]
+        for g in s["groups"]
+        for c in g["categories"]
+    }
+    assert name in listed
+    assert {e["payee"] for e in door.answer("transactions", {"category": name})["entries"]} == {
+        "Zq Shop 0"
+    }
+    done = act(fresh, "avery", "book", row="zq-row-2", says=says(fresh, "zq-row-2"), category=name)
+    assert done["outcome"] == "booked"
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+
+
+def _category(fresh: FirstDay, viewer: str, name: str) -> dict[str, Any]:
+    door: Any = Doorway(fresh.settings, fresh.bookkeeper, viewer, clock=fresh.clock)
+    (found,) = [
+        c
+        for s in door.answer("categories", {})["sections"]
+        for g in s["groups"]
+        for c in g["categories"]
+        if c["name"] == name
+    ]
+    assert isinstance(found, dict)
+    return found
+
+
+def _guessed(tmp_path: Path, how: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Avery's answer of Blake's private category once she books a row to it by its exact
+    name, its kind set `how`: by Blake in the app, or by nobody from the command line."""
+    from hearth import categories
+    from hearth.categories import Kind
+
+    # HIDDEN is booked only from Blake's wallet: Avery is not told of it.
+    fresh = household(tmp_path)
+    if how == "blake":
+        done = act(fresh, "blake", "set_kind", category=HIDDEN, kind="not-spending")
+        assert done["outcome"] == "amended", done
+    else:
+        conn = fresh.connect()
+        try:
+            categories.set_kind(conn, HIDDEN, Kind.NOT_SPENDING, now=fresh.clock())
+        finally:
+            conn.close()
+    fresh.bookkeeper.recompute(wait=True)
+    assert book(fresh, HIDDEN)["outcome"] == "booked"
+    fresh.bookkeeper.recompute(wait=True)
+    return _category(fresh, "avery", HIDDEN), _category(fresh, "blake", HIDDEN)
+
+
+def test_a_kind_set_by_another_member_is_told_as_the_household_s_alone(tmp_path: Path) -> None:
+    """Blake sets a kind on a category only his private rows book, which declares nothing.
+    Avery then books a row of hers there by guessing its exact name: she sees how it counts,
+    the kind being one per category, but not who set it or when, field for field as where the
+    kind was set by nobody from the command line. Blake, its author, is told of his act."""
+    by_blake, blakes_own = _guessed(tmp_path / "blake", "blake")
+    by_nobody, _ = _guessed(tmp_path / "nobody", "nobody")
+
+    assert by_blake == by_nobody
+    ((told,),) = [blakes_own["history"]]
+    assert told["by"] == "Blake"
+    assert (by_blake["kind"], by_blake["kind_set"], by_blake["history"]) == (
+        "not-spending",
+        True,
+        [],
+    )
+
+
+def test_hearth_add_account_takes_only_a_name_the_books_hold_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`hearth add-account` claims an account the books open, by its very name, whatever it
+    looks like; a name that only reads as one is no account of the books, and is refused in
+    words."""
+    from hearth.cli import main
+    from hearth.config import DATA_DIR_VARIABLE, LEDGER_VARIABLE
+
+    held = "Assets:Avery:Zq:Ge\u200bld"
+    fresh = household(tmp_path, held=(held,))
+    monkeypatch.setenv(DATA_DIR_VARIABLE, str(fresh.settings.data_dir))
+    monkeypatch.setenv(LEDGER_VARIABLE, str(fresh.settings.ledger))
+
+    main(["add-account", held, "--name", "Geld", "--owner", "avery"])
+    assert "Geld is Avery's." in capsys.readouterr().out
+    for alike in ("Assets:Avery:Zq:Geld", "Assets:Avery:Zq:GE\u200bLD"):
+        with pytest.raises(SystemExit, match="the books open no Assets or Liabilities account"):
+            main(["add-account", alike, "--name", "Geld", "--owner", "avery"])
+
+
+def test_the_bank_s_category_names_only_categories_of_plaid_s_own_words() -> None:
+    """The bank-category map makes a category's name from Plaid's own category alone, never a
+    member's: one Plaid does not name, however it reads, proposes nothing."""
+    from hearth.plaid.booking import proposal
+    from hearth.review.pile import UNRESOLVED
+
+    assert proposal("FOOD_AND_DRINK_COFFEE") == "Expenses:FoodAndDrink:Coffee"
+    odd = ("FOOD_AND_DRINK_CO\u200bFFEE", "FOOD_AND_DRINK_C\u041eFFEE", "food_and_drink_coffee")
+    for one in odd:
+        assert proposal(one) == UNRESOLVED, one
