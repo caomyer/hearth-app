@@ -134,6 +134,133 @@ struct CategoriesTests {
         #expect(said.contains { $0.kind == .caveat && $0.text == CategoriesWords.recomputing })
     }
 
+    /// The fixture with each category's answer changed by `change`, by ledger name.
+    private func changed(_ change: [String: [String: Any]], notice: String? = nil) throws -> Categories {
+        var object = try JSONSerialization.jsonObject(with: fixture("categories")) as? [String: Any] ?? [:]
+        var answer = object["answer"] as? [String: Any] ?? [:]
+        if let notice { answer["merge_notice"] = notice }
+        var sections = answer["sections"] as? [[String: Any]] ?? []
+        for s in sections.indices {
+            var groups = sections[s]["groups"] as? [[String: Any]] ?? []
+            for g in groups.indices {
+                var found = groups[g]["categories"] as? [[String: Any]] ?? []
+                for c in found.indices {
+                    guard let name = found[c]["name"] as? String, let fields = change[name] else { continue }
+                    found[c].merge(fields) { $1 }
+                }
+                groups[g]["categories"] = found
+            }
+            sections[s]["groups"] = groups
+        }
+        answer["sections"] = sections
+        object["answer"] = answer
+        let reply = try replyDecoder().decode(Reply<Categories>.self, from: JSONSerialization.data(withJSONObject: object))
+        guard case .ready(let categories) = reply.answer else { throw Unready() }
+        return categories
+    }
+
+    @Test("a merge is told on both sides: where it went and what stays, and what it includes")
+    func merged() throws {
+        let plain = try answer()
+        let home = try #require(plain.category("Expenses:Zq:Home"))
+        #expect(home.mergedInto == nil && home.mergeAside == nil && home.mergedFrom == [])
+        #expect(home.declared == false)
+        #expect(CategoriesWords.mergedInto(home) == nil && CategoriesWords.stays(home) == nil)
+        #expect(CategoriesWords.mergeChoice(home) == "Not merged")
+        #expect(plain.mergeNotice?.hasPrefix("Merging makes both categories the household's") == true)
+
+        let categories = try changed([
+            "Expenses:Zq:Home": [
+                "merged_into": ["name": "Expenses:Zq:Food:Groceries", "label": "Food shop"],
+                "stays": ["before": "2026-03-01", "after": "2026-09-30", "only_in": ["USD"]],
+            ],
+            "Expenses:Zq:Food:Groceries": [
+                "merged_from": [
+                    ["name": "Expenses:Zq:Home", "label": "Home"], ["name": "Expenses:Zq:Food:Dining", "label": "Dining"],
+                ]
+            ],
+        ])
+        let merged = try #require(categories.category("Expenses:Zq:Home"))
+        #expect(CategoriesWords.mergedInto(merged) == "Merged into Food shop")
+        #expect(CategoriesWords.mergeChoice(merged) == "Food shop")
+        #expect(
+            CategoriesWords.stays(merged, locale: unitedStates)
+                == "Rows before Mar 1, 2026 stay here, as Food shop opens that day."
+                + " Rows after Sep 30, 2026 stay here, as Food shop closes that day."
+                + " Rows in any currency but USD stay here, as Food shop is kept only in USD.")
+        let shop = try #require(categories.category("Expenses:Zq:Food:Groceries"))
+        #expect(CategoriesWords.includes(shop, locale: unitedStates) == "Includes Home and Dining")
+        #expect(CategoriesWords.mergeAsked(merged, into: shop) == "Merge Home into Food shop?")
+
+        // Where nothing stays for a reason, that reason says nothing.
+        let partly = try changed([
+            "Expenses:Zq:Home": [
+                "merged_into": ["name": "Expenses:Zq:Food:Groceries", "label": "Food shop"],
+                "stays": ["before": NSNull(), "after": NSNull(), "only_in": ["USD", "CAD"]],
+            ]
+        ])
+        let home2 = try #require(partly.category("Expenses:Zq:Home"))
+        #expect(
+            CategoriesWords.stays(home2, locale: unitedStates)
+                == "Rows in any currency but USD and CAD stay here, as Food shop is kept only in USD and CAD.")
+    }
+
+    @Test("a merge the books set aside is said in the engine's words, and merges nothing")
+    func setAside() throws {
+        let says = "The merge into Food shop is set aside, as the household's ledger checks a balance it would change; nothing of it moved."
+        let categories = try changed([
+            "Expenses:Zq:Home": [
+                "merge_aside": ["into": ["name": "Expenses:Zq:Food:Groceries", "label": "Food shop"], "says": says]
+            ]
+        ])
+        let home = try #require(categories.category("Expenses:Zq:Home"))
+        #expect(home.mergeAside?.says == says)
+        #expect(home.mergeAside?.into?.label == "Food shop")
+        #expect(CategoriesWords.mergedInto(home) == nil)
+        #expect(CategoriesWords.refused("merge_roots", said: "") == "Spending merges only into spending, and income only into income.")
+    }
+
+    @Test("a category may be merged into another under its root, its own section first, never into a loop")
+    func mergeTargets() throws {
+        let plain = try answer()
+        let home = plain.mergeTargets(for: "Expenses:Zq:Home")
+        #expect(home.map(\.section.key) == ["spending", "not_spending"])
+        #expect(home.first?.categories.map(\.label) == ["Dining", "Food shop"])
+        #expect(!home.flatMap(\.categories).contains { $0.name.hasPrefix("Income:") })
+        #expect(plain.mergeTargets(for: "Income:Zq:Salary").isEmpty)
+
+        let categories = try changed([
+            "Expenses:Zq:Home": ["merged_from": [["name": "Expenses:Zq:Food:Dining", "label": "Dining"]]],
+            "Expenses:Zq:Taxes": ["merged_into": ["name": "Expenses:Zq:Home", "label": "Home"]],
+        ])
+        // Not into one merged into it, nor into one merged away already.
+        let names = categories.mergeTargets(for: "Expenses:Zq:Home").flatMap(\.categories).map(\.name)
+        #expect(!names.contains("Expenses:Zq:Food:Dining"))
+        #expect(!names.contains("Expenses:Zq:Taxes"))
+        #expect(names.contains("Expenses:Zq:Food:Groceries"))
+    }
+
+    @Test("a merge is sent as the engine reads it, and the screens ask again after it")
+    @MainActor
+    func mergeAct() async throws {
+        // A merge replies as every act does: the set_kind reply is one.
+        let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
+        let saved = try replyDecoder().decode(
+            ActResult.self, from: JSONSerialization.data(withJSONObject: replies["set_kind"] as Any))
+        let engine = Acts(results: [saved])
+        var after = 0
+        let desk = CategoryDesk(engine: engine, after: { after += 1 })
+        #expect(
+            await desk.merge("Expenses:Zq:Home", into: "Expenses:Zq:Food:Groceries")
+                == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        #expect(after == 1)
+        let sent = await engine.sent
+        #expect(sent.map(\.action) == ["merge_category"])
+        #expect(sent[0].given["category"] == .text("Expenses:Zq:Home"))
+        #expect(sent[0].given["into"] == .text("Expenses:Zq:Food:Groceries"))
+        #expect(sent[0].given.count == 2)
+    }
+
     @Test("a label set back to its name, and a category back in its guess, send null")
     @MainActor
     func nulls() async throws {

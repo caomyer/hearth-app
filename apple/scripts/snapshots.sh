@@ -61,6 +61,8 @@ states=(
     categories-undone   "-startScreen categories:Groceries -categoriesRename Groceries:Food_shop:undo"
     categories-kind     "-startScreen categories:Groceries -categoriesKind Groceries:not-spending"
     categories-learned  "-unusual -startScreen categories:Home"
+    categories-merge    "-startScreen categories:Coffee -categoriesMerge Coffee:Dining:ask"
+    categories-merged   "-startScreen categories:Dining -categoriesMerge Coffee:Dining"
     spending-edit       "-startScreen spending:Housing -clickThrough editCategory:Housing"
     settings            "-startScreen settings"
     settings-banks      "-startScreen settings:banks"

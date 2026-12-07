@@ -79,6 +79,13 @@ struct CategoriesView: View {
                 actedStart = true
                 Task { _ = await navigator.desk.categoryDesk.setKind(found.name, kind.kind) }
             }
+            if !actedStart, let merge = StartScreen.categoriesMerge, !merge.ask,
+                let found = categories.sections.flatMap(\.categories).first(where: { $0.label == merge.category }),
+                let into = categories.sections.flatMap(\.categories).first(where: { $0.label == merge.into })
+            {
+                actedStart = true
+                Task { _ = await navigator.desk.categoryDesk.merge(found.name, into: into.name) }
+            }
             if !actedStart, let rename = StartScreen.categoriesRename,
                 let found = categories.sections.flatMap(\.categories).first(where: { $0.label == rename.category })
             {
@@ -376,6 +383,12 @@ private struct CategoriesPage: View {
                             .foregroundStyle(Palette.ink3)
                             .help("Hidden while unused")
                     }
+                    if let merged = CategoriesWords.mergedInto(category) {
+                        Image(systemName: "arrow.triangle.merge")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Palette.ink3)
+                            .help(merged)
+                    }
                     if category.kind == "tax" || category.kind == "not-spending" {
                         Text(category.kindLabel)
                             .font(.system(size: 11, weight: .semibold))
@@ -636,6 +649,10 @@ private struct CategoryEditor: View {
     @State private var forgetting: String?
     /// Whether this Mac has said what forgetting does, before the first forget.
     @AppStorage("categories.forgetExplained") private var forgetExplained = false
+    /// The category chosen to merge this one into, waiting on Merge or Keep Them Apart.
+    @State private var merging: String?
+    /// What the engine said of a merge it would not make.
+    @State private var mergeSaid: String?
 
     private var desk: CategoryDesk { navigator.desk.categoryDesk }
 
@@ -654,6 +671,22 @@ private struct CategoryEditor: View {
                     .foregroundStyle(Palette.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
+            }
+            if let aside = category.mergeAside {
+                MergeNote(title: "Merge set aside", says: aside.says, warns: true)
+                    .accessibilityIdentifier("categories.inspector.mergeAside")
+            }
+            if let merged = CategoriesWords.mergedInto(category) {
+                MergeNote(title: merged, says: CategoriesWords.stays(category), warns: false)
+                    .accessibilityIdentifier("categories.inspector.mergedInto")
+            }
+            if let includes = CategoriesWords.includes(category) {
+                Text(includes)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("categories.inspector.includes")
             }
             EditorHead(title: "Name")
             NameField(prompt: category.guessedLabel, current: category.label, identifier: "categories.inspector.name") { label in
@@ -684,6 +717,42 @@ private struct CategoryEditor: View {
                     .padding(.leading, 122)
                     .padding(.top, 2)
                     .accessibilityIdentifier("categories.inspector.kindRefused")
+            }
+            EditorField(label: "Merge into") { mergeMenu }
+            // Before a merge, what it does, in the engine's words; then Merge or not.
+            if let name = merging, let into = categories.category(name) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(CategoriesWords.mergeAsked(category, into: into))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    if let notice = categories.mergeNotice {
+                        Text(notice)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("categories.inspector.mergeNotice")
+                    }
+                    HStack(spacing: 6) {
+                        Button("Merge") { merge(into: name) }
+                            .accessibilityIdentifier("categories.inspector.mergeConfirm")
+                        Button("Keep Them Apart") { merging = nil }
+                    }
+                    .buttonStyle(SmallButtonStyle())
+                    .disabled(desk.isActing)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+                .padding(.top, 4)
+            }
+            if let mergeSaid {
+                Text(mergeSaid)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.unfavourable)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 122)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("categories.inspector.mergeRefused")
             }
             EditorHead(title: "How it reads")
             EditorField(label: "Group") { groupMenu }
@@ -800,6 +869,12 @@ private struct CategoryEditor: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("categories.inspector")
+        .onAppear {
+            // A debug build asked to show what a merge asks before it is made.
+            if let merge = StartScreen.categoriesMerge, merge.ask, merge.category == category.label {
+                merging = categories.sections.flatMap(\.categories).first { $0.label == merge.into }?.name
+            }
+        }
     }
 
     private var rows: JournalFilter.StatementRows? {
@@ -860,6 +935,50 @@ private struct CategoryEditor: View {
         .accessibilityLabel("Counts as")
         .accessibilityValue(category.kindLabel)
         .accessibilityIdentifier("categories.inspector.kind")
+    }
+
+    /// What it may be merged into: every other category under its root, its own section first.
+    private var mergeMenu: some View {
+        let targets = categories.mergeTargets(for: category.name)
+        return Menu {
+            ForEach(Array(targets.enumerated()), id: \.offset) { _, found in
+                Section(found.section.label) {
+                    ForEach(found.categories) { into in
+                        Button(into.label) {
+                            mergeSaid = nil
+                            merging = into.name
+                        }
+                    }
+                }
+            }
+        } label: {
+            PillLabel(text: CategoriesWords.mergeChoice(category))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(targets.isEmpty)
+        .help("Its transactions become the other category's, each one the other can take.")
+        .accessibilityLabel("Merge into")
+        .accessibilityValue(CategoriesWords.mergeChoice(category))
+        .accessibilityIdentifier("categories.inspector.merge")
+    }
+
+    /// Merges it, then shows where it went: what it was merged into, with its Undo.
+    private func merge(into name: String) {
+        Task {
+            let acted = await desk.merge(category.name, into: name)
+            merging = nil
+            switch acted {
+            case .saved, .undone:
+                mergeSaid = nil
+                choose(.category(name))
+            case .refused(let why, let words): mergeSaid = CategoriesWords.refused(why, said: words)
+            case .missing: mergeSaid = CategoriesWords.missing
+            case .failed: mergeSaid = CategoriesWords.failed
+            }
+        }
     }
 
     private func setKind(_ kind: String?) {
@@ -959,6 +1078,39 @@ private struct ForgottenRules: View {
                     .foregroundStyle(Palette.unfavourable)
             }
         }
+    }
+}
+
+/// Over a category's editor, what a merge did to it: where it went and what of it stays, or
+/// that the books set its merge aside, and why.
+private struct MergeNote: View {
+    let title: String
+    let says: String?
+    let warns: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(warns ? Palette.unfavourable : Palette.ink)
+            } icon: {
+                Image(systemName: warns ? "exclamationmark.triangle" : "arrow.triangle.merge")
+                    .font(.system(size: 11))
+                    .foregroundStyle(warns ? Palette.unfavourable : Palette.ink3)
+            }
+            if let says {
+                Text(says)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
     }
 }
 

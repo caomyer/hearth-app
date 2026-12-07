@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from hearth import merging
 from hearth.categories import KINDS, Kind, root
 from hearth.db import storable
 from hearth.disclosure import Disclosure
@@ -257,6 +258,32 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         },
         # Each category merged into it that the viewer is told of: its rows are this one's.
         "merged_from": [{"name": n, "label": labelled(n)} for n in category.merged_from],
+        # Its own merge on record that the books set aside, changing nothing: where it would
+        # have gone, and why, in words.
+        "merge_aside": _aside(found, category),
+    }
+
+
+MERGE_ASIDE: Mapping[merging.Why, str] = {
+    merging.Why.SAME: "it would merge this category into itself",
+    merging.Why.ROOTS: "the two are no longer the same kind of money",
+    merging.Why.NOT_CATEGORY: "the two are no longer both categories",
+    merging.Why.NOT_HELD: "the books no longer open {into}",
+    merging.Why.CHECKED: "the household's ledger checks a balance it would change",
+}
+"""Why a merge on record is set aside, as the sentence telling it says."""
+
+
+def _aside(found: Categories, category: Category) -> Answer | None:
+    if category.aside is None:
+        return None
+    into, why = category.aside
+    # Named only to whoever is told of it, as a history names a merge.
+    label = labelled(into) if into in found.named else "another category"
+    reason = MERGE_ASIDE[why].format(into=label)
+    return {
+        "into": {"name": into, "label": label} if into in found.named else None,
+        "says": f"The merge into {label} is set aside, as {reason}; nothing of it moved.",
     }
 
 

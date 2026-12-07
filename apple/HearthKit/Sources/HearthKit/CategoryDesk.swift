@@ -17,8 +17,9 @@ public enum CategoryActed: Equatable, Sendable {
 
 /// The viewer's own desk of categories (`hearth.native.categories.ACTS`, `docs/categories.md`):
 /// how a category or a group reads, which group a category is in, their order, and hiding when
-/// unused, each display alone; and the two acts that change the books, a category's kind and
-/// forgetting a rule, which the engine works out again behind the app. After each act saved or
+/// unused, each display alone; and the three acts that change the books, a category's kind,
+/// forgetting a rule and merging one category into another, which the engine works out again
+/// behind the app. After each act saved or
 /// taken back, every screen on hand asks again, and keeps asking while the books are worked out.
 @MainActor
 @Observable
@@ -84,6 +85,12 @@ public final class CategoryDesk {
     /// what was decided so far teaches nothing, and what is decided next teaches again.
     public func forget(rule token: String) async -> CategoryActed {
         await act("forget_rule", ["rule": .text(token)])
+    }
+
+    /// Merges a category into another under its root: each of its rows the other can take is
+    /// the other's from then on. It changes the books, which the engine works out again.
+    public func merge(_ category: String, into: String) async -> CategoryActed {
+        await act("merge_category", ["category": .text(category), "into": .text(into)])
     }
 
     /// Takes back one of the viewer's own acts, whole.

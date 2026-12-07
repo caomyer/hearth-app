@@ -144,6 +144,9 @@ class Category:
     stays: merging.Stays = field(default_factory=merging.Stays)
     """What of its rows stay on it, as the one it was merged into cannot take them, from that
     one's directives alone (``merging.stays``)."""
+    aside: tuple[str, merging.Why] | None = None
+    """Its own merge on record that the books set aside at the recompute, changing nothing:
+    the category it would go into, and why (``merging.standing``)."""
 
     @property
     def name(self) -> str:
@@ -300,6 +303,9 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     merged = merged_told(h, catalogue)
     opens = merging.opens_of(h.books.entries)
     ends = h.books.merged.into
+    # Each merge on record by the category it merges, the last of each standing.
+    merges = dict(catalogue.merges)
+    aside = h.books.merged.aside
     by_section: dict[Sections, list[Category]] = {key: [] for key in Sections}
     for name in sorted(every):
         kind = h.books.kind(name)
@@ -319,6 +325,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
                 tuple(sorted(a for a in merged if ends[a] == name)),
                 h.books.merged.steps.get(name),
                 merging.stays(h.books.merged, opens, name),
+                (merges[name], aside[name]) if name in aside and name in merges else None,
             )
         )
     sections = tuple(

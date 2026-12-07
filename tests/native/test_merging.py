@@ -343,6 +343,18 @@ def test_a_merge_on_record_that_stops_holding_is_set_aside_and_never_fails_a_rec
     assert held.merged.into == {}
     assert str(held.merged.aside[CAFE]) == "checked"
     assert CAFE in listed(fresh)
+    # The category says so, with why, in words, for every member told of it.
+    for viewer in ("avery", "blake"):
+        told = listed(fresh, viewer)[CAFE]
+        assert told["merged_into"] is None
+        assert told["merge_aside"] == {
+            "into": {"name": DINING, "label": "Dining"},
+            "says": "The merge into Dining is set aside, as the household's ledger checks a"
+            " balance it would change; nothing of it moved.",
+        }
+        assert listed(fresh, viewer)[DINING]["merged_from"] == []
+    # A merge that stands sets nothing aside.
+    assert all(c["merge_aside"] is None for n, c in listed(fresh).items() if n != CAFE)
 
 
 def test_names_in_any_script_merge_and_nothing_typed_opens_an_account(fresh: FirstDay) -> None:

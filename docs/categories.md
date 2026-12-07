@@ -230,6 +230,7 @@ It then carries `merged-from: "A"`, so `books.beancount` traces it; a posting B 
 So folding the bank's own category, which hearth opens taking every currency, into the household's ledger category kept in dollars moves every row in dollars and leaves a row in euros where it was.
 
 **A merge stands** whenever both are categories under the same root, the books open B, it closes no loop, and no balance is checked on A, on B, or on any account above either short of the branch they share; otherwise it is refused at the desk, and one on record that stops standing is set aside at the recompute with its reason, never failing it (`merging.standing`, `Books.merged.aside`).
+A's own entry then says so, in words, to every member told of A (`merge_aside`: where it would have gone and why), so the app shows a merge that changes nothing as set aside rather than as merged.
 A balance check on an income or expense account can only be in the household's own ledger, which no member's private part is: hearth's own counts are only on accounts kept by hand, never a category, so the check reveals nobody's rows.
 Nothing is refused or set aside for a day or a currency, and no row arriving later can set a merge aside: a row B cannot take simply stays on A.
 So each member's result rests only on the directives and their own rows: Blake's private rows on A or B change nothing Avery is told and nothing about whether her merge stands.
