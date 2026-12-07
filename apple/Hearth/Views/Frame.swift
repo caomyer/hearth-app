@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -10,17 +11,17 @@ import SwiftUI
 struct ScreenFrame<Scope: View, Content: View>: View {
     @ViewBuilder let scope: Scope
     @ViewBuilder let content: Content
-    @State private var lines: [FootnoteLine] = []
+    @State private var sentences: [FootnoteSentence] = []
 
     var body: some View {
         VStack(spacing: 0) {
             scope
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .onPreferenceChange(FootnoteKey.self) { [$lines] said in
-                    MainActor.assumeIsolated { $lines.wrappedValue = said }
+                .onPreferenceChange(FootnoteKey.self) { [$sentences] said in
+                    MainActor.assumeIsolated { $sentences.wrappedValue = said }
                 }
-            Footnote(lines: lines)
+            Footnote(sentences: sentences)
         }
         .background(Palette.surface)
     }
@@ -45,49 +46,59 @@ struct FootnoteLine: Equatable {
 }
 
 private struct FootnoteKey: PreferenceKey {
-    static let defaultValue: [FootnoteLine] = []
-    static func reduce(value: inout [FootnoteLine], nextValue: () -> [FootnoteLine]) {
+    static let defaultValue: [FootnoteSentence] = []
+    static func reduce(value: inout [FootnoteSentence], nextValue: () -> [FootnoteSentence]) {
         value += nextValue()
     }
 }
 
 extension View {
-    /// Says these caveats in the footnote of the screen this is on.
+    /// Says these sentences in the footnote of the screen this is on, each saying whether it
+    /// may give way where the footnote is narrow (`FootnoteSentence.Kind`).
+    func footnote(sentences: [FootnoteSentence]) -> some View {
+        preference(key: FootnoteKey.self, value: sentences)
+    }
+
+    /// Says these caveats in the footnote of the screen this is on, every sentence of them one
+    /// that never gives way.
     func footnote(_ lines: [FootnoteLine]) -> some View {
-        preference(key: FootnoteKey.self, value: lines)
+        preference(key: FootnoteKey.self, value: lines.flatMap { FrameWords.caveats($0.text, identifier: $0.identifier) })
     }
 
     /// Says these caveats in the footnote of the screen this is on.
     func footnote(_ lines: [String]) -> some View {
-        preference(key: FootnoteKey.self, value: lines.map { FootnoteLine(text: $0) })
+        footnote(lines.map { FootnoteLine(text: $0) })
     }
 }
 
 /// The grey caveats at a screen's foot: when its figures were worked out, what rests on rows
-/// nobody has reviewed, what a total leaves out. Each is one line, its whole in its help: a
-/// paragraph that wraps is measured as a word to a line when the window works out how short
-/// it may be (`StatementsView`), and no caveat may push a screen past the smallest window.
+/// nobody has reviewed, what a total leaves out. Laid in lines as wide as the footnote is
+/// (`FrameWords.footnoteLines`): a sentence that says a figure is incomplete never gives way
+/// and is never cut, the footnote taking another line instead; the moment, then what only
+/// explains, give way first. Each line is one line of text, never a paragraph that wraps,
+/// which the window would measure as a word to a line when it works out how short it may be.
 struct Footnote: View {
-    let lines: [FootnoteLine]
+    let sentences: [FootnoteSentence]
+    /// The width the footnote's words have, once it is known.
+    @State private var width: Double = 0
 
     var body: some View {
-        if !lines.isEmpty {
+        if !sentences.isEmpty {
+            let lines = FrameWords.footnoteLines(
+                sentences, width: width > 0 ? width : .greatestFiniteMagnitude, measure: Self.measure)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    // As many of its caveats as fit whole, the rest in its help: a caveat is
-                    // never cut mid-sentence.
-                    let shorter = FrameWords.shortened(line.text)
-                    ViewThatFits(in: .horizontal) {
-                        ForEach(Array(shorter.enumerated()), id: \.offset) { _, said in
-                            caveat(said, whole: line, cut: false)
-                        }
-                        // Even its first sentence alone, cut at the width there is, rather
-                        // than nothing, where that sentence is wider than the screen.
-                        caveat(shorter.last ?? line.text, whole: line, cut: true)
-                    }
+                    Text(line.text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityIdentifier(line.identifier ?? "footnote")
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .clipped()
+            .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
             .padding(.horizontal, FrameMetrics.margin)
             .padding(.vertical, lines.count > 1 ? 6 : 0)
             .background(Palette.surface)
@@ -95,17 +106,9 @@ struct Footnote: View {
         }
     }
 
-    private func caveat(_ said: String, whole line: FootnoteLine, cut: Bool) -> some View {
-        Text(said)
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.ink3)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .fixedSize(horizontal: !cut, vertical: false)
-            .help(line.text)
-            .accessibilityLabel(line.text)
-            .accessibilityValue(line.text)
-            .accessibilityIdentifier(line.identifier ?? "footnote")
+    /// How wide a line is drawn, in the footnote's own font.
+    static func measure(_ text: String) -> Double {
+        Double(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)]).size().width) + 2
     }
 }
 

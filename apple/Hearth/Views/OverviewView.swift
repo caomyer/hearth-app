@@ -121,7 +121,7 @@ private struct Home: View {
         // A scroll view asks for the width its content would like as its least; Home asks for
         // none, so a small screen narrows it rather than fold the sidebar away.
         .frame(minWidth: 0, maxWidth: .infinity)
-        .footnote(footnote)
+        .footnote(sentences: footnote)
         .task(id: overview.computedAt) {
             // Which prices are older is the holdings' to say, asked for only when one is.
             if overview.netWorth.stalePrices > 0 { await navigator.desk.holdings.refresh() }
@@ -153,11 +153,8 @@ private struct Home: View {
 
     /// When the figures were worked out, and what they rest on and leave out, the first line
     /// known to accessibility as the figures' freshness.
-    private var footnote: [FootnoteLine] {
-        let lines = FrameWords.homeFootnote(overview, withTax: withTax && overview.taxed, spending: spending)
-        return lines.enumerated().map { index, line in
-            FootnoteLine(text: line, identifier: index == 0 ? "overview.freshness" : "overview.footnote")
-        }
+    private var footnote: [FootnoteSentence] {
+        FrameWords.homeFootnote(overview, withTax: withTax && overview.taxed, spending: spending)
     }
 }
 

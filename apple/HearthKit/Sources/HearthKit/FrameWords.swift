@@ -63,21 +63,6 @@ public enum FrameWords {
         return said
     }
 
-    /// A footnote's line, then the line without its last sentence, and so on to its first:
-    /// what the footnote draws, the first of them that fits whole, so a caveat is never cut
-    /// mid-sentence.
-    public static func shortened(_ text: String) -> [String] {
-        var sentences: [String] = []
-        var rest = Substring(text)
-        while let end = rest.range(of: ". ") {
-            sentences.append(String(rest[..<rest.index(after: end.lowerBound)]))
-            rest = rest[end.upperBound...]
-        }
-        if !rest.isEmpty { sentences.append(String(rest)) }
-        guard sentences.count > 1 else { return [text] }
-        return (1...sentences.count).reversed().map { sentences.prefix($0).joined(separator: " ") }
-    }
-
     /// When the figures on a screen were worked out: "Figures as of today, 12:00 PM."
     public static func asOf(
         _ computed: Date, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
@@ -85,35 +70,37 @@ public enum FrameWords {
         "Figures as of \(Figures.moment(computed, now: now, calendar: calendar, locale: locale))."
     }
 
-    /// Home's footnote, one fact or two to a line: when the figures were worked out and how old
-    /// their prices are; what waits in Review and how much of this month's own spending rests
-    /// on it, with this month's tax, which no spending figure counts; and what no total holds
-    /// yet. Every amount is the engine's own (`Overview.Waiting`).
+    /// Home's footnote, sentence by sentence (`FrameWords.footnoteLines`): when the figures
+    /// were worked out and how old their prices are, which may give way; that a price is older
+    /// than it should be, and what of the month rests on rows nobody has reviewed or is in no
+    /// total yet, which never give way; and what tax and not-spending are, which explain. Every
+    /// amount is the engine's own (`Overview.Waiting`, `Spending.unreviewed`).
     public static func homeFootnote(
         _ overview: Overview, withTax: Bool, spending: Spending? = nil, now: Date = .now,
         calendar: Calendar = .current,
         locale: Locale = .current
-    ) -> [String] {
+    ) -> [FootnoteSentence] {
         let currency = overview.currency
         let month = monthName(overview.asOf, locale: locale)
-        var lines: [String] = []
+        var said: [FootnoteSentence] = []
+        func add(_ text: String, _ kind: FootnoteSentence.Kind) {
+            said.append(FootnoteSentence(text, kind, identifier: said.isEmpty ? "overview.freshness" : "overview.footnote"))
+        }
 
         var first = "Figures as of \(Figures.moment(overview.computedAt, now: now, calendar: calendar, locale: locale))"
         if let priced = overview.netWorth.pricedOn {
             first += ", prices from \(Figures.day(priced, asOf: overview.asOf, locale: locale))"
         }
-        first += "."
+        add(first + ".", .asOf)
         let stale = overview.netWorth.stalePrices
         if stale > 0 {
-            first += stale == 1 ? " One price is older." : " \(stale.formatted()) prices are older."
+            add(stale == 1 ? "One price is older." : "\(stale.formatted()) prices are older.", .caveat)
         }
-        lines.append(first)
 
         let waiting = overview.review
-        var review: [String] = []
         if let spending {
             // The month's own figure, as Spending says it, never a second one.
-            if let line = SpendingWords.unreviewed(spending, locale: locale) { review.append(line) }
+            if let line = SpendingWords.unreviewed(spending, locale: locale) { add(line, .caveat) }
         } else if waiting.waiting > 0 {
             var line = "\(ReviewWords.transactions(waiting.waiting)) not reviewed yet"
             let (amount, what) =
@@ -121,16 +108,15 @@ public enum FrameWords {
             if let amount {
                 line += ", \(Figures.total(amount, currency: currency, locale: locale)) of \(month)'s \(what) in accounts you alone own"
             }
-            review.append(line + ".")
+            add(line + ".", .caveat)
         }
         if let tax = ReviewWords.tax(waiting, withTax: withTax, currency: currency, locale: locale) {
-            review.append(tax)
+            // What of it rests on review is a caveat; that tax is not spending only explains.
+            add(tax, waiting.taxUnreviewed == nil ? .explains : .caveat)
         }
-        if !review.isEmpty { lines.append(review.joined(separator: " ")) }
 
-        var apart: [String] = []
         if let spending, let line = SpendingWords.unplaced(spending, locale: locale) {
-            apart.append(line)
+            add(line, .caveat)
         }
         for (found, total) in [(waiting.unplacedSpending, "spending"), (waiting.unplacedIncome, "income")] {
             // Spending's own rows with no category yet are said as Spending says them.
@@ -138,14 +124,14 @@ public enum FrameWords {
             guard let found, found.rows > 0 else { continue }
             let money = Figures.total(found.moved, currency: currency, locale: locale)
             let one = found.rows == 1
-            apart.append(
-                "\(ReviewWords.transactions(found.rows)) of \(money) \(one ? "is" : "are") in no \(total) total until placed in Review.")
+            add(
+                "\(ReviewWords.transactions(found.rows)) of \(money) \(one ? "is" : "are") in no \(total) total until placed in Review.",
+                .caveat)
         }
         if let kept = waiting.notSpending {
-            apart.append("\(Figures.total(kept, currency: currency, locale: locale)) booked as not spending is not counted as spending.")
+            add("\(Figures.total(kept, currency: currency, locale: locale)) booked as not spending is not counted as spending.", .explains)
         }
-        if !apart.isEmpty { lines.append(apart.joined(separator: " ")) }
-        return lines
+        return said
     }
 
     /// Where the prices Investments shows came from and when they were fetched, as its

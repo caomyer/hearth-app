@@ -26,9 +26,7 @@ struct SpendingView: View {
             }
         } content: {
             content
-                .footnote(model.content.map { SpendingWords.footnote($0) }.map { lines in
-                    lines.enumerated().map { FootnoteLine(text: $1, identifier: $0 == 0 ? "spending.asOf" : "spending.footnote") }
-                } ?? [])
+                .footnote(sentences: model.content.map { SpendingWords.footnote($0) } ?? [])
         }
         .task { await model.watch() }
         .modifier(SettlesInspector(resting: $resting, shown: chosen != nil))

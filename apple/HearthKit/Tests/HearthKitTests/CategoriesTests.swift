@@ -116,10 +116,10 @@ struct HomeFiguresTests {
         #expect(line == "2 transactions not reviewed yet, $12 of this month's spending.")
         let home = FrameWords.homeFootnote(overview, withTax: false, spending: spending, locale: unitedStates)
         let said = SpendingWords.footnote(spending, locale: unitedStates)
-        #expect(home.joined(separator: " ").contains(line))
-        #expect(said.joined(separator: " ").contains(line))
+        #expect(home.contains(FootnoteSentence(line, .caveat, identifier: "overview.footnote")))
+        #expect(said.contains(FootnoteSentence(line, .caveat, identifier: "spending.footnote")))
         // And the overview's own count of what waits is not said beside it.
-        #expect(!home.joined(separator: " ").contains("accounts you alone own"))
+        #expect(!home.map(\.text).joined(separator: " ").contains("accounts you alone own"))
     }
 
     @Test("the overview says who the viewer is, its latest rows and what net worth is made of")
@@ -134,15 +134,6 @@ struct HomeFiguresTests {
         #expect(made.total == money("354105.63"))
     }
 
-    @Test("a footnote line gives way a whole sentence at a time, never mid-sentence")
-    func shortened() {
-        let line = "2 transactions not reviewed yet, $78 of this month's spending. $1,700 of tax is not counted as spending."
-        #expect(
-            FrameWords.shortened(line) == [
-                line, "2 transactions not reviewed yet, $78 of this month's spending.",
-            ])
-        #expect(FrameWords.shortened("Figures as of Nov 20, 12:00 PM.") == ["Figures as of Nov 20, 12:00 PM."])
-    }
 
     @Test("net worth's line under its heading gives way a part at a time, down to whose and the day")
     func netWorthSubs() throws {

@@ -45,17 +45,22 @@ struct FrameWordsTests {
     @Test("Home's footnote says when, the prices' age, what waits in Review, tax, and what no total holds, each the engine's own amount")
     func homeFootnote() throws {
         let overview = try overview()
-        let lines = FrameWords.homeFootnote(
+        let said = FrameWords.homeFootnote(
             overview, withTax: false, now: overview.computedAt, calendar: utc, locale: unitedStates)
-        #expect(
-            lines == [
-                "Figures as of today, 12:00\u{202F}PM, prices from Oct 14. One price is older.",
-                "14 transactions not reviewed yet, $1,120 of October's spending in accounts you alone own. $910 of tax is not counted as spending, $300 of it not yet reviewed.",
-                "3 transactions of $41 are in no spending total until placed in Review. $500 booked as not spending is not counted as spending.",
-            ])
+        #expect(said.map(\.text) == [
+            "Figures as of today, 12:00\u{202F}PM, prices from Oct 14.",
+            "One price is older.",
+            "14 transactions not reviewed yet, $1,120 of October's spending in accounts you alone own.",
+            "$910 of tax is not counted as spending, $300 of it not yet reviewed.",
+            "3 transactions of $41 are in no spending total until placed in Review.",
+            "$500 booked as not spending is not counted as spending.",
+        ])
+        // The moment may give way, and what only explains; what a figure rests on never.
+        #expect(said.map(\.kind) == [.asOf, .caveat, .caveat, .caveat, .caveat, .explains])
+        #expect(said.first?.identifier == "overview.freshness")
         // Counted as spending, tax is in the figure and said nowhere apart.
         let taxed = FrameWords.homeFootnote(
             overview, withTax: true, now: overview.computedAt, calendar: utc, locale: unitedStates)
-        #expect(taxed[1] == "14 transactions not reviewed yet, $1,420 of October's spending and tax in accounts you alone own.")
+        #expect(taxed[2].text == "14 transactions not reviewed yet, $1,420 of October's spending and tax in accounts you alone own.")
     }
 }

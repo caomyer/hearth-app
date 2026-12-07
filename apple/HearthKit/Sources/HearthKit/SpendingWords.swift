@@ -172,32 +172,27 @@ public enum SpendingWords {
         return "Without " + left.formatted(.list(type: .and).locale(locale)) + "."
     }
 
-    /// The footnote, a fact or two to a line: when the figures were worked out and what rests
-    /// on rows nobody has reviewed; then whose accounts it is without, what nothing has placed
-    /// yet, and what was priced late.
+    /// The footnote's sentences: when the figures were worked out, which may give way, then
+    /// what rests on rows nobody has reviewed, whose accounts it is without, what nothing has
+    /// placed yet, what was priced late and whether the books hold the whole month, none of
+    /// which ever gives way (`FrameWords.footnoteLines`).
     public static func footnote(
         _ spending: Spending, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
-    ) -> [String] {
-        var first = FrameWords.asOf(spending.computedAt, now: now, calendar: calendar, locale: locale)
-        if let waiting = unreviewed(spending, locale: locale) {
-            first += " " + waiting
-        }
-        var second: [String] = []
-        if let without = without(spending.scope, locale: locale) {
-            second.append(without)
-        }
-        if let unseen = spending.scope.leavesOut {
-            second.append("Without \(unseen).")
-        }
-        if let unplaced = unplaced(spending, locale: locale) {
-            second.append(unplaced)
-        }
-        if let line = StatementWords.later(spending.later) {
-            second.append(line)
-        }
-        if !spending.covered {
-            second.append("The books do not hold all of this month.")
-        }
-        return [first] + (second.isEmpty ? [] : [second.joined(separator: " ")])
+    ) -> [FootnoteSentence] {
+        var said = [
+            FootnoteSentence(
+                FrameWords.asOf(spending.computedAt, now: now, calendar: calendar, locale: locale), .asOf,
+                identifier: "spending.asOf")
+        ]
+        let caveats = [
+            unreviewed(spending, locale: locale),
+            without(spending.scope, locale: locale),
+            spending.scope.leavesOut.map { "Without \($0)." },
+            unplaced(spending, locale: locale),
+            StatementWords.later(spending.later),
+            spending.covered ? nil : "The books do not hold all of this month.",
+        ]
+        said += caveats.compactMap { $0 }.map { FootnoteSentence($0, .caveat, identifier: "spending.footnote") }
+        return said
     }
 }

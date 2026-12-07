@@ -98,20 +98,28 @@ public enum CategoriesWords {
     public static let missing = "That is not there any more. The list shows how it stands now."
     public static let failed = "That could not be saved. Quit hearth and open it again if it keeps happening."
 
-    /// The screen's foot: when, what the usual month is, what it leaves out.
+    /// The screen's foot: when, which may give way first; what the usual month is, which may
+    /// give way next; and what it leaves out, which never does.
     public static func footnote(
         _ categories: Categories, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
-    ) -> [String] {
-        // Short lines, each its own fact, so each is whole beside an inspector.
-        let first = FrameWords.asOf(categories.computedAt, now: now, calendar: calendar, locale: locale)
+    ) -> [FootnoteSentence] {
         let months = categories.usual.months
-        let usual =
-            months >= 3
-            ? "Usual month: the average of \(months.formatted()) full months."
-            : "No usual month yet: it needs three full months."
-        var third: [String] = []
-        if let without = SpendingWords.without(categories.scope, locale: locale) { third.append(without) }
-        if let unseen = categories.scope.leavesOut { third.append("Without \(unseen).") }
-        return [first, usual] + (third.isEmpty ? [] : [third.joined(separator: " ")])
+        var said = [
+            FootnoteSentence(
+                FrameWords.asOf(categories.computedAt, now: now, calendar: calendar, locale: locale), .asOf,
+                identifier: "categories.asOf"),
+            FootnoteSentence(
+                months >= 3
+                    ? "Usual month: the average of \(months.formatted()) full months."
+                    : "No usual month yet: it needs three full months.", .explains,
+                identifier: "categories.footnote"),
+        ]
+        if let without = SpendingWords.without(categories.scope, locale: locale) {
+            said.append(FootnoteSentence(without, .caveat, identifier: "categories.footnote"))
+        }
+        if let unseen = categories.scope.leavesOut {
+            said.append(FootnoteSentence("Without \(unseen).", .caveat, identifier: "categories.footnote"))
+        }
+        return said
     }
 }

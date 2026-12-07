@@ -36,9 +36,7 @@ struct CategoriesView: View {
             }
         } content: {
             content
-                .footnote(model.content.map { CategoriesWords.footnote($0) }.map { lines in
-                    lines.enumerated().map { FootnoteLine(text: $1, identifier: $0 == 0 ? "categories.asOf" : "categories.footnote") }
-                } ?? [])
+                .footnote(sentences: model.content.map { CategoriesWords.footnote($0) } ?? [])
         }
         .task { await model.watch() }
         .modifier(SettlesInspector(resting: $resting, shown: chosen != nil))
