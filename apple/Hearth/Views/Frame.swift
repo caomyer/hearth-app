@@ -142,7 +142,11 @@ struct ScopeBar<Period: View, Extra: View>: View {
         .padding(.leading, FrameMetrics.margin)
         .padding(.trailing, 16)
         .frame(height: FrameMetrics.scopeHeight)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // It asks for no least width of its own: a screen beside an inspector is given what
+        // is left (`InspectorFit`), and a least width here would be added to the inspector's
+        // and the sidebar's, the split view then laying the window out wider than itself.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .background(Palette.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
         .accessibilityElement(children: .contain)
@@ -195,6 +199,7 @@ struct ScopeGreyed: View {
         ScopePill(symbol: symbol, text: text, greyed: true)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(text)
+            .accessibilityValue(text)
             .accessibilityAddTraits(.isStaticText)
     }
 }
@@ -218,6 +223,7 @@ struct ScopeMenu<Items: View>: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(text)
+        .accessibilityValue(text)
         .accessibilityIdentifier(identifier)
     }
 }

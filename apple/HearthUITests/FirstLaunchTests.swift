@@ -899,16 +899,18 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(income.staticTexts["Groceries"].firstMatch.waitForExistence(timeout: 30))
         // Left gives the statement's keyboard back to the sidebar.
         app.typeKey(.leftArrow, modifierFlags: [])
-        for _ in 0..<4 { app.typeKey(.upArrow, modifierFlags: []) }
+        for _ in 0..<5 { app.typeKey(.upArrow, modifierFlags: []) }
         waitForPlace(app, "Home")
-        for _ in 0..<3 { app.typeKey(.downArrow, modifierFlags: []) }
+        for _ in 0..<4 { app.typeKey(.downArrow, modifierFlags: []) }
         waitForPlace(app, "Investments")
-        for _ in 0..<2 { app.typeKey(.downArrow, modifierFlags: []) }
-        waitForPlace(app, "Accounts")
-        // Accounts is the last place: the sidebar lists no account, so Down goes nowhere, and
-        // the sidebar still has the keyboard, whose Right moves it into the tree, on its first
-        // account, which Return opens.
+        for _ in 0..<3 { app.typeKey(.downArrow, modifierFlags: []) }
+        waitForPlace(app, "Categories")
+        // Categories is the last place: the sidebar lists no account, so Down goes nowhere,
+        // and the sidebar still has the keyboard: Up is Accounts, whose Right moves it into
+        // the tree, on its first account, which Return opens.
         app.typeKey(.downArrow, modifierFlags: [])
+        waitForPlace(app, "Categories")
+        app.typeKey(.upArrow, modifierFlags: [])
         waitForPlace(app, "Accounts")
         app.typeKey(.rightArrow, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
