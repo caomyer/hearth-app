@@ -635,15 +635,28 @@ def test_the_sample_founds_a_household_of_its_own_and_runs_the_first_run_against
 
 def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     """``first_run.json`` is what the app's tests will decode (``apple/HearthKit``)."""
-    from hearth.native.household import KEYS_REFUSALS, MEMBER_REFUSALS
+    from hearth.native.household import (
+        CLAIM_REFUSALS,
+        KEYS_REFUSALS,
+        MEMBER_REFUSALS,
+        READY,
+        STEPS,
+    )
 
     example = json.loads((FIXTURES / "first_run.json").read_text())
 
     assert example["found"]["refused"] == list(FOUND_REFUSALS)
     assert example["add_member"]["refused"] == list(MEMBER_REFUSALS)
     assert example["plaid_keys"]["refused"] == [why for why, _ in KEYS_REFUSALS.values()]
+    assert example["claim_accounts"]["refused"] == list(CLAIM_REFUSALS)
+    assert example["steps"] == list(STEPS)
+    assert example["next"] == [*STEPS, READY]
     assert set(example["found"]["outcomes"]) == {"signed_in", "throttled", "refused"}
-    assert {"added", "saved", "signed_in", "throttled", "refused"} == {k.value for k in Kept}
+    assert {"added", "saved", "claimed", "signed_in", "throttled", "refused"} == {
+        k.value for k in Kept
+    }
+    (_, refused) = example["claim_accounts"]["replies"]
+    assert refused["refused"]["said"] == CLAIM_REFUSALS["set"]
     said = {r["refused"]["why"]: r["refused"]["said"] for r in example["plaid_keys"]["replies"][1:]}
     assert said == {"malformed": dict(KEYS_REFUSALS.values())["malformed"]}
     assert example["found"]["replies"][1] == {"id": 1, **HOUSEHOLD.wire()}

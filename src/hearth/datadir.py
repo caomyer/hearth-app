@@ -108,8 +108,11 @@ def foundable(data_dir: Path) -> bool:
     more than an interrupted founding leaves, judged by what the files hold, not their names
     alone: SQLite's own files (`alone`), and an app database nobody has used (``db.unused``),
     read as the next process to open it will find it and changing nothing."""
+    database = data_dir / DATABASE_FILE
     try:
-        with db.snapshot(data_dir / DATABASE_FILE) as conn:
+        if db.member_as_it_stands(database):
+            return False
+        with db.snapshot(database) as conn:
             return (conn is None or db.unused(conn)) and _alone_or_absent(data_dir)
     except sqlite3.DatabaseError:
         return False
@@ -135,9 +138,11 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     `not_ours`, `not_empty`, `newer`, `not_household` or `no_key`.
 
     Reads nothing of a household but whether it has a member, and writes nothing at all: the
-    app database is read as the next process to open it will find it (``db.snapshot``), its
-    log and any transaction a crash left undone as that process would recover them, so what it
-    says is what ``hearth bridge`` and ``hearth bridge --found`` then do."""
+    app database is read as the next process to open it will find it, from its file as it
+    stands where a member is in it (``db.as_it_stands``), else from a copy whose log and any
+    transaction a crash left undone are recovered as that process would recover them
+    (``db.snapshot``), so what it says is what ``hearth bridge`` and ``hearth bridge --found``
+    then do. A household is never copied: its members are in its file."""
     for path in (data_dir, *(data_dir / name for name in KEPT)):
         if path.exists() and path.stat().st_uid != os.getuid():
             return Start.REFUSED, "not_ours"
@@ -146,6 +151,10 @@ def start_for(data_dir: Path) -> tuple[Start, str | None]:
     try:
         db.refuse_newer(data_dir / DATABASE_FILE)
         db.refuse_newer(data_dir / FEED_FILE, feed.MIGRATIONS)
+        with db.as_it_stands(data_dir / DATABASE_FILE) as conn:
+            if conn is not None and db.has_member(conn):
+                db.require_key(conn)
+                return Start.SIGN_IN, None
         with db.snapshot(data_dir / DATABASE_FILE) as conn:
             if conn is not None:
                 db.require_key(conn)

@@ -221,6 +221,8 @@ class Kept(StrEnum):
     """The member is added. Nobody can sign in as them yet: nobody was told a password."""
     SAVED = "saved"
     """The Plaid account's keys are sealed in the vault; they are never told again."""
+    CLAIMED = "claimed"
+    """Whose each connected account named is, and what the household calls it, is said."""
     SIGNED_IN = "signed_in"
     """The household is founded and its founder signed in, as a `sign_in` signs in."""
     THROTTLED = "throttled"

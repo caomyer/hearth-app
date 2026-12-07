@@ -36,5 +36,16 @@
       {"id": 3, "outcome": "saved"},
       {"id": 3, "outcome": "refused", "refused": {"why": "malformed", "said": "That is not a Plaid client ID and secret: each is letters, digits and punctuation with no spaces, as Plaid's dashboard shows them."}}
     ]
-  }
+  },
+  "claim_accounts": {
+    "request": {"id": 4, "act": "claim_accounts", "with": {"accounts": [{"id": "invented-plaid-account-id", "owners": "ABCDEFGHIJKLMNOP", "name": "Everyday"}]}},
+    "outcomes": ["claimed", "refused", "missing", "signed_out"],
+    "refused": ["not_ready", "set", "changed", "name"],
+    "replies": [
+      {"id": 4, "outcome": "claimed"},
+      {"id": 4, "outcome": "refused", "refused": {"why": "set", "said": "Whose that account is was said already. It stays as it is."}}
+    ]
+  },
+  "steps": ["household", "banks", "whose"],
+  "next": ["household", "banks", "whose", "ready"]
 }

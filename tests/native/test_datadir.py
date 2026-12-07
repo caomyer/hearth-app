@@ -14,6 +14,7 @@ import shutil
 import socket
 import sqlite3
 import stat
+import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -590,6 +591,79 @@ def test_which_starts_nothing_and_reads_no_household(
     with pytest.raises(SystemExit) as refused:
         cli.main(["bridge", "--which", "--found"])
     assert refused.value.code == 2
+
+
+def test_a_household_is_never_copied_to_be_read(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """Its members are in its file, so asking which start it needs, refusing it for a missing
+    key and starting a bridge over it read it where it is: a copy of a household's finances is
+    never made, so none is left behind by a process that dies."""
+
+    def copied(*arguments: object, **keywords: object) -> object:
+        raise AssertionError("a household was copied to be read")
+
+    monkeypatch.setattr(db, "snapshot", copied)
+    monkeypatch.setattr(shutil, "copyfile", copied)
+    data = world.settings.data_dir
+
+    assert which(data, monkeypatch, capsys) == "sign-in"
+    assert db.holds_household(data / DATABASE_FILE)
+    db.refuse_keyless(data / DATABASE_FILE)
+    assert not datadir.foundable(data)
+    monkeypatch.setenv(LEDGER_VARIABLE, str(world.ledger))
+    monkeypatch.setattr("sys.stdin", _wire({"id": 1, "ask": "overview"}))
+    cli.main(["bridge"])
+    assert json.loads(capsys.readouterr().out)["answer"]["state"] == "signed_out"
+
+
+def _folders_made(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    made: list[Path] = []
+    real = tempfile.mkdtemp
+
+    def mkdtemp(*arguments: Any, **keywords: Any) -> str:
+        folder: str = real(*arguments, **keywords)
+        made.append(Path(folder))
+        return folder
+
+    monkeypatch.setattr(tempfile, "mkdtemp", mkdtemp)
+    return made
+
+
+def test_a_copy_read_is_its_owners_alone_and_gone_on_every_way_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What `db.snapshot` copies lies in a folder only its owner may open, and the folder is
+    gone when the block ends, whether it ends as it should, on an error inside it, or on an
+    error while it copies."""
+    data = tmp_path / "data"
+    _held(data, _rekeyed, shm=True)
+    database = data / DATABASE_FILE
+    made = _folders_made(monkeypatch)
+
+    with db.snapshot(database) as conn:
+        assert conn is not None
+        (folder,) = made
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+        assert {p.name for p in folder.iterdir()} >= {DATABASE_FILE, f"{DATABASE_FILE}-wal"}
+    assert not folder.exists()
+
+    with pytest.raises(ZeroDivisionError), db.snapshot(database):
+        raise ZeroDivisionError
+    assert not made[1].exists()
+
+    real = shutil.copyfile
+
+    def halfway(source: Any, to: Any, **keywords: Any) -> object:
+        if str(source).endswith("-wal"):
+            raise OSError("the disk filled")
+        return real(source, to, **keywords)
+
+    monkeypatch.setattr(shutil, "copyfile", halfway)
+    with pytest.raises(OSError, match="the disk filled"), db.snapshot(database):
+        pass
+    assert not made[2].exists()
+    assert len(made) == 3
 
 
 def test_which_says_what_the_app_reads(tmp_path: Path) -> None:

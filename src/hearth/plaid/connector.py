@@ -1027,13 +1027,30 @@ class Connector:
             if owners is None or not self._policy.may_feed(owners):
                 raise Refused(Refusal.NOT_UNDERSTOOD)
             owned.append((row, owners))
-        for row, owners in owned:
-            account = row.chosen.account or hearth_accounts.register(
+        # A new account comes to be owned the one way any does, claimed and audited, all at
+        # once (``accounts.claim_all``); one claimed meanwhile is a target taken.
+        new = [(row, owners) for row, owners in owned if row.chosen.account is None]
+        try:
+            claimed = hearth_accounts.claim_all(
                 self._db,
-                ledger_account=row.chosen.ledger_account,
-                name=_account_name(row.name) or row.default_name,
-                owners=owners,
+                [
+                    hearth_accounts.Claim(
+                        row.chosen.ledger_account,
+                        _account_name(row.name) or row.default_name,
+                        owners,
+                    )
+                    for row, owners in new
+                ],
+                now=self._clock(),
+                by=self._viewer.id,
             )
+        except hearth_accounts.AccountRejectedError as error:
+            raise Refused(Refusal.TARGET_TAKEN) from error
+        made = {
+            row.account.account_id: account for (row, _), account in zip(new, claimed, strict=True)
+        }
+        for row, _owners in owned:
+            account = row.chosen.account or made[row.account.account_id]
             self._registry.confirm(
                 row.account.account_id, account.id, by=self._viewer.id, now=self._clock()
             )

@@ -80,6 +80,7 @@ from hearth.native.common import (
     Decided,
     Done,
     Given,
+    Kept,
     Malformed,
     Screen,
     Viewer,
@@ -92,7 +93,7 @@ from hearth.native.common import money as _money
 from hearth.native.common import quantity as _quantity
 from hearth.native.common import row_amount as _row
 from hearth.native.household import ACTS as SETTLING
-from hearth.native.household import plaid_screen, setup_screen
+from hearth.native.household import plaid_screen, ready_screen, setup_screen, whose_screen
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.plaid.setup import PlaidSetup
@@ -325,9 +326,11 @@ class Doorway:
         return done
 
     def _settle(self, action: str, given: Given) -> Done:
-        """Add a member, or save a Plaid account's keys, as the viewer, through their own view
-        and their own connector and nothing else (``hearth.native.household``). Neither changes
-        what the books are computed from, so neither starts a recompute."""
+        """Add a member, save a Plaid account's keys, or say whose connected accounts are, as
+        the viewer, through their own view and their own connector and nothing else
+        (``hearth.native.household``). Saying whose an account is changes what the books are
+        computed from, so it recomputes them behind the app; the others change nothing the
+        books read."""
         conn = db.connect(self.settings.database)
         try:
             member = members.find(conn, self.viewer)
@@ -335,11 +338,14 @@ class Doorway:
                 return Acted.MISSING
             view = Disclosure.load(conn, member, self.bookkeeper.status)
             try:
-                return SETTLING[action](view, given, self._around(conn, member))
+                done = SETTLING[action](view, given, self._around(conn, member))
             except Malformed, Concealed:
                 return Acted.MISSING
         finally:
             conn.close()
+        if done.outcome is Kept.CLAIMED:
+            self.bookkeeper.recompute_in_background()
+        return done
 
     def _ledger(self, action: str, given: Given) -> Acted:
         """Bring a ledger in, or match an account to it, as the viewer, through their own view
@@ -1237,6 +1243,8 @@ SCREENS: Mapping[str, Screen] = {
     "matching": Screen(_nothing, ledger.matching_screen, of_books=False, slow=True),
     "ledger_owners": Screen(_nothing, ledger.owners_screen, of_books=False),
     "setup": Screen(_nothing, setup_screen, of_books=False),
+    "whose": Screen(_nothing, whose_screen),
+    "ready": Screen(_nothing, ready_screen),
     "plaid": Screen(_nothing, plaid_screen, of_books=False),
 }
 """Every screen the app may ask for, by the name it asks with."""

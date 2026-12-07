@@ -723,12 +723,13 @@ def require_key(conn: sqlite3.Connection) -> None:
 
 
 def refuse_keyless(path: Path) -> None:
-    """Refuse the database at `path` if its key is missing (`KeyMissing`), read as the next
-    process to open it will find it (`snapshot`), so the refusal itself writes nothing at or
-    beside it; one not there yet, or empty, passes. One SQLite cannot read for damage is no
+    """Refuse the database at `path` if its key is missing (`KeyMissing`), read as the file
+    stands (`as_it_stands`), so the refusal itself writes nothing beside it and copies nothing;
+    one not there yet, or empty, passes. A key taken out since the log was last written back is
+    refused when the database is opened (`initialise`). One SQLite cannot read for damage is no
     household this hearth can open (`NotHousehold`)."""
     try:
-        with snapshot(path) as conn:
+        with as_it_stands(path) as conn:
             if conn is not None:
                 require_key(conn)
     except sqlite3.DatabaseError as error:
@@ -773,10 +774,40 @@ def holds_household(path: Path) -> bool:
 
     A data directory with no app database, an empty one, or one with no member yet holds no
     household, whatever else is in it: nobody can sign in to it, and nothing in it is anyone's.
-    Read as the next process to open it will find it (`snapshot`), a member a crash left only in
-    the write-ahead log included, and writing nothing at or beside it."""
+    Read as the next process to open it will find it, a member a crash left only in the
+    write-ahead log included, and writing nothing at or beside it: from the file as it stands
+    where a member is in it (`as_it_stands`), and only otherwise from a copy (`snapshot`)."""
+    if member_as_it_stands(path):
+        return True
     with snapshot(path) as conn:
         return conn is not None and has_member(conn)
+
+
+def member_as_it_stands(path: Path) -> bool:
+    """Whether the database file at `path`, as it stands, has a member, read without its log
+    or journal (`as_it_stands`). A household's members are written back into its file within
+    moments of being added, and never all taken out, so a household any process has closed
+    is found here without copying it; False says only that a copy must be read to know."""
+    with as_it_stands(path) as conn:
+        return conn is not None and has_member(conn)
+
+
+@contextmanager
+def as_it_stands(path: Path) -> Iterator[sqlite3.Connection | None]:
+    """A connection to the database file at `path` as it stands, opened `immutable`, so SQLite
+    writes nothing at or beside it, not even a shared-memory file, and reads neither its log nor
+    its journal; None where no database is (none there, or an empty file) or where a journal
+    beside it means the file may hold a transaction half written, which only a recovery reads
+    rightly (`snapshot`)."""
+    journal = path.with_name(f"{path.name}-journal")
+    if not path.is_file() or path.stat().st_size == 0 or journal.exists():
+        yield None
+        return
+    conn = sqlite3.connect(f"{path.as_uri()}?immutable=1", uri=True, autocommit=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def has_member(conn: sqlite3.Connection) -> bool:
@@ -801,7 +832,12 @@ def snapshot(path: Path) -> Iterator[sqlite3.Connection | None]:
     while a copy of the database, its log and its journal is recovered as the next opening
     would recover the database, and nothing at or beside `path` changes, not a byte and not a
     file. Copied whole a moment apart, it is for a database nobody is writing to as it is
-    read, as when the app asks which start a folder needs before it starts one."""
+    read, as when the app asks which start a folder needs before it starts one.
+
+    It is only for a database with no member in its file (`member_as_it_stands`): one nobody
+    has used, or one founded a moment ago, which holds nothing of anyone's money yet. The copy
+    is in a folder only its owner may open (0700, as ``tempfile`` makes one), removed on every
+    way out of the block, an error included."""
     if not path.is_file() or path.stat().st_size == 0:
         yield None
         return
