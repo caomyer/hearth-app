@@ -1151,7 +1151,7 @@ final class FirstLaunchTests: XCTestCase {
         // click it (a positive scroll is up, as the test runner's own scrolls into view show).
         let averyWords = app.descendants(matching: .any)["accounts.parent.Cash:Assets:Avery"].firstMatch
         tree.scroll(byDeltaX: 0, deltaY: 5000)
-        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: averyWords)], timeout: 20)
+        waitInView(averyWords, of: tree, in: app, "scrolling up did not bring Avery into view")
         averyWords.click()
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
@@ -1181,8 +1181,38 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(lot.waitForExistence(timeout: 30), "Back did not return to the account's row")
         wait(for: [expectation(for: chosen, evaluatedWith: lotRow)], timeout: 20)
         XCTAssertTrue(checking.exists, "Back lost what was open")
-        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: lot)], timeout: 20)
+        waitInView(lot, of: tree, in: app, "Back did not bring the account's row into view")
         app.terminate()
+    }
+
+    /// Waits for `row` of `outline` to be in view, where a click lands on it; if it never is,
+    /// says where it was against what showed, with the window's whole hierarchy, so a failure
+    /// explains itself.
+    @MainActor
+    private func waitInView(
+        _ row: XCUIElement, of outline: XCUIElement, in app: XCUIApplication, _ message: String,
+        timeout: TimeInterval = 20
+    ) {
+        let inView = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: row)
+        guard XCTWaiter().wait(for: [inView], timeout: timeout) != .completed else { return }
+        let scroll = app.scrollViews.containing(.any, identifier: outline.identifier).firstMatch
+        let place = """
+            row \(row.identifier): \(row.exists ? "\(row.frame)" : "not there")
+            outline: \(outline.frame)
+            what shows of it (its scroll view): \(scroll.exists ? "\(scroll.frame)" : "not found")
+            window: \(app.windows.firstMatch.frame)
+            """
+        let said = XCTAttachment(string: place)
+        said.name = "Where the row was"
+        said.lifetime = .keepAlways
+        add(said)
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "The window's hierarchy"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        // The log is where a failure on CI is read: the outline's own part of the hierarchy.
+        print("\(message)\n\(place)\n\(outline.debugDescription)")
+        XCTFail("\(message)\n\(place)")
     }
 
     /// The Banks popover's Update now, once the engine may ask the banks and is not asking
