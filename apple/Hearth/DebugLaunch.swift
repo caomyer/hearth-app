@@ -353,7 +353,7 @@ enum StartScreen {
     static var requested: Place? {
         switch given {
         case "overview", "settings", "settings:ledger": .overview
-        case "spending": .spending
+        case let named? where named == "spending" || named.hasPrefix("spending:"): .spending
         case "categories": .categories
         case let named? where named.hasPrefix("review"): .review
         case let named? where named.hasPrefix("transaction"): .transactions
@@ -431,6 +431,9 @@ enum StartScreen {
 
     /// The holding to show the price of once Holdings is in, by its symbol.
     static var holding: String? { named("holding:") }
+
+    /// The category Spending opens beside its list once it is in, by its name: `spending:<category>`.
+    static var spendingCategory: String? { named("spending:") }
 
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }

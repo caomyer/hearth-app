@@ -1,9 +1,11 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
 /// The toolbar's one Banks status item, on every screen of the books: when the banks were last
 /// updated, or, in amber, that a bank needs the person; it opens how each of them stands, what
-/// needs the person first, and the control that asks them again now.
+/// needs the person first, and the control that asks them again now (`BanksPanel`, which the
+/// books' window draws under the toolbar, its trailing edge on the window's).
 ///
 /// With asking switched off it says so plainly, as the person's own choice, and its popover
 /// leads to Settings, where it is switched on: nothing here looks like a sync that does not
@@ -16,8 +18,9 @@ struct SyncControl: View {
     /// Whether the popover is open: the window's, so the Needs you list on Home opens it too,
     /// and the item drawn anew as it changes keeps it open.
     @Binding var shown: Bool
+    /// When a click elsewhere last closed the panel, which a click on this item may have been.
+    var closedAt: () -> Date? = { nil }
 
-    @Environment(\.openSettings) private var openSettings
 
     private var label: String { model.label(sample: isSample) }
     private var attention: Bool { model.needsAttention(sample: isSample) }
@@ -26,7 +29,16 @@ struct SyncControl: View {
         if model.banks != nil {
             HStack(spacing: 0) {
                 Button {
+                    // The click that just closed the panel, landing here, closes it and no more.
+                    if !shown, let closed = closedAt(), Date.now.timeIntervalSince(closed) < 0.4 { return }
                     shown.toggle()
+                    // The toolbar takes a click in a window behind another, the panel under it
+                    // does not: the window comes to the front, so the panel's first click acts.
+                    if shown {
+                        NSApp.activate()
+                        (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain })?
+                            .makeKeyAndOrderFront(nil)
+                    }
                 } label: {
                     BanksPill(label: label, attention: attention, syncing: model.isSyncing, quiet: !model.mayAsk)
                 }
@@ -40,12 +52,6 @@ struct SyncControl: View {
                 // says is a new view each time it changes: VoiceOver, and the tests, then read
                 // what is on screen.
                 .id(Appearance(label: label, attention: attention, syncing: model.isSyncing, mayAsk: model.mayAsk))
-            }
-            .popover(isPresented: $shown, arrowEdge: .bottom) {
-                BanksPopover(model: model, isSample: isSample) {
-                    shown = false
-                    openSettings()
-                }
             }
             .onAppear {
                 // A debug build asked to show how the banks stand shows it once they are known.
@@ -110,7 +116,7 @@ private struct BanksPill: View {
 
 /// How each of the viewer's banks stands: what needs them first, then every bank and when it
 /// was last updated, what the last sync brought, and the way to ask again.
-private struct BanksPopover: View {
+struct BanksPanel: View {
     let model: SyncModel
     let isSample: Bool
     let openSettings: () -> Void
@@ -160,6 +166,10 @@ private struct BanksPopover: View {
         }
         .frame(width: 372, alignment: .leading)
         .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.lineStrong, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sync.panel")
     }
 
     private var rule: some View {

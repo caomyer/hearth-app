@@ -92,10 +92,10 @@ final class FirstLaunchTests: XCTestCase {
 
         let status = app.buttons["sync.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
-        // Asking off is the person's choice, not a warning, and the sample's banks say they are
-        // invented, its bank that wants a sign-in among them.
-        XCTAssertEqual(status.label, "Invented banks")
-        XCTAssertNotEqual(status.value as? String, "Needs you", "a choice the person made was drawn as needing them")
+        // The sample's bank that wants a sign-in needs the person, as one of their own would;
+        // asking off is their own choice, and offers no sync.
+        XCTAssertEqual(status.label, "1 bank needs you")
+        XCTAssertEqual(status.value as? String, "Needs you", "a bank to sign in to was not drawn as needing the person")
         XCTAssertFalse(app.buttons["sync.now"].exists, "a sync was offered that may not run")
 
         // Its popover leads to Settings, where asking is switched on.
@@ -118,7 +118,8 @@ final class FirstLaunchTests: XCTestCase {
         let line = text(of: bank)
         XCTAssertTrue(line.contains("Updated today"), "\(line) does not say the bank was updated today")
         XCTAssertTrue(line.contains("new transaction"), "\(line) says nothing of what arrived")
-        XCTAssertTrue(status.label.hasPrefix("Updated today"), "the sync control says \(status.label)")
+        // Updated, and still saying what needs the person: the sample's bank to sign in to.
+        XCTAssertEqual(status.label, "1 bank needs you", "the Banks item says \(status.label)")
         let signIn = app.descendants(matching: .any).matching(identifier: "sync.trouble").firstMatch
         XCTAssertTrue(text(of: signIn).contains("Hearth in the browser"), "a bank to sign in to was not said")
     }
@@ -145,10 +146,19 @@ final class FirstLaunchTests: XCTestCase {
         let status = app.buttons["sync.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
         XCTAssertEqual(status.label, "Not asking your banks")
+        // Opened straight onto its books, nothing has clicked the window yet: a click in it
+        // would first make it the key window, as on any Mac, rather than press what it is on.
+        app.activate()
         status.click()
-        app.buttons["sync.settings"].click()
+        let settings = app.buttons["sync.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Banks panel did not open")
+        settings.click()
         let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
-        XCTAssertTrue(transactions.waitForExistence(timeout: 20), "Settings did not open on Banks")
+        if !transactions.waitForExistence(timeout: 20) {
+            // Where everything was, to say what the click on Open Settings met.
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(transactions.exists, "Settings did not open on Banks")
         transactions.click()
         app.typeKey("w", modifierFlags: .command)
 
@@ -1213,6 +1223,22 @@ final class FirstLaunchTests: XCTestCase {
             "New Transaction did not open on the account the window is on")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 30), "Escape did not close New Transaction")
+    }
+
+    /// Spending says the month by category; a category opens beside the list with the rows it
+    /// is made of, which open in Transactions, narrowed to exactly them.
+    @MainActor
+    func testSpendingOpensACategorysRows() {
+        let app = sample(startingOn: "spending:Housing")
+        let total = app.staticTexts["spending.total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 60), "Spending did not open")
+        XCTAssertNotNil(text(of: total).firstMatch(of: /\$\d/), "\(text(of: total)) is not a total")
+        let show = app.buttons["spending.inspector.transactions"]
+        XCTAssertTrue(show.waitForExistence(timeout: 30), "the category did not open beside the list")
+        show.click()
+        let summary = app.staticTexts["journal.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 30), "Show in Transactions did not open the journal")
+        XCTAssertTrue(app.buttons["Remove Housing, in Reports"].waitForExistence(timeout: 30), "the journal is not narrowed to the category")
     }
 
     /// The window opens wholly on its screen at its default size, however small the screen: on

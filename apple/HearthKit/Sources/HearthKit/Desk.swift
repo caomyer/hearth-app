@@ -26,6 +26,10 @@ public final class Desk {
     public let ledger: LedgerFlow
     /// The viewer's accounts kept by hand, and how they may name another one.
     public let kept: ScreenModel<KeptScreen>
+    /// The books' own month of spending, as Home's row of three and top categories read it.
+    public let spending: ScreenModel<Spending>
+    /// The month the Spending screen is on, which its scope bar changes.
+    public let spendingMonth: ScreenModel<Spending>
 
     /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
     /// this household as they change.
@@ -73,6 +77,8 @@ public final class Desk {
             engine: engine, asked: ledgerAsked, remember: rememberLedgerAsked, pause: pause,
             signedOut: signedOut)
         kept = ScreenModel(engine: engine, screen: "kept", pause: pause, signedOut: signedOut)
+        spending = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
+        spendingMonth = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
         decisions.whenDecided { [weak self] in await self?.decided(pause: pause) }
@@ -100,6 +106,14 @@ public final class Desk {
     /// One account's journal, which every filter of it keeps to that account.
     public func journal(of account: AccountRef) -> JournalModel {
         let journal = JournalModel(engine: engine, pinned: account, signedOut: signedOut)
+        journals.append { [weak journal] in journal }
+        return journal
+    }
+
+    /// The journal narrowed to `filter`, on its own, as an inspector lists the rows a figure
+    /// is made of.
+    public func journal(narrowedTo filter: JournalFilter) -> JournalModel {
+        let journal = JournalModel(engine: engine, filter: filter, signedOut: signedOut)
         journals.append { [weak journal] in journal }
         return journal
     }
