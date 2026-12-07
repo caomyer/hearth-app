@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 from hearth import amounts
 from hearth.books import CURRENCY
@@ -621,8 +622,8 @@ def _node(node: Node, asks: leads.Asks) -> Answer:
             made.insert(0, leads.relative(0, "own_usual"))
         figures["usual"] = leads.of(*made)
     if node.own_usual is not None:
-        mine = {"categories": [node.name], "within": leads.STATEMENTS}
-        figures["own_months"] = asks.rows(mine, days=leads.USUAL, negated=spent)
+        # What its own months lead to is asked after every other figure's (`_own_months`), so
+        # the asks every other figure names keep their places.
         figures["own_usual"] = leads.of(
             *(leads.relative(0, "own_months", i) for i in range(len(node.own_months))),
             by="mean",
@@ -641,6 +642,18 @@ def _node(node: Node, asks: leads.Asks) -> Answer:
         "children": [_node(child, asks) for child in node.children],
         "leads": figures,
     }
+
+
+def _own_months(told: Any, node: Node, asks: leads.Asks) -> None:
+    """Each row's own money in the usual months, leading to its rows of each, asked after every
+    figure an income statement told before it said a usual month, so theirs keep their places
+    in `asks`."""
+    if node.own_usual is not None:
+        mine = {"categories": [node.name], "within": leads.STATEMENTS}
+        spent = node.name.split(":")[0] == "Expenses"
+        told["leads"]["own_months"] = asks.rows(mine, days=leads.USUAL, negated=spent)
+    for child, written in zip(node.children, told["children"], strict=True):
+        _own_months(written, child, asks)
 
 
 def _total(found: Total, asks: leads.Asks) -> Answer:
@@ -710,7 +723,7 @@ def _income_rows(asks: leads.Asks, found: IncomeStatement, days: leads.Days) -> 
 def _income(found: IncomeStatement) -> Answer:
     period = found.period
     asks = leads.Asks()
-    return {
+    told: Answer = {
         "period": period_answer(period),
         "columns_by": found.by.value,
         "covered": found.covered,
@@ -748,6 +761,9 @@ def _income(found: IncomeStatement) -> Answer:
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
     }
+    for top in ("income", "expenses"):
+        _own_months(told[top], getattr(found, top), asks)
+    return told
 
 
 @dataclass(frozen=True, slots=True)

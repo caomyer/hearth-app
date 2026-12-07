@@ -15,8 +15,18 @@ One side of a card payment whose other side is not in the books balances against
 Neither is a proposal: accepting such a row settles nothing, and no ruling may book a row against either.
 Metadata carries the row's `review-id`, `review-group`, `model-confidence` and `source`, as beancount_nextgen writes them.
 `pile.read_pile` reads them; a row without a review id or a group is refused, because a ruling on it could not be kept.
-In the household's own books a row Review cannot hold never stops a recompute (`pile.held_pile`): a `!` entry with a review id but no group, one whose review id an earlier entry has, one of more or fewer than two postings, and one that moves no money a row can say, as a security moved in kind at its cost, which no screen shows as a row (`statements.a_row`) and Review must not ask about.
-Each stays in the books as it is written, a row nobody has checked where it is one, in no queue; and its reviewers, the members who may review its first posting's account, are told it by its file's name and line and why, in words, beside their queue (`not_held` in the Mac app).
+In the household's own books a row Review cannot hold never stops a recompute.
+Which rows Review holds is one definition, `pile.asked_pile`, which the books, the carrying of an account (`books.begun_in`) and the matching (`matching._moved_onto`) all read the pile by:
+
+- a `!` entry with a review id but no group, one of more or fewer than two postings, and one whose bank's posting has no amount, are not held, as no decision on them could be kept;
+- two entries that share a review id are both held where nobody reviews both, as each is on its own reviewers' desk alone and a ruling counts only while its author may review the row; where somebody reviews both, the one more people review is held, then the earlier, so no member's entry can take a row off another member's desk;
+- a row that moves no money a row can say, as a security moved in kind at its cost, which no screen shows as a row (`statements.a_row`), is not held while nobody has ruled on it, as Review must not ask about a row no screen shows; one a ruling or words on record stand on is held, its decision laid over as before, as nothing a member decided may stop applying.
+
+A decision lays over the one entry Review holds by its review id and its bank's account, never another entry that shares the id (`books._keyed`).
+An entry Review does not hold stays in the books as it is written, a row nobody has checked where it is one, which the journal and the statements count alike, in no queue.
+Its reviewers, the members who may review its first posting's account, are told it beside their queue, on the page and in the Mac app (`Disclosure.unheld`, `not_held`): by its day, its words, its amount, its account and its ledger file's name, never its line, which moves with entries above it they may not see; and why, in words.
+Of a review id another entry has too, the cause is said only where the viewer may see that entry, and otherwise only that its review-id cannot be used.
+Where a decision on record named it before, they are told that decision is no longer applied, and why.
 
 A row hearth books from a connection (`hearth.plaid.booking`) is named by Plaid's transaction id (`ids.plaid_review_id`), which Plaid keeps when it revises the row.
 It is grouped by the category it suggests, so every row in a group suggests the same one, and a row with nothing suggested by Plaid's category, said to be suggesting nothing.

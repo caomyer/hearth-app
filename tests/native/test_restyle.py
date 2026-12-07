@@ -8,6 +8,7 @@ leaks of one member's to another is the pair tests' to say: a household asked, t
 only in what the viewer may not see, then asked again.
 """
 
+import json
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
@@ -20,6 +21,7 @@ from hearth.native.doorway import Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock, World
 from tests.firstday import FirstDay
+from tests.household import noon
 from tests.native.test_click_through import Crawl, foots
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
 from tests.native.test_spending import HEAD, kept_as
@@ -364,8 +366,12 @@ UNHELD = """\
 """A row marked for review with no group, and a security moved in kind marked for review."""
 
 
-def line_of(text: str, words: str) -> int:
-    return next(i for i, line in enumerate(text.splitlines(), start=1) if words in line)
+BROKERS_AB = ("Assets:Avery:Zq:BrokerA", "Assets:Avery:Zq:BrokerB")
+JUNE_DAYS: dict[str, object] = {"from": "2026-06-01", "to": "2026-06-20"}
+
+
+def not_held(door: Doorway) -> dict[str, dict[str, Any]]:
+    return {n["payee"]: n for n in told(door, "review")["not_held"]}
 
 
 def test_a_row_review_cannot_hold_never_stops_the_books_and_its_owner_is_told_why(
@@ -373,28 +379,270 @@ def test_a_row_review_cannot_hold_never_stops_the_books_and_its_owner_is_told_wh
 ) -> None:
     """Neither row stops a recompute (`kept_as` would fail on one that did). Each is in the
     books as written; neither is in Review's queue; Avery, whose rows they are, is told each
-    by its file and line, in words; Blake is told nothing of them. The row of money is a row
-    nobody has checked, which the journal and the statements count alike; the move in kind is
-    a row of neither."""
-    text = HEAD + UNHELD
-    brokers_ = ("Assets:Avery:Zq:BrokerA", "Assets:Avery:Zq:BrokerB")
-    fresh = kept_as(tmp_path, clock, text, JUNE, brokers_)
+    by its day, words, amount, account and file, never its line, and why in words; Blake is
+    told nothing of them. The row of money is a row nobody has checked, which the journal and
+    the statements count alike; the move in kind, which nobody ruled on, is a row of neither."""
+    fresh = kept_as(tmp_path, clock, HEAD + UNHELD, JUNE, BROKERS_AB)
     door = door_of(fresh, "avery")
 
-    review = told(door, "review")
-    assert review["total"] == 0
-    held = {n["where"]: n["why"] for n in review["not_held"]}
-    grocer = f"main.beancount:{line_of(text, 'Zq Grocer')}"
-    move = f"main.beancount:{line_of(text, 'Zq Move')}"
-    assert set(held) == {grocer, move}
-    assert "no review-group" in held[grocer]
-    assert "moves no money" in held[move]
-    assert all(
-        why.endswith("It is in the books as it is written, not reviewed.") for why in held.values()
+    assert told(door, "review")["total"] == 0
+    found = not_held(door)
+    assert set(found) == {"Zq Grocer", "Zq Move"}
+    grocer = found["Zq Grocer"]
+    assert (grocer["file"], grocer["date"], grocer["amount"], grocer["account"]["name"]) == (
+        "main.beancount",
+        "2026-06-08",
+        "-41.25",
+        "Checking",
     )
+    assert "no review-group" in grocer["why"]
+    assert "moves no money" in found["Zq Move"]["why"]
+    assert all(n["why"].endswith("as it is written, not reviewed.") for n in found.values())
     assert told(door_of(fresh, "blake"), "review")["not_held"] == []
-    june = {"from": "2026-06-01", "to": "2026-06-20"}
-    journal = told(door, "transactions", {**june, "show": "unreviewed"})
+    journal = told(door, "transactions", {**JUNE_DAYS, "show": "unreviewed"})
     assert [(e["payee"], e["review"]) for e in journal["entries"]] == [("Zq Grocer", None)]
-    assert told(door, "statement_summary", june)["unreviewed"]["rows"] == 1
-    Crawl(door).crawl("statement_summary", june)
+    assert told(door, "statement_summary", JUNE_DAYS)["unreviewed"]["rows"] == 1
+    Crawl(door).crawl("statement_summary", JUNE_DAYS)
+
+
+# A decision on record never stops applying because Review would not ask about the row now.
+
+MONEY_ROW = """\
+2026-06-10 ! "Zq Shop" ""
+  review-id: "zq-row-1"
+  review-group: "Zq Shop"
+  Assets:Avery:Zq:Checking  -40.00 USD
+  Expenses:Zq:Home
+"""
+
+KIND_ROW = """\
+2026-06-10 ! "Zq Shop" ""
+  review-id: "zq-row-1"
+  review-group: "Zq Shop"
+  Assets:Avery:Zq:BrokerA  -4 ZQSTK {90.00 USD}
+  Assets:Avery:Zq:BrokerB  4 ZQSTK {90.00 USD}
+"""
+
+THREE = """\
+2026-06-10 ! "Zq Shop" ""
+  review-id: "zq-row-1"
+  review-group: "Zq Shop"
+  Assets:Avery:Zq:Checking  -40.00 USD
+  Expenses:Zq:Home  30.00 USD
+  Expenses:Zq:Food:Dining  10.00 USD
+"""
+
+BOOKS = (
+    HEAD
+    + """\
+2026-01-01 open Assets:Avery:Zq:BrokerA
+2026-01-01 open Assets:Avery:Zq:BrokerB
+2026-01-01 price ZQSTK 100.00 USD
+2026-01-02 * "Zq Opening" "Broker"
+  Assets:Avery:Zq:BrokerA  10 ZQSTK {90.00 USD}
+  Equity:Zq:Opening  -900.00 USD
+2026-06-03 * "Zq Landlord" ""
+  Assets:Avery:Zq:Checking  -1000.00 USD
+  Expenses:Zq:Home
+"""
+)
+
+
+def book_it(fresh: FirstDay, category: str) -> None:
+    door = door_of(fresh, "avery")
+    (row,) = told(door, "review")["rows"]
+    done = door.act("book", {"row": row["id"], "says": row["says"], "category": category})
+    assert getattr(done, "rows", 0), done
+    fresh.bookkeeper.recompute(wait=True)
+
+
+def rewrite(fresh: FirstDay, text: str) -> None:
+    assert fresh.settings.ledger is not None
+    fresh.settings.ledger.write_text(text)
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None, fresh.bookkeeper.status.failure
+
+
+def spending_line(fresh: FirstDay) -> str:
+    summary = told(door_of(fresh, "avery"), "statement_summary", JUNE_DAYS)
+    return str(next(line["now"] for line in summary["lines"] if line["key"] == "spending"))
+
+
+def test_a_ruling_on_a_move_in_kind_made_before_still_applies(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The upgrade: on main a move in kind marked for review was in Review, and Avery booked
+    it to Dining. Recomputed now, her ruling is laid over exactly as it was: the row is still
+    hers in Review, decided, and the books spend what they spent; only a row nobody ruled on is
+    one Review does not ask about."""
+    from hearth.reports import statements as engine
+
+    with monkeypatch.context() as before:
+        # As main read its review rows: every one Review could hold, money or not.
+        before.setattr(engine, "a_row", lambda *_: True)
+        fresh = kept_as(tmp_path, clock, BOOKS + KIND_ROW, JUNE, BROKERS_AB)
+        book_it(fresh, "Expenses:Zq:Food:Dining")
+        then = spending_line(fresh)
+    fresh.bookkeeper.recompute(wait=True)
+    door = door_of(fresh, "avery")
+
+    assert spending_line(fresh) == then == "1360.00"
+    review = told(door, "review")
+    assert (review["reviewed"], review["not_held"]) == (1, [])
+
+
+def test_a_ruling_on_a_row_changed_so_review_cannot_hold_it_says_so(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery books a row, then her own ledger gives it a third posting: Review cannot hold it,
+    so her decision no longer applies, and she is told so in words. The books hold it as it is
+    written, a row nobody has checked, which the journal, the statements and Review all say."""
+    fresh = kept_as(tmp_path, clock, BOOKS + MONEY_ROW, JUNE, BROKERS_AB)
+    book_it(fresh, "Expenses:Zq:Food:Dining")
+
+    rewrite(fresh, BOOKS + THREE)
+
+    door = door_of(fresh, "avery")
+    review = told(door, "review")
+    (row,) = review["not_held"]
+    assert "Your earlier decision on it is no longer applied" in row["why"]
+    assert "this one has 3" in row["why"]
+    assert review["total"] == 0
+    assert spending_line(fresh) == "1040.00"
+    journal = told(door, "transactions", {**JUNE_DAYS, "show": "unreviewed"})
+    assert [(e["payee"], e["review"]) for e in journal["entries"]] == [("Zq Shop", None)]
+    assert told(door, "statement_summary", JUNE_DAYS)["unreviewed"]["rows"] == 1
+    Crawl(door).crawl("statement_summary", JUNE_DAYS)
+
+
+# What Avery is told of her own rows never depends on Blake's.
+
+
+def masked(door: Doorway, answer: dict[str, Any]) -> str:
+    """`answer`, each account's id, made afresh in each household, read as its name."""
+    text = json.dumps(answer, sort_keys=True)
+    for group in told(door, "accounts")["groups"]:
+        for account in group["accounts"]:
+            text = text.replace(account["id"], f"<{account['name']}>")
+    return text
+
+
+BLAKES = "".join(
+    f'2026-05-{d:02d} * "Zq Mews" ""\n  Assets:Blake:Zq:Wallet  -{d}.00 USD\n'
+    "  Expenses:Zq:Falconry\n"
+    for d in range(1, 8)
+)
+SAME_ID = """\
+2026-06-01 ! "Zq Secret" ""
+  review-id: "zq-row-1"
+  review-group: "Zq Secret"
+  Assets:Blake:Zq:Wallet  -70.00 USD
+  Expenses:Zq:Falconry
+2026-06-02 ! "Zq Secret" ""
+  review-id: "zq-row-1"
+  Assets:Blake:Zq:Wallet  -80.00 USD
+  Expenses:Zq:Falconry
+"""
+"""Blake's private rows marked for review: one with Avery's own review id, before hers, and
+one with no group."""
+
+
+@pytest.mark.parametrize("blakes", [BLAKES, SAME_ID, BLAKES + SAME_ID], ids=["rows", "ids", "both"])
+def test_nothing_of_another_members_ledger_entries_reaches_a_review_answer(
+    tmp_path: Path, clock: FakeClock, blakes: str
+) -> None:
+    """Avery's review answer, her own rows marked for review among it, is the same whatever
+    Blake's private entries above them are, any number, with any review id, Avery's own
+    among them; and Avery's decision never decides Blake's row."""
+    answers = []
+    for name, text in (("without", ""), ("with", blakes)):
+        fresh = kept_as(
+            tmp_path / name,
+            FakeClock(noon(JUNE)),
+            BOOKS + text + MONEY_ROW + THREE.replace("zq-row-1", "zq-row-2"),
+            JUNE,
+            BROKERS_AB,
+        )
+        share(fresh, "blake", DEFAULT_SHARED)
+        door = door_of(fresh, "avery")
+        (row,) = told(door, "review")["rows"]
+        done = door.act(
+            "book", {"row": row["id"], "says": row["says"], "category": "Expenses:Zq:Food:Dining"}
+        )
+        assert getattr(done, "rows", 0), done
+        fresh.bookkeeper.recompute(wait=True)
+        answers.append(masked(door, bare(told(door, "review"))))
+        if "Zq Secret" in text:
+            journal = told(door_of(fresh, "blake"), "transactions", {"from": "2026-06-01"})
+            secret = [e for e in journal["entries"] if e["payee"] == "Zq Secret"]
+            assert all(
+                (e["category"] or {}).get("name") != "Expenses:Zq:Food:Dining" for e in secret
+            )
+    assert answers[0] == answers[1]
+    assert "Secret" not in str(answers[1])
+
+
+def test_a_review_id_another_member_also_uses_is_told_by_cause_only_where_seen(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Two of Avery's own rows share a review id: the later is not held, and as she may see
+    the other, she is told so plainly."""
+    twice = MONEY_ROW + MONEY_ROW.replace("2026-06-10", "2026-06-11").replace("-40.00", "-41.00")
+    fresh = kept_as(tmp_path, clock, BOOKS + twice, JUNE, BROKERS_AB)
+
+    (row,) = told(door_of(fresh, "avery"), "review")["not_held"]
+
+    assert row["why"].startswith("Its review-id is another entry's too")
+
+
+# The asks every figure of the income statement names keep their places.
+
+
+def test_the_usual_month_asks_come_after_every_other_figures(
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked with no usual month to tell, the income statement is what it was before it told
+    one: every figure's lead names the same ask; told one, its own asks come after them all."""
+    from hearth.disclosure import statements as view
+
+    fresh = months_of_spending(tmp_path, clock)
+    door = door_of(fresh, "avery")
+    given = {"from": "2026-10-01", "to": "2026-10-20"}
+    told_now = told(door, "income_statement", given)
+    with monkeypatch.context() as without:
+        without.setattr(view, "usual_months", lambda *_: ())
+        before = told(door, "income_statement", given)
+
+    count = len(before["asks"])
+    assert told_now["asks"][:count] == before["asks"]
+    assert len(told_now["asks"]) > count
+
+    def strip(node: Any) -> Any:
+        if isinstance(node, list):
+            return [strip(n) for n in node]
+        if not isinstance(node, dict):
+            return node
+        gone = {"usual", "own_usual", "own_months"}
+        found = {k: strip(v) for k, v in node.items() if k not in gone}
+        if "leads" in node and isinstance(node["leads"], dict):
+            found["leads"] = {k: v for k, v in node["leads"].items() if k not in gone}
+        return found
+
+    assert strip({**bare(told_now), "asks": []}) == strip({**bare(before), "asks": []})
+
+
+# The page says what the app says.
+
+
+def test_the_review_page_says_what_review_cannot_hold_as_the_app_does(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    fresh = kept_as(tmp_path, clock, HEAD + UNHELD, JUNE, BROKERS_AB)
+
+    page = fresh.signed_in("avery").get("/review").text
+
+    assert "All caught up" not in page
+    assert "Nothing Review can ask about" in page
+    assert "Zq Grocer" in page
+    assert "no review-group" in page
+    assert "Zq Grocer" not in fresh.signed_in("blake").get("/review").text

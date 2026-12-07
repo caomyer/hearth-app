@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from hearth import audit, members, ownbooks, sharing
 from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
-from hearth.books import Books, Failure, Ruled, Status, indexed
+from hearth.books import Books, Failure, Ruled, Status, indexed, reviewers_of
 from hearth.catalogue import Action, Catalogue, CatalogueStore, Subject
 from hearth.connections import Answered, Connection, Connections, State
 from hearth.disclosure import categories as categories_view
@@ -94,6 +94,7 @@ from hearth.names import Labels
 from hearth.reports.balances import AssertionCheck
 from hearth.reports.coverage import Span
 from hearth.reports.statements import Columns
+from hearth.review.pile import Cause, Unheld
 from hearth.sharing import Facet, SharingChoices
 from hearth.valuation.networth import Freshness
 
@@ -111,7 +112,7 @@ if TYPE_CHECKING:
     from hearth.review.entries import Amended, Editable
     from hearth.review.entrydesk import EntryDesk
     from hearth.review.hand import Made
-    from hearth.review.pile import PileItem, Unheld
+    from hearth.review.pile import PileItem
     from hearth.review.rulings import RulingStore
 
 EARLIEST = date(1900, 1, 1)
@@ -180,6 +181,55 @@ class Bank:
     """How it answered the last time this hearth asked it; None when it has not asked it."""
     accounts: tuple[BankAccount, ...] = ()
     """The accounts it feeds that the viewer may see, as Accounts lists them."""
+
+
+@dataclass(frozen=True, slots=True)
+class NotHeld:
+    """A row of the viewer's own ledger marked for review that Review does not hold, as they
+    are told it: by what they may see of it, and why, in words."""
+
+    file: str
+    date: date
+    payee: str | None
+    narration: str
+    amount: Decimal | None
+    currency: str | None
+    account: Account
+    why: str
+
+
+AS_WRITTEN = "It is in the books as it is written, not reviewed."
+
+
+def _unheld_why(found: Unheld, twin_seen: bool) -> str:
+    """Why Review does not hold a row, in words that tell nothing of an entry the viewer may
+    not see: of a review id two entries share, the cause only where the viewer may see the
+    other."""
+    match found.cause:
+        case Cause.NO_GROUP:
+            why = (
+                "It is marked for review with a review-id but no review-group, so Review"
+                " cannot hold it."
+            )
+        case Cause.POSTINGS:
+            why = (
+                "A row for review has exactly two postings, the bank's and where it went; this"
+                f" one has {found.postings}."
+            )
+        case Cause.NO_AMOUNT:
+            why = "Its bank's posting has no amount."
+        case Cause.NO_MONEY:
+            why = (
+                "It moves no money a row can say, as a security moved at its cost does, so no"
+                " screen shows it and Review does not ask about it."
+            )
+        case Cause.TWICE if twin_seen:
+            why = "Its review-id is another entry's too, so Review holds only that one."
+        case _:
+            why = "Its review-id cannot be used; give it another."
+    if found.ruled:
+        why += " Your earlier decision on it is no longer applied, as Review cannot hold it."
+    return f"{why} {AS_WRITTEN}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -717,7 +767,7 @@ class Disclosure:
         said: dict[str, datetime] = {}
         if rulings is not None:
             # The viewer's own rulings alone: when they said a row went here is theirs to know.
-            decided = review_decisions(h.books.pile, self._accounts, rulings)
+            decided = review_decisions(self._desk_pile()[0], self._accounts, rulings)
             for review_id, decision in decided.items():
                 ruling = decision.ruling
                 if (
@@ -791,15 +841,54 @@ class Disclosure:
             Facet.TRANSACTIONS, account.owners
         )
 
-    def unheld(self) -> tuple[Unheld, ...]:
-        """Each `!` entry keyed for review that Review cannot hold, on an account whose rows
-        the viewer reviews (``access.may_review``), and why: the rest are nobody's to be told
-        of, as a row on another member's account is never on the viewer's desk."""
+    def unheld(self) -> tuple[NotHeld, ...]:
+        """Each `!` entry keyed for review that Review does not hold, on an account whose rows
+        the viewer reviews (``access.may_review``), named by what the viewer may already see
+        of it, its day, words, amount and account, and its ledger file's name, never its line,
+        which moves with entries above it they may not see; and why, in words that say nothing
+        of any entry they may not see. The rest are nobody's to be told of, as a row on another
+        member's account is never on the viewer's desk."""
         books = self.books
         if books is None:
             return ()
         reviews = {a.ledger_account for a in self._accounts if self._gate.may_review(a.owners)}
-        return tuple(u for u in books.unheld if u.account in reviews)
+        sees = {a.ledger_account for a in self._accounts if self._sees(a)}
+        by_ledger = {a.ledger_account: a for a in self._accounts}
+        return tuple(
+            NotHeld(
+                file=u.file,
+                date=u.date,
+                payee=u.payee,
+                narration=u.narration,
+                amount=u.amount,
+                currency=u.currency,
+                account=by_ledger[u.account],
+                why=_unheld_why(u, u.twin in sees),
+            )
+            for u in books.unheld
+            if u.account in reviews and u.account in by_ledger
+        )
+
+    def _desk_pile(self) -> tuple[tuple[PileItem, ...], dict[str, Decision]]:
+        """The review rows of the viewer's desk's books, and each one's decision by its review
+        id: of two rows that share an id on different members' desks, the viewer's own, as
+        no desk holds both (`pile.held_pile`)."""
+        books = self.books
+        if books is None:
+            return (), {}
+        reviews = {a.ledger_account for a in self._accounts if self._gate.may_review(a.owners)}
+        chosen: dict[str, PileItem] = {}
+        for item in books.pile:
+            current = chosen.get(item.review_id)
+            if current is None or (current.account not in reviews and item.account in reviews):
+                chosen[item.review_id] = item
+        pile = tuple(i for i in books.pile if chosen[i.review_id] is i)
+        decided = {
+            i.review_id: d
+            for i in pile
+            if (d := books.decided_at.get((i.review_id, i.account))) is not None
+        }
+        return pile, decided
 
     @property
     def viewer_name(self) -> str:
@@ -889,15 +978,16 @@ class Disclosure:
         books = self.books
         entries = books.entries if books else ()
         closes = {e.account: e.date for e in entries if isinstance(e, Close)}
+        pile, decided = self._desk_pile()
         return ReviewDesk(
             self._viewer.id,
-            pile=books.pile if books else (),
+            pile=pile,
             accounts=self._accounts,
             rulings=rulings,
             may_review=may_review,
             may_amend=may_amend,
             entries=entries,
-            decided=books.decisions if books else {},
+            decided=decided,
             opened={
                 e.account: (e.date, closes.get(e.account)) for e in entries if isinstance(e, Open)
             },
@@ -1144,6 +1234,7 @@ def rulings_in(conn: sqlite3.Connection) -> Ruled:
         decide=lambda pile: review_decisions(pile, accounts, store),
         amend=lambda found: entry_decisions(found, accounts, store),
         hand=lambda: hand_decisions(accounts, store),
+        reviewers=reviewers_of(accounts),
     )
 
 
