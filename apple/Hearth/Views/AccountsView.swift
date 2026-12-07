@@ -2,23 +2,6 @@ import AppKit
 import HearthKit
 import SwiftUI
 
-/// The Transactions screen: the whole journal, as the viewer may see it.
-struct TransactionsView: View {
-    let model: JournalModel
-    let accounts: Accounts?
-
-    var body: some View {
-        ScreenFrame {
-            ScopeBar {
-                PeriodMenu(model: model)
-            }
-        } content: {
-            JournalView(model: model, accounts: accounts, identifier: "transactions")
-                .footnote(JournalSummary.footnote(model))
-        }
-    }
-}
-
 /// Every account the viewer may see: where the ledger keeps it, when it was last brought up to
 /// date, its balance to the cent, and whether that agrees with its bank.
 struct AccountsView: View {
@@ -698,6 +681,8 @@ struct StandingLine: View {
 /// One account's own page: its balance, what that rests on, and its transactions.
 struct AccountView: View {
     let screen: AccountScreen
+    /// The words its journal is narrowed to, as typed above it.
+    @State private var words = ""
     /// How tall the page is given: where its line over time would have to go under its head
     /// and leave its journal no room, it is left out, so the page never asks the window for
     /// more height than it has.
@@ -747,7 +732,7 @@ struct AccountView: View {
                     .padding(.bottom, 6)
                 if page.account.transactions {
                     JournalView(
-                        model: screen.journal, accounts: nil, identifier: "account.journal",
+                        model: screen.journal, accounts: nil, identifier: "account.journal", text: $words,
                         invested: page.account.kind == "Investments", held: page.held,
                         currency: page.currency)
                 } else if let held = page.held {
