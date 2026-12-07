@@ -299,5 +299,19 @@ def day(value: date | None) -> str | None:
 
 def moment(value: datetime) -> str:
     """To the second, in UTC, always in one shape: ``2026-10-15T12:00:00Z``. The app shows it in
-    the Mac's own time zone."""
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    the Mac's own time zone.
+
+    Never fails on a time kept anywhere: one that reads in no year a calendar has once in
+    UTC, as the first day of year 1 in a zone ahead of it, is the first moment there is, and
+    the last day of 9999 behind it the last."""
+    try:
+        found = value.astimezone(UTC)
+    except OverflowError, ValueError:
+        edge = datetime.min if value.year < MIDDLE else datetime.max
+        found = edge.replace(tzinfo=UTC, microsecond=0)
+    # Written whole, its year in four figures on every platform, as strftime does not.
+    return found.replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+MIDDLE = 5000
+"""A year between the first and the last a calendar has, telling which edge a time is past."""

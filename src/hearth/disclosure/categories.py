@@ -32,6 +32,7 @@ from hearth.catalogue import (
     MOST_ORDERED,
     Act,
     Action,
+    Anchored,
     Catalogue,
     CatalogueStore,
     Change,
@@ -39,7 +40,6 @@ from hearth.catalogue import (
     Subject,
     TakenBack,
     is_category,
-    is_group,
     label_problem,
     new_group_id,
     skeleton,
@@ -201,12 +201,16 @@ def group_of(name: str, among: Iterable[str]) -> str | None:
     return None
 
 
+def own(h: Household) -> frozenset[str]:
+    """Every category the parts the viewer's statements read book to, at any time."""
+    return frozenset(name for name in ledger(h).books_to(scope(h).ledger) if is_category(name))
+
+
 def told_of(h: Household, catalogue: Catalogue) -> frozenset[str]:
     """Every category the viewer is told of: each the parts their statements read book to, at
-    any time, and each any member acted on, which the act made the household's. Nothing else,
-    so no category only another member's private rows name is ever among them."""
-    found = ledger(h).books_to(scope(h).ledger) | catalogue.declared
-    return frozenset(name for name in found if is_category(name))
+    any time (`own`), and each any member acted on, which the act made the household's.
+    Nothing else, so no category only another member's private rows name is ever among them."""
+    return own(h) | catalogue.declared
 
 
 def categories(h: Household, found: Spending, catalogue: Catalogue | None = None) -> Categories:
@@ -257,18 +261,14 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
 def placed_in(
     name: str, section: Sections, among: Iterable[str], catalogue: Catalogue
 ) -> str | None:
-    """The group `name` is in: the one a member put it in, while that reads as a group of its
-    section, a made group of it or a branch of its root; none where a member said none; and
-    otherwise its guess (`group_of`)."""
+    """The group `name` is in: the made group of its section a member put it in; none where
+    a member said none; and otherwise its guess (`group_of`). A branch of the ledger's tree is
+    only ever a guess, so a group a viewer is shown is one their own categories are in."""
     chosen = catalogue.group(name)
     if chosen == "":
         return None
-    if chosen is not None:
-        if GROUP_ID.fullmatch(chosen):
-            if chosen in catalogue.made_groups and catalogue.section(chosen) == section.value:
-                return chosen
-        elif chosen.split(":", 1)[0] == name.split(":", 1)[0]:
-            return chosen
+    if chosen in catalogue.made_groups and catalogue.section(chosen) == section.value:
+        return chosen
     return group_of(name, among)
 
 
@@ -376,11 +376,13 @@ class CategoryDesk:
     ``access.may_shape_categories`` says. Nothing here changes a figure or starts a recompute.
     """
 
-    def __init__(self, h: Household, store: CatalogueStore, clock: Clock) -> None:
+    def __init__(
+        self, h: Household, store: CatalogueStore, clock: Clock, anchored: Anchored
+    ) -> None:
         self._h = h
         self._store = store
         self._clock = clock
-        self._catalogue = store.read()
+        self._catalogue = store.read(clock(), anchored)
         self._told = told_of(h, self._catalogue)
 
     @property
@@ -400,18 +402,24 @@ class CategoryDesk:
     def _section(self, name: str) -> Sections:
         return SECTION_OF[self._h.books.kind(name)]
 
-    def _branches(self) -> frozenset[str]:
-        """Every branch of the ledger's tree a category the member is told of is in, or is."""
-        return frozenset(
-            group
-            for name in self._told
-            for group in (":".join(name.split(":")[:2]),)
-            if is_group(group)
-        )
+    def _guessed(self) -> dict[str, set[Sections]]:
+        """Every branch of the ledger's tree a category the member is told of is guessed to
+        be in, with the sections it is in them: the branches the member is shown, and so may
+        label and order. Never one only another member's categories are in."""
+        by_section: dict[Sections, list[str]] = {}
+        for name in self._told:
+            by_section.setdefault(self._section(name), []).append(name)
+        found: dict[str, set[Sections]] = {}
+        for section, among in by_section.items():
+            for name in among:
+                branch = group_of(name, among)
+                if branch is not None:
+                    found.setdefault(branch, set()).add(section)
+        return found
 
     def _group(self, key: str) -> str:
-        """A group the member may name: a made one standing, or a branch of their tree."""
-        if key in self._catalogue.made_groups or key in self._branches():
+        """A group the member may name: a made one standing, or a branch they are shown."""
+        if key in self._catalogue.made_groups or key in self._guessed():
             return key
         raise Concealed
 
@@ -427,30 +435,41 @@ class CategoryDesk:
             raise NotSaved(Refused.TAKEN.value)
         return found
 
-    def _labels(self, but: str) -> list[str]:
-        """How every other category the member is told of reads now."""
-        return [
+    def _read_in(self, sections: set[Sections], but: str | None) -> list[str]:
+        """How every category and group the member is told of in `sections` reads now, but
+        `but`: what a new label may not read the same as."""
+        found = [
             self._catalogue.label(name) or category_label(name)
             for name in self._told
-            if name != but
+            if name != but and self._section(name) in sections
         ]
+        found += [
+            group_label(g, self._catalogue) or ""
+            for g in self._catalogue.made_groups
+            if g != but and self._catalogue.section(g) in {s.value for s in sections}
+        ]
+        found += [
+            group_label(b, self._catalogue) or ""
+            for b, among in self._guessed().items()
+            if b != but and among & sections
+        ]
+        return found
 
     def label(self, name: str, text: str | None) -> Act:
         """Label category `name` `text`, or, with None, read it as its name says again."""
         self._category(name)
-        value = None if text is None else self._label(text, self._labels(name))
+        taken = self._read_in({self._section(name)}, name)
+        value = None if text is None else self._label(text, taken)
         return self._record(Change(Subject.CATEGORY, name, Action.LABEL, value))
 
     def regroup(self, name: str, group: str | None) -> Act:
-        """Put category `name` in `group`: a made group of its own section, a branch of its own
-        root, "" for none, or None for its guess again."""
+        """Put category `name` in `group`: a made group of its own section, "" for none, or
+        None for its guess again. A branch of the ledger's tree is no group to put it in."""
         self._category(name)
         if group:
-            self._group(group)
-            if GROUP_ID.fullmatch(group):
-                if self._catalogue.section(group) != self._section(name).value:
-                    raise NotSaved(OTHER_SECTION)
-            elif group.split(":", 1)[0] != name.split(":", 1)[0]:
+            if group not in self._catalogue.made_groups:
+                raise Concealed
+            if self._catalogue.section(group) != self._section(name).value:
                 raise NotSaved(OTHER_SECTION)
         return self._record(Change(Subject.CATEGORY, name, Action.GROUP, group))
 
@@ -468,15 +487,10 @@ class CategoryDesk:
             *(Change(Subject.CATEGORY, n, Action.POSITION, str(i)) for i, n in enumerate(names))
         )
 
-    def _group_labels(self, but: str | None) -> list[str]:
-        made = [g for g in self._catalogue.made_groups if g != but]
-        branches = [b for b in self._branches() if b != but]
-        return [group_label(g, self._catalogue) or "" for g in [*made, *branches]]
-
     def new_group(self, section: Sections, text: str) -> tuple[Act, str]:
         """Make a group of `section` labelled `text`: its id, ten random characters."""
         self._member()
-        label = self._label(text, self._group_labels(None))
+        label = self._label(text, self._read_in({section}, None))
         group = new_group_id()
         act = self._record(
             Change(Subject.GROUP, group, Action.DECLARE, label),
@@ -490,7 +504,9 @@ class CategoryDesk:
         self._group(group)
         if text is None and GROUP_ID.fullmatch(group):
             raise NotSaved(Refused.EMPTY.value)
-        value = None if text is None else self._label(text, self._group_labels(group))
+        made = self._catalogue.section(group)
+        sections = {Sections(made)} if made else self._guessed().get(group, set())
+        value = None if text is None else self._label(text, self._read_in(sections, group))
         return self._record(Change(Subject.GROUP, group, Action.LABEL, value))
 
     def order_groups(self, groups: Sequence[str]) -> Act:

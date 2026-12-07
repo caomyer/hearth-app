@@ -201,11 +201,11 @@ Each is one of the viewer's own desk of categories' calls (`Disclosure.category_
 | Action | Takes | Does |
 |---|---|---|
 | `label_category` | `category`, `label` | Labels a category; a null `label` reads it as its name says again. |
-| `group_category` | `category`, `group` | Puts it in a group made in its section, a branch of its root, `""` for none, or null for its guess. |
+| `group_category` | `category`, `group` | Puts it in a group made in its section, `""` for none, or null for its guess; never in a branch. |
 | `hide_category` | `category`, `hide` | Hides it when unused, or not. |
 | `order_categories` | `categories` | Puts those categories in that order. |
 | `new_group` | `section`, `label` | Makes a group of that section; the reply's `group` is its id. |
-| `label_group` | `group`, `label` | Labels a made group or a branch; null reads a branch as the ledger names it again. |
+| `label_group` | `group`, `label` | Labels a made group, or a branch the viewer's own categories are guessed into; null reads a branch as the ledger names it again. |
 | `order_groups` | `groups` | Puts those groups in that order. |
 | `undo_category` | `act` | Takes back one of the viewer's own acts, whole, named by the token the viewer was told of it. |
 

@@ -31,11 +31,12 @@ Every category is in one of three sections, decided by its root and kind and nev
 - `income`, "Income": income of every kind, pay, investment income and other income;
 - `not_spending`, "Not counted as spending": expenses of kind tax and of kind not spending, each saying its kind, so tax is its own kind beside money kept rather than spent.
 
-Within a section, a category is in the group a member put it in, or else in a group guessed from the ledger's tree (`categories.group_of`): the branch of the first part of its name below its root, "Expenses:Food:Dining" in "Expenses:Food", which reads "Food".
+Within a section, a category is in the group a member made and put it in, in no group where a member said so, or else in a group guessed from the ledger's tree (`categories.group_of`): the branch of the first part of its name below its root, "Expenses:Food:Dining" in "Expenses:Food", which reads "Food".
 A category at the top, such as "Expenses:Groceries", is guessed to be in no group, unless another listed category is beneath it, when it is in its own branch.
 All the categories in no group are one group whose `name` and `label` are null.
 A group a member made (`made`) is named by an id of ten random hex characters and belongs to one section; it is listed there even while empty.
 A branch is named by its ledger name, and reads as a member labelled it or as the ledger names it.
+A branch is only ever a guess: no member puts a category in one, so a viewer is shown a branch, its label and its place only where their own categories are guessed into it, and never one only another member's private categories are in.
 Groups are in the order members put them in, then in the order of their first category; categories within a group are in the order members put them in, then by ledger name.
 
 A category's `label` is what a member labelled it, or else how the app names it today, its `guessed_label` (`names.category_label`): spending by its most specific part in words, income by all its parts.
@@ -94,11 +95,11 @@ Nothing here changes what is learned or how; it is listed as it is.
 A member changes how the household's categories read through the doorway's acts on them (`hearth.native.categories.ACTS`), each made through the member's own desk of categories (`Disclosure.category_desk`):
 
 - `label_category`, with `category` and `label`: the label it reads as, or, with a null label, the one its name gives again;
-- `group_category`, with `category` and `group`: a group made in its section, a branch of its own root, `""` for no group, or null for its guess again;
+- `group_category`, with `category` and `group`: a group made in its section, `""` for no group, or null for its guess again, never a branch;
 - `hide_category`, with `category` and `hide`, true or false;
 - `order_categories`, with `categories`: those categories, in that order;
 - `new_group`, with `section` and `label`: a group of that section, whose id the reply says (`group`);
-- `label_group`, with `group` and `label`: a made group's label, or a branch's, or, with null, the branch's name again;
+- `label_group`, with `group` and `label`: a made group's label, or the label of a branch the member's own categories are guessed into, or, with null, the branch's name again;
 - `order_groups`, with `groups`: those groups, in that order;
 - `undo_category`, with `act`: takes back an act, whole.
 
@@ -107,17 +108,29 @@ Each reply is `amended` with `act`, the token Undo takes back (`hearth.told`), `
 Each is display alone, so none is part of `books.standing`, none starts a recompute, and no recompute reads any: nothing a member does here can make one fail.
 Each is appended to `category_acts`, never written over, by `hearth.catalogue`, its one writer and reader, which only `hearth.disclosure` imports (`tests/test_architecture.py`).
 What stands is each category's or group's latest act of each kind that no undo took back; an act that changes several things at once, such as an order, is one batch, which one Undo takes back whole.
-The log is read as untrusted: a row no act could have been, by its member, moment, name, value, batch or undo, decides nothing, so nothing changed in the database by hand can make the app show what no act could say (`tests/native/test_category_acts.py`).
+The log is read as untrusted: a row no act could have been decides nothing, so nothing changed in the database by hand can make the app show what no act could say (`Catalogue.read`, `tests/native/test_category_acts.py`).
+That is a row of no member; of a moment before the household's first member joined, or more than a day after the reader's own clock, or of no moment a calendar has in UTC; of a name, action or value no act takes; batched under anything but the head of a batch of its own member's at its own moment; an undo of anything but such a head of its own member's, or of one taken back already; or, on a category, an act before the first by a member whose own scope books to that category as things stand.
+So no row put in by hand makes one member's private category the household's.
+The log is read once for each ask and indexed by category, by batch and by group as it is, so what an ask reads of it grows as the acts do; the first acts are checked against each author's own scope once for each author, never once for each category.
 
 Who may act, and on what:
 
-- Any member may, on any category they are told of, and on any made group or branch among them (`access.may_shape_categories`).
-- Anything else, a category only another member's private rows name, one nobody has, or a group none of the member's categories is in, is answered `missing`, exactly as something that is not there, and nothing is saved.
+- Any member may, on any category they are told of, on any made group, and on any branch their own categories are guessed into (`access.may_shape_categories`).
+- Anything else, a category only another member's private rows name, one nobody has, a branch none of the member's categories is guessed into, or putting a category in a branch, is answered `missing`, exactly as something that is not there, and nothing is saved.
 - Every act on a category makes it the household's: its name, label and history are told to every member from then on, and listed for each at what their own scope books to it, nothing where it books nothing; the app says so before the first.
 - An act is taken back only by the member who made it, once, as a ruling is; anyone else changes it by acting again. An Undo is never itself taken back.
 - Two members acting at once each have their act saved, once; what stands is the one saved last, and two Undos of one act take it back once.
 
-A label is tidied, in Unicode's compatible form with its spaces one apiece, and refused, in words, when it is empty, longer than 60 characters, holds a character no label is written with (a control, a line break, a zero-width space), mixes letters of scripts that pass for one another's, or reads the same, regardless of case, spacing or full-width letters, as another category or group the member is told of.
+A label is tidied, in Unicode's compatible form with its spaces one apiece, and refused, in words, when:
+
+- it is empty;
+- it is longer than 60 characters, counted as code points, so a family emoji joined by zero-width joiners counts each of its parts;
+- it holds a character no label is written with, a control, a line break or any format character, a zero-width space, a zero-width joiner and a right-to-left mark among them, so such an emoji, or a mark that turns the direction of text, is no label;
+- it mixes letters of scripts that pass for one another's, Latin, Cyrillic, Greek, Armenian, Cherokee and Coptic;
+- or it is the same as how another category or group the member is told of in the same section reads, once both are tidied, their case folded and their widths made one.
+
+That last is all "the same" means: a label written wholly in letters of another script that only look like another's, a Cyrillic "HOME" beside the Latin, is not the same, and is saved.
+A label in another section is no other's: a tax category may read as a group of spending does.
 A category's history says, for each act on it, who did it, when, and what, and whether it was taken back; only the member's own standing acts carry the token Undo takes.
 No number of the log's sequence is ever told: acts are told as tokens, and groups by random ids (`tests/sequences.py`).
 

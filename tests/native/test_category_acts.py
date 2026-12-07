@@ -8,7 +8,7 @@ Blake's falconry, from a wallet of Blake's own, which Avery is never told of.
 
 import json
 import threading
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -186,9 +186,11 @@ def test_a_group_made_is_the_households_and_may_be_left_empty(fresh: FirstDay) -
     # A group of one section takes no category of another, which is a change of kind.
     refused = act(fresh, "avery", "group_category", category=TAXES, group=group)
     assert refused["refused"]["why"] == "other_section"
-    assert act(fresh, "avery", "group_category", category=SALARY, group="Expenses:Zq")["refused"][
-        "why"
-    ] == ("other_section")
+    # A branch of the ledger's tree is no group to put a category in: only its guess is.
+    assert act(fresh, "avery", "group_category", category=SALARY, group="Expenses:Zq") == (
+        "missing"
+    )
+    assert act(fresh, "avery", "group_category", category=HOME, group="Expenses:Zq") == "missing"
 
     # Out of every group, then its guess again.
     act(fresh, "avery", "group_category", category=HOME, group="")
@@ -216,13 +218,15 @@ def test_a_group_and_the_categories_in_it_are_ordered_as_said(fresh: FirstDay) -
     assert listed(ask(fresh, "avery"))[HOME]["history"][-1]["says"] == "Moved it in the list"
 
 
-def test_two_groups_may_not_read_alike(fresh: FirstDay) -> None:
+def test_two_groups_of_a_section_may_not_read_alike(fresh: FirstDay) -> None:
     act(fresh, "avery", "new_group", section="spending", label="Essentials")
 
-    again = act(fresh, "blake", "new_group", section="income", label="ESSENTIALS")
+    again = act(fresh, "blake", "new_group", section="spending", label="ESSENTIALS")
     branch = act(fresh, "blake", "label_group", group="Expenses:Zq", label="Essentials")
 
     assert again["refused"]["why"] == branch["refused"]["why"] == "taken"
+    # Another section's is no group of this one's.
+    assert act(fresh, "blake", "new_group", section="income", label="Essentials")["act"]
 
 
 def test_hidden_when_unused_is_judged_over_what_the_viewer_sees(
@@ -383,6 +387,18 @@ def test_no_answer_or_reply_tells_the_number_of_an_act(fresh: FirstDay) -> None:
 
 
 TAMPERED = {
+    "a moment before anyone joined, in a zone far ahead": (
+        "UPDATE category_acts SET at = '0001-01-01T00:00:00+14:00'"
+    ),
+    "a moment far ahead of every clock": (
+        "UPDATE category_acts SET at = '9999-12-31T23:59:59+00:00'"
+    ),
+    "a moment a year before anyone joined": (
+        "UPDATE category_acts SET at = '2025-01-01T00:00:00+00:00'"
+    ),
+    "a group a branch of the tree": (
+        "UPDATE category_acts SET action = 'group', said = 'Expenses:Zq'"
+    ),
     "a label no label may be": "UPDATE category_acts SET said = 'Food' || char(10) || 'shop'",
     "a label too long": "UPDATE category_acts SET said = printf('%.80c', 'x')",
     "a category that is no category": (
@@ -620,3 +636,209 @@ def test_every_act_is_taken_back_whole_by_its_maker_alone_and_once(
         after = ask(fresh, viewer)
         if action == "new_group" or viewer == "avery":
             assert shown(after) == shown(answer), (viewer, action)
+
+
+def test_a_row_batched_under_an_act_that_heads_no_batch_decides_nothing(
+    fresh: FirstDay,
+) -> None:
+    """A label recorded by hand into Avery's order of two categories, under its second act
+    rather than its head, at the same moment: it is no act's, so it is never shown, and the
+    order taken back leaves nothing of it."""
+    done = act(fresh, "avery", "order_categories", categories=[HOME, GROCERIES])
+    conn = fresh.connect()
+    try:
+        second, at = conn.execute(
+            "SELECT id, at FROM category_acts ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO category_acts (member_id, at, subject, name, action, said, batch)"
+            " VALUES (?, ?, 'category', ?, 'label', 'Chained', ?)",
+            (fresh.member_ids["avery"], at, HOME, second),
+        )
+    finally:
+        conn.close()
+
+    assert listed(ask(fresh, "avery"))[HOME]["label"] == "Home"
+    assert act(fresh, "avery", "undo_category", act=done["act"])["outcome"] == "undone"
+    assert "Chained" not in json.dumps(ask(fresh, "avery"))
+
+
+def test_a_first_act_by_a_member_not_told_of_the_category_declares_nothing(
+    fresh: FirstDay,
+) -> None:
+    """Avery's name on a first act on Blake's private falconry, put there by hand: Avery is
+    not told of it by Avery's own scope, so the act decides nothing and tells nobody anything;
+    Blake's own act on it is then its first."""
+    conn = fresh.connect()
+    try:
+        conn.execute(
+            "INSERT INTO category_acts (member_id, at, subject, name, action, said)"
+            " VALUES (?, ?, 'category', ?, 'label', 'Birds')",
+            (fresh.member_ids["avery"], fresh.clock().isoformat(), FALCONRY),
+        )
+    finally:
+        conn.close()
+
+    assert FALCONRY not in listed(ask(fresh, "avery"))
+    assert listed(ask(fresh, "blake"))[FALCONRY]["history"] == []
+    assert listed(ask(fresh, "blake"))[FALCONRY]["label"] == "Falconry"
+    assert act(fresh, "blake", "label_category", category=FALCONRY, label="Hawks")["act"]
+    assert listed(ask(fresh, "avery"))[FALCONRY]["label"] == "Hawks"
+    assert [t["by"] for t in listed(ask(fresh, "avery"))[FALCONRY]["history"]] == ["Blake"]
+
+
+def test_a_category_reads_apart_from_the_groups_of_its_section_too(fresh: FirstDay) -> None:
+    """A label is taken by a group of the same section as much as by a category: home may not
+    read as the group its section shows, "Zq", nor as a group made there; a group made may not
+    read as a category there; another section's names take nothing."""
+    made = act(fresh, "avery", "new_group", section="spending", label="Essentials")["group"]
+
+    assert act(fresh, "avery", "label_category", category=HOME, label="zq")["refused"]["why"] == (
+        "taken"
+    )
+    assert act(fresh, "avery", "label_category", category=HOME, label="Essentials")["refused"][
+        "why"
+    ] == ("taken")
+    assert act(fresh, "avery", "new_group", section="spending", label="Dining")["refused"][
+        "why"
+    ] == ("taken")
+    assert act(fresh, "avery", "label_group", group=made, label="Home")["refused"]["why"] == (
+        "taken"
+    )
+    # Taxes are counted apart from spending: a group of spending's name is theirs to take.
+    assert act(fresh, "avery", "label_category", category=TAXES, label="Essentials")["act"]
+    assert act(fresh, "avery", "new_group", section="income", label="Dining")["act"]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "".join(map(chr, (0x41D, 0x41E, 0x41C, 0x415))),
+        "".join(map(chr, (0x397, 0x39F, 0x39C, 0x395))),
+    ],
+    ids=["Cyrillic letters reading HOME", "Greek letters reading HOME"],
+)
+def test_a_label_in_another_script_that_looks_alike_is_no_label_taken(
+    fresh: FirstDay, label: str
+) -> None:
+    """The limit of the rule, stated: a label is taken only when it is the same as another
+    once tidied, its case folded and its widths made one. Letters all of another script that
+    look like another category's are not the same, and are saved; only letters of scripts that
+    look alike mixed in one label are refused."""
+    assert act(fresh, "avery", "label_category", category=GROCERIES, label=label)["act"]
+
+
+def test_a_time_kept_at_the_edge_of_the_calendar_is_written_never_failed() -> None:
+    from datetime import UTC, datetime
+
+    from hearth.native.common import moment
+
+    assert moment(datetime.fromisoformat("0001-01-01T00:00:00+14:00")) == "0001-01-01T00:00:00Z"
+    assert moment(datetime.fromisoformat("9999-12-31T23:59:59-14:00")) == "9999-12-31T23:59:59Z"
+    assert moment(datetime(1, 1, 1, 9, tzinfo=UTC)) == "0001-01-01T09:00:00Z"
+    assert moment(datetime.fromisoformat("2026-10-15T17:30:07.25+05:30")) == (
+        "2026-10-15T12:00:07Z"
+    )
+
+
+def read_of_log(fresh: FirstDay) -> int:
+    """How much of the log the categories screen reads, asked once: every row read, and every
+    act a category's history or a batch is looked up for, each lookup at least one."""
+    from hearth import catalogue
+
+    count = [0]
+    read, of, batch = catalogue.Catalogue.read, catalogue.Catalogue.of, catalogue.Catalogue.batch
+
+    def counting_read(cls: Any, rows: Any, *a: Any, **k: Any) -> Any:
+        found = list(rows)
+        count[0] += len(found)
+        return read.__func__(cls, found, *a, **k)  # type: ignore[attr-defined]
+
+    def counting_of(self: Any, name: str) -> Any:
+        got = of(self, name)
+        count[0] += len(got) + 1
+        return got
+
+    def counting_batch(self: Any, head: int) -> Any:
+        got = batch(self, head)
+        count[0] += len(got) + 1
+        return got
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(catalogue.Catalogue, "read", classmethod(counting_read))
+        patched.setattr(catalogue.Catalogue, "of", counting_of)
+        patched.setattr(catalogue.Catalogue, "batch", counting_batch)
+        assert ask(fresh, "avery")["state"] == "ready"
+    return count[0]
+
+
+def test_what_an_ask_reads_of_the_log_grows_as_the_log_does(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Every act on one category, and the categories screen asked once: what it reads of the
+    log grows as the acts do, never as their square."""
+    found: dict[int, int] = {}
+    for n in (25, 50, 100):
+        fresh = household(tmp_path / str(n), FakeClock(clock()))
+        for i in range(n):
+            fresh.clock.advance(timedelta(seconds=1))
+            assert act(fresh, "avery", "label_category", category=HOME, label=f"Home {i}")["act"]
+        found[n] = read_of_log(fresh)
+
+    assert found[100] <= 2.5 * found[50], found
+    assert found[50] <= 2.5 * found[25], found
+
+
+def private_branch(blake: bool) -> str:
+    """Avery's and Blake's home, which they both pay, and, in one of the pair, Blake's own
+    falconry under a branch of the tree only Blake's categories are in."""
+    text = (
+        HEAD
+        + "2026-01-01 open Expenses:Hobby:Falconry\n"
+        + '2026-02-03 * "Zq Landlord" ""\n  Assets:Avery:Zq:Checking  -1000.00 USD\n'
+        f"  {HOME}\n" + '2026-02-04 * "Zq Landlord" ""\n  Assets:Blake:Zq:Wallet  -10.00 USD\n'
+        f"  {HOME}\n"
+    )
+    if blake:
+        text += (
+            '2026-02-05 * "Zq Mews" ""\n  Assets:Blake:Zq:Wallet  -70.00 USD\n'
+            "  Expenses:Hobby:Falconry\n"
+        )
+    return text
+
+
+@pytest.mark.parametrize(
+    "shared",
+    [frozenset(), DEFAULT_SHARED, *(EVERYTHING - {facet} for facet in Facet)],
+    ids=["nothing", "the default", *(f"all but {facet.value}" for facet in Facet)],
+)
+def test_a_branch_only_another_members_categories_are_in_never_reaches_a_member(
+    tmp_path: Path, shared: frozenset[Facet]
+) -> None:
+    """Blake's falconry is under `Expenses:Hobby`, which only Blake's private categories are
+    in. Blake tries every act on that branch and on the home both pay: putting the home in it,
+    labelling it, ordering it. Whatever Blake shares short of everything, Avery is told the
+    same, every field, as when Blake has no such branch at all, and never its name."""
+    told = []
+    for blake in (True, False):
+        fresh = kept_as(
+            tmp_path / str(blake),
+            FakeClock(noon(date(2026, 6, 20))),
+            private_branch(blake),
+            date(2026, 6, 20),
+        )
+        share(fresh, "blake", shared)
+        moved = act(fresh, "blake", "group_category", category=HOME, group="Expenses:Hobby")
+        act(fresh, "blake", "label_group", group="Expenses:Hobby", label="Secret birds")
+        act(fresh, "blake", "order_groups", groups=["Expenses:Hobby"])
+        act(fresh, "blake", "label_category", category=HOME, label="Rent")
+        act(fresh, "blake", "group_category", category=HOME, group=None)
+        answers = [ask(fresh, "avery"), ask(fresh, "avery", month="2026-02")]
+        told.append((moved, unnamed(answers)))
+        text = json.dumps(answers)
+        assert "Hobby" not in text
+        assert "Secret birds" not in text
+
+    (private, none) = told
+    assert private[0] == none[0] == "missing"
+    assert private[1] == none[1]
