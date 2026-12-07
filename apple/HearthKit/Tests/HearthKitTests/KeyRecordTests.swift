@@ -11,9 +11,9 @@ struct KeyRecordTests {
         record.note("edit menu: Undo to Review")
         #expect(record.lines.isEmpty)
         record.on = true
-        for n in 1...45 { record.note("line \(n)") }
-        #expect(record.lines.count == 40)
+        for n in 1...125 { record.note("line \(n)") }
+        #expect(record.lines.count == 120)
         #expect(record.lines.first == "line 6")
-        #expect(record.said.hasSuffix("line 44\nline 45"))
+        #expect(record.said.hasSuffix("line 124\nline 125"))
     }
 }

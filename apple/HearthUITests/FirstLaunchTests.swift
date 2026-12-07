@@ -508,7 +508,8 @@ final class FirstLaunchTests: XCTestCase {
     /// journal; what was done and its Undo stay there after the row is no longer unreviewed.
     @MainActor
     func testTransactionsDecidesAnUnreviewedRow() {
-        let app = sample(startingOn: "transactions")
+        // What the journal asked and showed is recorded, to be said if the row never goes.
+        let app = sample(startingOn: "transactions", extra: ["-recordKeys", "YES"])
 
         let unreviewed = app.buttons["journal.show.unreviewed"]
         XCTAssertTrue(unreviewed.waitForExistence(timeout: 60), "the journal did not open")
@@ -1356,7 +1357,11 @@ final class FirstLaunchTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
         }
         print(app.windows.firstMatch.debugDescription)
-        XCTFail("the row never left the journal; at each look:\n" + looks.joined(separator: "\n"))
+        let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+        let journal = record.exists ? text(of: record) : "no record"
+        XCTFail(
+            "the row never left the journal; at each look:\n" + looks.joined(separator: "\n")
+                + "\nWhat the journal asked and showed:\n" + journal)
     }
 
     /// Waits until `element` says `words`.

@@ -158,7 +158,9 @@ public final class Desk {
             for page in pages where page.state != .starting {
                 await Self.follow(pause: pause) { await page.refresh() }
             }
-            for journal in journals where journal.state == .ready {
+            for journal in journals {
+                KeyRecord.shared.note("journal: followed after a decision (\(journal.state))")
+                guard journal.state == .ready else { continue }
                 await Self.follow(pause: pause) { await journal.refresh() }
             }
         }
