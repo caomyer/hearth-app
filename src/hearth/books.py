@@ -27,6 +27,7 @@ import threading
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -531,7 +532,7 @@ def compute(
     price_sources: Sequence[str] = PRICE_SOURCES,
     learned: tuple[Rule, ...] = (),
     reviewers: Callable[[str], frozenset[str]] | None = None,
-    merges: Sequence[tuple[str, str]] = (),
+    merged: merging.Merged = merging.NOTHING,
 ) -> Books:
     """Lay the rulings over the ledger, check it, and value the household today and at each
     recent month end. `synced` is each fed ledger account's connection and its last successful
@@ -633,7 +634,7 @@ def compute(
         pile = (*pile, *count_pile)
     # Every merge on record that holds, laid once everything else is, before the checks: a
     # merge never touches a checked balance, so it never makes one disagree (``hearth.merging``).
-    entries, merged = merging.lay(entries, merges)
+    entries = merging.lay(entries, merged)
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -1552,6 +1553,42 @@ def up_to_date(conn: sqlite3.Connection) -> None:
         raise LedgerError(NOT_UPGRADED) from error
 
 
+def _derived(
+    settings: Settings,
+    today: date,
+    learns: MayLearn,
+    made_on: Mapping[str, date],
+    forgets: Forgets,
+    merges: Mapping[str, str],
+) -> Entries:
+    return household_entries(
+        settings, today, learns=learns, made_on=made_on, forgets=forgets, merges=merges
+    )
+
+
+def _merged_entries(
+    merges: Sequence[tuple[str, str]], derive: Callable[[Mapping[str, str]], Entries]
+) -> tuple[Entries, merging.Merged]:
+    """The household's entries and the one set of merges that stands over them, which the
+    suggestions and the import read as the books lay it (``hearth.merging``).
+
+    What stands is decided by the categories' directives, which the entries hold: so the
+    entries are derived through what resolves, and then through what of that still stands,
+    until the two agree. Each round keeps only merges both stood by, so it ends within one
+    round per merge, and the set it ends with is one every directive holds."""
+    merged = merging.resolve(merges)
+    while True:
+        household = derive(merged.into)
+        found = merging.standing(household.entries, merges)
+        kept = {k: v for k, v in merged.into.items() if found.into.get(k) == v}
+        if kept == merged.into:
+            return household, merging.Merged(kept, found.aside)
+        dropped = {
+            k: found.aside.get(k, merging.Why.NOT_HELD) for k in merged.into if k not in kept
+        }
+        merged = merging.Merged(kept, {**merged.aside, **dropped})
+
+
 def from_household(
     settings: Settings,
     *,
@@ -1595,13 +1632,16 @@ def from_household(
             without: set[str] = set()
             for _ in range(2):
                 days = by_hands.made_on(made, without)
-                household = household_entries(
-                    settings,
-                    now.astimezone().date(),
-                    learns=learns,
-                    made_on=days,
-                    forgets=facts.forgets,
-                    merges=merging.resolve(facts.merges).into,
+                household, merged = _merged_entries(
+                    facts.merges,
+                    partial(
+                        _derived,
+                        settings,
+                        now.astimezone().date(),
+                        learns,
+                        days,
+                        facts.forgets,
+                    ),
                 )
                 noted = synced
                 if household.frozen is not None:
@@ -1628,7 +1668,7 @@ def from_household(
                     price_sources=sources,
                     learned=household.learned,
                     reviewers=ruled.reviewers,
-                    merges=facts.merges,
+                    merged=merged,
                 )
                 dropped = {made_id for made_id in books.by_hand if made_id not in without}
                 if by_hands.made_on(made, without | dropped) == days:

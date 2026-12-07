@@ -304,6 +304,10 @@ class Catalogue:
                     # How it reads makes it the household's; its kind, which changes figures
                     # its members are told already, does not.
                     declared.add(act.name)
+                if act.action is Action.MERGE and act.value is not None:
+                    # A merge reaches every member's rows on it, now and later: it makes both
+                    # names the household's, as a display act makes one.
+                    declared.update((act.name, act.value))
             if act.batch not in withdrawn:
                 standing[act.subject, act.name, act.action] = act.value
         made = tuple(

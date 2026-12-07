@@ -45,6 +45,7 @@ A leaf is one account's holding of one commodity on one day, valued, or one acco
 That covers net worth, what the Overview says, statements, Holdings' totals and the Accounts tree's totals, so everything written under a total adds up to it.
 It is the only rounding of money anywhere.
 The same period told at two grains may differ by half a cent for each leaf (`docs/reports.md`, "Rounding").
+A merge of one category into another changes what a leaf is: the two categories' money under a line over a period, two leaves each rounded before it, is one leaf after it, so a household total can move by a cent for each pair of merged leaves in a period, and every screen stays consistent with every other (`docs/categories.md`, "Merging").
 
 A security's units, a price and a ratio such as a savings rate are not money, and are neither padded nor rounded.
 

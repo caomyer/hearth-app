@@ -6,14 +6,20 @@ posted to the one it was merged into instead, carrying ``merged-from`` as postin
 the books file traces it, and before the balance checks run. The base, every ledger file and
 every ruling stay as they are; taking the merge back gives back the books exactly.
 
+Whether a merge stands is decided by the two categories' own directives alone (`standing`),
+never by any row: every member is told of both once a merge declares them, so no refusal and
+no set-aside can tell anyone of a row they may not see. A merge stands when the category it
+goes into is open no later than the one merged, takes every currency it takes, closes no
+earlier than it, is under the same root, and no balance is checked on either or on any account
+above either short of the branch they share. Then every day the merged category can be posted
+to, the other can, in every currency, so no row, whoever's and whenever it arrives, can ever
+set a standing merge aside.
+
 Merges resolve in the log's own order (`resolve`): A into B, then B into C, lays A's and B's
-postings on C; a merge into a category already merged goes on to where that one went; a
-merge that would close a loop, of a category into itself, between roots, or of anything but a
-category, is set aside with its reason. Laid over the books (`lay`), a merge whose category or
-target the books cannot post its postings to is set aside too: the target not open on the day
-of every posting moved onto it or not taking its currency, or a balance checked on either of
-them or on any account above either short of the branch they share. A merge set aside changes
-nothing, says why, and never fails a recompute.
+postings on C; a merge into a category already merged goes on to where that one went; one
+that would close a loop is set aside. The recompute reads one resolved set, `standing`'s, for
+suggestions, for what the import books and for what is laid: a merge set aside changes
+nothing anywhere.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -40,26 +46,26 @@ class Why(StrEnum):
     NOT_CATEGORY = "not_category"
     """One of the two is no category."""
     NOT_HELD = "not_held"
-    """The books hold no category it merges into."""
+    """The books open no category it merges into."""
     NOT_OPEN = "not_open"
-    """What it merges into is not open on the day of a posting it would take."""
+    """What it merges into opens later than the category merged, or closes earlier."""
     CURRENCY = "currency"
-    """What it merges into does not take the currency of a posting it would take."""
+    """What it merges into does not take every currency the category merged takes."""
     CHECKED = "checked"
     """The household's ledger checks a balance the move would change."""
 
 
 @dataclass(frozen=True, slots=True)
 class Merged:
-    """What the merges on record did to the books."""
+    """What the merges on record do to the books."""
 
     into: Mapping[str, str] = field(default_factory=dict)
-    """Each category merged that holds, with where its postings now are."""
+    """Each category merged that stands, with where its postings now are."""
     aside: Mapping[str, Why] = field(default_factory=dict)
     """Each merge on record that changes nothing, by the category it would merge, with why."""
 
     def target(self, name: str) -> str:
-        """Where `name`'s postings are: its own name, unless a merge that holds moved them."""
+        """Where `name`'s postings are: its own name, unless a merge that stands moved them."""
         return self.into.get(name, name)
 
 
@@ -67,100 +73,130 @@ NOTHING = Merged()
 
 
 def resolve(merges: Sequence[tuple[str, str]]) -> Merged:
-    """The merges of `merges`, in the log's order, that can hold whatever the books say: each
-    of a category into another under its root, resolving through those before it, never into
-    itself. What it says of the books alone is decided at `lay`."""
-    into: dict[str, str] = {}
+    """The merges of `merges`, in the log's order, that can stand whatever any directive
+    says: each of a category into another under its root, followed through those before it to
+    where they end, never into itself. In one pass, each name followed once (`_Ends`)."""
+    ends = _Ends()
     aside: dict[str, Why] = {}
     for name, target in merges:
         if not (is_category(name) and is_category(target)):
             aside[name] = Why.NOT_CATEGORY
-            continue
-        if root(name) != root(target):
+        elif root(name) != root(target):
             aside[name] = Why.ROOTS
-            continue
-        final = into.get(target, target)
-        if final == name:
+        elif ends.end(target) == name or name == target:
             aside[name] = Why.SAME
-            continue
-        into[name] = final
-        aside.pop(name, None)
-        # What went into this one goes on with it.
-        for merged, went in list(into.items()):
-            if went == name:
-                into[merged] = final
-    return Merged(into, aside)
+        else:
+            ends.join(name, target)
+    return Merged({name: ends.end(name) for name in ends.parent}, aside)
 
 
-def lay(
-    entries: Sequence[Directive], merges: Sequence[tuple[str, str]]
-) -> tuple[tuple[Directive, ...], Merged]:
-    """`entries` with every merge on record that holds laid over them, and what each did.
+class _Ends:
+    """Where each merged category's postings end up, followed with each step shortened as it
+    is walked, so every question of it costs nearly nothing however long a chain grows."""
 
-    The merges resolve as `resolve` says; then each is asked of the books whether they can
-    take it. One they cannot is set aside, and the rest resolve again without it, so a chain
-    through a merge set aside stops where that one would have gone from: until none is set
-    aside, at most once per merge."""
-    opens = {e.account: e for e in entries if isinstance(e, Open)}
-    closes = {e.account: e.date for e in entries if isinstance(e, Close)}
-    checked = {e.account for e in entries if isinstance(e, Balance | Pad)}
-    checked |= {e.source_account for e in entries if isinstance(e, Pad)}
-    moved: dict[str, list[tuple[date, str]]] = {}
+    def __init__(self) -> None:
+        self.parent: dict[str, str] = {}
+
+    def join(self, name: str, target: str) -> None:
+        self.parent[name] = target
+
+    def end(self, name: str) -> str:
+        walked = []
+        while name in self.parent:
+            walked.append(name)
+            name = self.parent[name]
+        for step in walked:
+            self.parent[step] = name
+        return name
+
+
+@dataclass(frozen=True, slots=True)
+class _Directives:
+    opens: Mapping[str, Open]
+    closes: Mapping[str, date]
+    checked: frozenset[str]
+
+
+def _directives(entries: Iterable[Directive]) -> _Directives:
+    opens: dict[str, Open] = {}
+    closes: dict[str, date] = {}
+    checked: set[str] = set()
     for entry in entries:
-        if isinstance(entry, Transaction):
-            for posting in entry.postings:
-                if posting.units is not None:
-                    moved.setdefault(posting.account, []).append(
-                        (entry.date, str(posting.units.currency))
-                    )
-    held: dict[str, Why] = {}
+        if isinstance(entry, Open):
+            opens[entry.account] = entry
+        elif isinstance(entry, Close):
+            closes[entry.account] = entry.date
+        elif isinstance(entry, Balance):
+            checked.add(entry.account)
+        elif isinstance(entry, Pad):
+            checked.update((entry.account, entry.source_account))
+    return _Directives(opens, closes, frozenset(checked))
+
+
+def standing(entries: Iterable[Directive], merges: Sequence[tuple[str, str]]) -> Merged:
+    """The merges of `merges` that stand over the books whose directives `entries` hold, and
+    each set aside with why: decided by the two categories' own opens, closes and the balance
+    checks on them alone, never by a row (the module's rules). A merge set aside is left out
+    and the rest resolve again, so a chain through it stops where it would have gone from."""
+    found = _directives(entries)
+    aside: dict[str, Why] = {}
     while True:
-        resolved = resolve([m for m in merges if m[0] not in held])
-        found = {
+        resolved = resolve([m for m in merges if m[0] not in aside])
+        failed = {
             name: why
             for name, target in resolved.into.items()
-            if (why := _why(name, target, opens, closes, checked, moved.get(name, ()))) is not None
+            if (why := _why(name, target, found)) is not None
         }
-        if not found:
-            break
-        held |= found
-    merged = Merged(resolved.into, {**resolved.aside, **held})
-    if not merged.into:
-        return tuple(entries), merged
-    return tuple(_moved(entry, merged.into) for entry in entries), merged
+        if not failed:
+            return Merged(resolved.into, {**resolved.aside, **aside})
+        aside |= failed
 
 
-def _why(
-    name: str,
-    target: str,
-    opens: Mapping[str, Open],
-    closes: Mapping[str, date],
-    checked: Iterable[str],
-    moved: Iterable[tuple[date, str]],
-) -> Why | None:
-    opened = opens.get(target)
-    if opened is None:
+def _why(name: str, target: str, found: _Directives) -> Why | None:
+    into = found.opens.get(target)
+    if into is None:
         return Why.NOT_HELD
-    if _checked_between(name, target, set(checked)):
+    if _checked_between(name, target, found.checked):
         return Why.CHECKED
-    closed = closes.get(target)
-    for day, currency in moved:
-        if day < opened.date or (closed is not None and day > closed):
-            return Why.NOT_OPEN
-        if opened.currencies and currency not in opened.currencies:
-            return Why.CURRENCY
+    merged = found.opens.get(name)
+    if merged is None:
+        # Opened nowhere, it holds no posting to move.
+        return None
+    if into.date > merged.date:
+        return Why.NOT_OPEN
+    closed = found.closes.get(target)
+    if closed is not None and (found.closes.get(name) or date.max) > closed:
+        return Why.NOT_OPEN
+    if into.currencies and not (
+        merged.currencies and set(merged.currencies) <= set(into.currencies)
+    ):
+        return Why.CURRENCY
     return None
 
 
-def _checked_between(name: str, target: str, checked: set[str]) -> bool:
+def _checked_between(name: str, target: str, checked: frozenset[str]) -> bool:
     """Whether a balance is checked on either category or any account above either short of
     the branch the two share: the move would change it."""
+    if not checked:
+        return False
     a, b = name.split(":"), target.split(":")
     shared = 0
     while shared < min(len(a), len(b)) and a[shared] == b[shared]:
         shared += 1
-    above = {":".join(parts[:n]) for parts in (a, b) for n in range(shared + 1, len(parts) + 1)}
-    return bool(above & checked)
+    return any(
+        ":".join(parts[:n]) in checked
+        for parts in (a, b)
+        for n in range(shared + 1, len(parts) + 1)
+    )
+
+
+def lay(entries: Sequence[Directive], merged: Merged) -> tuple[Directive, ...]:
+    """`entries` with every merge of `merged` laid over them: each posting on a category
+    merged posted where its merge ends instead, saying where it was merged from. Once over the
+    postings, whatever the number of merges."""
+    if not merged.into:
+        return tuple(entries)
+    return tuple(_moved(entry, merged.into) for entry in entries)
 
 
 def _moved(entry: Directive, into: Mapping[str, str]) -> Directive:

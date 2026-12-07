@@ -219,6 +219,9 @@ No act can make a recompute fail: a kind its root does not take, a forget of no 
 A member merges one category into another (`merge_category`, A into B), both ones they are told of and under the same root; any member may, as for every act on the household's categories.
 A merge is the third act that changes the books (`catalogue.BOOKS`, part of `books.standing`), laid at every recompute by `hearth.merging` in `books.compute`, after the rulings, the amendments, the entries made by hand and the counts, and before the balance checks run.
 Every posting on A, whoever's, is posted to B instead and carries `merged-from: "A"` as posting metadata, so `books.beancount` traces it; the base, every ledger file and every ruling stay exactly as they are.
+A ledger has one namespace, so a merge reaches every member's rows on A, those there now and those that arrive later, Blake's private rows as well as Avery's.
+That is why a merge declares both A and B, exactly as a display act declares its category: both names are the household's from then on, told to every member with their labels and history, the merge among it, by its author and when, and the act says so before it is made (each category's `declared` says whether it is the household's already, so the app shows the notice it shows before a first rename).
+Figures stay each viewer's own scope: Avery is told that Blake merged two of his categories, and her figures hold none of his rows.
 A merge is of the whole history, every month; Undo by its maker gives back the books exactly, `books.beancount` byte for byte and every answer but each category's history, which tells the merge and its Undo.
 
 What it means for everything else:
@@ -230,19 +233,21 @@ What it means for everything else:
   B lists, as `merged_from`, each category merged into it that the viewer is told of.
 - **Rulings**: unchanged, each still deciding exactly the rows it decided (`review.decision` runs first); a row booked to A, before the merge or after it, keeps a ruling that says A and is booked to B while the merge stands, visibly, by `merged-from`.
   An accepted row changes category only by the merge, and back with its Undo.
-- **Suggestions**: every category a decision or an entry names is read through the merges (`Proposer.merges`), so decisions that booked A agree with those that booked B, a suggestion of A reads as B, and a rule learned of A is B's.
+- **Suggestions**: every category a decision or an entry names is read through the merges (`Proposer.merges`), so decisions that booked A agree with those that booked B, a suggestion of A reads as B, and a rule learned of A is B's (`docs/review.md`).
   This changes only what an unruled row suggests.
+  The suggestions, what the import books and what the books lay all read one resolved set, the merges that stand in this recompute (`books._merged_entries`): a merge set aside changes nothing anywhere.
 - **A kind changed after a merge**: B's kind, set afterwards, decides how A's rows count too, as they are B's.
   A is listed nowhere while merged, so its kind, like any act on it, answers missing until the merge is taken back; the kind it had returns then.
 - **A forget after a merge**: a row waiting in Review suggested as A by its owners' decisions is suggested as B once A is merged, and the rule reads as B's.
   Forgotten, the row is suggested neither; Undo of the merge leaves it so, as the forget stands; Undo of the forget suggests A again, or B while the merge stands.
 - **Chains**: A into B, then B into C, lays A's and B's rows on C; a merge into a category already merged goes on to where that one went; a merge of A again replaces its first.
   A merge into itself, or into anything that resolves to it, would close a loop and is refused.
-- **Refused at the desk, and set aside at the recompute should one on record stop holding**, with its reason and never failing a recompute (`Books.merged.aside`): A into itself or a loop; the two under different roots, or either no category; B not open on the day of every posting it would take, or not taking its currency; or a balance checked on A, on B, or on any account above either short of the branch they share.
+- **Refused at the desk, and set aside at the recompute should one on record stop standing**, with its reason and never failing a recompute (`Books.merged.aside`), decided by the two categories' own directives alone, never by any row (`merging.standing`): A into itself or a loop; the two under different roots, or either no category; B opening later than A, closing earlier than A, or not taking every currency A takes (an open with no currency list takes every one, so one that takes all merges only into one that takes all); or a balance checked on A, on B, or on any account above either short of the branch they share.
+  A balance check on an income or expense account can only be in the household's own ledger, which no member's private part is: hearth's own counts are only on accounts kept by hand, never a category, so the check reveals nobody's rows.
+  So no refusal and no set-aside tells anyone of a row they cannot see, and a row arriving later, whoever's, can never set a standing merge aside: every day A can be posted to, B can, in every currency A takes.
   A merge set aside changes nothing; what was merged through it stops where it would have gone from.
-- **Who is told**: a merge declares neither category, as a kind does not, so a merge by Blake of two categories only his own rows use changes nothing Avery is told.
-  A category the actor is not told of answers as missing, either side of a merge.
-  Its author and time are told as a kind's are: to its author, and to members for whom B is declared; a history names A only to a viewer told of it (declared, or merged from a row the viewer's statements read), and to anyone else says "a category".
+- **Who may**: a category the actor is not told of answers as missing, either side of a merge, so nobody merges into or out of a category they cannot see.
+- **Cents**: a merge changes what a leaf is (`docs/amounts.md`): A's and B's money under a line over a period were two leaves, each rounded, and merged are one, so a household total can move by a cent for each pair of merged leaves in a period, and the screens stay consistent with each other.
 - **Elsewhere**: the web pages read the same books, so their figures follow the merge; `hearth export` holds the bank's rows and no category, so a merge changes nothing in it.
 
 ## Not answered yet

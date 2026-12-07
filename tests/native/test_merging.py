@@ -229,8 +229,13 @@ def test_a_merge_lays_every_posting_on_the_other_and_undo_gives_the_books_back(
     recomputed(fresh)
     assert digest(fresh) == before_digest
     # Every answer as it was, but each category's history, which now tells the merge and its
-    # Undo to their author.
-    assert answers(fresh, history=False) == before
+    # Undo, and that both are the household's from the merge on, which Undo does not take back.
+    assert answers(fresh, history=False) == before.replace(
+        '"declared": false, "guessed_label": "Cafe"', '"declared": true, "guessed_label": "Cafe"'
+    ).replace(
+        '"declared": false, "guessed_label": "Dining"',
+        '"declared": true, "guessed_label": "Dining"',
+    )
     told = listed(fresh)[CAFE]["history"]
     assert [h["says"] for h in told] == [
         "Merged Cafe into Dining",
@@ -282,28 +287,46 @@ def test_a_category_not_told_of_is_missing_whichever_side_it_is(fresh: FirstDay)
     assert act(fresh, "merge_category", category="Expenses:Zq:Nowhere", into=DINING) == "missing"
 
 
-def test_blakes_merge_of_his_own_categories_changes_nothing_avery_is_told(
+def test_a_merge_declares_both_and_figures_stay_each_viewers_own(
     fresh: FirstDay, tmp_path: Path
 ) -> None:
+    """Blake merges two categories only his own rows book. A merge reaches every member's
+    rows on the one merged, now and later, so it makes both names the household's: Avery is
+    told of both, and of the merge, by Blake, when. Her figures stay her own: nothing of
+    Blake's rows is in any of them, every figure the same as where no merge was made."""
     twin = kept_as(tmp_path / "twin", FakeClock(noon(TODAY)), TEXT, TODAY, (PURSE,))
+    assert HOBBY not in listed(fresh, "avery")
+    assert listed(fresh, "blake")[HOBBY]["declared"] is False
     done = act(fresh, "merge_category", viewer="blake", category=FALCONRY, into=HOBBY)
     assert done["outcome"] == "amended", done
     recomputed(fresh)
-    assert listed(fresh, "blake")[HOBBY]["merged_from"] == [{"name": FALCONRY, "label": "Falconry"}]
-    assert listed(fresh, "blake")[HOBBY]["history"][0]["by"] == "Blake"
-    assert answers(fresh, "avery") == answers(twin, "avery")
+    for viewer in ("blake", "avery"):
+        told = listed(fresh, viewer)[HOBBY]
+        assert told["declared"] is True
+        assert told["merged_from"] == [{"name": FALCONRY, "label": "Falconry"}]
+        (merged,) = told["history"]
+        assert (merged["by"], merged["says"]) == ("Blake", "Merged Falconry into Hobby")
+    avery = listed(fresh, "avery")[HOBBY]
+    assert (avery["amount"], avery["rows"]) == ("0.00", 0)
+    for screen in ("spending", "statement_summary", "income_statement"):
+        given: dict[str, Any] = {"columns": "month"} if screen == "income_statement" else {}
+        mine = scrub(door(fresh).answer(screen, given), history=False)
+        alike = scrub(door(twin).answer(screen, given), history=False)
+        assert mine.get("spending") == alike.get("spending"), screen
+        assert mine.get("lines", mine.get("sections")) == alike.get(
+            "lines", alike.get("sections")
+        ), screen
 
 
-def test_a_merge_is_attributed_only_to_its_author_and_where_declared(fresh: FirstDay) -> None:
+def test_a_merge_is_attributed_to_its_author_for_every_member(fresh: FirstDay) -> None:
+    assert DINING not in listed(fresh, "blake")
     assert act(fresh, "merge_category", category=CAFE, into=DINING)["outcome"] == "amended"
     recomputed(fresh)
-    assert listed(fresh, "avery")[DINING]["history"][0]["says"] == "Merged Cafe into Dining"
-    # Nobody declared Dining: Blake, told of nothing of Avery's, is told of none of it.
-    assert DINING not in listed(fresh, "blake")
-    # Labelled, Dining is the household's: its history, the merge among it, told to all.
-    assert act(fresh, "label_category", category=DINING, label="Eating out")["act"]
-    told = listed(fresh, "blake")[DINING]
-    assert next(h["says"] for h in told["history"]) == "Merged a category into Eating out"
+    for viewer in ("avery", "blake"):
+        told = listed(fresh, viewer)[DINING]
+        (merged,) = told["history"]
+        assert (merged["by"], merged["says"]) == ("Avery", "Merged Cafe into Dining"), viewer
+        assert told["merged_from"] == [{"name": CAFE, "label": "Cafe"}]
 
 
 def test_a_merge_on_record_that_stops_holding_is_set_aside_and_never_fails_a_recompute(
@@ -394,28 +417,30 @@ def test_no_sequence_of_acts_makes_a_recompute_fail(fresh: FirstDay) -> None:
 def test_the_books_set_aside_a_merge_into_a_category_of_another_currency() -> None:
     """Laid over the books, a merge whose target keeps another currency than a posting it
     would take is set aside with its reason, and nothing moves (``merging.lay``)."""
-    from hearth.merging import Why, lay
+    from hearth.merging import Why, lay, standing
 
     entries, errors, _ = loader.load_string(TEXT)
     assert errors == []
-    laid, merged = lay(entries, [(CAFE, EUROS), (TREATS, LATE), (DINING, CHECKED)])
+    merged = standing(entries, [(CAFE, EUROS), (TREATS, LATE), (DINING, CHECKED)])
     assert merged.into == {}
     assert merged.aside == {CAFE: Why.CURRENCY, TREATS: Why.NOT_OPEN, DINING: Why.CHECKED}
-    assert laid == tuple(entries)
+    assert lay(entries, merged) == tuple(entries)
 
 
 def test_review_suggestions_and_rulings_read_through_a_merge(tmp_path: Path) -> None:
     """The household whose suggestions are learned: Avery booked a grocer's row as Pantry, and
-    the ledger books her deli as Marzipan. Pantry merged into Marzipan: the grocer's next row
-    is suggested as Marzipan, as what Pantry taught is read through the merge; the row she
-    booked as Pantry keeps its ruling and is booked to Marzipan, visibly; Undo gives it all
+    the ledger books her deli as Marzipan. Pantry merged into Jointly: the grocer's next row
+    is suggested as Jointly, as what Pantry taught is read through the merge; the row she
+    booked as Pantry keeps its ruling and is booked to Jointly, visibly; Undo gives it all
     back. The export, which holds the bank's rows and no category, is the same throughout."""
     from hearth import db
     from hearth.plaid.export import export
     from hearth.plaid.feed import Feed
     from tests import learned as household
 
-    marzipan = "Expenses:Zq:Marzipan"
+    # Pantry, which hearth opened, takes every currency: it merges only into a category that
+    # does too, as Jointly, also opened by hearth, does; never into one the base keeps in USD.
+    marzipan = household.JOINTLY
     learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
     fresh = learned.fresh
     recomputed(fresh)
@@ -687,12 +712,14 @@ def test_a_kind_changed_after_a_merge_is_the_merged_into_ones_or_waits(fresh: Fi
 
 def test_a_merge_and_a_forget_of_what_suggested_the_merged_category(tmp_path: Path) -> None:
     """The grocer's next row waits in Review suggested as Pantry, which Avery's decisions
-    taught. Pantry merged into Marzipan, it is suggested as Marzipan, and the rule reads as
-    Marzipan's; forgotten, the row is suggested neither; the merge taken back, still neither,
+    taught. Pantry merged into Jointly, it is suggested as Jointly, and the rule reads as
+    Jointly's; forgotten, the row is suggested neither; the merge taken back, still neither,
     as the forget stands; the forget taken back, Pantry again."""
     from tests import learned as household
 
-    marzipan = "Expenses:Zq:Marzipan"
+    # Pantry, which hearth opened, takes every currency: it merges only into a category that
+    # does too, as Jointly, also opened by hearth, does; never into one the base keeps in USD.
+    marzipan = household.JOINTLY
     learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
     fresh = learned.fresh
     recomputed(fresh)
@@ -719,3 +746,273 @@ def test_a_merge_and_a_forget_of_what_suggested_the_merged_category(tmp_path: Pa
     assert act(fresh, "undo_category", act=forget["act"])["outcome"] == "undone"
     recomputed(fresh)
     assert suggested() == household.PANTRY
+
+
+def test_a_merge_set_aside_steers_nothing_in_a_household_with_a_feed_and_a_ledger(
+    tmp_path: Path,
+) -> None:
+    """A bank feeds Avery's accounts and the household inherits a ledger. Rows the bank files
+    as one of its categories are merged into a category of the ledger's; then the ledger checks
+    a balance on that category, dated before every row: the merge is set aside, and with it
+    goes everything it did, suggestions and bookings alike, in the one set the recompute reads
+    (``books._merged_entries``). No recompute fails at any step."""
+    from tests.test_booking import PATHS, SHAPE
+    from tests.test_booking import until as settled
+
+    grocer = "Expenses:Zq:Grocer"
+    ledger = tmp_path / "household.beancount"
+    ledger.write_text(f'option "operating_currency" "USD"\n2020-01-01 open {grocer}\n')
+    clock = FakeClock(noon(date(2026, 10, 15)))
+    from tests.firstday import first_day
+
+    fresh = first_day(tmp_path, clock, institutions=(SHAPE,), inherits=ledger)
+    fresh.link("avery", "ins_willowmere")
+    fresh.map(fresh.signed_in("avery"), PATHS)
+    held = settled(fresh, lambda b: bool(b.pile))
+    proposed = sorted({i.proposed for i in held.pile if i.proposed and i.proposed != grocer})
+    assert proposed, held.pile
+    bank = proposed[0]
+    # The grocer category is told of once a row of Avery's books to it.
+    (row,) = [i for i in held.pile if i.proposed == bank][:1]
+    other = next(i for i in held.pile if i.review_id != row.review_id)
+    shown = door(fresh).answer("review_row", {"id": other.review_id})["row"]
+    assert (
+        act(fresh, "book", row=other.review_id, says=shown["says"], category=grocer)["outcome"]
+        == "booked"
+    )
+    recomputed(fresh)
+    done = act(fresh, "merge_category", category=bank, into=grocer)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    books_now = fresh.bookkeeper.status.books
+    assert books_now is not None
+    assert books_now.merged.into == {bank: grocer}
+    assert {i.proposed for i in books_now.pile if i.review_id == row.review_id} == {grocer}
+
+    ledger.write_text(ledger.read_text() + f"2020-06-01 balance {grocer}  0.00 USD\n")
+    recomputed(fresh)
+    books_now = fresh.bookkeeper.status.books
+    assert books_now is not None
+    assert books_now.merged.into == {}
+    assert str(books_now.merged.aside[bank]) == "checked"
+    # Set aside, it steers nothing: the row is suggested as the bank files it, and booked there.
+    assert {i.proposed for i in books_now.pile if i.review_id == row.review_id} == {bank}
+    assert not any(
+        p.account == grocer and (p.meta or {}).get(MERGED_FROM)
+        for e in books_now.entries
+        if isinstance(e, Transaction)
+        for p in e.postings
+    )
+
+
+COINS = "Assets:Blake:Zq:Coins"
+"""Blake's coins in euros, which Avery cannot see."""
+
+BLAKES = (
+    f"2026-01-01 open {COINS} EUR\n"
+    f'2026-01-01 * "Zq Coins" ""\n  {COINS}  50.00 EUR\n  Equity:Zq:Opening\n'
+    f'2026-01-02 * "Zq Private" ""\n  {COINS}  -3.00 EUR\n  {CAFE}\n'
+    f'2026-02-14 * "Zq Private" ""\n  {WALLET}  -1.00 USD\n  {CAFE}\n'
+    f'2026-03-09 * "Zq Private" ""\n  {COINS}  -2.00 EUR\n  {DINING}\n'
+)
+"""Blake's own rows on the categories Avery merges, on days and in a currency of their own."""
+
+
+def test_no_refusal_or_set_aside_tells_of_another_members_rows(tmp_path: Path) -> None:
+    """Whether a merge stands is the categories' own directives' to say, never a row's: two
+    households alike but for Blake's private rows on the categories Avery merges, early, in
+    another currency, give Avery the same answer to every merge, and the same merges stand;
+    a row of Blake's arriving after the merge sets nothing aside."""
+    plain = kept_as(tmp_path / "plain", FakeClock(noon(TODAY)), TEXT, TODAY, (PURSE,))
+    private = kept_as(tmp_path / "private", FakeClock(noon(TODAY)), TEXT + BLAKES, TODAY, (PURSE,))
+    told = []
+    for fresh in (plain, private):
+        found = []
+        for category, into in ((CAFE, LATE), (DINING, CAFE), (CAFE, DINING), (TREATS, CHECKED)):
+            done = act(fresh, "merge_category", category=category, into=into)
+            found.append(
+                done
+                if isinstance(done, str)
+                else done.get("refused", {}).get("why") or done["outcome"]
+            )
+            recomputed(fresh)
+        held = fresh.bookkeeper.status.books
+        assert held is not None
+        told.append((found, dict(held.merged.into), dict(held.merged.aside)))
+    assert told[0] == told[1]
+    assert private.settings.ledger is not None
+    ledger = private.settings.ledger
+    ledger.write_text(
+        ledger.read_text() + f'2026-06-15 * "Zq Late" ""\n  {COINS}  -4.00 EUR\n  {DINING}\n'
+    )
+    recomputed(private)
+    held = private.bookkeeper.status.books
+    assert held is not None
+    assert dict(held.merged.into) == told[0][1]
+
+
+def test_a_merge_changes_what_a_leaf_is_so_a_total_may_move_by_a_cent(tmp_path: Path) -> None:
+    """A merge changes what a leaf is (``amounts.leaf``): Cafe's 1.005 and Dining's 1.005 in
+    May are two leaves, each written 1.00, so May's spending is 2.00 more for them; merged,
+    they are one leaf of 2.01. The household total moves by that cent, once for the pair, and
+    every screen still foots and leads (``docs/amounts.md``)."""
+    odd = (
+        f'2026-05-20 * "Zq Odd" ""\n  {CHECKING}  -1.005 USD\n  {CAFE}\n'
+        f'2026-05-21 * "Zq Odd" ""\n  {CHECKING}  -1.005 USD\n  {DINING}\n'
+    )
+    fresh = kept_as(tmp_path, FakeClock(noon(TODAY)), TEXT + odd, TODAY, (PURSE,))
+    from decimal import Decimal
+
+    def may() -> Decimal:
+        return Decimal(door(fresh).answer("spending", {"month": "2026-05"})["spending"])
+
+    before = may()
+    assert act(fresh, "merge_category", category=CAFE, into=DINING)["outcome"] == "amended"
+    recomputed(fresh)
+    assert may() - before == Decimal("0.01")
+    from tests.native.test_click_through import Crawl
+
+    crawl = Crawl(door(fresh))
+    for screen, given in (
+        ("spending", {"month": "2026-05"}),
+        ("categories", {"month": "2026-05"}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+    ):
+        assert crawl.crawl(screen, given) > 0, screen
+
+
+def _merged_books(size: int) -> tuple[list[Any], list[tuple[str, str]]]:
+    """`size` categories in one long chain of merges, each into the next, and `size` rows."""
+    from decimal import Decimal
+
+    from beancount.core.amount import Amount
+    from beancount.core.data import Open, Posting, new_metadata
+
+    meta = new_metadata("zq", 0)
+    day = date(2026, 1, 1)
+    names = [f"Expenses:Zq:C{n}" for n in range(size + 1)]
+    entries: list[Any] = [Open(meta, day, "Assets:Zq:Cash", [], None)]
+    entries += [Open(meta, day, name, [], None) for name in names]
+    for n in range(size):
+        legs = [
+            Posting("Assets:Zq:Cash", Amount(Decimal(-1), "USD"), None, None, None, None),
+            Posting(names[n], Amount(Decimal(1), "USD"), None, None, None, None),
+        ]
+        entries.append(Transaction(meta, day, "*", "Zq", "", frozenset(), frozenset(), legs))
+    # Merged in the order that walks the longest chain each time it is asked.
+    return entries, [(names[n], names[n + 1]) for n in reversed(range(size))]
+
+
+def test_laying_merges_grows_with_the_postings_and_merges_never_faster() -> None:
+    """What stands and its laying cost work in proportion to the rows and the merges, however
+    long a chain grows (``tests/work.py``): twice of each is about twice the work."""
+    from hearth.merging import lay, standing
+    from tests.work import work
+
+    def cost(size: int) -> int:
+        entries, merges = _merged_books(size)
+
+        def run() -> object:
+            return lay(entries, standing(entries, merges))
+
+        laid, ran = work(run)
+        assert isinstance(laid, tuple)
+        return ran
+
+    small, large = cost(200), cost(400)
+    assert large < 2.5 * small, (small, large)
+
+
+def _merge_somewhere(fresh: FirstDay) -> tuple[str, str]:
+    """Merge the first pair of categories Avery is told of that can stand, check every screen
+    foots and leads, take it back, and check the books are as they were; the pair."""
+    from tests.native.test_click_through import Crawl
+
+    recomputed(fresh)
+    if len([n for n in listed(fresh) if n.startswith("Expenses")]) < 2:
+        # One of Avery's rows booked to a category of its own, so there are two to merge.
+        (row, *_) = door(fresh).answer("review", {})["rows"]
+        shown = door(fresh).answer("review_row", {"id": row["id"]})["row"]
+        booked = act(fresh, "book", row=row["id"], says=shown["says"], category="Expenses:Zq:Other")
+        assert booked["outcome"] == "booked", booked
+        recomputed(fresh)
+    first = digest(fresh)
+    names = sorted(listed(fresh))
+    for a in names:
+        for b in names:
+            if a == b or a.split(":")[0] != b.split(":")[0]:
+                continue
+            done = act(fresh, "merge_category", category=a, into=b)
+            if not (isinstance(done, dict) and done.get("outcome") == "amended"):
+                continue
+            recomputed(fresh)
+            held = fresh.bookkeeper.status.books
+            assert held is not None
+            assert held.merged.into == {a: b}
+            crawl = Crawl(door(fresh))
+            for screen, given in (
+                ("categories", {}),
+                ("spending", {}),
+                ("statement_summary", {}),
+                ("income_statement", {"columns": "month"}),
+            ):
+                assert crawl.crawl(screen, given) > 0, screen
+            assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+            recomputed(fresh)
+            assert digest(fresh) == first
+            return a, b
+    raise AssertionError(names)
+
+
+def test_a_merge_holds_over_carried_accounts(tmp_path: Path) -> None:
+    """The household whose base hearth carries on: a merge among its categories lays the
+    base's rows and the bank's alike, every screen foots, and Undo gives the books back."""
+    from tests.test_carrying import build
+
+    carried = build(tmp_path, FakeClock(noon(TODAY)))
+    _merge_somewhere(carried.fresh)
+
+
+def test_a_merge_holds_over_a_bank_connected_again(tmp_path: Path) -> None:
+    """A bank removed and connected again, its rows decided as before: a merge among the
+    categories they book to holds, foots, and is taken back exactly."""
+    from tests.test_reconnect import connect, decide_before, remove_and_connect_again
+
+    clock = FakeClock(noon(TODAY))
+    from tests.firstday import first_day
+    from tests.test_reconnect import BANK
+
+    fresh = first_day(tmp_path, clock, institutions=(BANK,))
+    connect(fresh, clock)
+    decide_before(fresh)
+    remove_and_connect_again(fresh, clock)
+    _merge_somewhere(fresh)
+
+
+def test_every_months_tax_and_not_spending_leads_to_its_rows_after_a_merge(
+    tmp_path: Path,
+) -> None:
+    """Spending's month columns, of tax and of what is not spending, unreviewed rows among
+    them, lead to exactly their rows in every month of the twelve once a category counted as
+    tax is merged into one not counted as spending, and back."""
+    from tests import learned as household
+    from tests.native.test_click_through import Crawl
+
+    learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
+    fresh = learned.fresh
+    assert act(fresh, "set_kind", category=household.PANTRY, kind="tax")["outcome"] == "amended"
+    assert (
+        act(fresh, "set_kind", category=household.JOINTLY, kind="not-spending")["outcome"]
+        == "amended"
+    )
+    recomputed(fresh)
+    done = act(fresh, "merge_category", category=household.PANTRY, into=household.JOINTLY)
+    assert done["outcome"] == "amended", done
+    for step in ("merged", "undone"):
+        recomputed(fresh)
+        crawl = Crawl(door(fresh))
+        for month in ("2026-08", "2026-09", "2026-10"):
+            assert crawl.crawl("spending", {"month": month}) > 0, (step, month)
+        if step == "merged":
+            assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"

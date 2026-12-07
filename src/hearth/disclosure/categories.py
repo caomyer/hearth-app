@@ -625,10 +625,13 @@ class CategoryDesk:
     def merge(self, name: str, into: str) -> Act:
         """Merge category `name` into `into`, both ones the member is told of, under the same
         root: every posting on `name` is laid on `into` at each recompute, the ledger
-        untouched (``hearth.merging``). Refused, in the engine's word, where it could not
-        hold: into itself or into what resolves to it, between roots, into what is not open on
-        the day of a posting it would take or does not take its currency, or where the
-        household's ledger checks a balance it would change."""
+        untouched (``hearth.merging``). It declares both: a merge reaches every member's rows
+        on `name`, now and later, so both names are the household's from then on, as a
+        display act makes one. Refused, in the engine's word, where it could not stand, by the
+        two categories' own directives alone and never any row (``merging.standing``): into
+        itself or into what resolves to it, between roots, into one that opens later, closes
+        earlier or takes fewer currencies, or where the household's ledger checks a balance
+        it would change."""
         self._category(name)
         self._category(into)
         if name == into:
@@ -636,11 +639,7 @@ class CategoryDesk:
         if root(name) != root(into):
             raise NotSaved(MERGE_ROOTS)
         merges = (*self._catalogue.merges, (name, into))
-        resolved = merging.resolve(merges)
-        if name in resolved.aside:
-            raise NotSaved(MERGE_SAME if resolved.aside[name] is merging.Why.SAME else MERGE_ROOTS)
-        _, laid = merging.lay(self._h.books.entries, [(name, resolved.into[name])])
-        why = laid.aside.get(name)
+        why = merging.standing(self._h.books.entries, merges).aside.get(name)
         if why is not None:
             raise NotSaved(MERGE_REFUSALS.get(why, MERGE_SAME))
         return self._record(Change(Subject.CATEGORY, name, Action.MERGE, into))

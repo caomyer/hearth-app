@@ -233,6 +233,9 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         "rows": booked.rows,
         "rules": [_rule(found, rule, asks.teller) for rule in category.rules],
         "history": [_told(found, told, asks.teller) for told in category.history],
+        # Whether it is the household's already, by an act on it: if not, an act that would
+        # make it so, a first label or a merge, says first that everyone will see its name.
+        "declared": booked.name in found.catalogue.declared,
         # Each category merged into it that the viewer is told of: its rows are this one's.
         "merged_from": [{"name": n, "label": labelled(n)} for n in category.merged_from],
     }
