@@ -288,6 +288,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
 | `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |
+| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and guessed group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners (`Disclosure.categories`, `docs/categories.md`). Read only. |
 | `holdings` | nothing | What the investment accounts the viewer may see hold, each holding with its price, value, cost and gain, and whose positions are withheld (`Disclosure.holdings`). |
 | `price_history` | `symbol` | Where one security's price comes from, and every price hearth holds of it (`Disclosure.price_history`). |
 | `ledger` | nothing | Where the household's own ledger stands, and the import this bridge last ran for the viewer. |

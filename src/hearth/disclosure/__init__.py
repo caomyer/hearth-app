@@ -21,6 +21,7 @@ from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
 from hearth.books import Books, Failure, Ruled, Status, indexed
 from hearth.connections import Answered, Connection, Connections, State
+from hearth.disclosure import categories as categories_view
 from hearth.disclosure import spending as spending_view
 from hearth.disclosure import statements
 from hearth.disclosure.balances import (
@@ -573,6 +574,13 @@ class Disclosure:
         )
         moved = self.journal(narrowed, offset=0, limit=1)
         return replace(found, moved=moved.sum, moves=moved.total, moved_left_out=moved.left_out)
+
+    def categories(self, month: Month | None) -> categories_view.Categories:
+        """Every category the viewer may know of, in its section and guessed group, with the
+        spending screen's figures of it over the month asked, the books' own unless told, and
+        what the viewer has taught hearth to suggest as it
+        (``hearth.disclosure.categories``)."""
+        return categories_view.categories(self._household(), self.spending(month))
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full

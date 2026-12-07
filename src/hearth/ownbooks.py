@@ -57,7 +57,7 @@ from hearth.carrying import Carry, Held
 from hearth.plaid import booking, opening
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import Registry
-from hearth.proposals import MayLearn, Opens, learn_nothing
+from hearth.proposals import MayLearn, Opens, Rule, learn_nothing
 from hearth.reports.common import is_balance_sheet
 from hearth.review.pile import FORMERLY, LEDGER_BANK, WAITING
 from hearth.review.rulings import RulingStore
@@ -106,6 +106,8 @@ class Derived:
     """Each ledger account a confirmed connection feeds, whether hearth books its rows or
     leaves them to an inherited ledger: its balance is its bank's, so no entry on it has its
     facts changed (``hearth.review.entries``)."""
+    learned: tuple[Rule, ...] = ()
+    """What every set of owners has taught the suggestions (``booking.Booked.learned``)."""
 
 
 def derive(
@@ -120,6 +122,7 @@ def derive(
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
     made_on: Mapping[str, date] | None = None,
+    currency: str = CURRENCY,
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -149,6 +152,8 @@ def derive(
 
     `learns` and `opens` say what each row's suggestion may learn from
     (``booking.book``); by default nothing, for a reader of the books that shows no suggestion.
+    `currency` is the books' own, in which what was learned is read where nothing says what
+    currency an owner's rows come in (``booking.Booked.learned``).
     """
     registry = Registry(conn)
     named = {account.id: account for account in all_accounts(conn)}
@@ -179,6 +184,7 @@ def derive(
         today=today or date.max,
         learns=learns,
         opens=opens,
+        currency=currency,
     )
     openings = opening.derive(registry, feed, booked)
     proved = opening.carried(registry, feed, booked)
@@ -226,6 +232,7 @@ def derive(
         dict(proved.unknown),
         dict(booked.postponed),
         frozenset(fed),
+        booked.learned,
     )
 
 

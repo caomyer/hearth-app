@@ -59,8 +59,8 @@ from hearth.disclosure.holdings import Held, HeldAccount, Price, Totals
 from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.members import Member
-from hearth.names import readable
-from hearth.native import editing, leads, ledger, review, spending, statements
+from hearth.names import category_label
+from hearth.native import categories, editing, leads, ledger, review, spending, statements
 from hearth.native.common import (
     CATEGORY,
     DAY,
@@ -906,6 +906,7 @@ SCREENS: Mapping[str, Screen] = {
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
     "year_by_year": Screen(statements.read_years, statements.years_screen),
     "spending": Screen(spending.read_month, spending.spending_screen),
+    "categories": Screen(spending.read_month, categories.categories_screen),
     "holdings": Screen(_nothing, holdings),
     "entry": Screen(editing.read_entry, editing.entry_screen),
     "kept": Screen(_nothing, editing.kept_screen),
@@ -1225,14 +1226,8 @@ def _side(side: Side, currency: str = CURRENCY) -> Answer:
 
 
 def _category(name: str | None) -> Answer | None:
-    """A category by its ledger name, which narrows the journal to it, and as it reads.
-
-    Spending reads as its most specific part, in words ("Expenses:Food:Dining" reads
-    "Dining"). Income reads as all of its parts, as its most specific part is often whose it
-    is ("Income:Salary:Avery" reads "Salary: Avery")."""
+    """A category by its ledger name, which narrows the journal to it, and as it reads
+    (``names.category_label``)."""
     if name is None:
         return None
-    root, _, rest = name.partition(":")
-    if root == "Income" and rest:
-        return {"name": name, "label": ": ".join(readable(part) for part in rest.split(":"))}
-    return {"name": name, "label": readable(name.rsplit(":", 1)[-1])}
+    return {"name": name, "label": category_label(name)}

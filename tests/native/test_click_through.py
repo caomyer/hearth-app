@@ -66,7 +66,8 @@ COUNTS = frozenset({"rows", "waiting", "unplaced"})
 accounts not known yet (`NOT_COUNTS`)."""
 
 NOT_COUNTS = re.compile(
-    r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting|/not_counted/\d+/left_out/\d+/rows"
+    r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting"
+    r"|/not_counted/\d+/left_out/\d+/rows|/sections/\d+/moved/left_out/\d+/rows"
 )
 """Where `waiting` counts a brokerage's accounts not known yet, which no row makes up; and
 where `rows` counts what a sum of rows leaves out in a currency nothing converts, which is the
@@ -151,6 +152,7 @@ HOUSEHOLD_FIGURES = frozenset(
         "balance_sheet",
         "year_by_year",
         "spending",
+        "categories",
     }
 )
 """Screens every figure of money on which is a household figure, to its currency's places
@@ -158,7 +160,10 @@ HOUSEHOLD_FIGURES = frozenset(
 exactly (``amounts.written``)."""
 
 
-SUMS_OF_ROWS = {"spending": (re.compile(r"/not_counted/2/amount"),)}
+SUMS_OF_ROWS = {
+    "spending": (re.compile(r"/not_counted/2/amount"),),
+    "categories": (re.compile(r"/sections/\d+/moved/amount"),),
+}
 """Figures on a screen of household figures that are no household figure but a sum of rows
 the viewer sees listed, written exactly (``amounts.written``): what moved between accounts,
 which no statement line is, so no leaf either."""
@@ -270,8 +275,14 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
             assert each == Decimal(column["spending"]), (screen, column["month"])
         for category in answer["categories"]:
             assert category["months"][-1] == category["amount"], (screen, category["name"])
+        # The usual month is its categories' usual months as written, added up: each the
+        # leaf, never the mean of the months' totals rounded again.
+        usual_summed(answer["usual"]["month"], answer["categories"], screen, "usual")
+        by_day_footed(answer)
         # What `SUMS_OF_ROWS` holds exact is where it says.
         assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
+    if screen == "categories":
+        footed_categories(answer)
     if screen == "income_statement":
 
         def walk(node: dict[str, Any]) -> None:
@@ -287,6 +298,85 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         for row in answer.get("totals", []):
             cells = [Decimal(c) for c in row["cells"]]
             assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
+
+
+def by_day_footed(answer: dict[str, Any]) -> None:
+    """The usual month by this day is its categories' usual months by this day as written,
+    added up, each the mean of what its column tells it came to through the day; so it is
+    never more than the usual month while no category came to more through the day than in
+    its whole month, and is the usual month itself on the month's last day, when every usual
+    month's rows have fallen."""
+    screen = "spending"
+    listed = answer["categories"]
+    usual = answer["usual"]
+    by_day = [c["usual_by_day"] for c in listed]
+    usual_summed(usual["by_day"], [{"usual": u} for u in by_day], screen, "by_day")
+    for column in answer["columns"]:
+        cells = column["by_day_categories"]
+        if column["by_day"] is None:
+            assert cells is None, (screen, column["month"])
+            continue
+        assert [c["name"] for c in cells] == [c["name"] for c in listed], (screen, column["month"])
+        told = sum((Decimal(c["amount"]) for c in cells), Decimal(0))
+        assert told == Decimal(column["by_day"]), (screen, column["month"])
+    if usual["by_day"] is None or usual["month"] is None:
+        return
+    usual_columns = [i for i, c in enumerate(answer["columns"]) if c["usual"]]
+    within = all(
+        Decimal(answer["columns"][i]["by_day_categories"][j]["amount"])
+        <= Decimal(category["months"][i])
+        for j, category in enumerate(listed)
+        for i in usual_columns
+    )
+    if within:
+        assert Decimal(usual["by_day"]) <= Decimal(usual["month"]), (screen, usual)
+    last = date.fromisoformat(answer["period"]["to"])
+    if (last + timedelta(days=1)).month != last.month:
+        assert usual["by_day"] == usual["month"], (screen, usual)
+
+
+def usual_summed(usual: str | None, listed: list[dict[str, Any]], *why: object) -> None:
+    """A usual month above others is what their usual months add up to as written; where it
+    is not known, none of theirs is either."""
+    found = [c["usual"] for c in listed]
+    if usual is None:
+        assert all(u is None for u in found), (*why, found)
+        return
+    assert all(u is not None for u in found), (*why, found)
+    assert Decimal(usual) == sum((Decimal(u) for u in found), Decimal(0)), (*why, usual, found)
+
+
+def footed_categories(answer: dict[str, Any]) -> None:
+    """Every section is its groups and every group its categories, each month and in all,
+    as written; each category's month asked is its last of the twelve; and the one line
+    beside them, what moved between accounts, is the not counted section's alone."""
+    screen = "categories"
+    twelve = len(answer["columns"])
+    last = answer["columns"][-1]
+    assert (last["from"], last["to"]) == (answer["period"]["from"], answer["period"]["to"])
+    for section in answer["sections"]:
+        groups = section["groups"]
+        assert Decimal(section["amount"]) == sum((Decimal(g["amount"]) for g in groups), Decimal(0))
+        # Every usual month above a category's is the sum of theirs as written.
+        usual_summed(section["usual"], groups, screen, section["key"])
+        for i in range(twelve):
+            each = sum((Decimal(g["months"][i]) for g in groups), Decimal(0))
+            assert Decimal(section["months"][i]) == each, (screen, section["key"], i)
+        for group in groups:
+            listed = group["categories"]
+            assert listed, (screen, group["name"])
+            total = sum((Decimal(c["amount"]) for c in listed), Decimal(0))
+            assert Decimal(group["amount"]) == total, (screen, group["name"])
+            usual_summed(group["usual"], listed, screen, group["name"])
+            for i in range(twelve):
+                each = sum((Decimal(c["months"][i]) for c in listed), Decimal(0))
+                assert Decimal(group["months"][i]) == each, (screen, group["name"], i)
+            for category in listed:
+                assert category["months"][-1] == category["amount"], (screen, category["name"])
+    keys = [s["key"] for s in answer["sections"]]
+    assert keys == ["spending", "income", "not_spending"], keys
+    moved = [s["key"] for s in answer["sections"] if s["moved"] is not None]
+    assert moved == ["not_spending"], moved
 
 
 class Crawl:
@@ -742,7 +832,10 @@ class Crawl:
         found = list(figures(answer))
         for figure in found:
             self.follow(screen, answer, figure)
-        for kept in answer.get("not_counted", []) if screen == "spending" else []:
+        moves = (
+            [s["moved"] for s in answer["sections"] if s["moved"]] if screen == "categories" else []
+        )
+        for kept in [*(answer.get("not_counted", []) if screen == "spending" else []), *moves]:
             if "left_out" not in kept:
                 continue
             # What a sum of rows leaves out is what the journal it leads to says it leaves out.
@@ -955,6 +1048,7 @@ def asked(
     # Spending, this month so far and every month the periods touch.
     months = {str(p[k])[:7] for p in periods for k in ("from", "to") if k in p}
     found += [("spending", {}), *(("spending", {"month": m}) for m in sorted(months))]
+    found += [("categories", {}), *(("categories", {"month": m}) for m in sorted(months))]
     return found
 
 

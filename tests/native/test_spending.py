@@ -689,3 +689,33 @@ def test_a_security_bought_with_a_fee_is_its_fee_alone_here(
     assert [(c["name"], c["rows"]) for c in answer["categories"]] == [("Expenses:Zq:Fees", 1)]
     assert kept(answer)["moved"] == (D("500.00"), 1)
     crawled(fresh, ("spending", {}))
+
+
+def test_the_usual_month_and_by_this_day_add_up_their_categories_as_written(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Groceries and a meal, each 10.00, 10.01 and 10.00 in the three months before April:
+    each category's usual month is 10.00, written once, and so is each one's by this day, and
+    the usual month and the usual month by this day are what those add up to, 20.00, never
+    the mean of the months' totals written again (20.01). On April's last day, every usual
+    month's rows have fallen by the day, so the two are one figure."""
+    rows = ""
+    for m, cents in ((1, "10.00"), (2, "10.01"), (3, "10.00")):
+        for name in ("Groceries", "Dining"):
+            rows += (
+                f'2026-{m:02d}-05 * "Zq {name}" ""\n  Assets:Avery:Zq:Checking  -{cents} USD\n'
+                f"  Expenses:Zq:Food:{name}\n"
+            )
+    for m in range(1, 5):
+        rows += (
+            f'2026-{m:02d}-10 * "Zq Sweep" ""\n  Assets:Avery:Zq:Checking  -5.00 USD\n'
+            "  Assets:Avery:Zq:Savings  5.00 USD\n"
+        )
+    for day in (20, 30):
+        fresh = kept_as(tmp_path / str(day), clock, HEAD + rows, date(2026, 4, day))
+        answer = ask(fresh, "avery")
+
+        assert [c["usual"] for c in answer["categories"]] == ["10.00", "10.00"], day
+        assert [c["usual_by_day"] for c in answer["categories"]] == ["10.00", "10.00"], day
+        assert (answer["usual"]["month"], answer["usual"]["by_day"]) == ("20.00", "20.00"), day
+        crawled(fresh, ("spending", {}))

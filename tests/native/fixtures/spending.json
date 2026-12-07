@@ -60,31 +60,17 @@
       "leads": {
         "month": {
           "of": [
-            "/columns/2/spending",
-            "/columns/3/spending",
-            "/columns/4/spending",
-            "/columns/5/spending",
-            "/columns/6/spending",
-            "/columns/7/spending",
-            "/columns/8/spending",
-            "/columns/9/spending",
-            "/columns/10/spending"
-          ],
-          "by": "mean"
+            "/categories/0/usual",
+            "/categories/1/usual",
+            "/categories/2/usual"
+          ]
         },
         "by_day": {
           "of": [
-            "/columns/2/by_day",
-            "/columns/3/by_day",
-            "/columns/4/by_day",
-            "/columns/5/by_day",
-            "/columns/6/by_day",
-            "/columns/7/by_day",
-            "/columns/8/by_day",
-            "/columns/9/by_day",
-            "/columns/10/by_day"
-          ],
-          "by": "mean"
+            "/categories/0/usual_by_day",
+            "/categories/1/usual_by_day",
+            "/categories/2/usual_by_day"
+          ]
         }
       },
       "months": 9,
@@ -127,6 +113,20 @@
               "0/months/10"
             ],
             "by": "mean"
+          },
+          "usual_by_day": {
+            "of": [
+              "/columns/2/by_day_categories/0/amount",
+              "/columns/3/by_day_categories/0/amount",
+              "/columns/4/by_day_categories/0/amount",
+              "/columns/5/by_day_categories/0/amount",
+              "/columns/6/by_day_categories/0/amount",
+              "/columns/7/by_day_categories/0/amount",
+              "/columns/8/by_day_categories/0/amount",
+              "/columns/9/by_day_categories/0/amount",
+              "/columns/10/by_day_categories/0/amount"
+            ],
+            "by": "mean"
           }
         },
         "name": "Expenses:Zq:Food:Dining",
@@ -136,6 +136,7 @@
         "amount": "47.84",
         "share": "0.03833056910959946798708426476",
         "usual": "30.50",
+        "usual_by_day": "30.50",
         "rows": 2,
         "months": [
           "0.00",
@@ -201,6 +202,20 @@
               "0/months/10"
             ],
             "by": "mean"
+          },
+          "usual_by_day": {
+            "of": [
+              "/columns/2/by_day_categories/1/amount",
+              "/columns/3/by_day_categories/1/amount",
+              "/columns/4/by_day_categories/1/amount",
+              "/columns/5/by_day_categories/1/amount",
+              "/columns/6/by_day_categories/1/amount",
+              "/columns/7/by_day_categories/1/amount",
+              "/columns/8/by_day_categories/1/amount",
+              "/columns/9/by_day_categories/1/amount",
+              "/columns/10/by_day_categories/1/amount"
+            ],
+            "by": "mean"
           }
         },
         "name": "Expenses:Zq:Food:Groceries",
@@ -210,6 +225,7 @@
         "amount": "160.25",
         "share": "0.1283961893773686192502143275",
         "usual": "135.25",
+        "usual_by_day": "95.25",
         "rows": 2,
         "months": [
           "0.00",
@@ -275,6 +291,20 @@
               "0/months/10"
             ],
             "by": "mean"
+          },
+          "usual_by_day": {
+            "of": [
+              "/columns/2/by_day_categories/2/amount",
+              "/columns/3/by_day_categories/2/amount",
+              "/columns/4/by_day_categories/2/amount",
+              "/columns/5/by_day_categories/2/amount",
+              "/columns/6/by_day_categories/2/amount",
+              "/columns/7/by_day_categories/2/amount",
+              "/columns/8/by_day_categories/2/amount",
+              "/columns/9/by_day_categories/2/amount",
+              "/columns/10/by_day_categories/2/amount"
+            ],
+            "by": "mean"
           }
         },
         "name": "Expenses:Zq:Home",
@@ -284,6 +314,7 @@
         "amount": "1040.00",
         "share": "0.8332732415130319127627014078",
         "usual": "1000.00",
+        "usual_by_day": "1000.00",
         "rows": 2,
         "months": [
           "0.00",
@@ -415,6 +446,50 @@
         "spending": "0.00",
         "income": "0.00",
         "by_day": "0.00",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2025-11-01",
+                  "to": "2025-11-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "0.00"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2025-11-01",
+                  "to": "2025-11-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "0.00"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2025-11-01",
+                  "to": "2025-11-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "0.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -506,6 +581,50 @@
         "spending": "0.00",
         "income": "0.00",
         "by_day": "0.00",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2025-12-01",
+                  "to": "2025-12-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "0.00"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2025-12-01",
+                  "to": "2025-12-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "0.00"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2025-12-01",
+                  "to": "2025-12-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "0.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -597,6 +716,50 @@
         "spending": "1157.75",
         "income": "5000.00",
         "by_day": "1117.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-01-01",
+                  "to": "2026-01-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "26.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-01-01",
+                  "to": "2026-01-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "91.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-01-01",
+                  "to": "2026-01-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -688,6 +851,50 @@
         "spending": "1159.75",
         "income": "5000.00",
         "by_day": "1119.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-02-01",
+                  "to": "2026-02-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "27.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-02-01",
+                  "to": "2026-02-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "92.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-02-01",
+                  "to": "2026-02-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -779,6 +986,50 @@
         "spending": "1161.75",
         "income": "5000.00",
         "by_day": "1121.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-03-01",
+                  "to": "2026-03-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "28.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-03-01",
+                  "to": "2026-03-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "93.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-03-01",
+                  "to": "2026-03-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -870,6 +1121,50 @@
         "spending": "1163.75",
         "income": "5000.00",
         "by_day": "1123.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-04-01",
+                  "to": "2026-04-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "29.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-04-01",
+                  "to": "2026-04-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "94.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-04-01",
+                  "to": "2026-04-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -961,6 +1256,50 @@
         "spending": "1165.75",
         "income": "5000.00",
         "by_day": "1125.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-05-01",
+                  "to": "2026-05-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "30.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-05-01",
+                  "to": "2026-05-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "95.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-05-01",
+                  "to": "2026-05-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -1052,6 +1391,50 @@
         "spending": "1167.75",
         "income": "5000.00",
         "by_day": "1127.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-06-01",
+                  "to": "2026-06-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "31.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-06-01",
+                  "to": "2026-06-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "96.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-06-01",
+                  "to": "2026-06-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -1143,6 +1526,50 @@
         "spending": "1169.75",
         "income": "5000.00",
         "by_day": "1129.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-07-01",
+                  "to": "2026-07-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "32.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-07-01",
+                  "to": "2026-07-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "97.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-07-01",
+                  "to": "2026-07-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -1234,6 +1661,50 @@
         "spending": "1171.75",
         "income": "5000.00",
         "by_day": "1131.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-08-01",
+                  "to": "2026-08-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "33.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-08-01",
+                  "to": "2026-08-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "98.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-08-01",
+                  "to": "2026-08-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -1325,6 +1796,50 @@
         "spending": "1173.75",
         "income": "5000.00",
         "by_day": "1133.75",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-09-01",
+                  "to": "2026-09-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "34.50"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-09-01",
+                  "to": "2026-09-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "99.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-09-01",
+                  "to": "2026-09-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1000.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
@@ -1416,6 +1931,50 @@
         "spending": "1248.09",
         "income": "5000.00",
         "by_day": "1248.09",
+        "by_day_categories": [
+          {
+            "leads": {
+              "amount": {
+                "rows": 4,
+                "days": {
+                  "from": "2026-10-01",
+                  "to": "2026-10-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Dining",
+            "amount": "47.84"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 6,
+                "days": {
+                  "from": "2026-10-01",
+                  "to": "2026-10-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Food:Groceries",
+            "amount": "160.25"
+          },
+          {
+            "leads": {
+              "amount": {
+                "rows": 8,
+                "days": {
+                  "from": "2026-10-01",
+                  "to": "2026-10-20"
+                },
+                "negated": true
+              }
+            },
+            "name": "Expenses:Zq:Home",
+            "amount": "1040.00"
+          }
+        ],
         "later": 0,
         "unreviewed": {
           "leads": {
