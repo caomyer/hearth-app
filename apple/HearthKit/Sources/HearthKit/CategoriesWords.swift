@@ -93,7 +93,7 @@ public enum CategoriesWords {
         case "kind": return "A category of its kind of money cannot count that way."
         case "merge_same": return "A category cannot be merged into itself, or into one merged into it."
         case "merge_roots": return "Spending merges only into spending, and income only into income."
-        case "merge_not_open", "merge_checked": return "Those two categories cannot be merged, so nothing was merged."
+        case "merge_not_held": return "The books cannot hold this merge now, so nothing was changed."
         default: return "That name was not saved."
         }
     }

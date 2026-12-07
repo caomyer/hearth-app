@@ -219,6 +219,10 @@ struct CategoriesTests {
         #expect(home.mergeAside?.into?.label == "Food shop")
         #expect(CategoriesWords.mergedInto(home) == nil)
         #expect(CategoriesWords.refused("merge_roots", said: "") == "Spending merges only into spending, and income only into income.")
+        // A merge the books cannot hold is one refusal, said in the engine's one sentence.
+        let notHeld = "The books cannot hold this merge now, so nothing was changed."
+        #expect(CategoriesWords.refused("merge_not_held", said: notHeld) == notHeld)
+        #expect(CategoriesWords.refused("merge_not_held", said: "") == notHeld)
     }
 
     @Test("a category may be merged into another under its root, its own section first, never into a loop")

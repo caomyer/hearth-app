@@ -22,8 +22,7 @@ from hearth.db import storable
 from hearth.disclosure import Disclosure
 from hearth.disclosure.categories import (
     LONGEST_LABEL,
-    MERGE_CHECKED,
-    MERGE_NOT_OPEN,
+    MERGE_NOT_HELD,
     MERGE_NOTICE,
     MERGE_ROOTS,
     MERGE_SAME,
@@ -443,11 +442,7 @@ REFUSALS: Mapping[str, str] = {
     NOT_A_KIND: "That is no kind a category of its kind of money may be.",
     MERGE_SAME: "A category cannot be merged into itself, or into one merged into it.",
     MERGE_ROOTS: "Spending merges only into spending, and income only into income.",
-    MERGE_NOT_OPEN: (
-        "That category is not open for every transaction this would move into it, or keeps"
-        " another currency, so nothing was merged."
-    ),
-    MERGE_CHECKED: "Your ledger checks a balance this merge would change, so nothing was merged.",
+    MERGE_NOT_HELD: "The books cannot hold this merge now, so nothing was changed.",
 }
 """Why an act on a category was not saved, by the engine's word, in the app's words."""
 

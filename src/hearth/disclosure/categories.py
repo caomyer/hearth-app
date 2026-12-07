@@ -475,19 +475,17 @@ MERGE_SAME = "merge_same"
 MERGE_ROOTS = "merge_roots"
 """A spending category merged into an income one, or the reverse."""
 
-MERGE_NOT_OPEN = "merge_not_open"
-"""What it would be merged into is not open on the day of a row it would take, or does not
-take its currency."""
-
-MERGE_CHECKED = "merge_checked"
-"""The household's ledger checks a balance the merge would change."""
+MERGE_NOT_HELD = "merge_not_held"
+"""The books cannot hold the merge now: the books open no category it goes into, or the
+household's ledger checks a balance it would change. One refusal for both, never told apart:
+whether the books open a category may rest on another member's private rows alone."""
 
 MERGE_REFUSALS: Mapping[merging.Why, str] = {
     merging.Why.SAME: MERGE_SAME,
     merging.Why.ROOTS: MERGE_ROOTS,
     merging.Why.NOT_CATEGORY: MERGE_ROOTS,
-    merging.Why.NOT_HELD: MERGE_NOT_OPEN,
-    merging.Why.CHECKED: MERGE_CHECKED,
+    merging.Why.NOT_HELD: MERGE_NOT_HELD,
+    merging.Why.CHECKED: MERGE_NOT_HELD,
 }
 """Each reason a merge could not hold, as the desk refuses it."""
 
