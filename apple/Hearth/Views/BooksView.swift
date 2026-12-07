@@ -662,8 +662,9 @@ private struct BanksOverlay: View {
                     .onTapGesture { navigator.banksShown = false }
                     .accessibilityHidden(true)
                 BanksPanel(model: navigator.desk.sync, isSample: isSample) {
-                    navigator.banksShown = false
+                    // Settings first, from the panel still on screen, then the panel away.
                     openSettings()
+                    DispatchQueue.main.async { navigator.banksShown = false }
                 }
                 .padding(.top, 6)
                 .padding(.trailing, 12)
