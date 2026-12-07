@@ -327,6 +327,7 @@ The overview answers Home and the app's frame as well as Overview:
   It tells nothing Overview and Accounts do not: the groups are of accounts the viewer reads in full, and each shared total is the figure the sharing contract shows on the household page.
 - `stale` names each holding behind net worth valued at a stale price, of the accounts whose holdings the viewer may see: its account, its symbol, ticker and name, its price's day and how many days old it is (`age`); exactly what `net_worth.stale_prices` counts.
 - `latest` is the newest five rows of the viewer's journal, balance checks aside, each told exactly as the journal tells it (`Disclosure.latest`, on the journal's own terms, so never a row the viewer may not see), and each opens at its `position` of the journal of its own day, `date` to `date`.
+  Finding them reads only the entries of accounts whose rows the viewer may see, newest first from each one's own index, merged, so it costs what the viewer's own newest rows do, never what anyone else's private rows grow to; every journal not narrowed to one account reads the same way.
 
 ### Entries
 
@@ -530,6 +531,8 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
   A lot held at its cost moves no money a row can say, and is in no side.
   So a security moved in kind between two of the viewer's own accounts, at its cost, moves no money and is no row of the journal, nor of either account's, nor of money moved between accounts (`show: "moved"`): it is a row of each account's journal narrowed to the security (`security`), by the units it moved there, where the account's holding of it opens (pinned by `tests/native/test_home.py`).
   This is a limit, kept on purpose for now: a row of no money would read as nothing moved, and telling what it moved at cost or at market value is a figure no journal row is yet.
+  Whether an entry is a row is one rule (`statements.a_row`), which the journal keeps rows by and the statements' ledger counts them by, so a count of rows, nobody's checked or not placed, is always what its journal lists: such a move flagged `!` is in no count.
+  Flagged so with no review id, as only an imported ledger could write it, it waits in no Review either, as the pile takes only rows with a review id and a group, and an import writes rows of money: no screen holds it, and its `!` says nothing anyone is asked.
   In an account's own journal in its own currency, what balances an entry in other currencies is one `elsewhere` side, worth what the account's side moved, so no rate is made up.
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).

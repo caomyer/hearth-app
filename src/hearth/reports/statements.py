@@ -1006,7 +1006,8 @@ class Ledger:
         Filed under the whole entry's balance-sheet accounts, as the journal of a statement's
         rows keeps or leaves out the whole entry."""
         accounts = frozenset(p.account for p in entry.postings if is_balance_sheet(p.account))
-        if not accounts:
+        if not accounts or not a_row(entry, self.prices, self.currency):
+            # Only a row of the journal is counted, by the one rule the journal keeps them by.
             return
         signature = self._signatures.setdefault(accounts, _Signature(accounts))
         on = day.toordinal()
@@ -1346,6 +1347,69 @@ def split_equity(account: str) -> bool:
     """Whether an equity account is named for a split, by `SPLIT_WORDS`."""
     return root(account) == "Equity" and any(
         word in SPLIT_WORDS for word in category_words(account)
+    )
+
+
+def money_of(entry: Transaction, prices: Prices, currency: str) -> dict[int, Decimal]:
+    """What each posting of `entry` that is money moved, in `currency`: one in it at its units;
+    one in another currency, held at no cost, by what it weighs (its units, or the price it was
+    booked at), converted at that currency's rate on the entry's day (`converted`), and kept
+    exact. Keyed by the posting's identity; a lot held at its cost, which moves no money a row
+    can say, or money with no rate at all, is not in it."""
+    found: dict[int, Decimal] = {}
+    for p in entry.postings:
+        held = units(p, entry)
+        if held.number is None:
+            continue
+        if held.currency == currency:
+            found[id(p)] = held.number
+            continue
+        if isinstance(p.cost, Cost):
+            continue
+        # What it weighs: money at its units, or at the price it was booked at, `@` and `@@`
+        # alike, converted at that currency's rate.
+        weighs = weight(p, entry)
+        rate, _ = converted(prices, weighs.currency, entry.date, currency)
+        if rate is not None and weighs.number is not None:
+            # The same number, without the places the rate's own digits add on.
+            found[id(p)] = (weighs.number * rate).normalize()
+    return found
+
+
+def unconverted(entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
+    """For an entry no balance-sheet posting of which is money of the books' currency, the one
+    other currency its money is in, which nothing converts, and what each posting in it moved,
+    at its units: told as it is, never converted and never summed. None for one in no such
+    currency, or in more than one."""
+    found: dict[str, dict[int, Decimal]] = {}
+    for p in entry.postings:
+        held = units(p, entry)
+        if held.number is None or weight(p, entry).currency != held.currency:
+            continue
+        found.setdefault(held.currency, {})[id(p)] = held.number
+    moving = {
+        each
+        for each, moved in found.items()
+        if any(is_balance_sheet(p.account) and id(p) in moved for p in entry.postings)
+    }
+    if len(moving) != 1:
+        return None
+    (each,) = moving
+    return each, found[each]
+
+
+def a_row(entry: Transaction, prices: Prices, currency: str) -> bool:
+    """Whether the journal tells `entry` as a row: it moves money on a balance-sheet account,
+    in `currency` or one that converts into it (`money_of`), or in the one other currency
+    nothing converts (`unconverted`). A security moved in kind at its cost alone moves none,
+    so it is no row. The one rule the journal keeps rows by and the statements' ledger counts
+    them by, so a count of rows is always what its journal lists."""
+    money = money_of(entry, prices, currency)
+    if any(is_balance_sheet(p.account) and id(p) in money for p in entry.postings):
+        return True
+    other = unconverted(entry)
+    return other is not None and any(
+        is_balance_sheet(p.account) and id(p) in other[1] for p in entry.postings
     )
 
 

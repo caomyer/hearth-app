@@ -6,7 +6,8 @@ writes, never by hearth. What leaks of one member's to another is the pair tests
 household is asked, then changed only in what the viewer may not see, then asked again.
 """
 
-from datetime import date
+import importlib
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from hearth.native.doorway import Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests import household
 from tests.conftest import FakeClock, World
+from tests.firstday import FirstDay
 from tests.household import noon
 from tests.native.test_click_through import Crawl
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
@@ -299,3 +301,75 @@ def test_a_security_moved_in_kind_between_ones_own_accounts_is_a_row_of_its_hold
         assert (held["total"], held["sum"]) == (1, units), name
     moved = told(door, "spending")["not_counted"][2]
     assert (moved["key"], moved["rows"], moved["amount"]) == ("moved", 0, "0.00")
+
+
+def test_an_in_kind_move_nobody_has_checked_is_no_row_any_count_holds(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The same move, flagged as nobody has checked it: it is no row of the journal, so no
+    count of rows holds it, as every count of rows is of the rows its journal lists, by one
+    rule (`statements.a_row`); and with no review id it waits in no Review either."""
+    brokers = ("Assets:Avery:Zq:BrokerA", "Assets:Avery:Zq:BrokerB")
+    text = HEAD + IN_KIND.replace('2026-06-10 * "Zq Move"', '2026-06-10 ! "Zq Move"')
+    fresh = kept_as(tmp_path, clock, text, date(2026, 6, 20), brokers)
+    door = Doorway(fresh.settings, fresh.bookkeeper, "avery")
+    june: dict[str, object] = {"from": "2026-06-01", "to": "2026-06-20"}
+
+    assert told(door, "statement_summary", june)["unreviewed"]["rows"] == 0
+    assert told(door, "transactions", {**june, "show": "unreviewed"})["total"] == 0
+    assert told(door, "review")["state"] == "ready"
+    assert "Zq Move" not in str(told(door, "review"))
+    crawl = Crawl(door)
+    crawl.crawl("statement_summary", june)
+    crawl.crawl("spending", {})
+
+
+def private_rows(n: int, start: date) -> str:
+    """`n` rows of Blake's own wallet, from `start` on, on the days Avery's newest rows are."""
+    return "".join(
+        f'{start + timedelta(days=i % 5)} * "Zq Mews {i}" ""\n'
+        "  Assets:Blake:Zq:Wallet  -1.00 USD\n  Expenses:Zq:Falconry\n"
+        for i in range(n)
+    )
+
+
+def reads(fresh: FirstDay) -> int:
+    """How many entries the journal reader turns into rows to answer Avery's Home."""
+    journal = importlib.import_module("hearth.disclosure.journal")
+    original = journal._Reader.entries
+    count = [0]
+
+    def counted(self: Any, entry: Any) -> Any:
+        count[0] += 1
+        return original(self, entry)
+
+    journal._Reader.entries = counted
+    try:
+        answer = told(Doorway(fresh.settings, fresh.bookkeeper, "avery"), "overview")
+    finally:
+        journal._Reader.entries = original
+    assert len(answer["latest"]) == 5
+    return count[0]
+
+
+def test_the_newest_rows_cost_nothing_of_anyone_elses_rows(tmp_path: Path) -> None:
+    """Home's newest rows read only entries of accounts the viewer may see: as Blake's private
+    rows grow, on Avery's own days and after them, what Avery's Home reads stays the same."""
+    june = date(2026, 6, 15)
+    mine = "".join(
+        f'{june + timedelta(days=i)} * "Zq Shop {i}" ""\n'
+        "  Assets:Avery:Zq:Checking  -2.00 USD\n  Expenses:Zq:Home\n"
+        for i in range(5)
+    )
+    found = [
+        reads(
+            kept_as(
+                tmp_path / str(n),
+                FakeClock(noon(date(2026, 6, 20))),
+                HEAD + mine + private_rows(n, june),
+                date(2026, 6, 20),
+            )
+        )
+        for n in (100, 200, 400)
+    ]
+    assert found[0] == found[1] == found[2], found
