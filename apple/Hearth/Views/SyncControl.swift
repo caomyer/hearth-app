@@ -18,6 +18,8 @@ struct SyncControl: View {
     /// Whether the popover is open: the window's, so the Needs you list on Home opens it too,
     /// and the item drawn anew as it changes keeps it open.
     @Binding var shown: Bool
+    /// When a click elsewhere last closed the panel, which a click on this item may have been.
+    var closedAt: () -> Date? = { nil }
 
 
     private var label: String { model.label(sample: isSample) }
@@ -27,6 +29,8 @@ struct SyncControl: View {
         if model.banks != nil {
             HStack(spacing: 0) {
                 Button {
+                    // The click that just closed the panel, landing here, closes it and no more.
+                    if !shown, let closed = closedAt(), Date.now.timeIntervalSince(closed) < 0.4 { return }
                     shown.toggle()
                     // The toolbar takes a click in a window behind another, the panel under it
                     // does not: the window comes to the front, so the panel's first click acts.
@@ -162,9 +166,8 @@ struct BanksPanel: View {
         }
         .frame(width: 372, alignment: .leading)
         .background(Palette.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.lineStrong, lineWidth: 1))
-        .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.lineStrong, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sync.panel")
     }

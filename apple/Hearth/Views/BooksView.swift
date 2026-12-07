@@ -88,6 +88,9 @@ final class Navigator {
     var spendingFocus: String?
     /// Counts the times the Banks panel asked for Settings, which the books' window opens.
     var settingsAsked = 0
+    /// When a click elsewhere last closed the Banks panel: a click on the Banks item itself
+    /// closes it so, and must not open it again at once.
+    @ObservationIgnored var banksClosedAt: Date?
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -317,9 +320,8 @@ struct BooksView: View {
             .background(Palette.surface)
             // How the banks stand, opened from the toolbar's Banks item, under the toolbar and
             // inward from the window's trailing edge, as the mock draws it.
-            .overlay(alignment: .topTrailing) {
-                BanksOverlay(navigator: navigator, isSample: isSample)
-            }
+            .background(BanksPanelHost(navigator: navigator, isSample: isSample))
+            .onChange(of: navigator.place) { navigator.banksShown = false }
             .modifier(KeysRecorded())
             // The window says where the person is, as every Mac window does.
             .navigationTitle(title)
@@ -655,35 +657,6 @@ private struct SidebarFoot: View {
     }
 }
 
-/// The Banks item's panel while it is open: a click anywhere else in the screen, Escape or
-/// going elsewhere closes it.
-private struct BanksOverlay: View {
-    @Bindable var navigator: Navigator
-    let isSample: Bool
-
-    var body: some View {
-        if navigator.banksShown {
-            ZStack(alignment: .topTrailing) {
-                Color.black.opacity(0.001)
-                    .contentShape(Rectangle())
-                    .onTapGesture { navigator.banksShown = false }
-                    .accessibilityHidden(true)
-                BanksPanel(model: navigator.desk.sync, isSample: isSample) {
-                    navigator.settingsAsked += 1
-                }
-                .padding(.top, 6)
-                .padding(.trailing, 12)
-                .background {
-                    Button("Close") { navigator.banksShown = false }
-                        .keyboardShortcut(.cancelAction)
-                        .hidden()
-                }
-            }
-            .onChange(of: navigator.place) { navigator.banksShown = false }
-        }
-    }
-}
-
 /// The toolbar's Banks status item, on the toolbar's own capsule as Back and Forward are.
 private struct BanksItem: ToolbarContent {
     @Bindable var navigator: Navigator
@@ -691,7 +664,9 @@ private struct BanksItem: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            SyncControl(model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown)
+            SyncControl(
+                model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown,
+                closedAt: { navigator.banksClosedAt })
         }
     }
 }
