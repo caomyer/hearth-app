@@ -134,6 +134,25 @@ struct HomeFiguresTests {
         #expect(made.total == money("354105.63"))
     }
 
+    @Test("a footnote line gives way a whole sentence at a time, never mid-sentence")
+    func shortened() {
+        let line = "2 transactions not reviewed yet, $78 of this month's spending. $1,700 of tax is not counted as spending."
+        #expect(
+            FrameWords.shortened(line) == [
+                line, "2 transactions not reviewed yet, $78 of this month's spending.",
+            ])
+        #expect(FrameWords.shortened("Figures as of Nov 20, 12:00 PM.") == ["Figures as of Nov 20, 12:00 PM."])
+    }
+
+    @Test("net worth's line under its heading gives way a part at a time, down to whose and the day")
+    func netWorthSubs() throws {
+        let overview = try ready("overview", as: Overview.self)
+        let subs = FrameWords.netWorthSubs(overview.netWorth, asOf: overview.asOf, locale: unitedStates)
+        #expect(subs.first == FrameWords.netWorthSub(overview.netWorth, asOf: overview.asOf, locale: unitedStates))
+        #expect(subs.last?.hasPrefix("Household, ") == true)
+        #expect(subs.last?.contains("with") == false)
+    }
+
     @Test("each bank names the accounts it feeds")
     func banks() throws {
         let reply = try replyDecoder().decode(Reply<Banks>.self, from: fixture("banks"))

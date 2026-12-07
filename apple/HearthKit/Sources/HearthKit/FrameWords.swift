@@ -35,6 +35,20 @@ public enum FrameWords {
     /// or leaves out, as its full label says (`Overview.NetWorth.label`): "Household, Nov 20,
     /// with Blake's and Casey's shared totals", "Nov 20, at least".
     public static func netWorthSub(_ worth: Overview.NetWorth, asOf: Day, locale: Locale = .current) -> String {
+        netWorthSubs(worth, asOf: asOf, locale: locale)[0]
+    }
+
+    /// The same, then shorter, each without its last part, down to whose and the day:
+    /// "Household, Nov 20, with Blake's shared total", "Household, Nov 20". The whole is the
+    /// heading's help (`Overview.NetWorth.label`).
+    public static func netWorthSubs(_ worth: Overview.NetWorth, asOf: Day, locale: Locale = .current) -> [String] {
+        let said = netWorthParts(worth, asOf: asOf, locale: locale)
+        // Never shorter than whose and the day.
+        let least = worth.others.isEmpty ? 1 : 2
+        return (least...said.count).reversed().map { said.prefix($0).joined(separator: ", ") }
+    }
+
+    private static func netWorthParts(_ worth: Overview.NetWorth, asOf: Day, locale: Locale) -> [String] {
         var said: [String] = []
         if !worth.others.isEmpty { said.append("Household") }
         said.append(Figures.day(asOf, locale: locale))
@@ -46,7 +60,22 @@ public enum FrameWords {
         if worth.isPartial {
             said.append("without " + worth.without.formatted(.list(type: .and).locale(locale)))
         }
-        return said.joined(separator: ", ")
+        return said
+    }
+
+    /// A footnote's line, then the line without its last sentence, and so on to its first:
+    /// what the footnote draws, the first of them that fits whole, so a caveat is never cut
+    /// mid-sentence.
+    public static func shortened(_ text: String) -> [String] {
+        var sentences: [String] = []
+        var rest = Substring(text)
+        while let end = rest.range(of: ". ") {
+            sentences.append(String(rest[..<rest.index(after: end.lowerBound)]))
+            rest = rest[end.upperBound...]
+        }
+        if !rest.isEmpty { sentences.append(String(rest)) }
+        guard sentences.count > 1 else { return [text] }
+        return (1...sentences.count).reversed().map { sentences.prefix($0).joined(separator: " ") }
     }
 
     /// When the figures on a screen were worked out: "Figures as of today, 12:00 PM."

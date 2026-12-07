@@ -79,7 +79,7 @@ private struct Home: View {
     /// The width of the column Needs you is in, the mock's own.
     private static let side: CGFloat = 372
     /// The least the net worth column is drawn at beside it.
-    private static let least: CGFloat = 340
+    private static let least: CGFloat = 320
     /// The width the page's columns have, inside its margins.
     @State private var width: CGFloat = 1000
 
@@ -183,7 +183,8 @@ private struct NetWorthSection: View {
                     SectionHead.Link(title: "Balance sheet", identifier: "overview.balanceSheet") {
                         navigator.showSheet(given)
                     }
-                }
+                },
+                shorter: Array(FrameWords.netWorthSubs(worth, asOf: overview.asOf).dropFirst())
             )
             .help(worth.label())
             Headline(label: "", comparison: comparison) { figure }

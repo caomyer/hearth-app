@@ -1305,6 +1305,7 @@ final class FirstLaunchTests: XCTestCase {
 
         let undo = app.buttons["categories.inspector.undo"].firstMatch
         XCTAssertTrue(undo.waitForExistence(timeout: 20), "the rename has no Undo in its history")
+        reveal(undo, in: app)
         undo.click()
         let back = app.descendants(matching: .any)["categories.category.Groceries"].firstMatch
         if !back.waitForExistence(timeout: 20) {
@@ -1314,9 +1315,9 @@ final class FirstLaunchTests: XCTestCase {
     }
 
     /// Home's net worth opens what it is made of beside it, whose groups open the balance
-    /// sheet; a row of Latest opens Transactions on its own day.
+    /// sheet.
     @MainActor
-    func testHomesNetWorthAndLatestOpenWhatTheyAreMadeOf() {
+    func testHomesNetWorthOpensWhatItIsMadeOf() {
         let app = sample(startingOn: "overview")
         let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
         XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
@@ -1327,15 +1328,47 @@ final class FirstLaunchTests: XCTestCase {
         let sheet = app.descendants(matching: .any)["statements.sheet"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 30), "a group of net worth did not open the balance sheet")
 
-        app.typeKey("[", modifierFlags: .command)
-        let latest = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'overview.latest.' AND identifier != 'overview.latest.all'")
-        ).firstMatch
-        XCTAssertTrue(latest.waitForExistence(timeout: 30), "Home lists no latest rows")
-        latest.click()
-        XCTAssertTrue(
-            app.descendants(matching: .any)["transactions.list"].firstMatch.waitForExistence(timeout: 30),
-            "a latest row did not open Transactions")
+    }
+
+    /// Home's latest rows are the five the answer sent, in its order, each drawn once: the
+    /// sample's two of Nov 21 and one each of Nov 15, 13 and 11, whose places in the journal of
+    /// their own days repeat. Each opens Transactions on its own day with itself chosen.
+    @MainActor
+    func testHomesLatestRowsAreTheAnswersEachOpeningItsOwn() {
+        let app = sample(startingOn: "overview")
+        let payees = ["Greenleaf Market", "Kibble Co", "Example Employer", "Northside Parking", "Paws Clinic"]
+        let first = app.buttons["overview.latest.row.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 60), "Home lists no latest rows")
+        let drawn = (0..<5).map { app.buttons["overview.latest.row.\($0)"].label }
+        XCTAssertEqual(drawn.map { $0.components(separatedBy: ", ").first ?? "" }, payees, "Home drew \(drawn)")
+        XCTAssertFalse(app.buttons["overview.latest.row.5"].exists, "Home drew more rows than the answer sent")
+
+        for (index, payee) in payees.enumerated() {
+            let row = app.buttons["overview.latest.row.\(index)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 30), "Back did not return to Home's latest rows")
+            row.click()
+            let chosen = app.descendants(matching: .any)["transactions.list"].firstMatch
+                .descendants(matching: .any)
+                .matching(NSPredicate(format: "selected == true"))
+                .containing(NSPredicate(format: "label == %@ OR value == %@", payee, payee)).firstMatch
+            if !chosen.waitForExistence(timeout: 30) {
+                print(app.debugDescription)
+            }
+            XCTAssertTrue(chosen.exists, "\(payee) did not open in Transactions chosen")
+            app.typeKey("[", modifierFlags: .command)
+        }
+    }
+
+    /// Scrolls the inspector until `element` can be clicked, as a person scrolls to it in a
+    /// window too short to show it.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews["inspector.scroll"].firstMatch
+        var tries = 0
+        while !element.isHittable, scroll.exists, tries < 12 {
+            scroll.scroll(byDeltaX: 0, deltaY: -80)
+            tries += 1
+        }
     }
 
     /// Replaces what a field holds with `words` and presses Return, the field given the

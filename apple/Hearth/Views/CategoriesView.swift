@@ -717,6 +717,7 @@ private struct CategoryEditor: View {
                 .accessibilityIdentifier("categories.inspector.transactions")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("categories.inspector")
     }
 
@@ -968,6 +969,7 @@ private struct GroupEditor: View {
             .padding(.horizontal, -6)
             .rowStyle(.total)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("categories.inspector")
     }
 

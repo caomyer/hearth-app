@@ -74,13 +74,17 @@ struct Footnote: View {
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.text)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink3)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help(line.text)
-                        .accessibilityIdentifier(line.identifier ?? "footnote")
+                    // As many of its caveats as fit whole, the rest in its help: a caveat is
+                    // never cut mid-sentence.
+                    let shorter = FrameWords.shortened(line.text)
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Array(shorter.enumerated()), id: \.offset) { _, said in
+                            caveat(said, whole: line, cut: false)
+                        }
+                        // Even its first sentence alone, cut at the width there is, rather
+                        // than nothing, where that sentence is wider than the screen.
+                        caveat(shorter.last ?? line.text, whole: line, cut: true)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -89,6 +93,19 @@ struct Footnote: View {
             .background(Palette.surface)
             .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         }
+    }
+
+    private func caveat(_ said: String, whole line: FootnoteLine, cut: Bool) -> some View {
+        Text(said)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.ink3)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: !cut, vertical: false)
+            .help(line.text)
+            .accessibilityLabel(line.text)
+            .accessibilityValue(line.text)
+            .accessibilityIdentifier(line.identifier ?? "footnote")
     }
 }
 
@@ -336,6 +353,9 @@ struct SectionHead: View {
     let title: String
     var sub: String?
     var link: Link?
+    /// Shorter ways to say `sub`, longest first, drawn where it does not fit whole, so it is
+    /// never cut mid-word; what they leave out is in the heading's help.
+    var shorter: [String] = []
 
     struct Link {
         let title: String
@@ -351,11 +371,18 @@ struct SectionHead: View {
                 .accessibilityAddTraits(.isHeader)
                 .layoutPriority(1)
             if let sub {
-                Text(sub)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if shorter.isEmpty {
+                    subText(sub)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Array(([sub] + shorter).enumerated()), id: \.offset) { _, said in
+                            subText(said).fixedSize(horizontal: true, vertical: false)
+                        }
+                        subText(shorter.last ?? sub)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(sub)
+                }
             }
             Spacer(minLength: 8)
             if let link {
@@ -365,6 +392,16 @@ struct SectionHead: View {
                     .layoutPriority(1)
             }
         }
+    }
+}
+
+extension SectionHead {
+    fileprivate func subText(_ said: String) -> some View {
+        Text(said)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.ink3)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }
 
@@ -704,6 +741,7 @@ struct InspectorShell<Body: View>: View {
                     .padding(.top, 4)
                     .padding(.bottom, 18)
             }
+            .accessibilityIdentifier("inspector.scroll")
         }
         .background(Palette.surface)
     }

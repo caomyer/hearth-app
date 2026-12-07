@@ -17,8 +17,11 @@ struct LatestRows: View {
                     navigator.go(to: .transactions)
                 })
             VStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    row(entry)
+                // By its place in the answer: an entry's `position` is its place in the journal of
+                // its own day, so two rows of different days share one, and a list keyed by it
+                // draws the first of them again in the other's place.
+                ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                    row(entry, at: index)
                 }
             }
         }
@@ -26,7 +29,7 @@ struct LatestRows: View {
         .accessibilityIdentifier("overview.latest")
     }
 
-    private func row(_ entry: Entry) -> some View {
+    private func row(_ entry: Entry, at index: Int) -> some View {
         Button {
             navigator.show(entry)
         } label: {
@@ -44,7 +47,8 @@ struct LatestRows: View {
         }
         .buttonStyle(.plain)
         .help("Show it in Transactions")
-        .accessibilityIdentifier("overview.latest.\(entry.payee)")
+        .accessibilityLabel("\(entry.payee), \(Figures.day(entry.date, asOf: asOf))")
+        .accessibilityIdentifier("overview.latest.row.\(index)")
     }
 
     private func line(_ entry: Entry, accounts: Bool, category: Bool) -> some View {
@@ -169,6 +173,7 @@ struct NetWorthInspector: View {
                     .accessibilityIdentifier("overview.inspector.sheet")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("overview.inspector")
     }
 

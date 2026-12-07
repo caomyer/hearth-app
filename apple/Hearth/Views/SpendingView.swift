@@ -547,6 +547,7 @@ private struct CategoryInspector: View {
             journal = made
             await made.reload()
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("spending.inspector")
     }
 }
