@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from hearth import merging
 from hearth.categories import KINDS, Kind, root
 from hearth.db import storable
 from hearth.disclosure import Disclosure
@@ -25,8 +26,7 @@ from hearth.disclosure.categories import (
     IN_USE,
     KEEPS_LEDGER,
     LONGEST_LABEL,
-    MERGE_CHECKED,
-    MERGE_NOT_OPEN,
+    MERGE_NOT_HELD,
     MERGE_NOTICE,
     MERGE_ROOTS,
     MERGE_SAME,
@@ -274,6 +274,49 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
         "made": category.made,
         # Each of the bank's own categories the household's map sends here, in words.
         "bank": [{"category": b, "says": words} for b, words in category.banks],
+        # Its own merge on record that the books set aside, changing nothing: where it would
+        # have gone, and why, in words.
+        "merge_aside": _aside(found, category),
+    }
+
+
+MERGE_ASIDE: Mapping[merging.Why, str] = {
+    # Each of these rests only on what every member told of the merge is told: the two names
+    # and the merges on record, all declared. So each may say its own cause.
+    merging.Why.SAME: (
+        "The merge into {into} is set aside, as it would merge this category into itself;"
+        " nothing of it moved."
+    ),
+    merging.Why.ROOTS: (
+        "The merge into {into} is set aside, as the two are not the same kind of money;"
+        " nothing of it moved."
+    ),
+    merging.Why.NOT_CATEGORY: (
+        "The merge into {into} is set aside, as the two are not both categories;"
+        " nothing of it moved."
+    ),
+}
+"""Why a merge on record is set aside, where the cause rests only on what the viewer is told."""
+
+MERGE_CANNOT_HOLD = (
+    "The books cannot hold the merge into {into} now, so this category and {into} stay as they"
+    " were before it; it holds again by itself once the books can."
+)
+"""A merge set aside for a cause that may rest on rows the viewer is not told of: whether the
+books open the category it goes into, which another member's private rows alone may do, and,
+told alike so that neither is told apart from the other, a balance the household's ledger
+checks. Every clause is true of both."""
+
+
+def _aside(found: Categories, category: Category) -> Answer | None:
+    if category.aside is None:
+        return None
+    into, why = category.aside
+    # Named only to whoever is told of it, as a history names a merge.
+    label = labelled(into) if into in found.named else "another category"
+    return {
+        "into": {"name": into, "label": label} if into in found.named else None,
+        "says": MERGE_ASIDE.get(why, MERGE_CANNOT_HOLD).format(into=label),
     }
 
 
@@ -424,11 +467,7 @@ REFUSALS: Mapping[str, str] = {
     NOT_A_KIND: "That is no kind a category of its kind of money may be.",
     MERGE_SAME: "A category cannot be merged into itself, or into one merged into it.",
     MERGE_ROOTS: "Spending merges only into spending, and income only into income.",
-    MERGE_NOT_OPEN: (
-        "That category is not open for every transaction this would move into it, or keeps"
-        " another currency, so nothing was merged."
-    ),
-    MERGE_CHECKED: "Your ledger checks a balance this merge would change, so nothing was merged.",
+    MERGE_NOT_HELD: "The books cannot hold this merge now, so nothing was changed.",
     NOT_A_CATEGORY: (
         "A category's name is its section's root, then its parts, each starting with a"
         " capital letter or a number, as in Expenses:Groceries."

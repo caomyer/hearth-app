@@ -1409,6 +1409,47 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(back.exists, "Undo did not take the rename back")
     }
 
+    /// Coffee merged into Dining, after what a merge does is said: Dining opens, including
+    /// Coffee, whose row leaves the list once the books are worked out; Undo in Dining's
+    /// history gives Coffee back.
+    @MainActor
+    func testACategoryIsMergedIntoAnotherAndTakenBack() {
+        let app = sample(startingOn: "categories:Coffee")
+        let merge = app.descendants(matching: .any)["categories.inspector.merge"].firstMatch
+        XCTAssertTrue(merge.waitForExistence(timeout: 60), "Coffee has no Merge into")
+        reveal(merge, in: app)
+        merge.click()
+        let dining = app.menuItems["Dining"]
+        XCTAssertTrue(dining.waitForExistence(timeout: 10), "Merge into offers no Dining")
+        dining.click()
+        XCTAssertTrue(
+            app.staticTexts["categories.inspector.mergeNotice"].waitForExistence(timeout: 10),
+            "the merge was not explained before it was made")
+        let confirm = app.buttons["categories.inspector.mergeConfirm"]
+        reveal(confirm, in: app)
+        confirm.click()
+
+        let includes = app.staticTexts["categories.inspector.includes"]
+        let coffee = app.descendants(matching: .any)["categories.category.Coffee"].firstMatch
+        let deadline = Date().addingTimeInterval(90)
+        while !includes.exists || coffee.exists, Date() < deadline {
+            XCTAssertFalse(app.staticTexts["categories.inspector.mergeRefused"].exists, "the merge was refused")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(text(of: app.staticTexts["categories.inspector.title"]), "Dining")
+        XCTAssertEqual(text(of: includes), "Includes Coffee")
+        XCTAssertFalse(coffee.exists, "Coffee is still listed once merged")
+
+        let undo = app.buttons["categories.inspector.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 20), "the merge has no Undo in Dining's history")
+        reveal(undo, in: app)
+        undo.click()
+        if !coffee.waitForExistence(timeout: 90) {
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(coffee.exists, "Undo did not give Coffee back")
+    }
+
     /// Home's net worth opens what it is made of beside it, whose groups open the balance
     /// sheet.
     @MainActor
