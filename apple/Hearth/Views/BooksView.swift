@@ -487,7 +487,7 @@ struct Sidebar: View {
     @State private var up = false
 
     /// The width the sidebar opens at, and every snapshot draws it at (`DebugLaunch`).
-    static let width: CGFloat = 220
+    static let width: CGFloat = 200
     static let narrowest: CGFloat = 180
     /// The widest it may be dragged: the width every screen's narrowest fit was measured
     /// against at the smallest window.
