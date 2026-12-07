@@ -102,11 +102,14 @@ private struct BanksPill: View {
         .padding(.leading, attention ? 10 : 4)
         .padding(.trailing, attention ? 12 : 6)
         .frame(height: 28)
-        // On the toolbar's capsule; amber of its own when a bank needs the person.
+        // On the toolbar's capsule; amber of its own when a bank needs the person, in place of
+        // the toolbar's (`BanksItem`). Its edge is a capsule of the edge's colour under the
+        // ground's, a point smaller: a stroked capsule drew a second sliver of edge at each end
+        // here, as the toolbar draws its items.
         .background {
             if attention {
-                Capsule().fill(Palette.warningBackground)
-                    .overlay(Capsule().strokeBorder(Palette.warningLine.opacity(0.7), lineWidth: 1))
+                Capsule().fill(Palette.warningLine.opacity(0.7))
+                    .overlay(Capsule().fill(Palette.warningBackground).padding(1))
             }
         }
         .contentShape(Capsule())

@@ -50,6 +50,17 @@ public enum Tokens {
     public static let dataBar = Pair(light: 0x5F7FD6, dark: 0x7D9CF0)
     /// The paler bar of a group, under the bars of what is in it.
     public static let dataBarPale = Pair(light: 0xC9D4F1, dark: 0x2C3A63)
+    /// The classes of asset Investments' allocation draws, in the order the engine lists them
+    /// (`.lavish/hearth-whole.html`, `--s-us`, `--s-intl`, `--s-bond`), then two more.
+    public static let series: [Pair] = [
+        Pair(light: 0x2851C4, dark: 0x7D9CF0),
+        Pair(light: 0x1D8A84, dark: 0x3FB8B0),
+        Pair(light: 0x7A64B8, dark: 0xA993E6),
+        Pair(light: 0xB5487A, dark: 0xE08AB0),
+        Pair(light: 0x6E7A2A, dark: 0xB3C26B),
+    ]
+    /// Cash, in the allocation (`--s-cash`).
+    public static let seriesCash = Pair(light: 0xA3A39B, dark: 0x7B7B73)
     /// The lock of what is private to another member.
     public static let privacy = Pair(light: 0x5D4A8C, dark: 0xBBA9EF)
 

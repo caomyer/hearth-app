@@ -22,7 +22,7 @@ public enum ReviewWords {
         }
     }
 
-    static let stopped = "Hearth's engine stopped, so that was not saved. Quit Hearth and open it again."
+    static let stopped = "Hearth's engine stopped, so that was not saved. Quit hearth and open it again."
     /// Hearth's own words for a household this copy refuses to open (`hearth.db.NEWER_SAID`).
     public static let newer = "This household was last opened by a newer Hearth. Update this copy to open it."
     /// Hearth's own words for a household whose key is missing (`hearth.db.NO_KEY_SAID`).
@@ -42,9 +42,9 @@ public enum ReviewWords {
 
     public static func changedUnder(by name: String?) -> String {
         guard let name, name != "you" else {
-            return "This changed since Hearth showed it, so nothing of yours was saved. Here it is as it is now."
+            return "This changed since hearth showed it, so nothing of yours was saved. Here it is as it is now."
         }
-        return "\(name) decided this since Hearth showed it, so nothing of yours was saved. Here it is as it is now."
+        return "\(name) decided this since hearth showed it, so nothing of yours was saved. Here it is as it is now."
     }
 
     /// A category the books close on the row's day, chosen: refused in place, before asking.
@@ -55,9 +55,9 @@ public enum ReviewWords {
     /// What kind of account "Where did it go?" asks about, as its answer says it.
     public static func unseenAccount(_ asks: WhereAsk) -> String {
         switch asks.question {
-        case .paidTo, .paidFrom: "a card of yours Hearth does not see"
-        case .loan: "a loan of yours Hearth does not see"
-        case .went, .came: "an account of yours Hearth does not see"
+        case .paidTo, .paidFrom: "a card of yours hearth does not see"
+        case .loan: "a loan of yours hearth does not see"
+        case .went, .came: "an account of yours hearth does not see"
         }
     }
 
@@ -81,7 +81,7 @@ public enum ReviewWords {
             return Notice(text: notShared, tone: .problem)
         case .changed:
             return Notice(
-                text: "That transaction changed since Hearth showed it, so it was not left. Here it is as it is now.",
+                text: "That transaction changed since hearth showed it, so it was not left. Here it is as it is now.",
                 tone: .problem)
         case .missing:
             return Notice(text: "That is no longer waiting for you. Here is what is waiting now.", tone: .problem)
@@ -150,7 +150,7 @@ public enum ReviewWords {
         case .notYours:
             return Notice(
                 text:
-                    "That transaction is still waiting. It can go to a spending or income category, like Expenses:Groceries, or move to one of your own accounts in Hearth. If the money went to an account Hearth does not see, such as savings at a bank you have not connected or a car loan, name that account in Hearth in the browser.",
+                    "That transaction is still waiting. It can go to a spending or income category, like Expenses:Groceries, or move to one of your own accounts in hearth. If the money went to an account hearth does not see, such as savings at a bank you have not connected or a car loan, name that account in hearth in the browser.",
                 tone: .problem)
         case .banksAccount:
             return Notice(
@@ -160,7 +160,7 @@ public enum ReviewWords {
         case .banksRow:
             return Notice(
                 text:
-                    "That transaction is still waiting. Its bank counts it in the balance it reports for this account, so Hearth cannot leave it out without disagreeing with the bank. Here it can go to any spending or income category.",
+                    "That transaction is still waiting. Its bank counts it in the balance it reports for this account, so hearth cannot leave it out without disagreeing with the bank. Here it can go to any spending or income category.",
                 tone: .problem)
         case .checked:
             return Notice(
@@ -224,14 +224,14 @@ public enum ReviewWords {
         let left = result.changed
         guard result.rows > 0 else {
             return left == 1 && decision.count == 1
-                ? "That transaction changed since Hearth showed it, so it was left waiting. Here it is as it is now."
-                : "Those changed since Hearth showed them, so they were left waiting. Here they are as they are now."
+                ? "That transaction changed since hearth showed it, so it was left waiting. Here it is as it is now."
+                : "Those changed since hearth showed them, so they were left waiting. Here they are as they are now."
         }
         let done = "\(result.rows.formatted()) decided."
         let waiting =
             left == 1
-            ? "1 changed since Hearth showed it, so it was left waiting."
-            : "\(left.formatted()) changed since Hearth showed them, so they were left waiting."
+            ? "1 changed since hearth showed it, so it was left waiting."
+            : "\(left.formatted()) changed since hearth showed them, so they were left waiting."
         return "\(done) \(waiting)"
     }
 
@@ -317,9 +317,9 @@ public enum ReviewWords {
     /// The answer that names one of the viewer's own accounts hearth does not see.
     public static func mine(_ question: WhereGroup.Question) -> String {
         switch question {
-        case .loan: "A loan of mine that Hearth does not see"
-        case .paidTo: "A card of mine that Hearth does not see"
-        case .paidFrom, .went, .came: "An account of mine that Hearth does not see"
+        case .loan: "A loan of mine that hearth does not see"
+        case .paidTo: "A card of mine that hearth does not see"
+        case .paidFrom, .went, .came: "An account of mine that hearth does not see"
         }
     }
 

@@ -36,6 +36,36 @@ public struct ReviewQueue: Screen {
     public let categories: [Choice]
     public let groups: [ReviewGroup]
     public let rows: [ReviewRow]
+    /// Each row of the viewer's own ledger marked for review that Review cannot hold, and why:
+    /// in the books as written, asking nothing; nil from an engine that does not say.
+    public var notHeld: [NotHeld]? = nil
+
+    /// A row of the viewer's own ledger marked for review that Review cannot hold: by its day,
+    /// its words, its amount, its account and its ledger file's name, never its line, and the
+    /// engine's reason in a sentence (`docs/review.md`). Each part may be missing, and then is
+    /// left unsaid.
+    public struct NotHeld: Decodable, Sendable, Equatable {
+        public var file: String? = nil
+        public var date: Day? = nil
+        public var payee: String? = nil
+        public var amount: Money? = nil
+        public var currency: String? = nil
+        public var account: AccountRef? = nil
+        public var why: String? = nil
+
+        public init(
+            file: String? = nil, date: Day? = nil, payee: String? = nil, amount: Money? = nil,
+            currency: String? = nil, account: AccountRef? = nil, why: String? = nil
+        ) {
+            self.file = file
+            self.date = date
+            self.payee = payee
+            self.amount = amount
+            self.currency = currency
+            self.account = account
+            self.why = why
+        }
+    }
 
     /// A count of rows and the money they move, either way.
     public struct Tally: Decodable, Sendable, Equatable {

@@ -8,6 +8,33 @@ public struct Accounts: Screen {
     public let currency: String
     public let recomputing: Bool
     public let groups: [Group]
+    /// What the balances listed in the books' currency add up to, and what that changed by
+    /// since the month began; nil from an engine that does not say.
+    public var total: Total? = nil
+    /// Each part of the household none of whose accounts the viewer may see, by name, and
+    /// whether its total is inside the household's net worth, as Holdings names them; nil
+    /// from an engine that does not say.
+    public var withheld: [Holdings.Withheld]? = nil
+
+    /// What the balances listed add up to, the engine's own sum: each a leaf written to the
+    /// cent, added as it is listed.
+    public struct Total: Decodable, Sendable, Equatable {
+        /// Nil where no balance listed is one the viewer is told: never zero.
+        public var value: Money? = nil
+        /// How many balances it adds up, of the accounts listed.
+        public var counted: Int? = nil
+        public var listed: Int? = nil
+        /// What it changed by since the end of the month before; nil where any account's
+        /// change is not told.
+        public var sinceMonthStart: Money? = nil
+
+        public init(value: Money? = nil, counted: Int? = nil, listed: Int? = nil, sinceMonthStart: Money? = nil) {
+            self.value = value
+            self.counted = counted
+            self.listed = listed
+            self.sinceMonthStart = sinceMonthStart
+        }
+    }
 
     public struct Group: Decodable, Sendable, Equatable, Identifiable {
         public let name: String
@@ -108,6 +135,23 @@ public struct AccountPage: Screen {
     /// Whether the viewer keeps it by hand, so may add transactions to it and count it: in
     /// which currency, when they last counted it, and what a count and the books disagree by.
     public var kept: Kept? = nil
+    /// What its balance changed by since the month began, and since a period's start where
+    /// one was asked; nil from an engine that does not say.
+    public var changes: Changes? = nil
+
+    /// Each its balance less its balance listed on that day, the engine's own; nil where its
+    /// page lists no balance on that day.
+    public struct Changes: Decodable, Sendable, Equatable {
+        /// Since the end of the month before.
+        public var sinceMonthStart: Money? = nil
+        /// Since the day before the period asked starts.
+        public var sinceFrom: Money? = nil
+
+        public init(sinceMonthStart: Money? = nil, sinceFrom: Money? = nil) {
+            self.sinceMonthStart = sinceMonthStart
+            self.sinceFrom = sinceFrom
+        }
+    }
 
     /// What the account held at the end of one day, at market value.
     public struct Point: Decodable, Sendable, Equatable {

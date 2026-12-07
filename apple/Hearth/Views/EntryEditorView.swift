@@ -47,11 +47,11 @@ struct EntryEditorView: View {
             case .missing:
                 Unavailable(title: "Nothing to change", detail: "This transaction is not yours to change.")
             case .stopped:
-                Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+                Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
             case .unreadable:
                 Unavailable(
                     title: "This transaction could not be read",
-                    detail: "Hearth's engine answered in a way this copy of the app does not understand. Quit Hearth and open it again; if it stays, the app needs updating.")
+                    detail: "Hearth's engine answered in a way this copy of the app does not understand. Quit hearth and open it again; if it stays, the app needs updating.")
             case .ready:
                 if let draft = editor.draft {
                     form(draft)
@@ -281,18 +281,20 @@ struct EntryEditorView: View {
         }
     }
 
-    /// Who set what the person may not change.
+    /// Who set what the person may not change: a bank's row by its bank's name, where the
+    /// engine tells it, else as their bank.
     private func setByTitle(_ entry: EditableEntry) -> String {
+        let bank = entry.setBy.flatMap { $0.isEmpty ? nil : "Set by \($0)" } ?? "Set by your bank"
         switch entry.fixed {
-        case .bank?: "Set by your bank"
-        case .security?: "Set by its trade"
-        case .count?: "Set by your count"
+        case .bank?: return bank
+        case .security?: return "Set by its trade"
+        case .count?: return "Set by your count"
         case nil:
             switch entry.from {
-            case .bank: "Set by your bank"
-            case .ledger: "Set by your ledger"
-            case .card: "Set by both banks"
-            case .hand, .count: "Set when it was made"
+            case .bank: return bank
+            case .ledger: return "Set by your ledger"
+            case .card: return "Set by both banks"
+            case .hand, .count: return "Set when it was made"
             }
         }
     }

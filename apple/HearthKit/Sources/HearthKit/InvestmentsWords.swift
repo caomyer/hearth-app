@@ -145,6 +145,45 @@ public enum InvestmentsWords {
         return lines
     }
 
+    /// The footnote's sentences, each told what it is (`FootnoteSentence.Kind`): the day the
+    /// prices are of explains, and when the figures were worked out may give way; each holding
+    /// at an old price or none, and what a total leaves out, never do; where the prices came
+    /// from explains. As `footnote` words them, on its two lines.
+    public static func footnoteSentences(
+        _ holdings: Holdings, atCost: Bool, now: Date = .now, calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> [FootnoteSentence] {
+        var said: [FootnoteSentence] = []
+        if !atCost, let day = holdings.pricedOn {
+            let stale = holdings.accounts.flatMap(\.held).contains { $0.freshness != .current && !$0.isCash }
+            said.append(FootnoteSentence(
+                "Prices as of the \(Figures.day(day, locale: locale)) close\(stale ? ", except where marked" : "").", .explains,
+                identifier: "holdings.priced", startsLine: true))
+        }
+        said.append(FootnoteSentence(
+            FrameWords.asOf(holdings.computedAt, now: now, calendar: calendar, locale: locale), .asOf,
+            identifier: "holdings.priced", startsLine: said.isEmpty))
+        var second: [FootnoteSentence] = []
+        func add(_ text: String, _ kind: FootnoteSentence.Kind) {
+            second.append(FootnoteSentence(text, kind, identifier: "holdings.provenance", startsLine: second.isEmpty))
+        }
+        var told = Set<String>()
+        for held in holdings.accounts.flatMap(\.held) where !held.isCash && held.freshness != .current {
+            guard told.insert(held.symbol).inserted else { continue }
+            if let price = held.price {
+                let age = price.age == 1 ? "1 day old" : "\(price.age.formatted()) days old"
+                add("\(held.title)'s price is \(age), so its value may be off.", .caveat)
+            } else if let other = held.pricedIn {
+                add("\(held.title) is priced only in \(other), so it is in no total.", .caveat)
+            } else {
+                add("\(held.title) has no price, so it is in no total.", .caveat)
+            }
+        }
+        for line in Holdings.leavesOut(holdings.totals, atCost: atCost) { add(line, .caveat) }
+        if let prices = provenance(holdings, now: now, calendar: calendar, locale: locale) { add(prices, .explains) }
+        return said + second
+    }
+
     /// Where the prices came from and when they were fetched, each holding's in full in its
     /// inspector: "Prices from Invented for the sample, fetched Nov 20, 6:00 AM."
     public static func provenance(

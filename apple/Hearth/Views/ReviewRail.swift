@@ -97,6 +97,20 @@ struct ReviewRail: View {
                                     .padding(.horizontal, 6))
                     }
                 }
+                // Under the queue, quietly: what Review cannot hold, which nothing here decides.
+                let unheld = review.queue?.unheld ?? []
+                if !unheld.isEmpty {
+                    NotHeldHeading(count: unheld.count)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
+                        .listRowSeparator(.hidden)
+                        .selectionDisabled()
+                    ForEach(Array(unheld.enumerated()), id: \.offset) { _, row in
+                        NotHeldRow(row: row, books: review.queue?.currency ?? "USD", asOf: review.queue?.asOf)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6))
+                            .listRowSeparator(.hidden)
+                            .selectionDisabled()
+                    }
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -448,6 +462,14 @@ struct ReviewList: View {
                             .listRowSeparator(.hidden)
                             .selectionDisabled()
                         }
+                    }
+                    // Under the queue, quietly: what Review cannot hold.
+                    if !queue.unheld.isEmpty {
+                        NotHeldList(rows: queue.unheld, books: queue.currency, asOf: queue.asOf)
+                            .frame(maxWidth: 640, alignment: .leading)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                            .listRowSeparator(.hidden)
+                            .selectionDisabled()
                     }
                 }
                 .listStyle(.plain)

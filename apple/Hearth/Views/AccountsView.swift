@@ -17,8 +17,21 @@ struct AccountsView: View {
             }
         } content: {
             content
-                .footnote(model.content.map { [FootnoteLine(text: "Balances as of \(Figures.moment($0.computedAt)).", identifier: "accounts.asOf")] } ?? [])
+                .footnote(sentences: model.content.map(Self.footnote) ?? [])
         }
+    }
+
+    /// When the balances are of, which may give way, then what the total leaves out, which
+    /// never does.
+    private static func footnote(_ accounts: Accounts) -> [FootnoteSentence] {
+        var said = [
+            FootnoteSentence(
+                "Balances as of \(Figures.moment(accounts.computedAt)).", .asOf, identifier: "accounts.asOf", startsLine: true)
+        ]
+        if let left = AccountsWords.leavesOut(accounts.total) {
+            said.append(FootnoteSentence(left, .caveat, identifier: "accounts.leavesOut", startsLine: true))
+        }
+        return said
     }
 
     @ViewBuilder
@@ -106,6 +119,11 @@ private struct AccountList: View {
             } else {
                 table(tree, outline)
             }
+            // Its figure ends where the tree's balances do, a few points inside the margin, the
+            // outline keeping its cells' own inset there.
+            AccountsFoot(accounts: accounts, narrowed: narrowed)
+                .padding(.leading, FrameMetrics.margin)
+                .padding(.trailing, FrameMetrics.margin - 2)
         }
         .font(.system(size: 13))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -294,7 +312,31 @@ private struct AccountList: View {
 
     private func head(_ tree: AccountTree) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The screen's name is the toolbar's; what can be done here stands at the right.
+            // The headline, what the balances listed add up to, with what can be done here at
+            // its right, as the mock heads the screen.
+            HStack(alignment: .top, spacing: 12) {
+                AccountsHeadline(accounts: accounts)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Button { navigator.byHand = .name } label: {
+                        Label("Add an account by hand", systemImage: "plus")
+                    }
+                    .buttonStyle(SmallButtonStyle())
+                    .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
+                    .accessibilityIdentifier("accounts.name")
+                    Button {
+                        SettingsRoute.shared.pane = .banks
+                        openSettings()
+                    } label: {
+                        Label("Connect a bank", systemImage: "plus")
+                    }
+                    .buttonStyle(SmallPrimaryButtonStyle())
+                    .help("Connecting a bank is in Settings, Banks")
+                    .accessibilityIdentifier("accounts.connect")
+                }
+                .padding(.top, 18)
+            }
+            .padding(.bottom, 18)
             HStack(spacing: 12) {
                 FilterField(text: $filter, focused: $filtering) {
                     // Down, from the filter, into the outline, on its first account, which
@@ -310,18 +352,6 @@ private struct AccountList: View {
                 .frame(minWidth: 120, idealWidth: 220, maxWidth: 220)
                 Spacer(minLength: 0)
                 QuietToggle(count: tree.quietCount, shows: $showsQuiet)
-                Button { navigator.byHand = .name } label: {
-                    Label("Add an account by hand", systemImage: "plus")
-                }
-                .buttonStyle(SmallButtonStyle())
-                .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
-                .accessibilityIdentifier("accounts.name")
-                Button { openSettings() } label: {
-                    Label("Connect a bank", systemImage: "plus")
-                }
-                .buttonStyle(SmallPrimaryButtonStyle())
-                .help("Connecting a bank is in Settings, Banks")
-                .accessibilityIdentifier("accounts.connect")
             }
             if narrowed {
                 Text("Totals are of everything, not only what is shown.")
@@ -715,9 +745,11 @@ struct AccountView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 .footnote(
-                    (screen.account.content.map(AccountNotes.lines) ?? [])
+                    sentences: (screen.account.content.map(AccountNotes.sentences) ?? [])
                         + (screen.account.content?.account.transactions == true
-                            ? JournalSummary.footnote(screen.journal) : []))
+                            ? JournalSummary.footnote(screen.journal).flatMap {
+                                FrameWords.caveats($0.text, identifier: $0.identifier)
+                            } : []))
         }
         .task { await screen.account.watch() }
     }
@@ -857,6 +889,23 @@ private struct AccountHead: View {
             }
             .padding(.top, 2)
             .accessibilityIdentifier("account.balance")
+            // Its one comparison, the engine's: what its balance changed by since the month
+            // began; nothing where it sends none.
+            if account.known != nil, let since = page.changes?.sinceMonthStart {
+                let tone = HeadlineComparison.Tone.of(since)
+                HStack(spacing: 6) {
+                    Text(AccountsWords.change(since, currency: page.currency))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(tone.colour)
+                        .monospacedDigit()
+                    Text("since \(FrameWords.monthStart(page.asOf))")
+                        .foregroundStyle(Palette.ink2)
+                }
+                .font(.system(size: 13))
+                .padding(.top, 2)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("account.change")
+            }
             // What its balance rests on, where a headline says its one comparison.
             Group {
                 if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting) {
@@ -941,36 +990,36 @@ private struct Warning: View {
 /// line: when it was last updated, what of its running balance rests on rows nobody has
 /// reviewed, how far its history reaches; then what its history cannot say.
 enum AccountNotes {
-    static func lines(_ page: AccountPage) -> [FootnoteLine] {
+    /// The notes as sentences, each told what it is (`FootnoteSentence.Kind`): when it was
+    /// last updated gives way first, then how far its history reaches and where its running
+    /// balance starts; what rests on rows nobody reviewed and what its history cannot say never
+    /// do. Each line's sentences share its identifier, so the line is known by it whichever
+    /// gives way.
+    static func sentences(_ page: AccountPage) -> [FootnoteSentence] {
         let account = page.account
-        // Days always with their year, as the account's page in the browser writes them.
         func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1)) }
-        var first = [account.freshness(asOf: page.asOf), page.reviewNote()].compactMap { $0 }
-        if let from = page.history.first?.from {
-            first.append("History since \(day(from))")
-        }
-        var lines: [FootnoteLine] = []
-        if !first.isEmpty {
-            lines.append(FootnoteLine(text: first.map(sentence).joined(separator: " "), identifier: "account.notes"))
-        }
-        var second: [String] = []
+        var first: [(String, FootnoteSentence.Kind)] = []
+        if let fresh = account.freshness(asOf: page.asOf) { first.append((sentence(fresh), .asOf)) }
+        if let review = page.reviewNote() { first.append((sentence(review), .caveat)) }
+        if let from = page.history.first?.from { first.append(("History since \(day(from)).", .explains)) }
+        var second: [(String, FootnoteSentence.Kind)] = []
         if let held = page.heldBack {
-            second.append(
-                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
-            )
+            second.append((
+                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete.",
+                .caveat))
         }
-        if let start = page.runningStart() {
-            second.append(sentence(start))
-        }
+        if let start = page.runningStart() { second.append((sentence(start), .explains)) }
         if let unseen = page.unseen {
-            second.append(
-                "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank."
-            )
+            second.append((
+                "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank.",
+                .caveat))
         }
-        if !second.isEmpty {
-            lines.append(FootnoteLine(text: second.joined(separator: " "), identifier: "account.history.notes"))
+        func line(_ said: [(String, FootnoteSentence.Kind)], _ identifier: String) -> [FootnoteSentence] {
+            said.enumerated().map { index, part in
+                FootnoteSentence(part.0, part.1, identifier: identifier, startsLine: index == 0)
+            }
         }
-        return lines
+        return line(first, "account.notes") + line(second, "account.history.notes")
     }
 
     /// A note as a sentence, ending in its full stop.
