@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from beancount import loader
-from beancount.core.data import Transaction
+from beancount.core.data import Open, Transaction
 
 from hearth import books
 from hearth.merging import MERGED_FROM
@@ -1214,3 +1214,137 @@ def test_the_banks_category_merged_into_the_ledgers_moves_what_the_ledger_takes(
         e for e in held.entries if isinstance(e, Transaction) and e.date == date(2026, 10, 12)
     ]
     assert {p.account for p in arrived.postings} & {ours, bank} == {ours}
+
+
+def test_the_banks_category_merged_into_the_imported_bases_own(tmp_path: Path) -> None:
+    """The owner's own case: a base imported and frozen, and a bank feeding the accounts hearth
+    carries on from it. Avery books the bank's rows to the bank's own category, which hearth
+    opens taking every currency; the base keeps her own groceries in dollars; and an entry
+    made by hand on her purse of euros books to the bank's category too. Merged into the
+    base's own: every row in dollars moves, the one in euros stays and is said to, the carried
+    accounts and their reconciling entry are untouched, every screen foots and leads, the
+    books file loads back as exactly the books, Undo gives them back, and a row of the same
+    merchant arriving later through a sync lands on the base's category. The export, which
+    holds the bank's rows and no category, is the same throughout."""
+    from decimal import Decimal
+
+    from hearth import db
+    from hearth.plaid.booking import proposal
+    from hearth.plaid.export import export
+    from hearth.plaid.fake import FakeTransaction
+    from hearth.plaid.feed import Feed
+    from tests.native.test_click_through import Crawl
+    from tests.native.test_names_in_any_script import accounts_named
+    from tests.test_carrying import BROKERAGE, CARD, CHECKING, R, build
+
+    bank = proposal("FOOD_AND_DRINK_COFFEE")
+    ours = "Expenses:Zq:Food:Groceries"
+    purse = "Assets:Zq:Euros"
+    extra = (
+        f"2026-08-01 open {ours} USD\n"
+        f"2026-08-01 open {purse} EUR\n"
+        "2026-08-01 open Equity:Zq:EuroOpening EUR\n"
+        f'2026-08-01 * "Zq Purse" ""\n  {purse}  100.00 EUR\n  Equity:Zq:EuroOpening\n'
+        f'2026-08-04 * "Zq Market" ""\n  {CARD}  -7.00 USD\n  {ours}\n'
+    )
+    clock = FakeClock(noon(date(2026, 10, 15)))
+    house = build(tmp_path, clock, extra=extra, claims=(CHECKING, CARD, BROKERAGE, purse))
+    fresh = house.fresh
+    recomputed(fresh)
+
+    # Avery books the bank's coffee and diner rows to the bank's own category, by its name.
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    for name in ("R6", "R7"):
+        (item,) = [i for i in held.pile if i.payee == R[name].name]
+        shown = door(fresh).answer("review_row", {"id": item.review_id})["row"]
+        done = act(fresh, "book", row=item.review_id, says=shown["says"], category=bank)
+        assert done["outcome"] == "booked", done
+    recomputed(fresh)
+    # And an entry by hand on her purse of euros books to the bank's category.
+    from tests.native.test_editing import account_id
+
+    entered = act(
+        fresh,
+        "enter",
+        account=account_id(fresh, purse),
+        date="2026-09-15",
+        amount="-5.00",
+        category=bank,
+    )
+    assert entered["outcome"] == "entered", entered
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    opened = {e.account: e for e in held.entries if isinstance(e, Open)}
+    assert not opened[bank].currencies
+    assert opened[ours].currencies == ["USD"]
+    carried = dict(held.carried)
+    reconciling = [
+        e for e in held.entries if isinstance(e, Transaction) and "reconciling" in str(e.meta)
+    ]
+    first = digest(fresh)
+
+    def exported() -> object:
+        conn = db.connect(fresh.settings.database)
+        try:
+            with Feed.open(fresh.settings.feed_database) as fed:
+                found = export(conn, fed, fresh.member_ids["avery"], now=clock())
+        finally:
+            conn.close()
+        assert isinstance(found, dict)
+        return {k: v for k, v in found.items() if k != "generated_at"}
+
+    shown_export = exported()
+
+    done = act(fresh, "merge_category", category=bank, into=ours)
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    assert [e["date"] for e in journal(fresh, bank)] == ["2026-09-15"]
+    assert listed(fresh)[bank]["stays"]["only_in"] == ["USD"]
+    assert listed(fresh)[bank]["merged_into"]["name"] == ours
+    moved = {e["payee"] for e in journal(fresh, ours)}
+    assert {R["R6"].name, R["R7"].name, "Zq Market"} <= moved
+    assert dict(held.carried) == carried
+    assert [
+        e for e in held.entries if isinstance(e, Transaction) and "reconciling" in str(e.meta)
+    ] == reconciling
+    crawl = Crawl(door(fresh))
+    for screen, given in (
+        ("categories", {}),
+        ("spending", {}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+        ("balance_sheet", {}),
+    ):
+        assert crawl.crawl(screen, given) > 0, screen
+    written, errors, _ = loader.load_string(fresh.settings.books_file.read_text())
+    assert errors == []
+    assert accounts_named(written) == accounts_named(held.entries)
+    assert sum(isinstance(e, Transaction) for e in written) == sum(
+        isinstance(e, Transaction) for e in held.entries
+    )
+    assert exported() == shown_export
+
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
+    assert digest(fresh) == first
+
+    # Merged again, a row of the same merchant arriving later, suggested as the bank's
+    # category by Avery's own decisions, lands on the base's.
+    assert act(fresh, "merge_category", category=bank, into=ours)["outcome"] == "amended"
+    later = FakeTransaction(
+        R["R6"].name, Decimal("9.00"), date(2026, 10, 10), "FOOD_AND_DRINK_COFFEE"
+    )
+    house.add("chk", later)
+    held = house.sync()
+    recomputed(fresh)
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    (arrived,) = [
+        e for e in held.entries if isinstance(e, Transaction) and e.date == date(2026, 10, 10)
+    ]
+    assert {p.account for p in arrived.postings} & {ours, bank} == {ours}
+    assert exported() != shown_export  # the bank's new row, and nothing of the merge
