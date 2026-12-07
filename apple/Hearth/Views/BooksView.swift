@@ -83,6 +83,14 @@ final class Navigator {
     var byHand: ByHandAsk?
     /// Whether the toolbar's Banks popover is open: Home's Needs you list opens it too.
     var banksShown = false
+    /// The category Spending opens beside its list, by its ledger name, as Home's top
+    /// categories lead there; taken once Spending has it.
+    var spendingFocus: String?
+    /// Counts the times the Banks panel asked for Settings, which the books' window opens.
+    var settingsAsked = 0
+    /// When a click elsewhere last closed the Banks panel: a click on the Banks item itself
+    /// closes it so, and must not open it again at once.
+    @ObservationIgnored var banksClosedAt: Date?
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -310,6 +318,10 @@ struct BooksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Palette.surface)
+            // How the banks stand, opened from the toolbar's Banks item, under the toolbar and
+            // inward from the window's trailing edge, as the mock draws it.
+            .background(BanksPanelHost(navigator: navigator, isSample: isSample))
+            .onChange(of: navigator.place) { navigator.banksShown = false }
             .modifier(KeysRecorded())
             // The window says where the person is, as every Mac window does.
             .navigationTitle(title)
@@ -362,11 +374,19 @@ struct BooksView: View {
             }
         }
         .task { await navigator.desk.overview.watch() }
+        // Home's row of three and its top categories, the books' own month.
+        .task { await navigator.desk.spending.watch() }
         .task { await navigator.desk.accounts.watch() }
         .task { await navigator.desk.sync.watch() }
         .task {
             // A debug build asked to open on Settings opens it over the books.
             if StartScreen.settings { openSettings() }
+        }
+        .onChange(of: navigator.settingsAsked) {
+            // Settings, as the Banks panel asked, opened from the books' own window; then the
+            // panel goes away.
+            openSettings()
+            navigator.banksShown = false
         }
         .task {
             // A debug build asked for a size draws the sidebar at the width it opens at, once
@@ -459,7 +479,7 @@ struct BooksView: View {
         case .overview:
             OverviewView(model: navigator.desk.overview, isSample: isSample)
         case .spending:
-            ComingScreen(sentence: "Spending is being built.", identifier: "spending.coming")
+            SpendingView(model: navigator.desk.spendingMonth)
         case .categories:
             ComingScreen(sentence: "Categories is being built.", identifier: "categories.coming")
         case .review:
@@ -644,7 +664,9 @@ private struct BanksItem: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            SyncControl(model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown)
+            SyncControl(
+                model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown,
+                closedAt: { navigator.banksClosedAt })
         }
     }
 }

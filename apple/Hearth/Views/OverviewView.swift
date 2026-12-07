@@ -58,11 +58,30 @@ private struct Home: View {
 
     var body: some View {
         ScrollView {
-            HStack(alignment: .top, spacing: 32) {
-                NetWorthSection(overview: overview)
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                NeedsYou(overview: overview, isSample: isSample)
+            VStack(alignment: .leading, spacing: 20) {
+                // The month in three figures, from the spending answer, once it is in.
+                if let spending {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHead(
+                            title: SpendingWords.monthChoice(spending.period.from, asOf: spending.asOf) == "This month"
+                                ? "\(FrameWords.monthName(spending.period.from)) so far"
+                                : SpendingWords.monthYear(spending.period.from),
+                            sub: Figures.span(from: spending.period.from, to: spending.period.to)
+                                .replacingOccurrences(of: ", \(spending.period.to.year)", with: ""))
+                        MonthTiles(spending: spending)
+                    }
+                }
+                HStack(alignment: .top, spacing: 32) {
+                    NetWorthSection(overview: overview)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 26) {
+                        NeedsYou(overview: overview, isSample: isSample)
+                        if let spending {
+                            TopCategories(spending: spending)
+                        }
+                    }
                     .frame(width: Self.side, alignment: .leading)
+                }
             }
             .padding(.horizontal, FrameMetrics.margin)
             .padding(.top, FrameMetrics.top)
@@ -77,6 +96,9 @@ private struct Home: View {
             if overview.netWorth.stalePrices > 0 { await navigator.desk.holdings.refresh() }
         }
     }
+
+    /// The books' own month of spending, while the engine answers it.
+    private var spending: Spending? { navigator.desk.spending.content }
 
     /// When the figures were worked out, and what they rest on and leave out, the first line
     /// known to accessibility as the figures' freshness.
@@ -209,17 +231,15 @@ private struct NeedsYou: View {
         "\(ReviewWords.transactions(overview.review.waiting)) to review"
     }
 
-    /// What the banks need of the person, as the toolbar's item says it, each one line: the
-    /// sample's banks are invented and need nobody.
+    /// What the banks need of the person, as the toolbar's item says it, each one line: a bank
+    /// to sign in to again by its name, the sample's invented one among them.
     private var banks: [String] {
         guard let banks = desk.sync.banks else { return [] }
         var lines: [String] = []
-        if !isSample {
-            for bank in banks.banks where bank.needsSignIn || bank.trouble == .signIn {
-                lines.append("\(bank.institution) needs you to sign in again")
-            }
+        for bank in banks.banksToSignIn {
+            lines.append("\(bank.institution) needs you to sign in again")
         }
-        let signIn = Set(banks.banks.filter { $0.needsSignIn || $0.trouble == .signIn }.map(\.institution))
+        let signIn = Set(banks.banksToSignIn.map(\.institution))
         for note in banks.notes(sample: isSample) where note.needsYou {
             // A bank to sign in to is said above, by its name alone.
             if signIn.contains(where: { note.text.hasPrefix("\($0) needs you to sign in") }) { continue }
