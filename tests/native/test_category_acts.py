@@ -588,6 +588,10 @@ def test_the_fixtures_shape_is_what_the_acts_reply(fresh: FirstDay) -> None:
     told["set_kind"] = act(fresh, "avery", "set_kind", category=DINING, kind="tax")
     # A forget replies as every act does; `tests/native/test_kinds_and_forget.py` makes one.
     told["forget_rule"] = example["forget_rule"]
+    # Making, removing and starting from a set reply as every act does, and a name refused as
+    # every refusal does; `tests/native/test_starters.py` makes each.
+    for key in ("new_category", "remove_category", "start_categories", "refused_name"):
+        told[key] = example[key]
 
     assert differences(told, example) == []
 
