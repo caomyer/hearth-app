@@ -24,7 +24,7 @@
     "outcomes": ["added", "refused", "missing", "signed_out"],
     "refused": ["username", "name", "taken"],
     "replies": [
-      {"id": 2, "outcome": "added"},
+      {"id": 2, "outcome": "added", "said": "Nobody can sign in as them yet. An admin gives them a password with Reset password, under Members in hearth's web pages."},
       {"id": 2, "outcome": "refused", "refused": {"why": "taken", "said": "That username is taken."}}
     ]
   },

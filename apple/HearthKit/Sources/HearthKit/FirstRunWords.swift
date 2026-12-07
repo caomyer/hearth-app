@@ -26,6 +26,12 @@ public enum FirstRunWords {
         }
     }
 
+    /// The environments a Plaid account may be in, exactly as the engine's `plaid` screen
+    /// offers them and in its order, each with its label: never one the engine did not offer.
+    public static func environments(_ plaid: PlaidAccounts) -> [(value: String, title: String)] {
+        plaid.environments.map { ($0, environment($0)) }
+    }
+
     /// A Plaid account entered, as the engine tells it: its environment, how many connections
     /// it has left, and who entered it.
     public static func plaid(_ account: PlaidAccounts.Account) -> String {

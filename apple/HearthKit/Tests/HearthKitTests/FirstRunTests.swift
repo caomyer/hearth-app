@@ -194,6 +194,38 @@ struct FirstRunAnswerTests {
         #expect(accounts.environments == ["production", "sandbox"])
     }
 
+    @Test("the environments offered are the engine's alone: a household's never the sample's invented banks")
+    func environments() throws {
+        // A household's bridge (`plaid.json`) offers Plaid's two; the app adds none.
+        let plaid = try replyDecoder().decode(Reply<PlaidAccounts>.self, from: fixture("plaid")).answer
+        guard case .ready(let household) = plaid else {
+            Issue.record("the plaid screen is ready")
+            return
+        }
+        let offered = FirstRunWords.environments(household)
+        #expect(offered.map(\.value) == ["production", "sandbox"])
+        #expect(offered.map(\.title) == ["Production", "Sandbox"])
+        #expect(!offered.map(\.title).contains("Invented banks"))
+
+        // Only an engine that offers the stand-in, the sample's, has its invented banks.
+        let sample = try replyDecoder().decode(
+            PlaidAccounts.self,
+            from: Data(
+                #"{"own": null, "household": null, "chose_household": false, "using": null, "may_set_household": true, "environments": ["demo", "production", "sandbox"]}"#
+                    .utf8))
+        #expect(FirstRunWords.environments(sample).map(\.title) == ["Invented banks", "Production", "Sandbox"])
+    }
+
+    @Test("adding a member says, in the engine's words, that nobody can sign in as them yet")
+    func added() throws {
+        let example = try JSONSerialization.jsonObject(with: fixture("first_run")) as! [String: Any]
+        let replies = (example["add_member"] as! [String: Any])["replies"] as! [[String: Any]]
+        let data = try JSONSerialization.data(withJSONObject: replies[0])
+        let settled = try replyDecoder().decode(Settled.self, from: data)
+        #expect(settled.outcome == .added)
+        #expect(settled.said?.hasPrefix("Nobody can sign in as them yet.") == true)
+    }
+
     @Test("a folder another user owns, or one holding hearth data but no household, says the engine's sentence")
     func folderWords() throws {
         let example = try JSONSerialization.jsonObject(with: fixture("first_run")) as! [String: Any]
@@ -276,7 +308,8 @@ struct FirstRunTests {
     @Test("a partner is added after the founding, and a refusal of them is theirs alone")
     func partner() async {
         let taken = Settled(outcome: .refused, refused: .init(why: "taken", said: "That username is taken."))
-        let engine = ScriptedFounding(keeps: [taken, Settled(outcome: .added)])
+        let said = "Nobody can sign in as them yet."
+        let engine = ScriptedFounding(keeps: [taken, Settled(outcome: .added, said: said)])
         let told = Told()
         let run = FirstRun(engine: engine, outcomes: told.outcomes)
         await run.begin()
@@ -286,6 +319,7 @@ struct FirstRunTests {
         #expect(run.isFounded)
         #expect(run.step == .household)
         #expect(run.refused(.partnerUsername) == "That username is taken.")
+        #expect(run.partnerSaid == nil)
         #expect(!run.canGoBack)
 
         // Founded once: asked again, only the partner is added.
@@ -298,6 +332,8 @@ struct FirstRunTests {
         #expect(await engine.kept.last?.1 == ["name": .text("Blake Fenn"), "username": .text("blake")])
         #expect(run.step == .banks)
         #expect(run.household?.others.map(\.name) == ["Blake Fenn"])
+        // What the engine said of them is shown as it said it.
+        #expect(run.partnerSaid == said)
     }
 
     @Test("keys are sealed through the engine, or refused with its sentence; skipping finishes")

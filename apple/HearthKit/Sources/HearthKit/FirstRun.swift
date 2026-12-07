@@ -65,15 +65,18 @@ extension KeptOutcome: Decodable {
     }
 }
 
-/// An act on the household's outcome, and why nothing was written when it was refused: the
-/// engine's word and its sentence, which the app shows as it is.
+/// An act on the household's outcome, why nothing was written when it was refused (the
+/// engine's word and its sentence), and what the person must know of what was done, where the
+/// engine has something to say: all shown as the engine says it.
 public struct Settled: Decodable, Sendable, Equatable {
     public let outcome: KeptOutcome
     public let refused: ActResult.Refusal?
+    public let said: String?
 
-    public init(outcome: KeptOutcome, refused: ActResult.Refusal? = nil) {
+    public init(outcome: KeptOutcome, refused: ActResult.Refusal? = nil, said: String? = nil) {
         self.outcome = outcome
         self.refused = refused
+        self.said = said
     }
 }
 
@@ -232,6 +235,9 @@ public final class FirstRun {
     public private(set) var plaid: PlaidAccounts?
     /// The engine's sentence for the last thing refused, and the field it is about.
     public private(set) var refusal: (field: FirstRunField, said: String)?
+    /// What the engine said of the partner just added: that nobody can sign in as them yet,
+    /// and how a password reaches them. Told once, on adding, so a run taken up again has none.
+    public private(set) var partnerSaid: String?
     /// True while an act is with the engine.
     public private(set) var isBusy = false
 
@@ -428,6 +434,7 @@ public final class FirstRun {
                 "add_member", with: ["name": .text(partner.name), "username": .text(partner.username)])
             switch settled.outcome {
             case .added:
+                partnerSaid = settled.said
                 return true
             case .refused:
                 let why = settled.refused?.why ?? ""

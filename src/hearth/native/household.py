@@ -154,7 +154,18 @@ def add_member(view: Disclosure, given: Given, around: Around) -> Settled:
     except MemberRejectedError:
         # The rules passed above, so the one left is that the username is taken.
         return Settled(Kept.REFUSED, ("taken", "That username is taken."))
-    return Settled(Kept.ADDED)
+    return ADDED
+
+
+ADDED_SAID = (
+    "Nobody can sign in as them yet. An admin gives them a password with Reset password,"
+    " under Members in hearth's web pages."
+)
+"""What the admin who added a member is told of it: that nobody can sign in as them, and the
+one way a password reaches them (`docs/native.md`), in the app's words."""
+
+ADDED = Settled(Kept.ADDED, said=ADDED_SAID)
+"""What `add_member` is told once the member is added."""
 
 
 KEYS_REFUSALS: Mapping[Refusal, tuple[str, str]] = {

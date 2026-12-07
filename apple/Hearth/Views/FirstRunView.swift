@@ -343,6 +343,16 @@ private struct HouseholdStep: View {
                     Row(label: "A partner") {
                         SettledField(text: others.map(\.name).formatted(.list(type: .and)), identifier: "firstRun.partner.added")
                     }
+                    if let said = run.partnerSaid {
+                        Row(label: "") {
+                            Text(said)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Palette.ink2)
+                                .lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("firstRun.partner.said")
+                        }
+                    }
                 } else {
                     Row(label: "A partner") {
                         Segmented(
@@ -454,7 +464,7 @@ private struct BanksStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Heading(
-                title: "Connect your banks",
+                title: "Your Plaid account",
                 lede: saved
                     ? "hearth reaches your banks through this Plaid account."
                     : "hearth reaches your banks through a Plaid account of your own. Enter its keys, from Plaid's dashboard, or skip this for now.")
@@ -502,10 +512,10 @@ private struct BanksStep: View {
                             text: $secret, identifier: "firstRun.secret", label: "Secret", secure: true,
                             invalid: run.refused(.keys) != nil)
                     }
-                    if let environments = run.plaid?.environments, environments.count > 1 {
+                    if let plaid = run.plaid, plaid.environments.count > 1 {
                         Row(label: "Environment") {
                             Segmented(
-                                options: environments.map { ($0, FirstRunWords.environment($0)) }, chosen: environment,
+                                options: FirstRunWords.environments(plaid), chosen: environment,
                                 identifier: "firstRun.environment"
                             ) { environment = $0 }
                         }
