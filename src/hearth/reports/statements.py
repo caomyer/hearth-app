@@ -328,6 +328,9 @@ class Unreviewed:
     """Of `expenses`, what is of kind tax, which is never spending."""
     unplaced_rows_out: int = 0
     """Of the `unplaced` rows, how many took money out that nothing has placed yet."""
+    unplaced_left_out: tuple[tuple[str, int], ...] = ()
+    """Of the `unplaced` rows, how many are in a currency nothing converts, by that currency:
+    counted, but in no amount, as the journal of them says it (`Journal.left_out`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,6 +629,7 @@ def joined(period: Period, parts: Iterable[Flows]) -> Flows:
             waiting.spending + u.spending,
             waiting.tax + u.tax,
             waiting.unplaced_rows_out + u.unplaced_rows_out,
+            _left_out(waiting.unplaced_left_out, u.unplaced_left_out),
         )
         for account, amount in part.waiting.items():
             resting[account] += amount
@@ -1016,6 +1020,13 @@ class Ledger:
         booked = sorted({p.account for p in entry.postings if root(p.account) in ROWS_ROOTS})
         if booked:
             signature.add(("n", entry.flag or "*", *booked), on, Decimal(1))
+        if waiting and not any(
+            self._weighs(p, entry, day)[0] is not None
+            for p in entry.postings
+            if is_balance_sheet(p.account)
+        ):
+            # Waiting in a currency nothing converts: counted, and in no amount.
+            signature.add(("unplaced-left", weight(waiting[0], entry).currency), on, Decimal(1))
 
     def _file(self, event: _Event) -> None:
         signature = self._signatures.setdefault(event.accounts, _Signature(event.accounts))
@@ -1160,6 +1171,7 @@ class Ledger:
         counts: defaultdict[str, Decimal] = defaultdict(Decimal)
         resting: defaultdict[str, Decimal] = defaultdict(Decimal)
         unplaced: defaultdict[tuple[str, bool], Decimal] = defaultdict(Decimal)
+        left: defaultdict[str, int] = defaultdict(int)
         for accounts, signature in self._signatures.items():
             inside = accounts & inside_scope
             if not inside:
@@ -1201,6 +1213,9 @@ class Ledger:
             beside += gaps["beside"]
             for key in ("rows", "prow", "prow-out"):
                 counts[key] += over(key)
+            for summed in signature.sums:
+                if summed[0] == "unplaced-left":
+                    left[summed[1]] += int(over(*summed))
             for other in others:
                 resting[other] += over("unreviewed-o", other)
                 unplaced[other, True] += over("unplaced-out", other)
@@ -1246,6 +1261,7 @@ class Ledger:
                 rests("Expenses", {Kind.SPENDING}),
                 rests("Expenses", {Kind.TAX}),
                 int(counts["prow-out"]),
+                tuple(sorted((c, n) for c, n in left.items() if n)),
             ),
             unconverted=int(counts["unconverted"]),
             later=int(counts["later"]),
@@ -1331,6 +1347,15 @@ def split_equity(account: str) -> bool:
     return root(account) == "Equity" and any(
         word in SPLIT_WORDS for word in category_words(account)
     )
+
+
+def _left_out(*counted: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
+    """How many rows each currency leaves out, added up."""
+    found: defaultdict[str, int] = defaultdict(int)
+    for each in counted:
+        for currency, n in each:
+            found[currency] += n
+    return tuple(sorted(found.items()))
 
 
 def _out(posting: Posting) -> bool:

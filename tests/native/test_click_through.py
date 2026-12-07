@@ -61,6 +61,10 @@ FIGURE = re.compile(r"-?\d+(\.\d+)?")
 NOT_FIGURES = frozenset({"id", "mask", "key", "name", "label", "symbol", "ticker"})
 """Keys whose values are never figures, however they read."""
 
+ROWS = frozenset({"latest"})
+"""Keys whose values are rows of the journal, as the journal tells them, not figures: each says
+where it opens, which the crawl asks and finds the very same row at (`Crawl.crawl`)."""
+
 COUNTS = frozenset({"rows", "waiting", "unplaced"})
 """Keys whose whole numbers count rows, and so are figures too: `waiting` but where it counts
 accounts not known yet (`NOT_COUNTS`)."""
@@ -68,6 +72,7 @@ accounts not known yet (`NOT_COUNTS`)."""
 NOT_COUNTS = re.compile(
     r"(/accounts/\d+)?/totals/waiting|/held/totals/waiting"
     r"|/not_counted/\d+/left_out/\d+/rows|/sections/\d+/moved/left_out/\d+/rows"
+    r"|.*/unplaced_left_out/\d+/rows"
 )
 """Where `waiting` counts a brokerage's accounts not known yet, which no row makes up; and
 where `rows` counts what a sum of rows leaves out in a currency nothing converts, which is the
@@ -98,7 +103,7 @@ def figures(answer: Any, at: str = "", above: tuple[Any, ...] = ()) -> Iterator[
     above = (answer, *above)
     told = answer.get("leads") or {}
     for key, value in answer.items():
-        if key == "leads" or key in NOT_FIGURES:
+        if key == "leads" or key in NOT_FIGURES or key in ROWS:
             continue
         here = f"{at}/{key}"
         if isinstance(value, str) and FIGURE.fullmatch(value):
@@ -264,6 +269,11 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
 
             for node in group["tree"]:
                 walk_tree(node)
+    if screen == "overview" and answer["net_worth"]["made_of"] is not None:
+        made = answer["net_worth"]["made_of"]
+        parts = [Decimal(g["value"]) for g in made["groups"] + made["shared"]]
+        assert sum(parts, Decimal(0)) == Decimal(made["total"]), (screen, made)
+        assert made["total"] == answer["net_worth"]["value"], (screen, made)
     if screen == "spending":
         spent = sum((Decimal(c["amount"]) for c in answer["categories"]), Decimal(0))
         assert spent == Decimal(answer["spending"]), (screen, spent)
@@ -485,6 +495,10 @@ class Crawl:
             assert sum((Decimal(p) for p in parts), Decimal(0)) == total, (screen, figure.at)
         if isinstance(figure.value, int):
             assert figure.value == first["total"], (screen, figure.at, figure.value, first["total"])
+            if figure.at.endswith("/unplaced") and "unplaced_left_out" in figure.above[0]:
+                # What the rows not placed leave out of every amount, the journal says too.
+                told = figure.above[0]["unplaced_left_out"]
+                assert told == first["left_out"], (screen, figure.at, told, first["left_out"])
             return
         judged(
             screen,
@@ -590,6 +604,16 @@ class Crawl:
         assert sheet["state"] == "ready", (screen, figure.at, lead)
         worth = sheet["net_worth"]
         at = lead["at"]
+        if "group" in lead:
+            # A group of the sheet's accounts, by its label, as it is written there.
+            assert at in {"start", "end"}, (screen, figure.at, lead)
+            (group,) = [
+                g
+                for top in ("assets", "liabilities")
+                for g in sheet[top]["children"]
+                if g["label"] == lead["group"]
+            ]
+            worth = group
         found = worth["change"] if at == "change" else (worth[at] or {}).get("value")
         if "without" in lead:
             # A start that claims nothing for the accounts the sheet shows with none: what
@@ -832,6 +856,15 @@ class Crawl:
         found = list(figures(answer))
         for figure in found:
             self.follow(screen, answer, figure)
+        for row in answer.get("latest", []) if screen == "overview" else []:
+            # Each of the newest rows opens at its position of the journal of its day, where
+            # the journal tells the very same row.
+            day = {"from": row["date"], "to": row["date"]}
+            there = ask(self.door, "transactions", {**day, "offset": row["position"], "limit": 1})
+            (told,) = there["entries"]
+            apart = {k: (row[k], told.get(k)) for k in row if row[k] != told.get(k)}
+            assert not apart, (screen, apart)
+            assert told.keys() == row.keys(), (screen, row, told)
         moves = (
             [s["moved"] for s in answer["sections"] if s["moved"]] if screen == "categories" else []
         )

@@ -144,6 +144,8 @@ def test_an_approved_sync_brings_the_viewers_new_transactions_into_the_books(
         "needs_sign_in": False,
         "added": 3,
         "trouble": None,
+        # The household's own books keep none of the accounts the bank feeds.
+        "accounts": [],
     }
     # The fetch ended in a recompute: the books after it are newer than those before it.
     computed = world.bookkeeper.status.books

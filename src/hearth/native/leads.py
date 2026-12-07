@@ -146,14 +146,25 @@ def balance(
     return parts([account], on, exchanged=written(moved))
 
 
-def sheet(start: date, end: date, *, market: bool, at: str, without: Sequence[str] = ()) -> Answer:
+def sheet(
+    start: date,
+    end: date,
+    *,
+    market: bool,
+    at: str,
+    without: Sequence[str] = (),
+    group: str | None = None,
+) -> Answer:
     """A net worth: the balance sheet of `start` through `end`, at its start, end or change;
     `without` the accounts it shows with no start, which the figure claims nothing for, as the
-    sheet's own rows of the others add up to it."""
+    sheet's own rows of the others add up to it. With `group`, not its net worth but the
+    group of accounts it names by its label ("Cash", "Credit", ...), at its start or end."""
     asked = {**days(start, end), "valuation": "market" if market else "cost"}
     found: Answer = {"sheet": asked, "at": at}
     if without:
         found["without"] = list(without)
+    if group is not None:
+        found["group"] = group
     return found
 
 
