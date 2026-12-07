@@ -952,7 +952,7 @@ private struct CategoryEditor: View {
                 }
             }
         } label: {
-            PillLabel(text: CategoriesWords.mergeChoice(category))
+            PillLabel(text: chosenMerge)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -961,8 +961,14 @@ private struct CategoryEditor: View {
         .disabled(targets.isEmpty)
         .help("Its transactions become the other category's, each one the other can take.")
         .accessibilityLabel("Merge into")
-        .accessibilityValue(CategoriesWords.mergeChoice(category))
+        .accessibilityValue(chosenMerge)
         .accessibilityIdentifier("categories.inspector.merge")
+    }
+
+    /// What Merge into reads: the category chosen while Merge waits, else where it went.
+    private var chosenMerge: String {
+        if let name = merging, let into = categories.category(name) { return into.label }
+        return CategoriesWords.mergeChoice(category)
     }
 
     /// Merges it, then shows where it went: what it was merged into, with its Undo.

@@ -329,6 +329,14 @@ def test_a_merge_is_attributed_to_its_author_for_every_member(fresh: FirstDay) -
         assert told["merged_from"] == [{"name": CAFE, "label": "Cafe"}]
 
 
+HELD = (
+    "The books cannot hold the merge into Dining now, so this category and Dining stay as they"
+    " were before it; it holds again by itself once the books can."
+)
+"""What a member is told of a merge into Dining that the books set aside, whatever the cause
+that may rest on rows they are not told of (``native.categories.MERGE_CANNOT_HOLD``)."""
+
+
 def test_a_merge_on_record_that_stops_holding_is_set_aside_and_never_fails_a_recompute(
     fresh: FirstDay,
 ) -> None:
@@ -347,14 +355,91 @@ def test_a_merge_on_record_that_stops_holding_is_set_aside_and_never_fails_a_rec
     for viewer in ("avery", "blake"):
         told = listed(fresh, viewer)[CAFE]
         assert told["merged_into"] is None
-        assert told["merge_aside"] == {
-            "into": {"name": DINING, "label": "Dining"},
-            "says": "The merge into Dining is set aside, as the household's ledger checks a"
-            " balance it would change; nothing of it moved.",
-        }
+        assert told["merge_aside"] == {"into": {"name": DINING, "label": "Dining"}, "says": HELD}
         assert listed(fresh, viewer)[DINING]["merged_from"] == []
     # A merge that stands sets nothing aside.
     assert all(c["merge_aside"] is None for n, c in listed(fresh).items() if n != CAFE)
+
+
+def test_a_merge_set_aside_tells_nothing_of_what_opened_the_category_it_went_into(
+    tmp_path: Path,
+) -> None:
+    """The pair: Blake's bank sends rows only he sees, and the books open two categories the
+    bank files them as for those rows alone. He makes both the household's, so Avery is told
+    of them, and she merges one into the other. Then, in one household, the bank withdraws
+    Blake's rows, so the books open neither and the merge is set aside; in its twin the
+    household's ledger checks a balance on the one merged into instead. Whether a category is
+    open may rest on another member's private rows, so Avery is told both alike, to the byte:
+    the cause is never named.
+
+    The other reasons a merge is set aside (`merging.Why` `same`, `roots` and `not_category`)
+    rest only on the two names and the merges on record, which every member told of the merge
+    is told, so each keeps a sentence of its own (``native.categories.MERGE_ASIDE``)."""
+    from hearth.plaid.fake import FakeTransaction
+    from hearth.review.ids import plaid_review_id
+    from tests.firstday import first_day
+    from tests.test_booking import PATHS, SHAPE, _feed_rows, _item
+    from tests.test_booking import until as settled
+
+    blakes = {mask: path.replace("Avery", "Blake") for mask, path in PATHS.items()}
+
+    def merged(at: Path) -> tuple[FirstDay, Path, str, str, set[str]]:
+        ledger = at / "household.beancount"
+        at.mkdir()
+        ledger.write_text('option "operating_currency" "USD"\n')
+        fresh = first_day(
+            at, FakeClock(noon(date(2026, 10, 15))), institutions=(SHAPE,), inherits=ledger
+        )
+        fresh.link("blake", "ins_willowmere")
+        fresh.map(fresh.signed_in("blake"), blakes, owner="blake")
+        pile = settled(fresh, lambda b: bool(b.pile)).pile
+        spent = sorted(
+            {i.proposed for i in pile if i.proposed and i.proposed.startswith("Expenses")}
+        )
+        a, b = spent[0], spent[1]
+        for category in (a, b):
+            shown = act(fresh, "hide_category", viewer="blake", category=category, hide=False)
+            assert shown["outcome"] == "amended", shown
+        done = act(fresh, "merge_category", category=a, into=b)
+        assert done["outcome"] == "amended", done
+        recomputed(fresh)
+        held = fresh.bookkeeper.status.books
+        assert held is not None
+        assert dict(held.merged.steps) == {a: b}, held.merged.aside
+        return fresh, ledger, a, b, {i.review_id for i in pile if i.proposed in (a, b)}
+
+    withdrawn, _, a, b, rows = merged(tmp_path / "withdrawn")
+    item_id = _item(withdrawn)
+    for row in _feed_rows(withdrawn):
+        if plaid_review_id(row.transaction_id) in rows:
+            gone = FakeTransaction(row.name or "", row.amount, row.day)
+            account = row.account_id.removeprefix(f"{item_id}-")
+            withdrawn.plaid.change(
+                item_id, "removed", gone, account, transaction_id=row.transaction_id
+            )
+    # Blake presses Sync now: the Item is his.
+    blake = withdrawn.signed_in("blake")
+    synced = blake.post(f"/connect/items/{item_id}/sync", data={"csrf": withdrawn.csrf(blake)})
+    assert synced.status_code == 303
+    held = settled(withdrawn, lambda found: a in found.merged.aside)
+    assert str(held.merged.aside[a]) == "not_held"
+
+    checked, ledger, *_ = merged(tmp_path / "checked")
+    ledger.write_text(
+        ledger.read_text() + f"2020-01-01 open {b}\n2020-01-02 balance {b}  0.00 USD\n"
+    )
+    recomputed(checked)
+    found = checked.bookkeeper.status.books
+    assert found is not None
+    assert str(found.merged.aside[a]) == "checked"
+
+    def told(fresh: FirstDay) -> str:
+        found = {k: v for k, v in listed(fresh)[a].items() if k != "history"}
+        return json.dumps(found, sort_keys=True)
+
+    assert told(withdrawn) == told(checked)
+    said = json.loads(told(withdrawn))["merge_aside"]
+    assert said["says"].startswith("The books cannot hold the merge into"), said
 
 
 def test_names_in_any_script_merge_and_nothing_typed_opens_an_account(fresh: FirstDay) -> None:

@@ -265,13 +265,31 @@ def _category(found: Categories, category: Category, asks: _Asks) -> Answer:
 
 
 MERGE_ASIDE: Mapping[merging.Why, str] = {
-    merging.Why.SAME: "it would merge this category into itself",
-    merging.Why.ROOTS: "the two are no longer the same kind of money",
-    merging.Why.NOT_CATEGORY: "the two are no longer both categories",
-    merging.Why.NOT_HELD: "the books no longer open {into}",
-    merging.Why.CHECKED: "the household's ledger checks a balance it would change",
+    # Each of these rests only on what every member told of the merge is told: the two names
+    # and the merges on record, all declared. So each may say its own cause.
+    merging.Why.SAME: (
+        "The merge into {into} is set aside, as it would merge this category into itself;"
+        " nothing of it moved."
+    ),
+    merging.Why.ROOTS: (
+        "The merge into {into} is set aside, as the two are not the same kind of money;"
+        " nothing of it moved."
+    ),
+    merging.Why.NOT_CATEGORY: (
+        "The merge into {into} is set aside, as the two are not both categories;"
+        " nothing of it moved."
+    ),
 }
-"""Why a merge on record is set aside, as the sentence telling it says."""
+"""Why a merge on record is set aside, where the cause rests only on what the viewer is told."""
+
+MERGE_CANNOT_HOLD = (
+    "The books cannot hold the merge into {into} now, so this category and {into} stay as they"
+    " were before it; it holds again by itself once the books can."
+)
+"""A merge set aside for a cause that may rest on rows the viewer is not told of: whether the
+books open the category it goes into, which another member's private rows alone may do, and,
+told alike so that neither is told apart from the other, a balance the household's ledger
+checks. Every clause is true of both."""
 
 
 def _aside(found: Categories, category: Category) -> Answer | None:
@@ -280,10 +298,9 @@ def _aside(found: Categories, category: Category) -> Answer | None:
     into, why = category.aside
     # Named only to whoever is told of it, as a history names a merge.
     label = labelled(into) if into in found.named else "another category"
-    reason = MERGE_ASIDE[why].format(into=label)
     return {
         "into": {"name": into, "label": label} if into in found.named else None,
-        "says": f"The merge into {label} is set aside, as {reason}; nothing of it moved.",
+        "says": MERGE_ASIDE.get(why, MERGE_CANNOT_HOLD).format(into=label),
     }
 
 

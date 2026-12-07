@@ -207,7 +207,8 @@ struct CategoriesTests {
 
     @Test("a merge the books set aside is said in the engine's words, and merges nothing")
     func setAside() throws {
-        let says = "The merge into Food shop is set aside, as the household's ledger checks a balance it would change; nothing of it moved."
+        let says =
+            "The books cannot hold the merge into Food shop now, so this category and Food shop stay as they were before it; it holds again by itself once the books can."
         let categories = try changed([
             "Expenses:Zq:Home": [
                 "merge_aside": ["into": ["name": "Expenses:Zq:Food:Groceries", "label": "Food shop"], "says": says]
