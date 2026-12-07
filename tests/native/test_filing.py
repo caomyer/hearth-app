@@ -4,6 +4,7 @@ never audited, and the claim and every account's filing one transaction, so a fa
 part leaves the household exactly as it was and the next try lands on the same names.
 """
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -18,11 +19,12 @@ from fastapi.testclient import TestClient
 from hearth import accounts, audit, db, members
 from hearth.audit import EventKind
 from hearth.disclosure import Disclosure
+from hearth.native.household import LEDGER_REFUSALS
 from hearth.plaid.connector import NEW
 from hearth.plaid.registry import Registry
 from tests.conftest import FakeClock, World, build_world
 from tests.native.test_first_run import choice, claim, plaid_ids, settled, whose
-from tests.native.test_household import bridge
+from tests.native.test_household import bridge, told
 
 
 class Died(Exception):  # noqa: N818 - it names what happened, as `Concealed` does
@@ -350,35 +352,116 @@ INHERITED = """
 INHERITED_NAMES = {"Assets:Avery:Gryphon:Checking", "Liabilities:Avery:Gryphon:Card"}
 
 
-def test_a_claim_from_the_app_beside_a_name_the_inherited_ledger_holds_lands_beside_it(
+def _claim(door: Any, *rows: tuple[str, str, str, str | None]) -> object:
+    """`claim_accounts` with a ledger name for each row where one is given."""
+    given = {
+        "accounts": [
+            {"id": i, "owners": o, "name": n, **({"ledger": ledger} if ledger else {})}
+            for i, o, n, ledger in rows
+        ]
+    }
+    return told(door.act("claim_accounts", given))
+
+
+def test_a_claim_from_the_app_onto_a_name_the_inherited_ledger_holds_is_refused_as_the_page_does(
     tmp_path: Path, clock: FakeClock
 ) -> None:
-    """The inherited ledger already opens the names hearth would propose for Avery's accounts,
-    and nobody owns them. The app shows no ledger name, so she could never answer a refusal of
-    one: her accounts are filed under the nearest names nothing uses, the ledger's own stay
-    unclaimed and as they are, and the books are worked out again without failing."""
+    """The inherited ledger already opens the names hearth proposes for Avery's accounts, and
+    nobody owns them. The app is told each proposal, and a claim on it is refused as in use, in
+    the page's words, for the first account it is about, and nothing is written. Named anew by
+    her, they are claimed, the ledger's own stay unclaimed and as they are, and the books are
+    worked out again without failing."""
     world = build_world(tmp_path, clock, extra=INHERITED)
     world.recompute()
-    proposed = _proposed(world, "avery")
-    assert set(proposed.values()) == INHERITED_NAMES
     door = bridge(world, "avery")
-    rows = whose(door)
+    rows = sorted(whose(door), key=lambda r: r["id"])
+    assert {r["ledger"] for r in rows} == INHERITED_NAMES
+    before = _serialised(world)
 
-    done = claim(door, *[(r["id"], choice(r, "Just Avery"), "") for r in rows])
+    done = _claim(door, *[(r["id"], choice(r, "Just Avery"), "", None) for r in rows])
+
+    assert done == {
+        "outcome": "refused",
+        "refused": {"why": "in_use", "said": LEDGER_REFUSALS["in_use"], "account": rows[0]["id"]},
+    }
+    assert _serialised(world) == before
+
+    named = {r["id"]: r["ledger"] + "Zq" for r in rows}
+    done = _claim(door, *[(r["id"], choice(r, "Just Avery"), "", named[r["id"]]) for r in rows])
 
     assert done == {"outcome": "claimed"}
     settled(world)
     owned = _owned(world)
     assert not INHERITED_NAMES & set(owned)
-    landed = {path for path in owned if path.startswith(("Assets:Avery", "Liabilities:Avery"))}
-    assert len(landed) == 2
-    assert all(any(path.startswith(name) for name in INHERITED_NAMES) for path in landed)
-    assert all(owned[path][1] == [world.member_ids["avery"]] for path in landed)
+    assert all(owned[path][1] == [world.member_ids["avery"]] for path in named.values())
     assert all(r["set"] for r in whose(door))
     assert world.bookkeeper.status.failure is None
     found = world.bookkeeper.status.books
     assert found is not None
     assert {e.account for e in found.entries if isinstance(e, Open)} >= INHERITED_NAMES
+
+
+def _blakes_proposal(tmp_path: Path, clock: FakeClock) -> str:
+    (tmp_path / "proposal").mkdir()
+    world = build_world(tmp_path / "proposal", clock)
+    (row, *_) = sorted(whose(bridge(world, "blake")), key=lambda r: r["name"])
+    return str(row["ledger"])
+
+
+def _masked(told: object) -> str:
+    """What the member is told, with the ids the stand-in for Plaid and each new account made
+    at random, and each household's own tokens, read as what they stand for."""
+    said = json.dumps(told, sort_keys=True)
+    said = re.sub(r'"key": "[A-Z2-7]{16}"', '"key": "*"', said)
+    said = re.sub(r'"(id|account)": "[A-Za-z0-9_-]{16}"', r'"\1": "*"', said)
+    return re.sub(r"item-demo-[0-9a-f]+", "item", said)
+
+
+def _blake_claims(
+    tmp_path: Path, clock: FakeClock, name: str, opened: str | None
+) -> tuple[str, str]:
+    """Blake claims his first account from the app, its proposal left as it is, in a household
+    whose ledger opens `opened`, an account nobody owns and he is not told of: what he is told
+    before, and what the claim answers."""
+    (tmp_path / name).mkdir()
+    world = build_world(
+        tmp_path / name, clock, extra=f"\n2020-01-01 open {opened} USD\n" if opened else ""
+    )
+    world.recompute()
+    door = bridge(world, "blake")
+    shown = [door.answer(ask) for ask in ("whose", "setup")]
+    (row, *_) = sorted(whose(door), key=lambda r: r["name"])
+    done = _claim(door, (row["id"], choice(row, "Just Blake"), "Zq Mine", None))
+    if done == {"outcome": "claimed"}:
+        settled(world)
+        shown += [door.answer(ask) for ask in ("whose", "setup", "accounts")]
+    return _masked(shown), _masked(done)
+
+
+def test_where_an_unseen_account_sits_beside_the_proposal_is_never_told(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Twin households differ only by one ledger account Blake is not told of. At his proposal,
+    under it or above it, his claim is refused alike, the one bit that a name is in use, and
+    nothing else he is told differs; where nothing is in the way, nothing differs at all."""
+    proposal = _blakes_proposal(tmp_path, clock)
+    parent = proposal.rsplit(":", 1)[0]
+    told = {
+        where: _blake_claims(tmp_path, clock, where, opened)
+        for where, opened in {
+            "at": proposal,
+            "under": f"{proposal}:Zq",
+            "above": parent,
+            "nowhere": None,
+            "elsewhere": "Assets:Zq:Elsewhere",
+            "elsewhere too": "Liabilities:Zq:Elsewhere",
+        }.items()
+    }
+
+    assert told["at"] == told["under"] == told["above"]
+    assert json.loads(told["at"][1])["refused"]["why"] == "in_use"
+    assert told["nowhere"] == told["elsewhere"] == told["elsewhere too"]
+    assert json.loads(told["elsewhere"][1]) == {"outcome": "claimed"}
 
 
 def test_the_mapping_page_refuses_a_new_account_on_a_name_the_inherited_ledger_holds(

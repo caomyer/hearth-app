@@ -265,6 +265,112 @@ def _hearth() -> str:
     return str(Path(sys.executable).parent / "hearth")
 
 
+def test_the_loser_of_a_founding_race_is_told_a_household_is_here_whenever_it_looks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: FakeClock
+) -> None:
+    """Two founders, one folder. The winner has founded, its member in the log alone, and is
+    closing its database, which writes the log back into the file and empties it: exactly as
+    the loser copies the folder to read it. A copy taken halfway holds the file from before and
+    no log, so the loser would read a database with no member in a folder that is not empty,
+    and be told the folder holds somebody's data. It is told a household is here, always: the
+    copy is made again until no file changed while it was made (``db.snapshot``)."""
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    db.create_private(data / DATABASE_FILE)
+    winner = db.connect(data / DATABASE_FILE)
+    try:
+        db.use_wal(winner)
+        winner.execute("PRAGMA wal_autocheckpoint = 0")
+        auth.found_household(
+            winner,
+            username=USERNAME,
+            display_name=NAME,
+            password=PASSWORD,
+            now=clock(),
+            alone=lambda: True,
+        )
+        new_signing_key(data)
+        copies = 0
+        copy = shutil.copyfile
+
+        def written_back_as_it_is_read(source: Path, target: Path) -> object:
+            nonlocal copies
+            done = copy(source, target)
+            if Path(source).name == DATABASE_FILE:
+                copies += 1
+                if copies == 2:
+                    # Asked whether a household is here, after the folder was found not to be
+                    # one a founder may take up: the winner writes its log back just then.
+                    winner.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return done
+
+        monkeypatch.setattr(shutil, "copyfile", written_back_as_it_is_read)
+
+        with founding(data, clock) as loser:
+            told = loser.found("Blake Quill", "blake", password_of("blake"))
+    finally:
+        winner.close()
+
+    assert told == HOUSEHOLD
+    assert copies > 2
+    assert member_count(data) == 1
+
+
+@pytest.fixture
+def ghost_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every listing of a folder names the database's log, which is gone by the time it is
+    looked at: as a founder closing its database removes it, between one process listing the
+    folder and looking at what it listed."""
+    listed = Path.iterdir
+
+    def iterdir(self: Path) -> Iterator[Path]:
+        yield from listed(self)
+        if (self / DATABASE_FILE).exists() and not (self / f"{DATABASE_FILE}-wal").exists():
+            yield self / f"{DATABASE_FILE}-wal"
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+
+
+@pytest.mark.usefixtures("ghost_log")
+def test_a_log_removed_while_the_folder_is_looked_at_is_nothing_in_the_way(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """A founder racing another sees the other's log come and go. What is gone is not in the
+    folder: never read as somebody's data, so the loser is never told the folder holds any."""
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    db.create_private(data / DATABASE_FILE)
+    assert datadir.alone(data)
+    assert datadir.foundable(data)
+
+    with founding(data, clock) as door:
+        assert door.found(NAME, USERNAME, PASSWORD).outcome is Kept.SIGNED_IN
+    assert member_count(data) == 1
+
+
+def test_a_file_sqlite_removes_while_the_folder_is_tightened_is_passed_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process's last connection closing removes the log and shared memory just as
+    this one makes the folder private: nothing is left of them to tighten, and nothing fails."""
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    log = data / f"{DATABASE_FILE}-wal"
+    log.write_bytes(b"")
+    log.chmod(0o644)
+    tighten = datadir._tighten
+
+    def removed_first(path: Path, mode: int) -> int:
+        if path == log:
+            path.unlink()
+        return tighten(path, mode)
+
+    monkeypatch.setattr(datadir, "_tighten", removed_first)
+
+    assert datadir.keep_private(data) == 0
+    assert not log.exists()
+
+
 def test_two_bridges_founding_one_folder_at_once_leave_exactly_one_household(
     tmp_path: Path,
 ) -> None:
@@ -638,6 +744,7 @@ def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     from hearth.native.household import (
         CLAIM_REFUSALS,
         KEYS_REFUSALS,
+        LEDGER_REFUSALS,
         MEMBER_REFUSALS,
         READY,
         STEPS,
@@ -655,8 +762,14 @@ def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     assert {"added", "saved", "claimed", "signed_in", "throttled", "refused"} == {
         k.value for k in Kept
     }
-    (_, refused) = example["claim_accounts"]["replies"]
+    assert example["claim_accounts"]["ledger_refused"] == list(LEDGER_REFUSALS)
+    (_, refused, in_use) = example["claim_accounts"]["replies"]
     assert refused["refused"]["said"] == CLAIM_REFUSALS["set"]
+    assert in_use["refused"] == {
+        "why": "in_use",
+        "said": LEDGER_REFUSALS["in_use"],
+        "account": "invented-plaid-account-id",
+    }
     said = {r["refused"]["why"]: r["refused"]["said"] for r in example["plaid_keys"]["replies"][1:]}
     assert said == {"malformed": dict(KEYS_REFUSALS.values())["malformed"]}
     assert example["found"]["replies"][1] == {"id": 1, **HOUSEHOLD.wire()}

@@ -845,8 +845,9 @@ def snapshot(path: Path) -> Iterator[sqlite3.Connection | None]:
     write-ahead log and delete it on closing, or roll back a transaction a crash left undone,
     while a copy of the database, its log and its journal is recovered as the next opening
     would recover the database, and nothing at or beside `path` changes, not a byte and not a
-    file. Copied whole a moment apart, it is for a database nobody is writing to as it is
-    read, as when the app asks which start a folder needs before it starts one.
+    file. The copy is of one moment (`_copy_whole`): made again until no file changed while it
+    was made, so a process writing its log back as it closes, as one that founded a household a
+    moment ago does, never leaves half of each in it.
 
     It is only for a database with no member in its file (`member_as_it_stands`): one nobody
     has used, or one founded a moment ago, which holds nothing of anyone's money yet. The copy
@@ -857,15 +858,48 @@ def snapshot(path: Path) -> Iterator[sqlite3.Connection | None]:
         return
     with tempfile.TemporaryDirectory(prefix="hearth-read-") as folder:
         copy = Path(folder) / path.name
-        for suffix in ("", "-wal", "-journal"):
-            source = path.with_name(path.name + suffix)
-            if source.is_file():
-                shutil.copyfile(source, copy.with_name(copy.name + suffix))
+        _copy_whole(path, copy)
         conn = sqlite3.connect(copy, autocommit=True)
         try:
             yield conn
         finally:
             conn.close()
+
+
+COPY_TRIES = 50
+"""How many times a copy is made again while the database changes under it (`_copy_whole`)."""
+
+
+def _copy_whole(path: Path, copy: Path) -> None:
+    """Copy the database at `path`, its log and its journal, to `copy`, as one moment holds
+    them: made again until no file changed while it was copied, as a process closing the
+    database it founded a moment ago changes them, writing its log back into the file and
+    deleting it. A copy taken halfway through that would hold the file from before and no log,
+    so a household just founded would read as a database nobody has used, or as somebody's.
+    Raises `sqlite3.DatabaseError` if the files never stay still for a whole copy."""
+    sources = [path.with_name(path.name + suffix) for suffix in ("", "-wal", "-journal")]
+    for _ in range(COPY_TRIES):
+        before = [_stamp(source) for source in sources]
+        for source in sources:
+            target = copy.with_name(copy.name + source.name.removeprefix(path.name))
+            target.unlink(missing_ok=True)
+            if before[sources.index(source)] is not None:
+                with suppress(FileNotFoundError):
+                    shutil.copyfile(source, target)
+        if [_stamp(source) for source in sources] == before:
+            return
+        # Whatever was changing it, writing its log back for one, takes moments.
+        time.sleep(0.01)
+    raise sqlite3.DatabaseError(f"{path.name} kept changing while it was read")
+
+
+def _stamp(path: Path) -> tuple[int, int, int] | None:
+    """What says a file changed: its inode, size and last change, or None if it is not there."""
+    try:
+        found = path.stat()
+    except FileNotFoundError:
+        return None
+    return (found.st_ino, found.st_size, found.st_mtime_ns)
 
 
 FILLED_BY_SCHEMA = {KEY_TABLE: 1}

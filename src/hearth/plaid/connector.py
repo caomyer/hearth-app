@@ -612,16 +612,6 @@ class Connector:
         with Feed.open(self._feed_path) as feed:
             return self._item_view(found, feed)
 
-    def unused_path(self, proposal: str, mask: str | None) -> str:
-        """`proposal`, or the nearest name to it that a new account may take beside every
-        account the books know (``mapping.unused``), whoever owns it: for a new account whose
-        name the member is never shown, as the Mac app files one (``claim_accounts``), so a
-        proposal the household's ledger already opens is never a refusal nobody can answer.
-        It tells no more than the mapping page's refusal of a name in use does
-        (``Problem.IN_USE``): that the name is in use, never whose."""
-        existing = {*self._ledger_accounts, *(a.ledger_account for a in self._accounts)}
-        return mapping.unused(proposal, existing, mask)
-
     def mapping(self, drafts: Sequence[Mapping] = ()) -> MappingView:
         """The mapping form, as hearth proposes it or, given `drafts`, as the member sent it.
 

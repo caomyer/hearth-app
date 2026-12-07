@@ -189,7 +189,7 @@ def test_a_name_the_books_cannot_hold_is_refused_and_nothing_is_claimed(world: W
         (row["id"], choice(row, "Just Avery"), "x" * 200),
     )
 
-    assert done == Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"])).wire()
+    assert done == Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"]), about=row["id"]).wire()
     assert all(not r["set"] for r in whose(door))
 
 

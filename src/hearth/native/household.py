@@ -16,7 +16,7 @@ What a first run shows next is said by `setup`, from what the household already 
 step it was on: so quitting halfway, or a step that failed, resumes where the household stands.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from hearth import members
 from hearth.disclosure import Concealed, Disclosure
@@ -44,6 +44,7 @@ from hearth.plaid.connector import (
     ToMap,
 )
 from hearth.plaid.connector import Mapping as Filed
+from hearth.plaid.mapping import PROBLEM_SAID, Problem
 from hearth.told import is_token, resolve_name, told_name
 from hearth.vault.secret import Secret
 
@@ -145,8 +146,9 @@ def whose_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     """Each of the viewer's own connected accounts, whose it is if that is said, and if not,
     whom it may be: the viewer's alone, or joint with any other members, as ``/connect/map``
     offers it, each choice told as a token of the viewer's own (``hearth.told``), never by
-    member. The name the household will call it is proposed; where the books keep it never is,
-    as the app shows no ledger names. Nothing of another member's connections."""
+    member. The name the household will call it is proposed, and so is where the books will keep
+    it (`ledger`), as ``/connect/map`` proposes it from the accounts the viewer may see alone, so
+    it tells nothing. Nothing of another member's connections."""
     found = _connector(view, around).mapping()
     return {
         "accounts": [_whose(row, around) for row in found.rows],
@@ -174,6 +176,7 @@ def _whose(row: ToMap, around: Around) -> Answer:
         told["owners"] = row.owner_choices[0].label
         return told
     told["called"] = row.default_name
+    told["ledger"] = row.chosen.ledger_account
     told["choices"] = [
         {"key": told_name(_OWNERS, choice.key, around.teller), "label": choice.label}
         for choice in row.owner_choices
@@ -189,27 +192,43 @@ CLAIM_REFUSALS: Mapping[str, str] = {
 }
 """Why no account's owners were said, by the engine's word and in the app's words."""
 
+LEDGER_REFUSALS: Mapping[str, str] = {
+    problem.value.replace("-", "_"): PROBLEM_SAID[problem]
+    for problem in Problem
+    if problem not in {Problem.NAME_TOO_LONG, Problem.NAME_NOT_NEW}
+}
+"""Why the ledger name given for one account cannot be kept, by the engine's word and in the
+mapping page's own words (``mapping.PROBLEM_SAID``): one rule, the page's. A name in use is
+`in_use`, one answer wherever the account in the way sits and whoever owns it."""
 
-def _claimed(given: Given) -> list[tuple[str, str, str]]:
+
+def _claimed(given: Given) -> list[tuple[str, str, str, str | None]]:
     """`accounts`: each connected account by its id, the token of the owner choice offered for
-    it, and the name the household will call it, empty for the one proposed; one row each."""
+    it, the name the household will call it, empty for the one proposed, and, if the member
+    gives one, the ledger name the books will keep it under (`ledger`); one row each."""
     only(given, frozenset({"accounts"}))
     rows = given.get("accounts")
     if not isinstance(rows, list) or not 0 < len(rows) <= MOST_ROWS:
         raise Malformed
-    found: list[tuple[str, str, str]] = []
+    found: list[tuple[str, str, str, str | None]] = []
     for row in rows:
-        if not isinstance(row, dict) or row.keys() != {"id", "owners", "name"}:
+        if not isinstance(row, dict) or not {"id", "owners", "name"} <= row.keys() <= _CLAIM_KEYS:
             raise Malformed
         account, owners, name = row["id"], row["owners"], row["name"]
         if not (isinstance(account, str) and 0 < len(account) <= LONGEST_TEXT):
             raise Malformed
         if not is_token(owners) or not (isinstance(name, str) and len(name) <= LONGEST_TEXT):
             raise Malformed
-        found.append((account, str(owners), name))
-    if len({account for account, _, _ in found}) != len(found):
+        ledger = row.get("ledger")
+        if ledger is not None and not (isinstance(ledger, str) and len(ledger) <= LONGEST_TEXT):
+            raise Malformed
+        found.append((account, str(owners), name, ledger))
+    if len({account for account, *_ in found}) != len(found):
         raise Malformed
     return found
+
+
+_CLAIM_KEYS = frozenset({"id", "owners", "name", "ledger"})
 
 
 def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
@@ -217,16 +236,21 @@ def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
     calls it, all at once or none: through ``Connector.confirm``, as ``/connect/map`` says it,
     so each becomes a new account of the household's claimed through ``accounts.claim_all``,
     owned by the viewer and whoever else the choice offered names. An account whose owners
-    were said already is never said again: owners are never changed."""
+    were said already is never said again: owners are never changed.
+
+    Where the books keep each is the ledger name `whose` proposed, or the one the member gives,
+    held to the mapping page's one rule (``Connector.confirm``, ``mapping.check_new``): one it
+    cannot keep, a name in use among them, is refused for that account in the page's words,
+    and nothing is written."""
     chosen = _claimed(given)
     connector = _connector(view, around)
     rows = {row.account.account_id: row for row in connector.mapping().rows}
-    if any(account not in rows for account, _, _ in chosen):
+    if any(account not in rows for account, *_ in chosen):
         raise Concealed
     if view.books is None:
         return _claim_refused("not_ready")
     filed: list[Filed] = []
-    for account, token, name in chosen:
+    for account, token, name, ledger in chosen:
         row = rows[account]
         if row.confirmed:
             return _claim_refused("set")
@@ -234,27 +258,40 @@ def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
         if key is None:
             return _claim_refused("changed")
         target = row.chosen
+        new = ledger is not None or target.is_new
         filed.append(
             Filed(
                 account_id=account,
-                target=NEW if target.is_new else target.ledger_account,
+                target=NEW if new else target.ledger_account,
                 owners=key,
                 confirm=True,
-                path=connector.unused_path(target.ledger_account, row.account.mask)
-                if target.is_new
-                else "",
-                name=name.strip() if target.is_new else "",
+                path=(ledger if ledger is not None else target.ledger_account) if new else "",
+                name=name.strip() if new else "",
             )
         )
     proposed = connector.mapping(filed)
     try:
         connector.confirm(filed, near_seen=proposed.near)
     except Held as held:
-        named = any(row.name_problem for row in held.view.rows if row.confirmed)
-        return _claim_refused("name" if named else "changed")
+        return _held_refused([account for account, *_ in chosen], held.view.rows)
     except Refused:
         return _claim_refused("changed")
     return Settled(Kept.CLAIMED)
+
+
+def _held_refused(asked: list[str], rows: Sequence[ToMap]) -> Settled:
+    """The first account, in the order the app gave them, whose ledger name or household name
+    cannot be kept, refused for that account; any other hold is something that changed."""
+    by_id = {row.account.account_id: row for row in rows if row.confirmed}
+    for account in asked:
+        row = by_id.get(account)
+        if row is None or row.problem is None:
+            continue
+        if row.path_problem is not None:
+            why = row.path_problem.value.replace("-", "_")
+            return Settled(Kept.REFUSED, (why, LEDGER_REFUSALS[why]), about=account)
+        return Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"]), about=account)
+    return _claim_refused("changed")
 
 
 def _claim_refused(why: str) -> Settled:

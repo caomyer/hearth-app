@@ -238,11 +238,17 @@ class Settled:
 
     outcome: Kept
     refused: tuple[str, str] | None = None
+    about: str | None = None
+    """The id of what the refusal is about, as the app was told it, where it is one of
+    several the act was given: so the app puts the words beside the right field."""
 
     def wire(self) -> Answer:
         told: Answer = {"outcome": self.outcome.value}
         if self.refused is not None:
-            told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
+            refused: Answer = {"why": self.refused[0], "said": self.refused[1]}
+            if self.about is not None:
+                refused["account"] = self.about
+            told["refused"] = refused
         return told
 
 

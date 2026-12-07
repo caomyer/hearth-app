@@ -15,6 +15,7 @@ nothing anywhere else. ``hearth bridge --which`` says which, so the Mac app neve
 import os
 import sqlite3
 import stat
+from contextlib import suppress
 from enum import StrEnum
 from pathlib import Path
 
@@ -85,7 +86,10 @@ def keep_private(data_dir: Path) -> int:
     tightened = _tighten(data_dir, PRIVATE_DIRECTORY)
     for path in [*(data_dir / name for name in KEPT), *data_dir.glob("hearth.log*")]:
         if path.is_file() and not path.is_symlink():
-            tightened += _tighten(path, PRIVATE_FILE)
+            # SQLite removes its log and shared memory as the last connection closes, perhaps
+            # another process's: one gone meanwhile has nothing left to tighten.
+            with suppress(FileNotFoundError):
+                tightened += _tighten(path, PRIVATE_FILE)
     for name in KEPT_FOLDERS:
         path = data_dir / name
         if path.is_dir() and not path.is_symlink():
@@ -124,7 +128,16 @@ def alone(data_dir: Path) -> bool:
     names = {entry.name for entry in data_dir.iterdir()}
     if not names <= INTERRUPTED:
         return False
-    return all((data_dir / n).is_file() and not (data_dir / n).is_symlink() for n in names)
+    for name in names:
+        try:
+            found = (data_dir / name).lstat()
+        except FileNotFoundError:
+            # SQLite's own log or shared memory, gone since the folder was listed: a founder
+            # closing its database removes them. What is not there is nothing in the way.
+            continue
+        if not stat.S_ISREG(found.st_mode):
+            return False
+    return True
 
 
 def _alone_or_absent(data_dir: Path) -> bool:

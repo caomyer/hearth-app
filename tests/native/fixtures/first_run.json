@@ -38,12 +38,14 @@
     ]
   },
   "claim_accounts": {
-    "request": {"id": 4, "act": "claim_accounts", "with": {"accounts": [{"id": "invented-plaid-account-id", "owners": "ABCDEFGHIJKLMNOP", "name": "Everyday"}]}},
+    "request": {"id": 4, "act": "claim_accounts", "with": {"accounts": [{"id": "invented-plaid-account-id", "owners": "ABCDEFGHIJKLMNOP", "name": "Everyday", "ledger": "Assets:Zq:Everyday"}]}},
     "outcomes": ["claimed", "refused", "missing", "signed_out"],
     "refused": ["not_ready", "set", "changed", "name"],
+    "ledger_refused": ["missing", "malformed", "under_assets", "under_liabilities", "in_use", "twice", "unseen", "mixed", "reads_like"],
     "replies": [
       {"id": 4, "outcome": "claimed"},
-      {"id": 4, "outcome": "refused", "refused": {"why": "set", "said": "Whose that account is was said already. It stays as it is."}}
+      {"id": 4, "outcome": "refused", "refused": {"why": "set", "said": "Whose that account is was said already. It stays as it is."}},
+      {"id": 4, "outcome": "refused", "refused": {"why": "in_use", "said": "That name is not available: the books already use it, or a name inside or above it. Choose another, or pick one of your accounts from the list.", "account": "invented-plaid-account-id"}}
     ]
   },
   "steps": ["household", "banks", "whose"],
