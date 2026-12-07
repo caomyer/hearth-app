@@ -193,6 +193,26 @@ Amounts are decimal strings, in the entry's own sign, and days ISO dates.
 An entry or an account that is not on the viewer's desk is `missing`, exactly like one that does not exist, before anything else is said of it; every refusal is of the viewer's own.
 An act the desk refuses records nothing.
 
+### How categories read
+
+Eight actions change how the household's categories read, display alone, and never start a recompute (`hearth.native.categories`, `docs/categories.md`, "Labels, groups, order and hiding").
+Each is one of the viewer's own desk of categories' calls (`Disclosure.category_desk`).
+
+| Action | Takes | Does |
+|---|---|---|
+| `label_category` | `category`, `label` | Labels a category; a null `label` reads it as its name says again. |
+| `group_category` | `category`, `group` | Puts it in a group made in its section, `""` for none, or null for its guess; never in a branch. |
+| `hide_category` | `category`, `hide` | Hides it when unused, or not. |
+| `order_categories` | `categories` | Puts those categories in that order. |
+| `new_group` | `section`, `label` | Makes a group of that section; the reply's `group` is its id. |
+| `label_group` | `group`, `label` | Labels a made group, or a branch the viewer's own categories are guessed into; null reads a branch as the ledger names it again. |
+| `order_groups` | `groups` | Puts those groups in that order. |
+| `undo_category` | `act` | Takes back one of the viewer's own acts, whole, named by the token the viewer was told of it. |
+
+Each saved act is `amended`, with `act`, the token `undo_category` takes; an Undo is `undone`.
+A label no label may be is `refused`, `refused.why` one of `empty`, `long`, `unreadable`, `mixed`, `taken` and, for a group of another section, `other_section` (`categories.REFUSALS`).
+A category, group or act the viewer is not told of, or not theirs to take back, is `missing`, exactly like one that does not exist, and nothing is saved.
+
 ### The household's ledger
 
 Three actions bring a household's own beancount ledger into hearth, say whose its accounts are, and match them to the viewer's connected ones, each doing exactly what `hearth import-ledger`, `hearth add-account` and `hearth match-accounts` do, through the same function (`docs/real-ledger.md`, "From the Mac app").
@@ -288,7 +308,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
 | `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |
-| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and guessed group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners (`Disclosure.categories`, `docs/categories.md`). Read only. |
+| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners; labelled, grouped, ordered and hidden as members said, with each category's history (`Disclosure.categories`, `docs/categories.md`). |
 | `holdings` | nothing | What the investment accounts the viewer may see hold, each holding with its price, value, cost and gain, and whose positions are withheld (`Disclosure.holdings`). |
 | `price_history` | `symbol` | Where one security's price comes from, and every price hearth holds of it (`Disclosure.price_history`). |
 | `ledger` | nothing | Where the household's own ledger stands, and the import this bridge last ran for the viewer. |

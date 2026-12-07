@@ -140,8 +140,8 @@ def test_a_hearth_from_before_the_key_refuses_a_household_that_has_one(tmp_path:
     refuses the household whole (``db.Newer``), never reads it as its own."""
     path = tmp_path / "household.sqlite3"
     db.initialise(path)
-    before = db.MIGRATIONS[:-1]
-    assert "household_key" in db.MIGRATIONS[-1]
+    (keyed,) = [n for n, m in enumerate(db.MIGRATIONS) if "CREATE TABLE household_key" in m]
+    before = db.MIGRATIONS[:keyed]
     with pytest.raises(db.Newer):
         db.refuse_newer(path, before)
     conn = db.connect(path)

@@ -131,17 +131,20 @@
         "leads": {
           "amount": {
             "of": [
-              "0/groups/0/amount"
+              "0/groups/0/amount",
+              "0/groups/1/amount"
             ]
           },
           "months": {
             "of": [
-              "0/groups/0/months"
+              "0/groups/0/months",
+              "0/groups/1/months"
             ]
           },
           "usual": {
             "of": [
-              "0/groups/0/usual"
+              "0/groups/0/usual",
+              "0/groups/1/usual"
             ]
           }
         },
@@ -169,42 +172,40 @@
               "amount": {
                 "of": [
                   "0/categories/0/amount",
-                  "0/categories/1/amount",
-                  "0/categories/2/amount"
+                  "0/categories/1/amount"
                 ]
               },
               "months": {
                 "of": [
                   "0/categories/0/months",
-                  "0/categories/1/months",
-                  "0/categories/2/months"
+                  "0/categories/1/months"
                 ]
               },
               "usual": {
                 "of": [
                   "0/categories/0/usual",
-                  "0/categories/1/usual",
-                  "0/categories/2/usual"
+                  "0/categories/1/usual"
                 ]
               }
             },
             "name": "Expenses:Zq",
             "label": "Zq",
-            "amount": "1248.09",
-            "usual": "1165.75",
+            "made": false,
+            "amount": "1087.84",
+            "usual": "1030.50",
             "months": [
               "0.00",
               "0.00",
-              "1157.75",
-              "1159.75",
-              "1161.75",
-              "1163.75",
-              "1165.75",
-              "1167.75",
-              "1169.75",
-              "1171.75",
-              "1173.75",
-              "1248.09"
+              "1026.50",
+              "1027.50",
+              "1028.50",
+              "1029.50",
+              "1030.50",
+              "1031.50",
+              "1032.50",
+              "1033.50",
+              "1034.50",
+              "1087.84"
             ],
             "categories": [
               {
@@ -239,6 +240,9 @@
                 },
                 "name": "Expenses:Zq:Food:Dining",
                 "label": "Dining",
+                "guessed_label": "Dining",
+                "hides": false,
+                "hidden": false,
                 "kind": "spending",
                 "kind_label": "Spending",
                 "amount": "47.84",
@@ -284,7 +288,8 @@
                     ],
                     "says": "Zq Bistro was booked more than one way in the last 4 decisions (Dining and Home), so hearth suggests nothing for it from them."
                   }
-                ]
+                ],
+                "history": []
               },
               {
                 "leads": {
@@ -316,8 +321,123 @@
                     "by": "mean"
                   }
                 },
+                "name": "Expenses:Zq:Home",
+                "label": "Home",
+                "guessed_label": "Home",
+                "hides": false,
+                "hidden": false,
+                "kind": "spending",
+                "kind_label": "Spending",
+                "amount": "1040.00",
+                "usual": "1000.00",
+                "months": [
+                  "0.00",
+                  "0.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1000.00",
+                  "1040.00"
+                ],
+                "rows": 2,
+                "rules": [],
+                "history": [
+                  {
+                    "by": "Avery",
+                    "at": "2026-10-20T19:00:00Z",
+                    "says": "Hid it when unused",
+                    "undone": true,
+                    "act": null
+                  },
+                  {
+                    "by": "Avery",
+                    "at": "2026-10-20T19:00:00Z",
+                    "says": "Took back: hid it when unused",
+                    "undone": false,
+                    "act": null
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "leads": {
+              "amount": {
+                "of": [
+                  "0/categories/0/amount"
+                ]
+              },
+              "months": {
+                "of": [
+                  "0/categories/0/months"
+                ]
+              },
+              "usual": {
+                "of": [
+                  "0/categories/0/usual"
+                ]
+              }
+            },
+            "name": "63915f1551",
+            "label": "Essentials",
+            "made": true,
+            "amount": "160.25",
+            "usual": "135.25",
+            "months": [
+              "0.00",
+              "0.00",
+              "131.25",
+              "132.25",
+              "133.25",
+              "134.25",
+              "135.25",
+              "136.25",
+              "137.25",
+              "138.25",
+              "139.25",
+              "160.25"
+            ],
+            "categories": [
+              {
+                "leads": {
+                  "amount": {
+                    "rows": 2,
+                    "negated": true
+                  },
+                  "rows": {
+                    "rows": 2,
+                    "negated": true
+                  },
+                  "months": {
+                    "rows": 2,
+                    "days": "column",
+                    "negated": true
+                  },
+                  "usual": {
+                    "of": [
+                      "0/months/2",
+                      "0/months/3",
+                      "0/months/4",
+                      "0/months/5",
+                      "0/months/6",
+                      "0/months/7",
+                      "0/months/8",
+                      "0/months/9",
+                      "0/months/10"
+                    ],
+                    "by": "mean"
+                  }
+                },
                 "name": "Expenses:Zq:Food:Groceries",
-                "label": "Groceries",
+                "label": "Food shop",
+                "guessed_label": "Groceries",
+                "hides": false,
+                "hidden": false,
                 "kind": "spending",
                 "kind_label": "Spending",
                 "amount": "160.25",
@@ -359,60 +479,23 @@
                     ],
                     "says": "Zq Grocer is usually Groceries: hearth suggests it, as the last 5 decisions agree, 19 in all."
                   }
-                ]
-              },
-              {
-                "leads": {
-                  "amount": {
-                    "rows": 2,
-                    "negated": true
-                  },
-                  "rows": {
-                    "rows": 2,
-                    "negated": true
-                  },
-                  "months": {
-                    "rows": 2,
-                    "days": "column",
-                    "negated": true
-                  },
-                  "usual": {
-                    "of": [
-                      "0/months/2",
-                      "0/months/3",
-                      "0/months/4",
-                      "0/months/5",
-                      "0/months/6",
-                      "0/months/7",
-                      "0/months/8",
-                      "0/months/9",
-                      "0/months/10"
-                    ],
-                    "by": "mean"
-                  }
-                },
-                "name": "Expenses:Zq:Home",
-                "label": "Home",
-                "kind": "spending",
-                "kind_label": "Spending",
-                "amount": "1040.00",
-                "usual": "1000.00",
-                "months": [
-                  "0.00",
-                  "0.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1000.00",
-                  "1040.00"
                 ],
-                "rows": 2,
-                "rules": []
+                "history": [
+                  {
+                    "by": "Avery",
+                    "at": "2026-10-20T19:00:00Z",
+                    "says": "Renamed it Food shop",
+                    "undone": false,
+                    "act": "UGXXDEB4UANND4Z6"
+                  },
+                  {
+                    "by": "Avery",
+                    "at": "2026-10-20T19:00:00Z",
+                    "says": "Moved it to Essentials",
+                    "undone": false,
+                    "act": "Y6AFPEZWCZDPVNPR"
+                  }
+                ]
               }
             ]
           }
@@ -476,6 +559,7 @@
             },
             "name": "Income:Zq",
             "label": "Zq",
+            "made": false,
             "amount": "5000.00",
             "usual": "5000.00",
             "months": [
@@ -522,6 +606,9 @@
                 },
                 "name": "Income:Zq:Salary",
                 "label": "Zq: Salary",
+                "guessed_label": "Zq: Salary",
+                "hides": false,
+                "hidden": false,
                 "kind": "pay",
                 "kind_label": "Pay",
                 "amount": "5000.00",
@@ -541,7 +628,8 @@
                   "5000.00"
                 ],
                 "rows": 1,
-                "rules": []
+                "rules": [],
+                "history": []
               }
             ]
           }
@@ -608,6 +696,7 @@
             },
             "name": "Expenses:Zq",
             "label": "Zq",
+            "made": false,
             "amount": "1500.00",
             "usual": "1500.00",
             "months": [
@@ -657,6 +746,9 @@
                 },
                 "name": "Expenses:Zq:Retirement",
                 "label": "Retirement",
+                "guessed_label": "Retirement",
+                "hides": false,
+                "hidden": false,
                 "kind": "not-spending",
                 "kind_label": "Not spending",
                 "amount": "300.00",
@@ -676,7 +768,8 @@
                   "300.00"
                 ],
                 "rows": 1,
-                "rules": []
+                "rules": [],
+                "history": []
               },
               {
                 "leads": {
@@ -710,6 +803,9 @@
                 },
                 "name": "Expenses:Zq:Taxes",
                 "label": "Taxes",
+                "guessed_label": "Taxes",
+                "hides": false,
+                "hidden": false,
                 "kind": "tax",
                 "kind_label": "Tax",
                 "amount": "1200.00",
@@ -729,7 +825,8 @@
                   "1200.00"
                 ],
                 "rows": 1,
-                "rules": []
+                "rules": [],
+                "history": []
               }
             ]
           }
@@ -760,13 +857,13 @@
       {
         "within": "statements",
         "categories": [
-          "Expenses:Zq:Food:Groceries"
+          "Expenses:Zq:Home"
         ]
       },
       {
         "within": "statements",
         "categories": [
-          "Expenses:Zq:Home"
+          "Expenses:Zq:Food:Groceries"
         ]
       },
       {

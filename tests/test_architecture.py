@@ -309,3 +309,18 @@ def test_resolving_a_token_compares_every_candidate() -> None:
         if isinstance(node, (ast.Break, ast.Return, ast.Raise, ast.Continue))
     ]
     assert leaving == []
+
+
+def test_only_the_catalogue_writes_how_categories_read_and_only_disclosure_reads_it() -> None:
+    """`category_acts` is named by the migration that makes it and by ``hearth.catalogue``,
+    its one writer and reader, alone; and only ``hearth.disclosure`` imports the catalogue,
+    so the doorway and the pages reach it through what a viewer is told, never around it."""
+    naming = {
+        ".".join(path.relative_to(PACKAGE.parent).with_suffix("").parts)
+        for path in PACKAGE.rglob("*.py")
+        if "category_acts" in path.read_text()
+    }
+    assert naming == {"hearth.catalogue", "hearth.db"}
+    readers = {"hearth.disclosure", "hearth.disclosure.categories"}
+    assert importers_of("hearth.catalogue") == readers
+    assert builders_of("CatalogueStore") <= {"hearth.disclosure"}

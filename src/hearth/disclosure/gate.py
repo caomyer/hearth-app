@@ -100,6 +100,9 @@ class Gate:
     def may_amend(self, owners: Collection[Collection[MemberId]]) -> bool:
         return access.may_amend(self.viewer.id, owners)
 
+    def may_shape_categories(self) -> bool:
+        return access.may_shape_categories(self.viewer)
+
 
 def may_administer(member: Member) -> bool:
     """Whether `member` may manage members and passwords; it shows them nobody's money."""

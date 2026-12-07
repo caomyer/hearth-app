@@ -219,6 +219,8 @@ class Doorway:
             return self._ledger(action, given or {})
         if action in editing.ACTS:
             return self._edit(action, given or {})
+        if action in categories.ACTS:
+            return self._shape(action, given or {})
         decision = review.DECISIONS.get(action)
         if decision is None:
             return Acted.MISSING
@@ -279,6 +281,23 @@ class Doorway:
         if done.ruling is not None or done.outcome is Acted.NAMED:
             self.bookkeeper.recompute_in_background()
         return done
+
+    def _shape(self, action: str, given: Given) -> Done:
+        """Change how a category or a group reads, as the viewer, through their own desk of
+        categories and nothing else (``hearth.native.categories``). Display alone: nothing is
+        recomputed, nor need be, as no recompute reads it."""
+        conn = db.connect(self.settings.database)
+        try:
+            member = members.find(conn, self.viewer)
+            if member is None:
+                return Acted.MISSING
+            view = Disclosure.load(conn, member, self.bookkeeper.status)
+            if view.books is None:
+                # What a member is told of is the books', so nothing is acted on before them.
+                return Acted.MISSING
+            return categories.shape(view, action, given, self._around(conn, member))
+        finally:
+            conn.close()
 
     def _ledger(self, action: str, given: Given) -> Acted:
         """Bring a ledger in, or match an account to it, as the viewer, through their own view
