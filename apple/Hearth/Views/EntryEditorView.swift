@@ -119,7 +119,196 @@ struct EntryEditorView: View {
         .onExitCommand(perform: cancel)
     }
 
+    @ViewBuilder
     private func fields(_ draft: EntryDraft) -> some View {
+        if draft.entry.isNew {
+            newFields(draft)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                header(draft)
+                Rectangle().fill(Palette.line).frame(height: 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    yours(draft)
+                    setBy(draft)
+                    said(draft)
+                        .padding(.top, 14)
+                    if !draft.entry.history.isEmpty {
+                        EditorSection(title: "History") {
+                            HistoryList(history: draft.entry.history)
+                        }
+                        .accessibilityIdentifier("editor.history")
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 18)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: A row that is made, in the one inspector's shape
+
+    /// What the row is, as the one inspector heads what was chosen: its payee, its amount as it
+    /// stands, and its day and account; the close button cancels, as Escape does.
+    private func header(_ draft: EntryDraft) -> some View {
+        let entry = draft.entry
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Transaction")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Palette.ink3)
+            Text(entry.payee ?? entry.original.payee ?? "No payee")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .padding(.top, 3)
+                .padding(.trailing, 20)
+            if let amount = entry.amount {
+                Text(Figures.exact(amount, currency: currency))
+                    .font(.system(size: 24, weight: .semibold))
+                    .tracking(-0.36)
+                    .monospacedDigit()
+                    .foregroundStyle(amount.amount > 0 ? Palette.favourable : Palette.ink)
+                    .textSelection(.enabled)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("editor.amount.fixed")
+            }
+            Text([Figures.day(entry.date, asOf: editor.screen?.asOf), entry.account?.name].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .padding(.top, 3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 14)
+        .overlay(alignment: .topTrailing) {
+            Button(action: cancel) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.ink3)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close")
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("inspector.close")
+            .padding(12)
+        }
+    }
+
+    /// What the person may change: its words, where its money went, and its day, amount and
+    /// account where those are theirs to change.
+    private func yours(_ draft: EntryDraft) -> some View {
+        let entry = draft.entry
+        return EditorSection(title: "Yours to change") {
+            VStack(alignment: .leading, spacing: 8) {
+                words
+                if entry.may.booking {
+                    if draft.splitting {
+                        // A split's parts take the whole width, each a target and a share.
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(heading(draft))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Palette.ink2)
+                            bookingField(draft)
+                        }
+                        .padding(.top, 4)
+                    } else {
+                        FormRow(title: heading(draft)) { bookingField(draft) }
+                    }
+                }
+                if entry.may.date || entry.may.amount || entry.may.account {
+                    facts(draft)
+                        .padding(.top, 4)
+                }
+            }
+        }
+    }
+
+    /// What the bank, a trade or a count set and the person may not change, shown as it is,
+    /// locked, with one short line why, and the words as the bank sent them.
+    @ViewBuilder
+    private func setBy(_ draft: EntryDraft) -> some View {
+        let entry = draft.entry
+        let fixedDate = !entry.may.date
+        let fixedAmount = !entry.may.amount && entry.amount != nil
+        let fixedAccount = !entry.may.account && entry.account != nil
+        if fixedDate || fixedAmount || fixedAccount || entry.original.payee != nil && entry.from == .bank {
+            EditorSection(title: setByTitle(entry), locked: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if fixedDate {
+                        FormRow(title: "Date") { Locked(text: Figures.date(entry.date)) }
+                    }
+                    if fixedAmount, let amount = entry.amount {
+                        FormRow(title: "Amount") { Locked(text: Figures.exactAmount(amount, currency: currency)) }
+                    }
+                    if fixedAccount, let account = entry.account {
+                        FormRow(title: "Account") {
+                            Locked(text: account.name).accessibilityIdentifier("editor.account")
+                        }
+                    }
+                    if let fixed = EntryWords.fixed(entry) {
+                        Text(fixed)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("editor.fixed")
+                    }
+                    if entry.from == .bank, let sent = entry.original.payee {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(sent)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(Palette.ink)
+                                .textSelection(.enabled)
+                            Text("as the bank sent it")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink3)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("editor.sent")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Who set what the person may not change.
+    private func setByTitle(_ entry: EditableEntry) -> String {
+        switch entry.fixed {
+        case .bank?: "Set by your bank"
+        case .security?: "Set by its trade"
+        case .count?: "Set by your count"
+        case nil:
+            switch entry.from {
+            case .bank: "Set by your bank"
+            case .ledger: "Set by your ledger"
+            case .card: "Set by both banks"
+            case .hand, .count: "Set when it was made"
+            }
+        }
+    }
+
+    /// What saving said, a refusal, and who else will read what is typed.
+    @ViewBuilder
+    private func said(_ draft: EntryDraft) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let readers = EntryWords.newReaders(draft.newReaders) {
+                Line(text: readers, tone: .warning, identifier: "editor.readers")
+            }
+            if let refusal = editor.refusal {
+                Line(text: refusal, tone: .problem, identifier: "editor.refusal")
+            }
+            if let notice = decisions.notice, decisions.answered > 0, editor.refusal == nil {
+                Line(text: notice.text, tone: notice.tone == .done ? .done : .problem, identifier: "editor.notice")
+            }
+        }
+    }
+
+    // MARK: A new one, in its sheet
+
+    private func newFields(_ draft: EntryDraft) -> some View {
             VStack(alignment: .leading, spacing: 14) {
                 head(draft)
                 words
@@ -143,52 +332,14 @@ struct EntryEditorView: View {
 
     // MARK: What it is
 
-    /// The same headline for any row, so the eye lands in one place: its day and account, and
-    /// its amount as it stands; then, where they may change, its day, amount and account.
+    /// A new one's head, in its sheet: what it is, and its day, amount and account.
     private func head(_ draft: EntryDraft) -> some View {
-        let entry = draft.entry
-        return VStack(alignment: .leading, spacing: 6) {
-            if entry.isNew {
-                Text("New Transaction")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                facts(draft)
-                    .padding(.top, 8)
-            } else {
-                known(draft)
-            }
-        }
-    }
-
-    /// The headline of a row that is made: its day and account, its amount as it stands, why
-    /// any of that stays as it is, and the fields of what may change.
-    @ViewBuilder
-    private func known(_ draft: EntryDraft) -> some View {
-        let entry = draft.entry
         VStack(alignment: .leading, spacing: 6) {
-            Text([Figures.day(entry.date, asOf: editor.screen?.asOf), entry.account?.name].compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink3)
-            if let amount = entry.amount {
-                Text(Figures.exact(amount, currency: currency))
-                    .font(.system(size: 28, weight: .semibold))
-                    .tracking(-0.5)
-                    .monospacedDigit()
-                    .foregroundStyle(amount.amount > 0 ? Palette.favourable : Palette.ink)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("editor.amount.fixed")
-            }
-            if let fixed = EntryWords.fixed(entry) {
-                Label(fixed, systemImage: "lock")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("editor.fixed")
-            }
-            if entry.may.date || entry.may.amount || entry.may.account {
-                facts(draft)
-                    .padding(.top, 8)
-            }
+            Text("New Transaction")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+            facts(draft)
+                .padding(.top, 8)
         }
     }
 
@@ -233,24 +384,28 @@ struct EntryEditorView: View {
                     }
                 }
             }
-            labelled("Account") {
-                if entry.isNew, editor.keptAccounts.count > 1 {
-                    // Another account kept by hand: what it may take is asked of it anew.
-                    AccountMenu(
-                        account: Binding(
-                            get: { draft.account },
-                            set: { chosen in
-                                guard let kept = editor.keptAccounts.first(where: { $0.id == chosen?.id }) else { return }
-                                Task { await editor.choose(kept) }
-                            }),
-                        accounts: editor.movesTo)
-                } else if entry.may.account, editor.movesTo.count > 1 {
-                    AccountMenu(account: bound.account, accounts: editor.movesTo)
-                } else {
-                    Text(draft.account?.name ?? "")
-                        .foregroundStyle(Palette.ink)
-                        .frame(height: 28, alignment: .leading)
-                        .accessibilityIdentifier("editor.account")
+            // A made row's account that is not its owner's to change is shown with what else
+            // is set, locked (`setBy`).
+            if entry.isNew || entry.may.account {
+                labelled("Account") {
+                    if entry.isNew, editor.keptAccounts.count > 1 {
+                        // Another account kept by hand: what it may take is asked of it anew.
+                        AccountMenu(
+                            account: Binding(
+                                get: { draft.account },
+                                set: { chosen in
+                                    guard let kept = editor.keptAccounts.first(where: { $0.id == chosen?.id }) else { return }
+                                    Task { await editor.choose(kept) }
+                                }),
+                            accounts: editor.movesTo)
+                    } else if entry.may.account, editor.movesTo.count > 1 {
+                        AccountMenu(account: bound.account, accounts: editor.movesTo)
+                    } else {
+                        Text(draft.account?.name ?? "")
+                            .foregroundStyle(Palette.ink)
+                            .frame(height: 28, alignment: .leading)
+                            .accessibilityIdentifier("editor.account")
+                    }
                 }
             }
         }
@@ -263,22 +418,33 @@ struct EntryEditorView: View {
         editor.draft?.amountText = EntryDraft.shown(draft.entry.isNew ? abs(amount) : amount, places: draft.places)
     }
 
+    /// Its words: label above field in a new one's sheet, beside it in the inspector.
+    private func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        Group {
+            if editor.draft?.entry.isNew == true {
+                labelled(title, content)
+            } else {
+                FormRow(title: title, content: content)
+            }
+        }
+    }
+
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
-            labelled("Payee") {
+            field("Payee") {
                 TextField(editor.draft?.entry.original.payee ?? "Shop, person or employer", text: bound.payee)
                     .modifier(FieldStyle(focused: focus == .payee, invalid: false))
                     .focused($focus, equals: .payee)
                     .disabled(editor.draft?.entry.may.payee != true)
                     .accessibilityIdentifier("editor.payee")
             }
-            labelled("Description") {
+            field("Description") {
                 TextField(editor.draft?.entry.original.narration ?? "What it was for", text: bound.narration)
                     .modifier(FieldStyle(focused: focus == .narration, invalid: false))
                     .focused($focus, equals: .narration)
                     .accessibilityIdentifier("editor.narration")
             }
-            labelled("Note") {
+            field("Note") {
                 TextField("Seen by whoever owns its accounts", text: bound.note, axis: .vertical)
                     .lineLimit(1...4)
                     .modifier(FieldStyle(focused: focus == .note, invalid: false))
@@ -294,21 +460,28 @@ struct EntryEditorView: View {
     private func booking(_ draft: EntryDraft) -> some View {
         if draft.entry.may.booking {
             Panel(title: heading(draft)) {
-                if draft.splitting {
-                    split(draft)
-                } else {
-                    HStack(spacing: 8) {
-                        // A new transaction goes to another account only as a part of a split.
-                        TargetMenu(
-                            target: bound.category, categories: categories,
-                            accounts: draft.entry.isNew ? [] : editor.accounts,
-                            placeholder: "Choose a category", identifier: "editor.category")
-                        Button("Split…") { startSplit(draft) }
-                            .buttonStyle(QuietButtonStyle())
-                            .keyboardShortcut("s", modifiers: [.command, .shift])
-                            .accessibilityIdentifier("editor.split")
-                    }
-                }
+                bookingField(draft)
+            }
+        }
+    }
+
+    /// Its category, with the way to split it, or its split.
+    @ViewBuilder
+    private func bookingField(_ draft: EntryDraft) -> some View {
+        if draft.splitting {
+            split(draft)
+        } else {
+            HStack(spacing: 8) {
+                // A new transaction goes to another account only as a part of a split.
+                TargetMenu(
+                    target: bound.category, categories: categories,
+                    accounts: draft.entry.isNew ? [] : editor.accounts,
+                    placeholder: "Choose a category", identifier: "editor.category")
+                Button("Split") { startSplit(draft) }
+                    .buttonStyle(SmallButtonStyle())
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .help("Split it across categories (Shift-Command-S)")
+                    .accessibilityIdentifier("editor.split")
             }
         }
     }

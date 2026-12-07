@@ -20,11 +20,11 @@ struct StatementsView: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 0) {
+                // One sub-navigation over the four, the tab's own lines beneath it.
                 StatementsHead(model: model)
                     .padding(.horizontal, FrameMetrics.margin)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
-                Divider()
+                    .padding(.top, FrameMetrics.top)
+                    .padding(.bottom, model.tab == .summary ? 0 : 10)
                 tab
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -136,6 +136,7 @@ private struct StatementsHead: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .controlSize(.small)
         .fixedSize()
         .accessibilityIdentifier("statements.tabs")
     }
@@ -228,426 +229,6 @@ private struct Answered<Content: Screen, Shown: View>: View {
     }
 }
 
-// MARK: - Summary
-
-private struct SummaryTab: View {
-    let summary: StatementSummary
-    let withTax: Bool
-    @Environment(Navigator.self) private var navigator
-    /// The tallest headline tile's own height, which every tile takes.
-    @State private var tallest: CGFloat = 0
-
-    private var currency: String { summary.currency }
-    /// Spending, the savings rate and the lines, as the person counts tax: the engine's own.
-    private var shown: StatementSummary.Counted { summary.counted(withTax: withTax) }
-    /// Whether tax is counted as spending here: the person chose so and the books hold any.
-    private var counted: Bool { withTax && summary.scope.taxed }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(StatementWords.against(summary.period, summary.against))
-                    .font(.callout)
-                    .foregroundStyle(Palette.ink2)
-                    .accessibilityIdentifier("statements.span")
-                Text(StatementWords.scope(summary.scope))
-                    .font(.callout)
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 2)
-                    .accessibilityIdentifier("statements.scope")
-                Notes(lines: coverage)
-                    .padding(.top, 10)
-                headline
-                    .padding(.top, 18)
-                // Side by side where the window is wide enough, one under the other where not.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 36) {
-                        StatementLines(summary: summary, lines: shown.lines).fixedSize()
-                        WhyPanel(summary: summary).fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: 28) {
-                        StatementLines(summary: summary, lines: shown.lines).fixedSize()
-                        WhyPanel(summary: summary).fixedSize()
-                    }
-                }
-                .padding(.top, 26)
-            }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 22)
-            .frame(maxWidth: 1000, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        // How holdings were valued and what rests on rows nobody reviewed, at the screen's foot.
-        // How it was valued on one line, what rests on rows nobody reviewed on the next.
-        .footnote(
-            [
-                StatementWords.valuing(summary.valuing).joined(separator: " "),
-                StatementWords.unreviewed(summary.unreviewed, withTax: counted, currency: currency).joined(separator: " "),
-            ]
-            .filter { !$0.isEmpty }
-            .map { FootnoteLine(text: $0, identifier: "statements.notes") })
-    }
-
-    private var coverage: [String] {
-        var lines: [String] = []
-        if !summary.covered {
-            lines.append("The books do not hold all of this period: an account that begins in it comes in as an opening balance.")
-        }
-        if !summary.againstCovered {
-            lines.append("The books do not hold all of the same days a year before, so nothing is set against them.")
-        }
-        // What rows before a first valuation moved in the lines, which why it changed takes back
-        // out: said with the account it comes in with, so the two lines read as one.
-        let before = summary.why?.others.first { $0.key == "before_valued" }?.amount
-        // Said only where its line is shown: in whole units, more than nothing.
-        let earlier = before.map { abs($0.amount) >= Decimal(string: "0.5")! } ?? false
-        for valued in summary.valuedFrom {
-            let day = Figures.day(valued.day, asOf: summary.asOf)
-            if valued.day > summary.period.to {
-                lines.append("\(valued.account) was first valued on \(day), after this period, so net worth at its end is not known.")
-            } else if earlier {
-                lines.append("\(valued.account) comes in on \(day), when it was first valued; what it moved before then is counted below and taken back out under Before it was first valued.")
-            } else {
-                lines.append("\(valued.account) was first valued on \(day), so it comes in on that day, under First valued in this period.")
-            }
-        }
-        if summary.scope.awaiting > 0 {
-            lines.append("A balance is not known yet, so net worth and why it changed are not shown.")
-        }
-        return lines
-    }
-
-    private var headline: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-            Tile(
-                label: summary.isFloor ? "Net worth, at least" : "Net worth",
-                figure: StatementWords.figure(summary.netWorth.now, rate: false, currency: currency),
-                detail: StatementWords.change(summary.netWorth, currency: currency),
-                tone: summary.netWorth.tone, identifier: "statements.netWorth",
-                note: summary.netWorth.change == nil ? nil : "since \(Figures.day(summary.period.from))",
-                open: sheet, opens: "The balance sheet it is", height: tallest, measured: measured)
-            Tile(
-                label: shown.savingsRate.label,
-                figure: StatementWords.figure(shown.savingsRate.now, rate: true, currency: currency),
-                detail: shown.savingsRate.before.map { "\(StatementWords.rate($0)) a year before" },
-                tone: .quiet, identifier: "statements.savingsRate", height: tallest, measured: measured)
-            Tile(
-                label: shown.spending.label,
-                figure: StatementWords.figure(shown.spending.now, rate: false, currency: currency),
-                detail: StatementWords.change(shown.spending, currency: currency),
-                tone: shown.spending.tone, identifier: "statements.spending",
-                note: shown.spending.change == nil ? nil : "against the same days a year before",
-                open: rows(shown.spending), height: tallest, measured: measured)
-            Tile(
-                label: (summary.market?.amount ?? 0) < 0 ? "Market took away" : "Market added",
-                figure: summary.market.map { Figures.total(Money(abs($0.amount)), currency: currency) } ?? "\u{2013}",
-                detail: (summary.market?.amount ?? 0) < 0 ? "Loss not yet realised" : "Gain not yet realised",
-                tone: .quiet, identifier: "statements.market", height: tallest, measured: measured)
-        }
-        // One height for every tile, the tallest's own, measured afresh for each summary.
-        .onChange(of: summary) { tallest = 0 }
-    }
-
-    private func measured(_ height: CGFloat) {
-        if height > tallest { tallest = height }
-    }
-
-    /// A headline figure's rows: those of the line below it of the same key, which its lead
-    /// names (`Lead.of`), over this period.
-    private func rows(_ line: StatementLine) -> (() -> Void)? {
-        let named = shown.lines.first { $0.key == line.key } ?? line
-        guard !named.categories.isEmpty else { return nil }
-        return { navigator.showRows(of: named, in: summary) }
-    }
-
-    /// Net worth's balance sheet, which its lead names.
-    private var sheet: (() -> Void)? {
-        guard case .sheet(let given, _) = summary.netWorth.leads?["now"] else { return nil }
-        return { navigator.showSheet(given) }
-    }
-}
-
-extension Navigator {
-    /// A summary line's rows this period, exactly as its lead names them (`Lead.journal`).
-    func showRows(of line: StatementLine, in summary: StatementSummary) {
-        let ask = line.leads?["now"]?.journal(
-            asks: summary.asks ?? [], period: summary.period, against: summary.against)
-        show(
-            JournalFilter.StatementRows(label: line.label, categories: line.categories, ask: ask),
-            from: summary.period.from, to: summary.period.to)
-    }
-}
-
-/// One headline figure: what it is, the figure, and its change with arrow, word and colour.
-private struct Tile: View {
-    let label: String
-    let figure: String
-    let detail: String?
-    let tone: Tone
-    let identifier: String
-    /// What the change is over, under it: "since Jan 1".
-    var note: String? = nil
-    var open: (() -> Void)? = nil
-    /// What opening it shows, as its help.
-    var opens: String = "Show these transactions"
-    /// The height every tile of the row takes, the tallest's.
-    var height: CGFloat = 0
-    /// Told this tile's own height, so the row can take the tallest.
-    var measured: (CGFloat) -> Void = { _ in }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            content
-        }
-        .padding(14)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        Group {
-            Text(label)
-                .font(.callout)
-                .foregroundStyle(Palette.ink3)
-            if let open {
-                Button(action: open) {
-                    Text(figure).font(.system(size: 24, weight: .semibold)).monospacedDigit()
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.ink)
-                .help(opens)
-                .accessibilityIdentifier(identifier)
-            } else {
-                Text(figure)
-                    .font(.system(size: 24, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityIdentifier(identifier)
-            }
-            if let detail {
-                Text(detail)
-                    .font(.footnote.weight(tone == .quiet ? .regular : .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(ToneColour.of(tone))
-                    .accessibilityLabel([detail, note, StatementWords.meaning(tone)].compactMap(\.self).joined(separator: ", "))
-            }
-            if let note {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink3)
-                    .accessibilityHidden(true)
-            }
-        }
-    }
-}
-
-/// Colour, last: what a change means for the household, never which way it went.
-enum ToneColour {
-    static func of(_ tone: Tone) -> Color {
-        switch tone {
-        case .favourable: Palette.favourable
-        case .unfavourable: Palette.unfavourable
-        case .quiet: Palette.ink2
-        }
-    }
-}
-
-/// The compact income statement, this period beside the same days a year before.
-private struct StatementLines: View {
-    let summary: StatementSummary
-    /// The lines as the person counts tax (`StatementSummary.counted`).
-    let lines: [StatementLine]
-    @Environment(Navigator.self) private var navigator
-
-    /// Whether the books hold the same days a year before, so there is anything to set against.
-    private var compared: Bool { summary.againstCovered }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Income statement")
-                .font(.headline)
-                .foregroundStyle(Palette.ink)
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
-                GridRow {
-                    // As wide as the longest label either way tax is counted, so turning the
-                    // switch never moves a column.
-                    Text("").frame(minWidth: 190, alignment: .leading)
-                    Text(String(summary.period.to.year)).gridColumnAlignment(.trailing)
-                    if compared {
-                        Text(String(summary.against.to.year)).gridColumnAlignment(.trailing)
-                        Text("Change").gridColumnAlignment(.trailing)
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Palette.ink3)
-                Divider().gridCellUnsizedAxes(.horizontal)
-                ForEach(lines) { line in
-                    GridRow {
-                        Text(line.label)
-                            .fontWeight(line.total ? .semibold : .regular)
-                            .padding(.leading, CGFloat(line.depth) * 14)
-                            .foregroundStyle(line.depth > 0 ? Palette.ink2 : Palette.ink)
-                        figure(line)
-                        if compared {
-                            Text(StatementWords.figure(line.before, rate: line.isRate, currency: summary.currency))
-                                .foregroundStyle(Palette.ink2)
-                            Text(StatementWords.change(line, currency: summary.currency) ?? "")
-                                .fontWeight(line.tone == .quiet ? .regular : .semibold)
-                                .foregroundStyle(ToneColour.of(line.tone))
-                                .accessibilityLabel(
-                                    [StatementWords.change(line, currency: summary.currency), StatementWords.meaning(line.tone)]
-                                        .compactMap(\.self).joined(separator: ", "))
-                        }
-                    }
-                    .monospacedDigit()
-                    .accessibilityIdentifier("statements.line.\(line.key)")
-                }
-            }
-            .font(.system(size: 13))
-        }
-    }
-
-    /// The line's rows this period, exactly as its lead names them (`Lead.journal`).
-    private func openRows(_ line: StatementLine) {
-        navigator.showRows(of: line, in: summary)
-    }
-
-    @ViewBuilder
-    private func figure(_ line: StatementLine) -> some View {
-        let text = StatementWords.figure(line.now, rate: line.isRate, currency: summary.currency)
-        if line.categories.isEmpty {
-            Text(text).fontWeight(line.total ? .semibold : .regular)
-        } else {
-            Button(text) { openRows(line) }
-            .buttonStyle(.plain)
-            .fontWeight(line.total ? .semibold : .regular)
-            .foregroundStyle(Palette.ink)
-            .help("Show these transactions")
-        }
-    }
-}
-
-/// Why net worth changed: from the start through each part to the end, and whether that adds
-/// up to the balance sheet, any difference shown, never hidden.
-private struct WhyPanel: View {
-    let summary: StatementSummary
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Why net worth changed")
-                .font(.headline)
-                .foregroundStyle(Palette.ink)
-            if let why = summary.why {
-                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 7) {
-                    step("Start, \(Figures.day(summary.period.from, asOf: summary.asOf))", why.start, base: true)
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    if shownAsMoreThanNothing(why.firstValued) {
-                        step("First valued in this period", why.firstValued)
-                    }
-                    step("Saved from work", why.saved)
-                    step("Investment income", why.investmentIncome)
-                    if let market = why.market {
-                        step("Market movement", market)
-                    }
-                    step("Other", why.other)
-                    ForEach(why.others.filter { shownAsMoreThanNothing($0.amount) }) { part in
-                        GridRow {
-                            Text(part.label).foregroundStyle(Palette.ink2).padding(.leading, 14)
-                            Text(signed(part.amount)).foregroundStyle(Palette.ink2)
-                        }
-                        .font(.system(size: 12))
-                    }
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    step("End, \(Figures.day(summary.period.to, asOf: summary.asOf))", why.end, base: true)
-                }
-                .font(.system(size: 13))
-                .monospacedDigit()
-                adds(why)
-            } else {
-                Text("Not known yet: a balance behind it has not arrived.")
-                    .foregroundStyle(Palette.ink2)
-            }
-        }
-    }
-
-    private func step(_ label: String, _ amount: Money, base: Bool = false) -> some View {
-        GridRow {
-            Text(label).fontWeight(base ? .semibold : .regular)
-            Text(base ? Figures.total(amount, currency: summary.currency) : signed(amount))
-                .fontWeight(base ? .semibold : .regular)
-                .gridColumnAlignment(.trailing)
-        }
-        .foregroundStyle(Palette.ink)
-    }
-
-    @ViewBuilder
-    private func adds(_ why: StatementSummary.Why) -> some View {
-        if worthALine(why.difference) {
-            Text("Difference \(Figures.cents(why.difference, currency: summary.currency)): an amount with no price to convert it.")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.unfavourable)
-                .accessibilityIdentifier("statements.why.difference")
-        } else {
-            Label("Matches the balance sheet", systemImage: "checkmark.circle")
-                .font(.footnote)
-                .foregroundStyle(Palette.favourable)
-                .accessibilityIdentifier("statements.why.difference")
-        }
-    }
-
-    /// A part of the change in whole units with its sign: "+60,700", "−777".
-    private func signed(_ amount: Money) -> String {
-        let text = Figures.total(Money(abs(amount.amount)), currency: summary.currency)
-        if text.allSatisfy({ !("1"..."9").contains($0) }) { return text }
-        return (amount.amount < 0 ? "\u{2212}" : "+") + text
-    }
-
-    /// Whether an amount is worth a line: a cent or more either way.
-    private func worthALine(_ amount: Money) -> Bool {
-        abs(amount.amount) >= Decimal(string: "0.005")!
-    }
-
-    /// Whether an amount written in whole units, as these lines are, reads as more than
-    /// nothing: never a line that says "$0".
-    private func shownAsMoreThanNothing(_ amount: Money) -> Bool {
-        signed(amount) != Figures.total(Money(0), currency: summary.currency)
-    }
-}
-
-/// Lines of plain words under a figure.
-private struct Notes: View {
-    let lines: [String]
-    /// Whether each line wraps to its full height, as it may on a page that scrolls; under a
-    /// table, which takes every point the window has, each is one line, its whole in its help.
-    var wraps = true
-
-    var body: some View {
-        if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(lines, id: \.self) { line in
-                    if wraps {
-                        Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(Palette.ink3)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(Palette.ink3)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(line)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 // MARK: - Income statement
 
 /// A tree shown as rows, each with its depth, under the branches left open.
@@ -683,14 +264,6 @@ private struct IncomeTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(caption)
-                .font(.callout)
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(caption)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
             Table(rows, selection: $chosen) {
                 TableColumn("Account") { row in
                     Disclosed(
@@ -743,10 +316,9 @@ private struct IncomeTab: View {
         .footnote(footer)
     }
 
+    /// Whose accounts it reads, its days being the scope bar's.
     private var caption: String {
-        var text = Figures.span(from: statement.period.from, to: statement.period.to)
-        text += " · " + StatementWords.scope(statement.scope)
-        return text
+        StatementWords.scope(statement.scope)
     }
 
     private func title(_ ref: ColumnRef) -> String {
@@ -904,7 +476,8 @@ private struct IncomeTab: View {
         // What rests on rows nobody reviewed on one line; what is priced late or hidden on the next.
         let unreviewed = StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
         let apart = [StatementWords.later(statement.later), StatementWords.hidden(hidden)].compactMap(\.self)
-        return [unreviewed.joined(separator: " "), apart.joined(separator: " ")].filter { !$0.isEmpty }
+        // Whose accounts it reads, first, as every tab says it.
+        return ["\(caption).", unreviewed.joined(separator: " "), apart.joined(separator: " ")].filter { !$0.isEmpty }
     }
 }
 
@@ -954,14 +527,6 @@ private struct SheetTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(caption)
-                .font(.callout)
-                .foregroundStyle(Palette.ink2)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(caption)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
             Table(rows, selection: $chosen) {
                 TableColumn("Account") { row in
                     if let account = row.node.account {
@@ -969,7 +534,7 @@ private struct SheetTab: View {
                             Color.clear.frame(width: 16 + CGFloat(row.depth) * 14, height: 1)
                             Button(account.name) { navigator.open(account) }
                                 .buttonStyle(.plain)
-                                .foregroundStyle(Palette.accent)
+                                .foregroundStyle(Palette.ink)
                                 .lineLimit(1)
                                 .help(row.node.since.map { "In the books from \(Figures.day($0))" } ?? "Open \(account.name)")
                         }
@@ -1036,7 +601,8 @@ private struct SheetTab: View {
 
     private var notes: [String] {
         let valuing = StatementWords.valuing(sheet.valuing).joined(separator: " ")
-        return [valuing].filter { !$0.isEmpty } + (drawn.hidesChange ? ["Change is hidden at this width."] : [])
+        // Whose accounts it reads and the days it sets side by side, first, as every tab says it.
+        return ["\(caption).", valuing].filter { !$0.isEmpty } + (drawn.hidesChange ? ["Change is hidden at this width."] : [])
     }
 
     /// Whether cost and unrealised gain are columns: only where an account here holds anything.
@@ -1188,11 +754,6 @@ private struct YearsTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(StatementWords.scope(years.scope))
-                .font(.callout)
-                .foregroundStyle(Palette.ink2)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
             if years.years.isEmpty {
                 Unavailable(title: "No years yet", detail: "A year appears once the books hold any of it.")
             } else {
@@ -1241,6 +802,8 @@ private struct YearsTab: View {
                 .accessibilityIdentifier("statements.years")
             }
         }
+        // Whose accounts it reads, as every tab says it.
+        .footnote(["\(StatementWords.scope(years.scope))."])
     }
 
     private func money(_ value: Money?) -> some View {
