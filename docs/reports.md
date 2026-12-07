@@ -212,11 +212,13 @@ The floor is of what the viewer reads, so whether a statement is there says noth
 
 ### The other views
 
+- What of any figure rests on rows nobody has reviewed yet is made of leaves too, each one account's money on them over the period, written once, of every part of a row split across currencies, and each total of it the sum of its leaves as written; how many rows it is counts each row once, as the journal lists it.
 - The income statement is the income and expense account tree for the period, with a cell for each calendar month, quarter or year the period touches, cut to it, and a total, and beneath it spending and tax by kind, column by column (`IncomeStatement.totals`); a category that comes to nothing over a span is left out of it; each column says what of it rests on rows nobody has reviewed yet, at their suggested category, and how many nothing has placed.
 - The balance sheet is every account at the start of the period beside its end, grouped Cash, Investments and Other assets, then Credit and Other liabilities, with cost and gain not yet realised as Holdings gives them, from the same lots (`valuation.holdings.Holding.cost`): none where a security is held with no lot, and no gain where it has no price; an account whose history begins inside the period says from when.
   Its net worth at market value is Overview's, for the same parts and day.
 - Year by year is net worth, pay, tax, spending, saved from work and the savings rate for every year the books hold.
   A year is sparse when the books hold fewer than half its months in full, of those it has had so far for the year in progress (`SPARSE_SHARE`).
+- Spending is a month of these figures by category, against the usual month, beside twelve months of spending and income, over the same scope (`docs/spending.md`).
 
 ### What it costs
 

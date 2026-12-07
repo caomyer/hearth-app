@@ -152,11 +152,11 @@ def years_screen(view: Disclosure, asked: object, _around: Around) -> Answer:
     return _years(view.years(market=asked.market))
 
 
-def _period(period: Period) -> Answer:
+def period_answer(period: Period) -> Answer:
     return {"from": _day(period.start), "to": _day(period.end)}
 
 
-def _scope(scope: Scope, taxed: bool) -> Answer:
+def scope_answer(scope: Scope, taxed: bool) -> Answer:
     return {
         "parts": [part.name for part in scope.refs],
         "without": [part.name for part in scope.without],
@@ -179,7 +179,7 @@ def _valuing(valuing: Valuing) -> Answer:
 
 
 @dataclass(frozen=True, slots=True)
-class _UnreviewedRows:
+class UnreviewedRows:
     """What a statement's unreviewed figures lead to: the rows nobody has reviewed of its days,
     by the categories each figure counts."""
 
@@ -190,7 +190,7 @@ class _UnreviewedRows:
     not_spending: tuple[str, ...]
 
     @classmethod
-    def of(cls, asks: leads.Asks, lines: Sequence[Line], days: leads.Days) -> _UnreviewedRows:
+    def of(cls, asks: leads.Asks, lines: Sequence[Line], days: leads.Days) -> UnreviewedRows:
         kinds = {line.key: line.categories for line in lines}
         return cls(
             asks,
@@ -226,7 +226,7 @@ class _UnreviewedRows:
         }
 
 
-def _unreviewed(found: Unreviewed, figures: _UnreviewedRows | None = None) -> Answer:
+def unreviewed_answer(found: Unreviewed, figures: UnreviewedRows | None = None) -> Answer:
     told: Answer = {} if figures is None else leads.told(figures.figures())
     return {
         **told,
@@ -525,12 +525,12 @@ def _summary(found: Summary, market: bool) -> Answer:
     with_tax = found.with_tax
     asks = leads.Asks()
     return {
-        "period": _period(period),
-        "against": _period(against),
+        "period": period_answer(period),
+        "against": period_answer(against),
         "valuation": "market" if market else "cost",
         "covered": found.covered,
         "against_covered": found.against_covered,
-        "scope": _scope(found.scope, found.taxed),
+        "scope": scope_answer(found.scope, found.taxed),
         "net_worth": _net_worth(found.net_worth, period, market),
         "savings_rate": _headline(found.savings_rate, found.lines, "lines"),
         "spending": _headline(found.spending, found.lines, "lines"),
@@ -562,8 +562,8 @@ def _summary(found: Summary, market: bool) -> Answer:
             ),
         ),
         "valuing": _valuing(found.valuing),
-        "unreviewed": _unreviewed(
-            found.unreviewed, _UnreviewedRows.of(asks, found.lines, leads.PERIOD)
+        "unreviewed": unreviewed_answer(
+            found.unreviewed, UnreviewedRows.of(asks, found.lines, leads.PERIOD)
         ),
         # Net worth at least this much: it leaves out holdings with no price.
         "is_floor": found.floor,
@@ -627,9 +627,9 @@ def _of_kind(node: Node, kind: str) -> tuple[str, ...]:
     return mine + tuple(c for child in node.children for c in _of_kind(child, kind))
 
 
-def _income_rows(asks: leads.Asks, found: IncomeStatement, days: leads.Days) -> _UnreviewedRows:
+def _income_rows(asks: leads.Asks, found: IncomeStatement, days: leads.Days) -> UnreviewedRows:
     by = {total.key: total.categories for total in found.totals}
-    return _UnreviewedRows(
+    return UnreviewedRows(
         asks,
         days,
         by.get("spending", ()),
@@ -642,15 +642,15 @@ def _income(found: IncomeStatement) -> Answer:
     period = found.period
     asks = leads.Asks()
     return {
-        "period": _period(period),
+        "period": period_answer(period),
         "columns_by": found.by.value,
         "covered": found.covered,
-        "scope": _scope(found.scope, found.taxed),
+        "scope": scope_answer(found.scope, found.taxed),
         "columns": [
             {
-                **_period(column.period),
+                **period_answer(column.period),
                 "partial": column.partial,
-                "unreviewed": _unreviewed(
+                "unreviewed": unreviewed_answer(
                     column.unreviewed, _income_rows(asks, found, leads.COLUMN)
                 ),
             }
@@ -668,7 +668,7 @@ def _income(found: IncomeStatement) -> Answer:
         },
         # Spending without tax, tax, and spending with tax, by column: by kind, not by the tree.
         "totals": [_total(each, asks) for each in found.totals],
-        "unreviewed": _unreviewed(found.unreviewed, _income_rows(asks, found, leads.PERIOD)),
+        "unreviewed": unreviewed_answer(found.unreviewed, _income_rows(asks, found, leads.PERIOD)),
         "later": found.later,
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
@@ -864,9 +864,9 @@ def _sheet(
     asks = leads.Asks()
     sheet = _Sheet(period, market, openings, costs, asks, exchanged, CURRENCY)
     return {
-        "period": _period(period),
+        "period": period_answer(period),
         "valuation": "market" if market else "cost",
-        "scope": _scope(found.scope, found.taxed),
+        "scope": scope_answer(found.scope, found.taxed),
         "assets": _row(found.assets, sheet),
         "liabilities": _row(found.liabilities, sheet),
         "net_worth": _row(found.net_worth, sheet, ("assets", "liabilities")),
@@ -880,7 +880,7 @@ def _years(found: Years) -> Answer:
     asks = leads.Asks()
     return {
         "valuation": "market" if found.market else "cost",
-        "scope": _scope(found.scope, found.taxed),
+        "scope": scope_answer(found.scope, found.taxed),
         # What the engine calls pay, "Pay before tax" or "Take-home pay": the column's heading.
         "pay_label": found.pay_label,
         "years": [

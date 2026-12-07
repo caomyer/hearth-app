@@ -21,6 +21,7 @@ from hearth.accounts import Account, all_accounts
 from hearth.audit import EventKind
 from hearth.books import Books, Failure, Ruled, Status, indexed
 from hearth.connections import Answered, Connection, Connections, State
+from hearth.disclosure import spending as spending_view
 from hearth.disclosure import statements
 from hearth.disclosure.balances import (
     AccountGroup,
@@ -556,6 +557,22 @@ class Disclosure:
 
     def years(self, *, market: bool) -> statements.Years:
         return statements.years(self._household(), market=market)
+
+    def spending(self, month: Month | None) -> spending_view.Spending:
+        """A month of spending, the books' own month unless told, by category and against the
+        usual month, over the parts the viewer may see in full, as their statements read them
+        (``hearth.disclosure.spending``)."""
+        h = self._household()
+        found = spending_view.spending(h, month)
+        # What moved between the accounts the statement reads: no line of any statement, as a
+        # move nets to nothing, so it is the journal's own sum of those rows, as the openings'
+        # rows are a summary's.
+        period = found.period
+        narrowed = Filter(
+            start=period.start, end=period.end, within=Within.STATEMENTS, show=Show.MOVED
+        )
+        moved = self.journal(narrowed, offset=0, limit=1)
+        return replace(found, moved=moved.sum, moves=moved.total, moved_left_out=moved.left_out)
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full

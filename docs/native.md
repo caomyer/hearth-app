@@ -247,7 +247,7 @@ Every ready answer says what its books are: `computed_at`, `as_of`, `currency` a
 
 ### What each figure leads to
 
-Every figure on Overview, an account's page, Holdings and the four statements says what it is made of, so the app can open exactly that in one ask (`hearth.native.leads`, `docs/experience.md`, "Click-through, as a rule").
+Every figure on Overview, an account's page, Holdings, the four statements and Spending says what it is made of, so the app can open exactly that in one ask (`hearth.native.leads`, `docs/experience.md`, "Click-through, as a rule").
 An object holding figures has `leads`, keyed by each figure's own key, written only where it has any; a lead is one of:
 
 - `rows`: the journal rows that make the figure up.
@@ -256,7 +256,7 @@ An object holding figures has `leads`, keyed by each figure's own key, written o
   An answer names each ask once, however many figures lead to it.
 - `parts`: a balance, the `accounts` it adds up `on` a day, each account's `opening` and its rows from then through that day, and, for one account, `exchanged` where it is anything: what changing other money for its own gained or lost it, which no row holds (`journal.exchanged`).
 - `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`; with `without`, the ids of accounts that sheet shows with no start, its start is what its rows of every other account held, as why net worth changed starts without an account first valued inside the period.
-- `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, or a `ratio`.
+- `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, a `ratio`, or their `mean`, written to its currency's places (`amounts.money`), as the usual month is of its months (`docs/spending.md`).
 - `why`: none of these, and why, the one reason that is true of the figure, which its own answer already shows: `prices`, a value prices make; `shared_total`, a total another part of the household shares without its transactions; `not_known`; `opening`, what an account, a holding or a line of why net worth changed opened with, which no row is; `rounding`, what entries leave over within the tolerance beancount balances them to, and what writing a change to the cent leaves; `exchanged`, an account's balance on a day of money alone after it held money its journal could not weigh, which no row and no part makes up; `ledger`, a carried account's balance before its cut-over, its imported ledger's own figure; `difference`, what a carried account's imported ledger and its bank disagree by at its cut-over; `first_valued`, what an account first valued inside a period held at the end of that day, and what its rows before then moved in the lines, which that holds; or `failed_check`, what a balance check asserted and what the recompute it failed worked out, neither of which is in the books shown.
 
 A lead carries nothing its answer does not already say: its days, its categories, ids of accounts the viewer may see.
@@ -287,6 +287,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `income_statement` | `from`, `to`, `columns` | The income and expense account tree, a cell per month, quarter or year (`Disclosure.income_statement`). |
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
+| `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |
 | `holdings` | nothing | What the investment accounts the viewer may see hold, each holding with its price, value, cost and gain, and whose positions are withheld (`Disclosure.holdings`). |
 | `price_history` | `symbol` | Where one security's price comes from, and every price hearth holds of it (`Disclosure.price_history`). |
 | `ledger` | nothing | Where the household's own ledger stands, and the import this bridge last ran for the viewer. |
@@ -308,7 +309,8 @@ What an ask takes is read strictly in `hearth.native.doorway`, and anything else
 - `order` that is not one of `review.queue`'s orders, and a review `category` that is not an account name or `-`, for nothing suggested;
 - `categories` that is not a list of 1 to 500 names each as `category` takes them, and `within` that is not `statements` or `yours`;
 - `valuation` that is not `market` or `cost`, and `columns` that is not `month`, `quarter` or `year`;
-- `path` that is not an absolute path of 1 to 1,024 characters with no NUL.
+- `path` that is not an absolute path of 1 to 1,024 characters with no NUL;
+- `month` that is not a real month written `YYYY-MM`.
 
 Whether the viewer may see what an ask names is for `hearth.disclosure` to decide, never the doorway.
 An account they may not see, or for `transactions` one whose transactions they may not see, is answered `missing`, exactly like an id that names nothing.
@@ -542,8 +544,9 @@ Beside the four chips `counts` counts, `show` takes what a figure leads to:
 - `review`, the rows waiting on the viewer's own review, the ones Review lists;
 - `unplaced`, the rows nothing has placed yet, waiting against Review's accounts for a category or a transfer's other side, as a statement counts them, and `unplaced_out` and `unplaced_in`, of those, the money out and the money in;
 - `unplaced_spending` and `unplaced_income`, the unreviewed rows nobody has said what they were yet that took money out or brought it in, as a member's own month counts them (`books.uncategorised`), never a transfer waiting to be told its other account.
-- `adjustments`, the rows against equity outside Review's waiting accounts: a pad or an adjustment after an account's rows, what a balance and the books disagree by.
-Under each of the last six, each entry says its `part`, the part of it not placed, or booked against equity, in its sign, and `sum` adds those up.
+- `adjustments`, the rows against equity outside Review's waiting accounts: a pad or an adjustment after an account's rows, what a balance and the books disagree by;
+- `moved`, the moves between the viewer's own accounts, the transfers, each by what moved: a transfer nets to nothing in `sum`, so this is what the money moved between them adds up from.
+Under each of the last seven, each entry says its `part`, the part of it not placed, or booked against equity, in its sign, and `sum` adds those up.
 
 Narrowed to one `account`, `security` keeps only the entries that moved that commodity on it, each with its `part`, the units of it they moved there, which `sum` adds up; `cost: true` says each entry's `part` at cost instead, money at itself and a lot at what it cost, of the security alone or, without one, of everything the account holds.
 Neither takes `within`, and a journal not narrowed to an account is malformed with either.
@@ -617,7 +620,7 @@ It is not an HTTP endpoint and must not become one: a bridge that listened on a 
 
 ## One shape, checked from both sides
 
-`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `ledger.json`, `ledger_check.json`, `matching.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, and `acted.json` every outcome of an action.
+`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `spending.json`, `ledger.json`, `ledger_check.json`, `matching.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, and `acted.json` every outcome of an action.
 The Python tests check that the bridge still answers in their shape; the Swift tests (`apple/HearthKit`) decode the same files.
 A change of shape that only one side has been taught fails that side's tests.
 

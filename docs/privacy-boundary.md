@@ -146,6 +146,7 @@ So no figure, no difference of two periods or tabs, and no figure at cost set ag
 A move between an account in the statement and one outside it, another member's or one hearth does not see, is one amount of the account inside, and none of its categories is counted, as nothing says whose they were.
 `tests/native/test_statements.py` changes the joint account and another member's account under a viewer who may see neither in full, and requires every statement the viewer can ask for to be the same, byte for byte.
 It also holds back each facet in turn from members who share every other, and requires them out of every statement, named, and every statement unchanged; the doorway's crawl asks every statement under the same scenarios.
+The Mac app's Spending screen reads the same scope and nothing else (`docs/spending.md`): `tests/native/test_spending.py` asks every month of it of two households alike but for another member's spending, under every sharing short of everything, and requires them the same.
 
 ### The household's own ledger, from the Mac app
 
