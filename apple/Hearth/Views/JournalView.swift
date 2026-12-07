@@ -616,6 +616,12 @@ enum JournalSummary {
     static func footnote(_ model: JournalModel) -> [FootnoteLine] {
         text(model).map { [FootnoteLine(text: $0, identifier: "journal.summary")] } ?? []
     }
+
+    /// The summary as the footnote's one sentence: the journal's own count and sum, with what
+    /// they leave out in the same words, so it never gives way (`FootnoteSentence.Kind.caveat`).
+    static func sentences(_ model: JournalModel) -> [FootnoteSentence] {
+        text(model).map { [FootnoteSentence($0, .caveat, identifier: "journal.summary")] } ?? []
+    }
 }
 
 /// Words to find, in a field of the page rather than the window's toolbar.

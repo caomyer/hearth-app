@@ -90,9 +90,32 @@ public enum CategoriesWords {
         case "mixed": return "That name mixes letters of alphabets that look alike."
         case "taken": return "Another category, or group, already reads that way."
         case "other_section": return "A category goes only in a group of its own section."
+        case "kind": return "A category of its kind of money cannot count that way."
         default: return "That name was not saved."
         }
     }
+
+    /// Under "Counts as": who decided how it counts, quietly.
+    public static func kindSet(_ category: Categories.Category) -> String? {
+        guard let set = category.kindSet else { return nil }
+        return set ? "Set by a member" : "As its name says"
+    }
+
+    /// Said once, before the first rule is forgotten: what forgetting does.
+    public static let forgetExplained =
+        "hearth will stop suggesting this from what was decided so far, and learn again from what you decide next."
+
+    /// One forgotten rule: "Zq Bistro, forgotten by Avery, Oct 20".
+    public static func forgotten(_ rule: Categories.Forgotten, asOf: Day, calendar: Calendar = .current, locale: Locale = .current) -> String {
+        var said = (rule.merchant.map { $0.capitalized } ?? "What the bank calls it") + ", forgotten"
+        if let by = rule.by { said += " by \(by)" }
+        if let at = rule.at { said += ", \(Figures.day(Day(at, in: calendar), asOf: asOf, locale: locale))" }
+        return said
+    }
+
+    /// What a screen says while the books are worked out again with a change: its figures are
+    /// from before it.
+    public static let recomputing = "Working out the books with the latest change; these figures are from before it."
 
     /// What an act that found nothing says: it is not there for this viewer.
     public static let missing = "That is not there any more. The list shows how it stands now."
@@ -114,6 +137,9 @@ public enum CategoriesWords {
                     : "No usual month yet: it needs three full months.", .explains,
                 identifier: "categories.footnote"),
         ]
+        if categories.recomputing {
+            said.insert(FootnoteSentence(recomputing, .caveat, identifier: "categories.recomputing"), at: 1)
+        }
         if let without = SpendingWords.without(categories.scope, locale: locale) {
             said.append(FootnoteSentence(without, .caveat, identifier: "categories.footnote"))
         }

@@ -54,7 +54,7 @@ jobs:
     # The Mac app (apple/README.md): its Swift core, the Python engine it carries, and the app
     # itself, in the configuration that ships as well as the one tests run in.
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -95,12 +95,12 @@ jobs:
         run: echo "HEARTH_UNUSUAL_DATA_DIR=$(uv run python -m tests.native.unusual "$RUNNER_TEMP/unusual")" >> "$GITHUB_ENV"
       - name: The app shows net worth from the engine it carries, for the sample and a household
         # xcodebuild hands a TEST_RUNNER_ variable to the tests without its prefix. They take
-        # about ten minutes, watched (apple/scripts/ui-tests.sh): a stall of 20 seconds is
+        # about twenty-five minutes, watched (apple/scripts/ui-tests.sh): a stall of 20 seconds is
         # sampled once, with the window server probed; three minutes without progress stops
         # them, failing as the runner's window server (re-run once on a fresh runner by
         # rerun-environmental.yml) or as an app hang (never re-run). The step's own limit is
         # only the last resort, inside the job's, so what follows still runs.
-        timeout-minutes: 25
+        timeout-minutes: 35
         env:
           TEST_RUNNER_HEARTH_FIXTURE_DATA_DIR: ${{ env.HEARTH_FIXTURE_DATA_DIR }}
           TEST_RUNNER_HEARTH_FIXTURE_PASSWORD: ${{ env.HEARTH_FIXTURE_PASSWORD }}

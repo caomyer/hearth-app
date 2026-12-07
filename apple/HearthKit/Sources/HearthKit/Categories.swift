@@ -24,6 +24,10 @@ public struct Categories: Screen {
     public let sections: [Section]
     /// The journal asks the figures' `rows` leads name (`Lead.journal`).
     public let asks: [Given]?
+    /// The kinds each root's categories may be, `Expenses` and `Income`, in their order.
+    public var kinds: [String: [KindChoice]]? = nil
+    /// The rules of the viewer's own owner sets hearth was told to forget.
+    public var forgotten: [Forgotten]? = nil
 
     /// How many full months the usual month is the mean of; under three, none is known.
     public struct Usual: Decodable, Sendable, Equatable {
@@ -89,6 +93,8 @@ public struct Categories: Screen {
         public let hidden: Bool
         public let kind: String
         public let kindLabel: String
+        /// Whether a person set its kind, rather than its name saying it; nil from an older engine.
+        public var kindSet: Bool? = nil
         public let amount: Money
         public let usual: Money?
         public let rows: Int
@@ -114,6 +120,25 @@ public struct Categories: Screen {
         /// The accounts it learned on.
         public let on: [AccountRef]
         public let says: String
+        /// The token `forget_rule` takes, where the viewer may have hearth forget it.
+        public var forget: String? = nil
+    }
+
+    /// A kind a category of a root may be, by its word and as it reads.
+    public struct KindChoice: Decodable, Sendable, Equatable {
+        public let kind: String
+        public let label: String
+    }
+
+    /// A rule hearth was told to forget, of the viewer's own owner sets: by whom and when,
+    /// and the token Undo takes where the viewer did it.
+    public struct Forgotten: Decodable, Sendable, Equatable {
+        public let source: String
+        public let merchant: String?
+        public let on: [AccountRef]
+        public let by: String?
+        public let at: Date?
+        public let act: String?
     }
 
     /// One act on a category, as its history says it.
@@ -145,6 +170,12 @@ public struct Categories: Screen {
             }
         }
         return nil
+    }
+
+    /// The kinds `category` may be, by its root.
+    public func kinds(for category: String) -> [KindChoice] {
+        let root = String(category.split(separator: ":").first ?? "")
+        return kinds?[root] ?? []
     }
 
     public func category(_ name: String) -> Category? {
