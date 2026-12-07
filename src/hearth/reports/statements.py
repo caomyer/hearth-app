@@ -328,6 +328,9 @@ class Unreviewed:
     """Of `expenses`, what is of kind tax, which is never spending."""
     unplaced_rows_out: int = 0
     """Of the `unplaced` rows, how many took money out that nothing has placed yet."""
+    unplaced_left_out: tuple[tuple[str, int], ...] = ()
+    """Of the `unplaced` rows, how many are in a currency nothing converts, by that currency:
+    counted, but in no amount, as the journal of them says it (`Journal.left_out`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,6 +629,7 @@ def joined(period: Period, parts: Iterable[Flows]) -> Flows:
             waiting.spending + u.spending,
             waiting.tax + u.tax,
             waiting.unplaced_rows_out + u.unplaced_rows_out,
+            _left_out(waiting.unplaced_left_out, u.unplaced_left_out),
         )
         for account, amount in part.waiting.items():
             resting[account] += amount
@@ -1002,7 +1006,8 @@ class Ledger:
         Filed under the whole entry's balance-sheet accounts, as the journal of a statement's
         rows keeps or leaves out the whole entry."""
         accounts = frozenset(p.account for p in entry.postings if is_balance_sheet(p.account))
-        if not accounts:
+        if not accounts or not a_row(entry, self.prices, self.currency):
+            # Only a row of the journal is counted, by the one rule the journal keeps them by.
             return
         signature = self._signatures.setdefault(accounts, _Signature(accounts))
         on = day.toordinal()
@@ -1016,6 +1021,13 @@ class Ledger:
         booked = sorted({p.account for p in entry.postings if root(p.account) in ROWS_ROOTS})
         if booked:
             signature.add(("n", entry.flag or "*", *booked), on, Decimal(1))
+        if waiting and not any(
+            self._weighs(p, entry, day)[0] is not None
+            for p in entry.postings
+            if is_balance_sheet(p.account)
+        ):
+            # Waiting in a currency nothing converts: counted, and in no amount.
+            signature.add(("unplaced-left", weight(waiting[0], entry).currency), on, Decimal(1))
 
     def _file(self, event: _Event) -> None:
         signature = self._signatures.setdefault(event.accounts, _Signature(event.accounts))
@@ -1160,6 +1172,7 @@ class Ledger:
         counts: defaultdict[str, Decimal] = defaultdict(Decimal)
         resting: defaultdict[str, Decimal] = defaultdict(Decimal)
         unplaced: defaultdict[tuple[str, bool], Decimal] = defaultdict(Decimal)
+        left: defaultdict[str, int] = defaultdict(int)
         for accounts, signature in self._signatures.items():
             inside = accounts & inside_scope
             if not inside:
@@ -1201,6 +1214,9 @@ class Ledger:
             beside += gaps["beside"]
             for key in ("rows", "prow", "prow-out"):
                 counts[key] += over(key)
+            for summed in signature.sums:
+                if summed[0] == "unplaced-left":
+                    left[summed[1]] += int(over(*summed))
             for other in others:
                 resting[other] += over("unreviewed-o", other)
                 unplaced[other, True] += over("unplaced-out", other)
@@ -1246,6 +1262,7 @@ class Ledger:
                 rests("Expenses", {Kind.SPENDING}),
                 rests("Expenses", {Kind.TAX}),
                 int(counts["prow-out"]),
+                tuple(sorted((c, n) for c, n in left.items() if n)),
             ),
             unconverted=int(counts["unconverted"]),
             later=int(counts["later"]),
@@ -1331,6 +1348,78 @@ def split_equity(account: str) -> bool:
     return root(account) == "Equity" and any(
         word in SPLIT_WORDS for word in category_words(account)
     )
+
+
+def money_of(entry: Transaction, prices: Prices, currency: str) -> dict[int, Decimal]:
+    """What each posting of `entry` that is money moved, in `currency`: one in it at its units;
+    one in another currency, held at no cost, by what it weighs (its units, or the price it was
+    booked at), converted at that currency's rate on the entry's day (`converted`), and kept
+    exact. Keyed by the posting's identity; a lot held at its cost, which moves no money a row
+    can say, or money with no rate at all, is not in it."""
+    found: dict[int, Decimal] = {}
+    for p in entry.postings:
+        held = units(p, entry)
+        if held.number is None:
+            continue
+        if held.currency == currency:
+            found[id(p)] = held.number
+            continue
+        if isinstance(p.cost, Cost):
+            continue
+        # What it weighs: money at its units, or at the price it was booked at, `@` and `@@`
+        # alike, converted at that currency's rate.
+        weighs = weight(p, entry)
+        rate, _ = converted(prices, weighs.currency, entry.date, currency)
+        if rate is not None and weighs.number is not None:
+            # The same number, without the places the rate's own digits add on.
+            found[id(p)] = (weighs.number * rate).normalize()
+    return found
+
+
+def unconverted(entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
+    """For an entry no balance-sheet posting of which is money of the books' currency, the one
+    other currency its money is in, which nothing converts, and what each posting in it moved,
+    at its units: told as it is, never converted and never summed. None for one in no such
+    currency, or in more than one."""
+    found: dict[str, dict[int, Decimal]] = {}
+    for p in entry.postings:
+        held = units(p, entry)
+        if held.number is None or weight(p, entry).currency != held.currency:
+            continue
+        found.setdefault(held.currency, {})[id(p)] = held.number
+    moving = {
+        each
+        for each, moved in found.items()
+        if any(is_balance_sheet(p.account) and id(p) in moved for p in entry.postings)
+    }
+    if len(moving) != 1:
+        return None
+    (each,) = moving
+    return each, found[each]
+
+
+def a_row(entry: Transaction, prices: Prices, currency: str) -> bool:
+    """Whether the journal tells `entry` as a row: it moves money on a balance-sheet account,
+    in `currency` or one that converts into it (`money_of`), or in the one other currency
+    nothing converts (`unconverted`). A security moved in kind at its cost alone moves none,
+    so it is no row. The one rule the journal keeps rows by and the statements' ledger counts
+    them by, so a count of rows is always what its journal lists."""
+    money = money_of(entry, prices, currency)
+    if any(is_balance_sheet(p.account) and id(p) in money for p in entry.postings):
+        return True
+    other = unconverted(entry)
+    return other is not None and any(
+        is_balance_sheet(p.account) and id(p) in other[1] for p in entry.postings
+    )
+
+
+def _left_out(*counted: Iterable[tuple[str, int]]) -> tuple[tuple[str, int], ...]:
+    """How many rows each currency leaves out, added up."""
+    found: defaultdict[str, int] = defaultdict(int)
+    for each in counted:
+        for currency, n in each:
+            found[currency] += n
+    return tuple(sorted(found.items()))
 
 
 def _out(posting: Posting) -> bool:

@@ -242,6 +242,9 @@ def unreviewed_answer(found: Unreviewed, figures: UnreviewedRows | None = None) 
         "unplaced": found.unplaced,
         "unplaced_out": _money(found.unplaced_out),
         "unplaced_in": _money(found.unplaced_in),
+        # How many of the rows not placed are in a currency nothing converts, by currency:
+        # counted in `unplaced`, in neither amount, as the journal of them says it.
+        "unplaced_left_out": [{"currency": c, "rows": n} for c, n in found.unplaced_left_out],
     }
 
 

@@ -804,7 +804,13 @@
         "unplaced_in": {
           "rows": 10
         }
-      }
+      },
+      "unplaced_left_out": [
+        {
+          "currency": "EUR",
+          "rows": 1
+        }
+      ]
     },
     "is_floor": false,
     "late": [],

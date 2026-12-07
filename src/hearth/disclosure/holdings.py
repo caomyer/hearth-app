@@ -80,6 +80,11 @@ class Held:
             return None
         return self.value - self.cost
 
+    @property
+    def is_stale(self) -> bool:
+        """Whether it is valued at an old price (``networth.Freshness.STALE``)."""
+        return self.freshness is Freshness.STALE
+
 
 @dataclass(frozen=True, slots=True)
 class Totals:

@@ -14,6 +14,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from itertools import islice
 from typing import TYPE_CHECKING
 
 from hearth import audit, members, ownbooks, sharing
@@ -111,6 +112,12 @@ if TYPE_CHECKING:
     from hearth.review.pile import PileItem
     from hearth.review.rulings import RulingStore
 
+EARLIEST = date(1900, 1, 1)
+"""Where the newest rows are looked for back to: before any history the books hold."""
+
+MOST_A_DAY = 1_000_000
+"""More rows than any one day of a journal holds: the whole of a day is read to place a row."""
+
 __all__ = [
     "COMPARE_FROM_DAY",
     "WITHHELD",
@@ -119,6 +126,7 @@ __all__ = [
     "AccountStanding",
     "ActivityLine",
     "Bank",
+    "BankAccount",
     "Concealed",
     "Day",
     "Disclosed",
@@ -168,6 +176,16 @@ class Bank:
     """Its bank wants its member to sign in again, which only Link in the pages can do."""
     answered: Answered | None
     """How it answered the last time this hearth asked it; None when it has not asked it."""
+    accounts: tuple[BankAccount, ...] = ()
+    """The accounts it feeds that the viewer may see, as Accounts lists them."""
+
+
+@dataclass(frozen=True, slots=True)
+class BankAccount:
+    """An account a connection feeds that the viewer may see, by its id and name."""
+
+    id: str
+    name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -683,9 +701,50 @@ class Disclosure:
                 synced_at=c.synced_at,
                 needs_sign_in=c.state is State.EXPIRED,
                 answered=answered.get(c.item_id) if c.item_id is not None else None,
+                accounts=tuple(
+                    BankAccount(a.id, a.name)
+                    for a in sorted(self._accounts, key=lambda a: (a.name, a.id))
+                    if a.ledger_account in c.ledger_accounts and self._sees(a)
+                ),
             )
             for c in self.connections(known)
         )
+
+    def _sees(self, account: Account) -> bool:
+        """Whether the viewer may see the account at all, as Accounts lists it
+        (`balances.visible`), which needs no books."""
+        return self._gate.may(Facet.ACCOUNT_BALANCES, account.owners) or self._gate.may(
+            Facet.TRANSACTIONS, account.owners
+        )
+
+    @property
+    def viewer_name(self) -> str:
+        """What the viewer is called, as every page names them."""
+        return self._viewer.display_name
+
+    def latest(
+        self, most: int, *, rulings: RulingStore | None = None, clock: Clock | None = None
+    ) -> tuple[tuple[Entry, int], ...]:
+        """The newest `most` rows of the viewer's journal, on the same terms as `journal`, each
+        with its position in the journal of its own day, which is where it opens. Each is the
+        row that journal tells there, the id of an entry on the viewer's own desk among it."""
+        found = list(islice(self.newest(Filter(start=EARLIEST)), most))
+        days: dict[date, list[Entry]] = {}
+        placed: list[tuple[Entry, int]] = []
+        for entry in found:
+            if entry.date not in days:
+                day = Filter(start=entry.date, end=entry.date)
+                read = self.journal(day, offset=0, limit=MOST_A_DAY, rulings=rulings, clock=clock)
+                days[entry.date] = list(read.window)
+            taken = {(e.date, at) for e, at in placed}
+            at = next(
+                i
+                for i, e in enumerate(days[entry.date])
+                if (entry.date, i) not in taken
+                and replace(e, entry=None) == replace(entry, entry=None)
+            )
+            placed.append((days[entry.date][at], at))
+        return tuple(placed)
 
     def preview(self) -> PersonView:
         """The viewer's own page as anyone else in the household sees it, given their choices."""
