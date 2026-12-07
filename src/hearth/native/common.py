@@ -141,7 +141,8 @@ class Acted(StrEnum):
     ASSIGNED = "assigned"
     """Each of the ledger's accounts named is now owned by the members said."""
     AMENDED = "amended"
-    """The entry is changed as asked."""
+    """The entry is changed as asked; or how a category or a group reads is, where `act` says
+    what Undo takes back, and `group` the id of a group the act made."""
     ENTERED = "entered"
     """The entry is made; `entry` is its id."""
     PUT_BACK = "put_back"
@@ -178,6 +179,11 @@ class Decided:
     """Why it was not saved: the engine's word, and a sentence in the app's words."""
     leave: str | None = None
     """The leave an act made, as the viewer is told it, which `undo_leave` takes back."""
+    act: str | None = None
+    """An act on how a category reads, as the viewer is told it, which `undo_category` takes
+    back (``hearth.told``)."""
+    group: str | None = None
+    """The id of a group an act made."""
 
     def wire(self) -> Answer:
         told: Answer = {
@@ -192,6 +198,10 @@ class Decided:
             told["account"] = self.account
         if self.leave is not None:
             told["leave"] = self.leave
+        if self.act is not None:
+            told["act"] = self.act
+        if self.group is not None:
+            told["group"] = self.group
         if self.refused is not None:
             told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
         return told
@@ -289,5 +299,19 @@ def day(value: date | None) -> str | None:
 
 def moment(value: datetime) -> str:
     """To the second, in UTC, always in one shape: ``2026-10-15T12:00:00Z``. The app shows it in
-    the Mac's own time zone."""
-    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    the Mac's own time zone.
+
+    Never fails on a time kept anywhere: one that reads in no year a calendar has once in
+    UTC, as the first day of year 1 in a zone ahead of it, is the first moment there is, and
+    the last day of 9999 behind it the last."""
+    try:
+        found = value.astimezone(UTC)
+    except OverflowError, ValueError:
+        edge = datetime.min if value.year < MIDDLE else datetime.max
+        found = edge.replace(tzinfo=UTC, microsecond=0)
+    # Written whole, its year in four figures on every platform, as strftime does not.
+    return found.replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+MIDDLE = 5000
+"""A year between the first and the last a calendar has, telling which edge a time is past."""

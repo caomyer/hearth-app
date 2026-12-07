@@ -48,6 +48,8 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 - Every key is a command in the Review menu, which acts only while the row or the queue has the keyboard, never while a field does; the legend at the window's foot names the keys that matter most, ? names them all over the row, and Help > Keyboard Shortcuts lists them with every other key.
 - Below 1100 points of window the queue folds away by itself, and the row shows its merchant's two latest rows; the end says what this sitting settled and what is left on purpose, rows skipped for later and rows left for the other owner.
 - An unreviewed row of the member's own opens its detail beside Transactions, and is decided there.
+- Transactions keeps its search, its account and its chips ("Not reviewed", "Transfers") on the scope bar's row beside the period, as many as fit beside an inspector, the search always; its rows are the one row style, each category a chip that narrows the journal to it.
+  Any other row opens the editor in the one inspector's shape: "Yours to change" (its words, where its money went, and its day, amount and account where they are its owner's), then what its bank, a trade or a count set, locked, with one line why and the words as the bank sent them, then its history.
 - There is no auto-accept: a suggestion, and a remembered merchant, only ever suggest.
 
 ## Bringing in a ledger
@@ -74,22 +76,22 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 ## Investments
 
-- Investments lists what the investment accounts the member may see hold, by account: each holding's units, the price it is valued at with that price's close, its value, what it cost and what it has gained and not realised, with totals for each account and for all of them, at market value or at cost.
-- Every absence is said in words: a holding with no price is not counted and makes every total that includes it "at least"; an old price says its day and age and its value "may be off"; a cost the books do not hold has no gain; a brokerage that has not said what it holds says so, and to its owner why; another member's positions are named as private, and inside the household's net worth only where they share their total (`docs/native.md`, "Holdings").
-- Choosing a holding shows beside the list where its price came from (its source, the day it is the close of, when it was fetched) and every close Hearth holds of it, drawn as a line.
+- Investments heads what the member may see with its total, at market value or at cost as the scope bar says, and its gain not yet realised; under it, the holdings by account in the one row style: each holding's units, the price it is valued at and the day that price is of, its value, and its gain, with each account's totals and the total of all of them (`InvestmentsWords`).
+- Every absence is said: an old price is marked on its own row, its day in amber, or a clock beside the price where that column has given way, and said once in the footnote, its value "may be off"; a holding with no price is marked "None" and makes every total that includes it "at least"; a cost the books do not hold has no gain; a brokerage that has not said what it holds says so, and to its owner why; another member's positions are one locked line, inside the household's net worth only where they share their total (`docs/native.md`, "Holdings").
+- Choosing a holding opens it in the one inspector: its value made up of its units and price, every close Hearth holds of it drawn as a line, where its price came from and when it was fetched, and its gain as its value less its cost.
 - An account's name opens it.
   Nothing here changes a price or a lot: a price is entered by hand in Hearth in the browser.
-- The list fits the window it is given: narrower, the units go under each name, then the gain under the value.
+- The list fits the window it is given: narrower, the day a price is of goes first, then the units, which the inspector says; the price, the value and the gain always stay.
 
 ## Reports
 
 - Reports reads the books the way a business reads its own, over the parts of the household the member may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares everything; each tab says whose accounts it reads and whom it is without (`docs/native.md`, "Statements").
-- Summary sets this year so far against the same days a year before, or a whole year against the one before: net worth and its change, the savings rate, spending and its change, what the market added, the income statement in a few lines, and why net worth changed, which says it matches the balance sheet or shows any difference.
+- Summary sets this year so far against the same days a year before, or a whole year against the one before: four figures in one strip, net worth and its change, the savings rate, spending and its change, and what the market added; then why net worth changed as a list that visibly adds up, each part with a bar from where the last ended, the change and the end, which says it matches the balance sheet or shows any difference; then the income statement in a few lines. Whose accounts it reads, what it is set against and what the books do not hold are its footnote, as every tab's whose is.
 - A change is coloured only when it is both over $1,000 and over 10%, and the colour says good or bad for the household, never up or down; every change has its arrow and its word as well.
-- Income statement is the income and expense account tree, a column a month, quarter or year, with net income and how many rows of each column nobody has reviewed yet; Balance sheet is every account at the start of the period beside its end, with cost and gain not yet realised for investments, at market value or at cost; Year by year is every year the books hold, a year with too little of it in the books marked sparse.
+- Income and spending is the income and expense account tree, a column a month, quarter or year, with net income and how many rows of each column nobody has reviewed yet; Balance sheet is every account at the start of the period beside its end, with cost and gain not yet realised for investments, at market value or at cost; Year by year is every year the books hold, a year with too little of it in the books marked sparse.
 - The period and the valuation are chosen in the scope bar and apply to every tab; the valuation stands greyed on the income statement, which is never valued, and the period on Year by year.
 - Spending is without tax, which is its own line.
-  Where the books hold any tax, "Include tax in spending" beside the tabs counts it as spending instead, on Summary, Income statement, Year by year and Home alike; it is off until turned on and remembered across launches, and tax stays its own line under spending.
+  Where the books hold any tax, "Include tax in spending" beside the tabs counts it as spending instead, on Summary, Income and spending, Year by year and Home alike; it is off until turned on and remembered across launches, and tax stays its own line under spending.
   Every figure it changes is sent both ways by the engine, so the app adds nothing up.
   A figure that adds up rows opens Transactions narrowed to exactly those rows, and an account opens its page.
 

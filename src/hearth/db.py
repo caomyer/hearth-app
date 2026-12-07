@@ -567,6 +567,30 @@ MIGRATIONS: tuple[str, ...] = (
     ) STRICT;
     INSERT INTO household_key (one, key) VALUES (1, randomblob(32));
     """,
+    """
+    -- How the household's categories read: a label, a group, a place in the list, hidden when
+    -- unused (docs/categories.md). Display alone: no recompute reads it, nor books.standing.
+    -- Append-only, as the rulings are: what stands is each category's or group's latest act of
+    -- each kind not taken back, and an undo is an act of its own that withdraws exactly one,
+    -- once, with every act recorded beside it in one batch. Written only by hearth.catalogue.
+    CREATE TABLE category_acts (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members (id),
+        at TEXT NOT NULL,
+        subject TEXT NOT NULL CHECK (subject IN ('category', 'group')),
+        name TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (
+            action IN ('declare', 'label', 'group', 'position', 'hide', 'section', 'undo')
+        ),
+        said TEXT,
+        batch INTEGER REFERENCES category_acts (id),
+        withdraws INTEGER REFERENCES category_acts (id),
+        CHECK ((action = 'undo') = (withdraws IS NOT NULL))
+    ) STRICT;
+    CREATE UNIQUE INDEX category_acts_withdrawn ON category_acts (withdraws)
+        WHERE withdraws IS NOT NULL;
+    CREATE INDEX category_acts_by_name ON category_acts (subject, name);
+    """,
 )
 
 

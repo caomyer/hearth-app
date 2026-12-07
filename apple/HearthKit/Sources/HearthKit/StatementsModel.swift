@@ -18,7 +18,7 @@ public final class StatementsModel {
         public var title: String {
             switch self {
             case .summary: "Summary"
-            case .incomeStatement: "Income statement"
+            case .incomeStatement: "Income and spending"
             case .balanceSheet: "Balance sheet"
             case .years: "Year by year"
             }

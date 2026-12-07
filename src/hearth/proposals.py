@@ -39,10 +39,11 @@ neighbours.
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from enum import Enum
+from datetime import UTC, date, datetime
+from enum import Enum, StrEnum
+from typing import NamedTuple
 
 from hearth.carrying import BaseEntry
 from hearth.members import MemberId
@@ -88,6 +89,56 @@ class Proposal:
 NOTHING = Proposal(None, None)
 
 
+class Source(StrEnum):
+    """Which of the module's steps a rule is: what the owners decided (1), how the imported
+    ledger books the merchant (2), or the bank's category as the ledger names it (3)."""
+
+    DECISIONS = "decisions"
+    LEDGER = "ledger"
+    BANK = "bank"
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    """What hearth has learned to suggest for rows of accounts `owners` own: how a row of
+    `key` arriving now, in the books' currency, would be suggested by the step it is
+    (`Proposer.rules`). Derived afresh from the rulings and the ledger, never stored."""
+
+    owners: Owners
+    source: Source
+    key: str
+    """The merchant (``hearth.merchants``), or, for `Source.BANK`, the bank's category as
+    Plaid names it."""
+    named: str
+    """The merchant as the latest row or entry it learned from names it, or the bank's
+    category in words."""
+    account: str | None
+    """The category it suggests; None where the latest decisions or entries disagree, so
+    nothing is suggested from them ("Booked more than one way before")."""
+    among: tuple[str, ...]
+    """The categories the latest decisions or entries name: `account` alone where they agree."""
+    latest: int
+    """How many of the latest decisions or entries it reads, at most `LATEST`; for the bank's
+    category, how many rows of it the ledger holds."""
+    agree: int
+    """How many of those book `account`: every one for a merchant, a strict majority of the
+    rows held for the bank's category; none where they disagree."""
+    in_all: int
+    """How many decisions or entries in all book `account`; for the bank's category, `agree`."""
+
+
+NEVER = datetime.max.replace(tzinfo=UTC)
+"""When a row `Proposer.rules` asks of arrived: after every ruling there is."""
+
+
+class _Decision(NamedTuple):
+    ruling: int
+    day: date
+    review_id: str
+    account: str | NoCategory
+    source: Ruled
+
+
 @dataclass(frozen=True, slots=True)
 class Target:
     """A row to suggest a category for."""
@@ -116,6 +167,9 @@ class Ruled:
     day: date
     owners: Owners
     covering: tuple[Covered, ...]
+    named: str | None = None
+    """The merchant as the row names it, its merchant name or else its description: how a rule
+    learned from it is told (`Rule.named`). Never read to suggest anything."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +206,7 @@ class Proposer:
                 self._by_number[entry.entry] = entry
                 for name in self.ledger.merchants.get(entry.entry, ()):
                     self._entries[name].append(entry)
-        self._maps: dict[Owners, dict[str, str]] = {}
+        self._maps: dict[Owners, dict[str, tuple[str, int, int]]] = {}
         self._booked: dict[Owners, frozenset[str]] = {}
 
     def propose(self, row: Target) -> Proposal:
@@ -183,6 +237,109 @@ class Proposer:
             return Proposal(None, Reason(Why.NEW, "New merchant"))
         return NOTHING
 
+    def rules(
+        self,
+        owners: Iterable[Owners],
+        day: date,
+        currencies: Callable[[Owners], Collection[str]],
+        says: Callable[[str], str | None] = lambda category: None,
+    ) -> tuple[Rule, ...]:
+        """What each of `owners` has taught: for every merchant a decision or the ledger names,
+        how a row of it on an account they own, arriving after every ruling, dated `day` and in
+        one of the `currencies` their rows come in, would be suggested by the first two steps,
+        or that the latest decisions or entries of the step it would reach disagree; and the
+        ledger's map of the bank's categories (step 3), each in the words `says` gives it.
+
+        In whichever of those currencies a row would be suggested a category, the first in
+        order; and where none would, as a row in the first is asked.
+
+        Each is what `propose` makes of such a row by the same steps, learning nothing it
+        would not: there is no second rule of what is learned."""
+        found: list[Rule] = []
+        merchants = sorted(set(self._ruled) | set(self._entries))
+        for held in sorted({o for o in owners if o}, key=sorted):
+            kept = sorted(currencies(held))
+            for name in merchants:
+                taught = [
+                    self._rule(Target("", name, day, c, held, None, None, None, NEVER))
+                    for c in kept
+                ]
+                suggesting = [r for r in taught if r is not None and r.account is not None]
+                rule = next(iter(suggesting), next((r for r in taught if r is not None), None))
+                if rule is not None:
+                    found.append(rule)
+            for category, (account, agree, total) in sorted(self._tally(held).items()):
+                rows = [Target("", None, day, c, held, category, None, None, NEVER) for c in kept]
+                if any(self.usable(account, row) for row in rows):
+                    words = says(category) or category
+                    found.append(
+                        Rule(
+                            held,
+                            Source.BANK,
+                            category,
+                            words,
+                            account,
+                            (account,),
+                            total,
+                            agree,
+                            agree,
+                        )
+                    )
+        return tuple(found)
+
+    def _rule(self, row: Target) -> Rule | None:
+        """What `row`'s owners have taught of its merchant, as `rules` says: the first of the
+        two steps that suggests a category, or else that one's latest disagree."""
+        merchant = row.merchant
+        assert merchant is not None  # noqa: S101 - asked only of a merchant
+        decided = self._decided(row)
+        said = next((d.source.named for d in decided if d.source.named), merchant)
+        remembered = self._remembered(row)
+        if isinstance(remembered, Proposal) and remembered.account is not None:
+            account, latest = remembered.account, min(LATEST, len(decided))
+            in_all = sum(1 for d in decided if d.account == account)
+            return Rule(
+                row.owners,
+                Source.DECISIONS,
+                merchant,
+                said,
+                account,
+                (account,),
+                latest,
+                latest,
+                in_all,
+            )
+        entries = self._booked_as(row)
+        written = (entries[0].payee or entries[0].narration or merchant) if entries else merchant
+        booked = self._as_booked(row)
+        if isinstance(booked, Proposal) and booked.account is not None:
+            account, latest = booked.account, min(LATEST, len(entries))
+            in_all = sum(1 for e in entries if e.category == account)
+            return Rule(
+                row.owners,
+                Source.LEDGER,
+                merchant,
+                written,
+                account,
+                (account,),
+                latest,
+                latest,
+                in_all,
+            )
+        if remembered is Found.DISAGREE:
+            newest = decided[:LATEST]
+            among = tuple(sorted({d.account for d in newest if isinstance(d.account, str)}))
+            return Rule(
+                row.owners, Source.DECISIONS, merchant, said, None, among, len(newest), 0, 0
+            )
+        if booked is Found.DISAGREE:
+            listed = entries[:LATEST]
+            among = tuple(sorted({e.category for e in listed if e.category is not None}))
+            return Rule(
+                row.owners, Source.LEDGER, merchant, written, None, among, len(listed), 0, 0
+            )
+        return None
+
     def usable(self, account: str, row: Target) -> bool:
         """Whether the books can post `row` to `account`: a category, open on the row's day
         in a ledger hearth reads if that ledger opens it, and taking the row's currency."""
@@ -205,10 +362,24 @@ class Proposer:
         """The category the row's owners booked its merchant as in their latest decisions
         before it arrived, when they agree on one it may be booked to; otherwise what they
         found instead, or None when they decided nothing for it."""
-        if row.merchant is None or row.arrived is None:
+        decided = self._decided(row)
+        if not decided:
             return None
+        agreed = _agreed([d.account for d in decided[:LATEST]])
+        if not isinstance(agreed, str):
+            return agreed
+        if not self.usable(agreed, row):
+            return Found.UNUSABLE
+        times = sum(1 for d in decided if d.account == agreed)
+        return Proposal(agreed, Reason(Why.REMEMBERED, f"{label(agreed)} {_times(times)} before"))
+
+    def _decided(self, row: Target) -> list[_Decision]:
+        """Every decision on a row of the row's merchant, by one of its owners on an account
+        with exactly them as its owners, made before it arrived, newest first."""
+        if row.merchant is None or row.arrived is None:
+            return []
         arrived = row.arrived
-        decided: list[tuple[int, date, str, str | NoCategory]] = []
+        decided: list[_Decision] = []
         for source in self._ruled.get(row.merchant, ()):
             if source.review_id == row.review_id:
                 continue
@@ -221,34 +392,32 @@ class Proposer:
             found = decided_as(before)
             if found is not None:
                 ruling_id, account = found
-                decided.append((ruling_id, source.day, source.review_id, account))
-        if not decided:
-            return None
-        decided.sort(key=lambda d: (d[0], d[1], d[2]), reverse=True)
-        agreed = _agreed([account for *_, account in decided[:LATEST]])
-        if not isinstance(agreed, str):
-            return agreed
-        if not self.usable(agreed, row):
-            return Found.UNUSABLE
-        times = sum(1 for *_, account in decided if account == agreed)
-        return Proposal(agreed, Reason(Why.REMEMBERED, f"{label(agreed)} {_times(times)} before"))
+                decided.append(_Decision(ruling_id, source.day, source.review_id, account, source))
+        decided.sort(key=lambda d: (d.ruling, d.day, d.review_id), reverse=True)
+        return decided
 
     def _as_booked(self, row: Target) -> Proposal | Found | None:
         """The category the ledger's latest entries for the row's merchant book, on accounts
         with exactly its owners, when they agree on one it may be booked to; otherwise what they
         found instead, or None when the ledger has no such entry, or teaches the row nothing."""
-        if row.merchant is None or not self._uses_ledger(row):
-            return None
-        found = [e for e in self._entries.get(row.merchant, ()) if self._theirs(e, row.owners)]
+        found = self._booked_as(row)
         if not found:
             return None
-        found.sort(key=lambda e: (e.day, e.entry), reverse=True)
         agreed = _agreed([e.category or NO_CATEGORY for e in found[:LATEST]])
         if not isinstance(agreed, str):
             return agreed
         if not self.usable(agreed, row):
             return Found.UNUSABLE
         return Proposal(agreed, Reason(Why.LEDGER, "As your ledger books it"))
+
+    def _booked_as(self, row: Target) -> list[BaseEntry]:
+        """The ledger's entries for the row's merchant on accounts with exactly its owners,
+        newest first."""
+        if row.merchant is None or not self._uses_ledger(row):
+            return []
+        found = [e for e in self._entries.get(row.merchant, ()) if self._theirs(e, row.owners)]
+        found.sort(key=lambda e: (e.day, e.entry), reverse=True)
+        return found
 
     def _theirs(self, entry: BaseEntry, owners: Owners) -> bool:
         """Whether the ledger's `entry` may teach a row `owners` own: it is complete, moves
@@ -265,6 +434,11 @@ class Proposer:
         """Each bank category with the category most of the rows the ledger holds of it book,
         on accounts with exactly `owners`, where `MAP_AT_LEAST` rows of it are held and a strict
         majority agree."""
+        return {category: found[0] for category, found in self._tally(owners).items()}
+
+    def _tally(self, owners: Owners) -> dict[str, tuple[str, int, int]]:
+        """`_map`, with how many of the rows held of each bank category book its category, and
+        how many are held."""
         if owners in self._maps:
             return self._maps[owners]
         counted: defaultdict[str, Counter[str | None]] = defaultdict(Counter)
@@ -273,12 +447,12 @@ class Proposer:
                 entry = self._by_number.get(number)
                 if entry is not None and self._theirs(entry, owners):
                     counted[category][entry.category] += 1
-        found: dict[str, str] = {}
+        found: dict[str, tuple[str, int, int]] = {}
         for category, booked in counted.items():
             held = sum(booked.values())
             most, count = booked.most_common(1)[0]
             if held >= MAP_AT_LEAST and most is not None and 2 * count > held:
-                found[category] = most
+                found[category] = (most, count, held)
         self._maps[owners] = found
         return found
 

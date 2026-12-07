@@ -193,6 +193,26 @@ Amounts are decimal strings, in the entry's own sign, and days ISO dates.
 An entry or an account that is not on the viewer's desk is `missing`, exactly like one that does not exist, before anything else is said of it; every refusal is of the viewer's own.
 An act the desk refuses records nothing.
 
+### How categories read
+
+Eight actions change how the household's categories read, display alone, and never start a recompute (`hearth.native.categories`, `docs/categories.md`, "Labels, groups, order and hiding").
+Each is one of the viewer's own desk of categories' calls (`Disclosure.category_desk`).
+
+| Action | Takes | Does |
+|---|---|---|
+| `label_category` | `category`, `label` | Labels a category; a null `label` reads it as its name says again. |
+| `group_category` | `category`, `group` | Puts it in a group made in its section, `""` for none, or null for its guess; never in a branch. |
+| `hide_category` | `category`, `hide` | Hides it when unused, or not. |
+| `order_categories` | `categories` | Puts those categories in that order. |
+| `new_group` | `section`, `label` | Makes a group of that section; the reply's `group` is its id. |
+| `label_group` | `group`, `label` | Labels a made group, or a branch the viewer's own categories are guessed into; null reads a branch as the ledger names it again. |
+| `order_groups` | `groups` | Puts those groups in that order. |
+| `undo_category` | `act` | Takes back one of the viewer's own acts, whole, named by the token the viewer was told of it. |
+
+Each saved act is `amended`, with `act`, the token `undo_category` takes; an Undo is `undone`.
+A label no label may be is `refused`, `refused.why` one of `empty`, `long`, `unreadable`, `mixed`, `taken` and, for a group of another section, `other_section` (`categories.REFUSALS`).
+A category, group or act the viewer is not told of, or not theirs to take back, is `missing`, exactly like one that does not exist, and nothing is saved.
+
 ### The household's ledger
 
 Three actions bring a household's own beancount ledger into hearth, say whose its accounts are, and match them to the viewer's connected ones, each doing exactly what `hearth import-ledger`, `hearth add-account` and `hearth match-accounts` do, through the same function (`docs/real-ledger.md`, "From the Mac app").
@@ -255,7 +275,7 @@ An object holding figures has `leads`, keyed by each figure's own key, written o
   Asked with those days, the journal's `sum` is the figure, or the figure with its sign turned where `negated` is true (money spent, which the journal says as money out), to its currency's places where the figure is a household's (``hearth.amounts``), and its `total` is a figure that counts rows.
   An answer names each ask once, however many figures lead to it.
 - `parts`: a balance, the `accounts` it adds up `on` a day, each account's `opening` and its rows from then through that day, and, for one account, `exchanged` where it is anything: what changing other money for its own gained or lost it, which no row holds (`journal.exchanged`).
-- `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`; with `without`, the ids of accounts that sheet shows with no start, its start is what its rows of every other account held, as why net worth changed starts without an account first valued inside the period.
+- `sheet`: a net worth, the balance sheet asked with `sheet`, at its `start`, its `end` or its `change`; with `without`, the ids of accounts that sheet shows with no start, its start is what its rows of every other account held, as why net worth changed starts without an account first valued inside the period; with `group`, not its net worth but the group of its accounts by that label (`Cash`, `Investments`, `Credit`, ...), at its `start` or `end`.
 - `of`: the figures in the same answer it is made of, by JSON pointer (one starting with a number counts objects up from the one the lead is in, so a repeated part leads the same wherever it is), and how: their sum, unless `by` says the `difference` of the first and the rest, a `ratio`, or their `mean`, written to its currency's places (`amounts.money`), as the usual month is of its months (`docs/spending.md`).
 - `why`: none of these, and why, the one reason that is true of the figure, which its own answer already shows: `prices`, a value prices make; `shared_total`, a total another part of the household shares without its transactions; `not_known`; `opening`, what an account, a holding or a line of why net worth changed opened with, which no row is; `rounding`, what entries leave over within the tolerance beancount balances them to, and what writing a change to the cent leaves; `exchanged`, an account's balance on a day of money alone after it held money its journal could not weigh, which no row and no part makes up; `ledger`, a carried account's balance before its cut-over, its imported ledger's own figure; `difference`, what a carried account's imported ledger and its bank disagree by at its cut-over; `first_valued`, what an account first valued inside a period held at the end of that day, and what its rows before then moved in the lines, which that holds; or `failed_check`, what a balance check asserted and what the recompute it failed worked out, neither of which is in the books shown.
 
@@ -274,11 +294,11 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 
 | Ask | Takes | Answers |
 |---|---|---|
-| `overview` | nothing | The household's net worth and its history (`Disclosure.household`), with whose parts it adds up (`parts`: each `name`, `yours` and `joint`), so it says when it holds another member's shared total. |
+| `overview` | nothing | The household's net worth and its history (`Disclosure.household`), with whose parts it adds up (`parts`: each `name`, `yours` and `joint`), so it says when it holds another member's shared total; what it is made of, each stale price by name, the newest rows and the viewer's own name (see "Home"). |
 | `accounts` | nothing | Every account the viewer may see, in groups: theirs by kind (Cash, Credit, Investments), then those hearth does not see, then others' they may see into, by whose (`Disclosure.accounts`). |
 | `account` | `id` | One of those accounts, and the days its history covers (`Disclosure.standing`). |
 | `transactions` | `from`, `to`, `account`, `category`, `categories`, `text`, `show`, `within`, `offset`, `limit`, `merchant_of` | A window onto the journal (`Disclosure.journal`); `merchant_of`, a row on the viewer's review desk, narrows it to that row's merchant on the accounts its suggestions learn from, as its merchant's history counts them. |
-| `banks` | nothing | How fresh the viewer's own connections are, and where the bridge's syncs stand (`Disclosure.banks`). |
+| `banks` | nothing | How fresh the viewer's own connections are, the accounts each feeds, and where the bridge's syncs stand (`Disclosure.banks`). |
 | `review` | `order`, `account`, `category`, `group`, `text`, `elsewhere`, `merchant_of` | The viewer's own review queue, counted as the desk counts it, in the order asked (`hearth.review.queue`); with `elsewhere`, the rows "Where did it go?" asks are in it, each group of them with what may answer it, and its `progress` counts them; `merchant_of` scopes it to one row's merchant. Each row says the leave it stands under, told to its reviewers alone, and what the desk would do with it (`may.leave`, `may.scope`); a row left for the viewer comes first, one they left last, and `left` counts both in words. |
 | `review_row` | `id` | One row on the viewer's desk: where it stands, what it may be booked against (each category with how often the viewer booked it and whether it is open on the row's day), the rows from the same merchant before it, by `hearth.merchants`, its merchant's history from the books (`before`, with `all`, the `transactions` ask that lists every row it counts), the entry as a person reads it in a ledger (`entry`: its flag, day, payee, description and postings, and of its metadata only its `note` and `review-reason`, each line exactly as the books file writes it, by the same printer; hearth's own ids, its `source`, the ruling it was `amended` by and the `was-` words are left out, a ruling's id being one the viewer's history may rightly not tell; null where it touches an account not the viewer's), its history and the leave it stands under. |
 | `review_sitting` | `since` and `since_leave`, or neither | What the viewer decided in Review since a sitting began, newest first, in words, with whether Undo still takes each back (`ReviewDesk.sitting`), and where a sitting beginning now begins (`starts`). A sitting ends when the app quits. |
@@ -288,6 +308,7 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
 | `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |
+| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners; labelled, grouped, ordered and hidden as members said, with each category's history (`Disclosure.categories`, `docs/categories.md`). |
 | `holdings` | nothing | What the investment accounts the viewer may see hold, each holding with its price, value, cost and gain, and whose positions are withheld (`Disclosure.holdings`). |
 | `price_history` | `symbol` | Where one security's price comes from, and every price hearth holds of it (`Disclosure.price_history`). |
 | `ledger` | nothing | Where the household's own ledger stands, and the import this bridge last ran for the viewer. |
@@ -316,6 +337,17 @@ Whether the viewer may see what an ask names is for `hearth.disclosure` to decid
 An account they may not see, or for `transactions` one whose transactions they may not see, is answered `missing`, exactly like an id that names nothing.
 A category or words that find nothing the viewer may see find nothing, whoever else's books hold them.
 No answer repeats the words or the category it was asked for, so an answer never carries what the app sent it.
+
+### Home
+
+The overview answers Home and the app's frame as well as Overview:
+
+- `you` is what the viewer is called, as every page names them.
+- `net_worth.made_of` is what net worth is made of, null while it is not known: `groups`, the accounts of the parts the viewer's statements read in full, grouped as their balance sheet of the day groups them, each leading to that group of the balance sheet (`sheet` with `group`); `shared`, each other part whose net worth its owners share with the viewer, one figure of no parts by its name, leading to why (`shared_total`); and `total`, what they add up to, which is net worth exactly, every figure a sum of leaves as written.
+  It tells nothing Overview and Accounts do not: the groups are of accounts the viewer reads in full, and each shared total is the figure the sharing contract shows on the household page.
+- `stale` names each holding behind net worth valued at a stale price, of the accounts whose holdings the viewer may see: its account, its symbol, ticker and name, its price's day and how many days old it is (`age`); exactly what `net_worth.stale_prices` counts.
+- `latest` is the newest five rows of the viewer's journal, balance checks aside, each told exactly as the journal tells it (`Disclosure.latest`, on the journal's own terms, so never a row the viewer may not see), and each opens at its `position` of the journal of its own day, `date` to `date`.
+  Finding them reads only the entries of accounts whose rows the viewer may see, newest first from each one's own index, merged, so it costs what the viewer's own newest rows do, never what anyone else's private rows grow to; every journal not narrowed to one account reads the same way.
 
 ### Entries
 
@@ -487,7 +519,7 @@ Evidence that points at any other account, someone else's or one nobody has clai
 
 `banks` is not of the books, so it is answered before the first recompute ends, and says nothing of which books are shown.
 It says what the bridge may ask (`asking`, of `read`, `holdings` and `activity`), whether it is asking now (`running`), when its last sync ended (`finished_at`), and what stopped that sync before it asked every connection (`stopped`).
-Then `banks`, the viewer's own connections and nobody else's (`access.may_use_connection`), each with its institution, when it last synced to the end (`synced_at`), whether its bank wants its member to sign in again (`needs_sign_in`), how many new transactions the bridge's last sync brought from it (`added`, null when the bridge has not asked it), and what went wrong (`trouble`):
+Then `banks`, the viewer's own connections and nobody else's (`access.may_use_connection`), each with its institution, when it last synced to the end (`synced_at`), whether its bank wants its member to sign in again (`needs_sign_in`), the accounts it feeds that the viewer may see, by `id` and `name`, as Accounts lists them (`accounts`), how many new transactions the bridge's last sync brought from it (`added`, null when the bridge has not asked it), and what went wrong (`trouble`):
 
 | Trouble | Meaning |
 |---|---|
@@ -517,6 +549,10 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
   An entry whose money is all in one other currency that nothing converts is told as it is, its own `currency` beside it (null on every other entry), and is in no `sum`: `left_out` says how many entries the sum leaves out in each currency (`currency`, `rows`), so the app says so beside the sum rather than leave them out silently.
   Both are told only of entries the viewer is told anyway.
   A lot held at its cost moves no money a row can say, and is in no side.
+  So a security moved in kind between two of the viewer's own accounts, at its cost, moves no money and is no row of the journal, nor of either account's, nor of money moved between accounts (`show: "moved"`): it is a row of each account's journal narrowed to the security (`security`), by the units it moved there, where the account's holding of it opens (pinned by `tests/native/test_home.py`).
+  This is a limit, kept on purpose for now: a row of no money would read as nothing moved, and telling what it moved at cost or at market value is a figure no journal row is yet.
+  Whether an entry is a row is one rule (`statements.a_row`), which the journal keeps rows by and the statements' ledger counts them by, so a count of rows, nobody's checked or not placed, is always what its journal lists: such a move flagged `!` is in no count.
+  Flagged so with no review id, as only an imported ledger could write it, it waits in no Review either, as the pile takes only rows with a review id and a group, and an import writes rows of money: no screen holds it, and its `!` says nothing anyone is asked.
   In an account's own journal in its own currency, what balances an entry in other currencies is one `elsewhere` side, worth what the account's side moved, so no rate is made up.
 - A move between two of the viewer's accounts is one `transfer`, never money out and money in.
 - A side on an account hearth does not see says only which way money moved, unless the viewer owns every other side of the entry (`access.may_name_other_side`).
@@ -585,7 +621,7 @@ How every figure is defined, and how the change in net worth adds up, is in `doc
   What prices made (`taken`, `unpriced`, `realised`) and the rounding the books allow lead to why they are no rows; `other` is its `others`, and `difference` the end less the start and every line above it.
 - `is_floor` says net worth leaves out holdings with no price, so is at least what it says; `late` names the accounts whose holdings the books know only from inside the period, which net worth's start, and why it changed, are without.
 - `valuing` says the day of the newest price (`priced_on`), the holdings with no price, not valued at market value (`unpriced`), those with neither a price nor a cost, left out (`unvalued`), how many positions are at a stale price (`stale`), and how many amounts, booked before anything priced them, were converted at the first price there was (`later`); the income statement says `later` of its whole period too.
-- `unreviewed` says how many rows nobody has checked yet (`rows`), what of income and expenses rests on them, and how many nothing has placed yet (`unplaced`), with the money they moved each way.
+- `unreviewed` says how many rows nobody has checked yet (`rows`), what of income and expenses rests on them, and how many nothing has placed yet (`unplaced`), with the money they moved each way, and how many of those it leaves out of both amounts, being in a currency nothing converts, by currency (`unplaced_left_out`), as the journal of them says it.
   Of the expenses, it says what is `spending`, `tax`, `spending_with_tax` and `not_spending`, each worked out by the engine, so the app says spending and tax apart, or together when tax is counted as spending.
   The rows not placed lead to the journal's `show: "unplaced"`, and the money each way to `"unplaced_out"` and `"unplaced_in"`, each row by the part of it not placed.
 - The income statement's `income` and `expenses` are trees of `name` (the ledger name, which narrows the journal to it and everything beneath it), `label`, `kind`, `cells`, `total` and `children`, largest first; `columns` says each column's days, whether the period cuts it short (`partial`) and its `unreviewed`; `net` is income less expenses.

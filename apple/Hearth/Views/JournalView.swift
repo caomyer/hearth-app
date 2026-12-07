@@ -20,6 +20,8 @@ struct JournalView: View {
     /// own page, whose journal keeps to it.
     let accounts: Accounts?
     let identifier: String
+    /// The words the journal is narrowed to, as typed in the scope bar (`JournalFilters`).
+    @Binding var text: String
     /// On a brokerage's own page, what an empty journal means: Hearth holds none of its trades
     /// yet, and what it holds is in Holdings.
     var invested = false
@@ -40,12 +42,14 @@ struct JournalView: View {
     @State private var resting = false
     /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
     @State private var editStart = false
-    @State private var text = ""
     @State private var openedStart = false
 
     /// A brokerage's journal that holds nothing at all: no filter to set, so none is shown, and
     /// the page says why under the account's head.
-    private var bare: Bool {
+    private var bare: Bool { Self.bare(model, invested: invested) }
+
+    /// Whether a brokerage's journal holds nothing at all, so it offers nothing to narrow by.
+    static func bare(_ model: JournalModel, invested: Bool) -> Bool {
         invested && model.state == .ready && model.entries.isEmpty && model.tokens.isEmpty
             && model.filter.show == .everything && model.filter.words.isEmpty
     }
@@ -140,21 +144,18 @@ struct JournalView: View {
 
     @ViewBuilder
     private var journal: some View {
-        JournalHead(
-            model: model, accounts: accounts, text: $text, identifier: identifier
-        )
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 28)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-        Divider().overlay(Palette.line)
-        if model.state == .ready, model.entries.contains(where: { $0.balance != nil }) {
-            // The heads of the figure columns, on the page's margins as the rows' figures are,
-            // their rule the page's whole width as the one above.
-            RunningHeads()
+        // The search, the account and the chips are the scope bar's (`JournalFilters`); above
+        // the list, only what else narrows it, each a token one click removes.
+        if !JournalTokens.tokens(model, accounts: accounts).isEmpty {
+            JournalTokens(model: model, accounts: accounts)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, JournalFit.margin)
-                .padding(.vertical, 6)
+                .padding(.vertical, 10)
             Divider().overlay(Palette.line)
+        }
+        if model.state == .ready, !model.entries.isEmpty {
+            // The heads of the list's columns, on the page's margins as the rows' words are.
+            ColumnHeads(model: model)
         }
         content
     }
@@ -402,7 +403,7 @@ enum JournalFit {
     @MainActor static func rowInsets(scrolls: Bool) -> EdgeInsets {
         let scroller = scrolls ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
         return EdgeInsets(
-            top: 4, leading: margin - listMargin, bottom: 4,
+            top: 0, leading: margin - listMargin, bottom: 0,
             trailing: max(0, margin - listMargin - scroller))
     }
 
@@ -475,96 +476,76 @@ extension EnvironmentValues {
     @Entry var journalAmount = JournalFit.amount
 }
 
-/// The heads of the two figure columns over an account's journal that tells its running
-/// balance: what each entry moved, and what the account held after it.
-private struct RunningHeads: View {
+/// The heads of the journal's columns, as wide as the list's own (`JournalFit`), over an
+/// account's journal that tells its running balance the Balance beside the Amount: what each
+/// entry moved, and what the account held after it.
+private struct ColumnHeads: View {
+    let model: JournalModel
+    /// Nothing until the window says: heads first drawn narrow never ask the window for more.
+    @State private var width: CGFloat = 0
+
+    private var runs: Bool { model.entries.contains { $0.balance != nil } }
+    private var pinned: Bool { model.pinned != nil }
+    private var amount: CGFloat { JournalFit.amount(for: model.entries) }
+
     var body: some View {
+        // As wide as the list under it, so the same columns as its rows (`EntryList`).
+        let fit = JournalFit(width: width, pinned: pinned, runs: runs, amount: amount)
         HStack(spacing: JournalFit.spacing) {
-            Spacer(minLength: 0)
-            Text("Amount").frame(width: JournalFit.amount, alignment: .trailing)
-            Text("Balance").frame(width: JournalFit.balance, alignment: .trailing)
+            if JournalLayout.chosen == .lines {
+                Text("Date").frame(width: JournalFit.date, alignment: .leading)
+            }
+            Color.clear.frame(width: JournalFit.marker, height: 1)
+            Text("Payee").frame(maxWidth: .infinity, alignment: .leading)
+            if fit.accountsColumn, !pinned {
+                Text("Account").frame(width: JournalFit.accounts(pinned: false), alignment: .leading)
+            }
+            if fit.categoryColumn {
+                Text("Category").frame(width: JournalFit.category, alignment: .leading)
+            }
+            Text("Amount").frame(width: amount, alignment: .trailing)
+            if runs {
+                Text("Balance").frame(width: JournalFit.balance, alignment: .trailing)
+            }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: 11.5, weight: .semibold))
         .foregroundStyle(Palette.ink3)
+        .lineLimit(1)
+        .padding(.horizontal, JournalFit.margin)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 26, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Palette.lineStrong).frame(height: 1)
+                .padding(.horizontal, JournalFit.margin - JournalFit.bleed)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("journal.runningHeads")
+        .accessibilityIdentifier(runs ? "journal.runningHeads" : "journal.heads")
     }
 }
 
-/// What the journal is narrowed to: its period, account and words, the chips, any other
-/// filter as a token, and how many entries over which days that leaves and what they moved.
-/// Every control of the journal is here, above its list, never in the window's toolbar, so the
-/// toolbar is the same on every screen.
-private struct JournalHead: View {
+/// What else narrows the journal than its period, account, words and chips, each a token one
+/// click removes: a category, or a figure of Reports it was opened from.
+private struct JournalTokens: View {
     let model: JournalModel
     let accounts: Accounts?
-    @Binding var text: String
-    let identifier: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // On one row where it fits, the search under the menus where it does not, so the
-            // journal never asks for more room than the window gives it beside an inspector.
-            // The menus always say in words what they are set to: a filter a person cannot read
-            // is no filter.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    menus(compact: false)
-                    search
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { menus(compact: false) }
-                    search
-                }
-            }
-            // As many to a line as fit, never one cut short. A chip that would leave nothing
-            // is not offered, unless it is the one chosen, and a row of Everything alone is
-            // not drawn (`Show.chips`).
-            let chips = Show.chips(model.counts, chosen: model.filter.show)
-            if !chips.isEmpty {
-                FlowChips(spacing: 6) {
-                    ForEach(chips, id: \.self) { show in
-                        Chip(
-                            label: show.label, count: show == .everything ? nil : model.counts.count(show),
-                            on: model.filter.show == show
-                        ) {
-                            var filter = model.filter
-                            filter.show = show
-                            Task { await model.apply(filter) }
-                        }
-                        .accessibilityIdentifier("journal.show.\(show.rawValue)")
-                    }
-                }
-            }
-            if !tokens.isEmpty {
-                FlowChips(spacing: 6) {
-                    ForEach(tokens) { token in
-                        TokenView(label: label(token)) {
-                            Task { await model.remove(token) }
-                        }
+        if !tokens.isEmpty {
+            FlowChips(spacing: 6) {
+                ForEach(tokens) { token in
+                    TokenView(label: label(token)) {
+                        Task { await model.remove(token) }
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private func menus(compact: Bool) -> some View {
-        // The period is the scope bar's, over every screen (`PeriodMenu`).
-        if let accounts, model.pinned == nil {
-            AccountMenu(model: model, accounts: accounts, compact: compact)
-                .fixedSize()
-        }
-    }
-
-    private var search: some View {
-        SearchBox(text: $text, prompt: "Payee or description", identifier: "journal.search")
-            .frame(minWidth: 160, idealWidth: 240, maxWidth: 280)
-    }
+    private var tokens: [JournalFilter.Token] { Self.tokens(model, accounts: accounts) }
 
     /// The filters the head does not show already: the period and the account are its menus,
     /// and the words its search box.
-    private var tokens: [JournalFilter.Token] {
+    static func tokens(_ model: JournalModel, accounts: Accounts?) -> [JournalFilter.Token] {
         model.tokens.filter { token in
             switch token {
             case .period, .text: false
@@ -622,10 +603,13 @@ struct SearchBox: View {
     @Binding var text: String
     let prompt: String
     let identifier: String
+    /// As tall as the scope bar's other slots, where it is one of them.
+    var compact = false
 
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass")
+                .font(.system(size: compact ? 11 : 13))
                 .foregroundStyle(Palette.ink3)
                 .accessibilityHidden(true)
             TextField(prompt, text: $text)
@@ -642,41 +626,11 @@ struct SearchBox: View {
                 .accessibilityLabel("Clear the words")
             }
         }
-        .font(.system(size: 13))
+        .font(.system(size: compact ? 12.5 : 13))
         .padding(.horizontal, 8)
-        .frame(height: 26)
+        .frame(height: compact ? 24 : 26)
         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.control, lineWidth: 1))
-    }
-}
-
-/// One chip over the journal, on or off, with how many entries it leaves.
-private struct Chip: View {
-    let label: String
-    let count: Int?
-    let on: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(label)
-                if let count {
-                    Text(count.formatted())
-                        .monospacedDigit()
-                        .foregroundStyle(on ? Palette.accent : Palette.ink3)
-                }
-            }
-            .font(.system(size: 12, weight: on ? .semibold : .regular))
-            .foregroundStyle(on ? Palette.accent : Palette.ink2)
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Pill().fill(on ? Palette.accentBackground : Color.clear))
-            .overlay(Pill().strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
-            .contentShape(Pill())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(compact ? Palette.lineStrong : Palette.control, lineWidth: 1))
     }
 }
 
@@ -735,11 +689,15 @@ private struct EntryRow: View {
                     }
                 }
                 .padding(.leading, (dated ? JournalFit.date + JournalFit.spacing : 0) + 20)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+                .padding(.top, 6)
             }
         }
-        .padding(.vertical, 2)
+        // The one row style's height and hairline, the hairline as wide as the column heads'.
+        .padding(.vertical, 7)
+        .frame(minHeight: 32)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, -JournalFit.bleed)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("journal.entry")
     }
@@ -924,7 +882,7 @@ private struct CategoryCell: View {
     var body: some View {
         HStack(spacing: 4) {
             if let category = entry.category {
-                CategoryLink(category: category)
+                CategoryLink(category: category, chip: true)
                 if entry.suggested {
                     // Why it is suggested so, as Review says it, for the member who reviews it.
                     Text("suggested")
@@ -1031,15 +989,28 @@ struct AccountLink: View {
     }
 }
 
-/// A category's name, which opens the journal narrowed to it.
+/// A category's name, which opens the journal narrowed to it; in a list's row, drawn as the one
+/// category chip (`CategoryChip`).
 struct CategoryLink: View {
     let category: CategoryRef
+    var chip = false
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
-        ClickThrough(text: category.label) { navigator.show(category) }
-            .help(category.name)
-            .accessibilityIdentifier("link.category.\(category.label)")
+        Group {
+            if chip {
+                ClickThrough(text: category.label) { navigator.show(category) }
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 8)
+                    .frame(height: 20)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Palette.sunk))
+            } else {
+                ClickThrough(text: category.label) { navigator.show(category) }
+            }
+        }
+        // Its own name, never where the ledger keeps it.
+        .help("Show every row in \(category.label)")
+        .accessibilityIdentifier("link.category.\(category.label)")
     }
 }
 
@@ -1138,46 +1109,6 @@ private struct RangePicker: View {
             to = asOf.date()
             from = Day(year: asOf.year, month: asOf.month, day: 1).date()
         }
-    }
-}
-
-/// The account the journal is narrowed to, or all of them.
-private struct AccountMenu: View {
-    let model: JournalModel
-    let accounts: Accounts
-    /// Its icon alone, where the window is narrow.
-    var compact = false
-
-    var body: some View {
-        Menu {
-            Button("All Accounts") { choose(nil) }
-            ForEach(accounts.groups) { group in
-                let open = group.accounts.filter(\.transactions)
-                if !open.isEmpty {
-                    Section(group.name) {
-                        ForEach(open) { account in
-                            Button(account.name) { choose(AccountRef(id: account.id, name: account.name)) }
-                        }
-                    }
-                }
-            }
-        } label: {
-            if compact {
-                Label(model.filter.account?.name ?? "All accounts", systemImage: "building.columns")
-                    .labelStyle(.iconOnly)
-            } else {
-                Label(model.filter.account?.name ?? "All accounts", systemImage: "building.columns")
-                    .labelStyle(.titleAndIcon)
-            }
-        }
-        .help("Account: \(model.filter.account?.name ?? "All accounts")")
-        .accessibilityIdentifier("journal.account")
-    }
-
-    private func choose(_ account: AccountRef?) {
-        var filter = model.filter
-        filter.account = account
-        Task { await model.apply(filter) }
     }
 }
 

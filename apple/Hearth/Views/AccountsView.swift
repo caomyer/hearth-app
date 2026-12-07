@@ -2,23 +2,6 @@ import AppKit
 import HearthKit
 import SwiftUI
 
-/// The Transactions screen: the whole journal, as the viewer may see it.
-struct TransactionsView: View {
-    let model: JournalModel
-    let accounts: Accounts?
-
-    var body: some View {
-        ScreenFrame {
-            ScopeBar {
-                PeriodMenu(model: model)
-            }
-        } content: {
-            JournalView(model: model, accounts: accounts, identifier: "transactions")
-                .footnote(JournalSummary.footnote(model))
-        }
-    }
-}
-
 /// Every account the viewer may see: where the ledger keeps it, when it was last brought up to
 /// date, its balance to the cent, and whether that agrees with its bank.
 struct AccountsView: View {
@@ -71,6 +54,7 @@ struct AccountsView: View {
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
+    @Environment(\.openSettings) private var openSettings
     /// The row chosen, by its key (`AccountTree.key`), which Return opens.
     @State private var chosen: String?
     @State private var filter = ""
@@ -102,10 +86,6 @@ private struct AccountList: View {
         }
         return Set(accounts.groups.flatMap { parents($0.tree, in: $0.name) })
     }
-
-    /// Whether any account's balance is checked against its bank, differs from it, or waits to
-    /// be confirmed: only then does the outline have a column for it.
-    private var checks: Bool { accounts.groups.contains { $0.accounts.contains(where: \.hasStanding) } }
 
     private var narrowed: Bool { !filter.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -147,9 +127,17 @@ private struct AccountList: View {
             TableColumn("Account") { line in
                 NameCell(line: line, open: { self.open(line) })
             }
-            .width(min: 220)
+            .width(min: 200)
+            TableColumn("Whose") { line in
+                if let owners = line.row?.account?.owners, !owners.isEmpty {
+                    OwnerPill(owners: owners, members: navigator.desk.members)
+                }
+            }
+            .width(Column.whose)
+            // When each account was last brought up to date, or in its place what is wrong:
+            // a state only where something is.
             TableColumn("Last updated") { line in
-                UpdatedCell(line: line, asOf: accounts.asOf)
+                UpdatedCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
             }
             .width(Column.updated)
             TableColumn("Balance") { line in
@@ -157,14 +145,6 @@ private struct AccountList: View {
             }
             .width(Column.balance)
             .alignment(.trailing)
-            // Only where some account's balance is checked, differs, or waits to be confirmed:
-            // with none, Balance is the last column, on the right edge.
-            if checks {
-                TableColumn("Check") { line in
-                    StandingCell(line: line, asOf: accounts.asOf, currency: accounts.currency)
-                }
-                .width(Column.standing)
-            }
         } rows: {
             ForEach(outline) { line in
                 OutlineRows(line: line, isOpen: { key in isOpen(key, open) })
@@ -327,13 +307,21 @@ private struct AccountList: View {
                     filter = ""
                     navigator.list?.enter()
                 }
-                .frame(width: 260)
+                .frame(minWidth: 120, idealWidth: 220, maxWidth: 220)
                 Spacer(minLength: 0)
                 QuietToggle(count: tree.quietCount, shows: $showsQuiet)
-                Button("Name an Account…") { navigator.byHand = .name }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .help("Name an account Hearth does not see, such as cash or a loan between family")
-                    .accessibilityIdentifier("accounts.name")
+                Button { navigator.byHand = .name } label: {
+                    Label("Add an account by hand", systemImage: "plus")
+                }
+                .buttonStyle(SmallButtonStyle())
+                .help("Add an account Hearth does not see, such as cash or a loan between family, to keep by hand")
+                .accessibilityIdentifier("accounts.name")
+                Button { openSettings() } label: {
+                    Label("Connect a bank", systemImage: "plus")
+                }
+                .buttonStyle(SmallPrimaryButtonStyle())
+                .help("Connecting a bank is in Settings, Banks")
+                .accessibilityIdentifier("accounts.connect")
             }
             if narrowed {
                 Text("Totals are of everything, not only what is shown.")
@@ -446,9 +434,9 @@ private struct Reveal: NSViewRepresentable {
 
 /// The columns' widths, as at the snapshots accepted for the tree.
 private enum Column {
-    static let updated: CGFloat = 156
-    static let balance: CGFloat = 112
-    static let standing: CGFloat = 200
+    static let whose: CGFloat = 96
+    static let updated: CGFloat = 140
+    static let balance: CGFloat = 120
 }
 
 private enum Subtotal {
@@ -467,10 +455,9 @@ private struct NameCell: View {
     var body: some View {
         switch line.kind {
         case .group(let group):
-            Text(group.name.uppercased())
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(0.6)
-                .foregroundStyle(Palette.ink3)
+            Text(group.name)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .accessibilityIdentifier("accounts.group.\(group.name)")
         case .place(let row):
@@ -517,35 +504,48 @@ private struct NameCell: View {
             .layoutPriority(1)
     }
 
-    /// What the line says beside the name: whose it is, then where. Where the ledger keeps it is
-    /// its help, and its page's, the tree being its hierarchy already.
+    /// What the line says beside the name: where it is. Whose it is is the owner pill's, and
+    /// where the ledger keeps it its help, the tree being its hierarchy already.
     private func second(_ row: AccountTree.Row) -> String? {
-        guard let account = row.account else { return nil }
-        let parts = account.aside + [account.unseenKind].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        row.account.flatMap(AccountsWords.aside)
     }
 }
 
-/// When an account was last brought up to date, or that it is closed, or needs signing in to.
+/// When an account was last brought up to date, or in its place what is wrong with it: a bank
+/// to sign in to again, a balance that does not match its bank, one waiting to be confirmed or
+/// not known yet; or that it is closed, which is not behind: nothing more is coming.
 private struct UpdatedCell: View {
     let line: AccountTree.Line
     let asOf: Day
+    let currency: String
 
     var body: some View {
         if let account = line.row?.account {
-            if account.closed {
-                // A closed account is not behind: nothing more is coming.
-                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
-            } else if let attention = account.attentionText {
-                Label("Sign in again", systemImage: "exclamationmark.circle.fill")
-                    .foregroundStyle(Palette.warning)
-                    .lineLimit(1)
-                    .help(attention)
-            } else {
-                Text(account.lastUpdated(asOf: asOf) ?? "")
-                    .foregroundStyle(account.behind ? Palette.warning : Palette.ink2)
+            let said = AccountsWords.updated(account, asOf: asOf, currency: currency)
+            HStack(spacing: 6) {
+                if said.tone == .warning || said.tone == .problem {
+                    Circle()
+                        .fill(said.tone == .problem ? Palette.unfavourable : Palette.warningLine)
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                }
+                Text(said.text)
+                    .foregroundStyle(colour(said.tone))
+                    .fontWeight(said.tone == .warning || said.tone == .problem ? .medium : .regular)
                     .lineLimit(1)
             }
+            .help(said.help ?? "")
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("accounts.updated")
+        }
+    }
+
+    private func colour(_ tone: AccountsWords.Tone) -> Color {
+        switch tone {
+        case .quiet: Palette.ink3
+        case .plain: Palette.ink2
+        case .warning: Palette.warning
+        case .problem: Palette.unfavourable
         }
     }
 }
@@ -563,9 +563,9 @@ private struct BalanceCell: View {
         case .group(let group):
             if let total = group.total {
                 Text(Subtotal.text(total, currency: currency))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink2)
+                    .foregroundStyle(narrowed ? Palette.ink3 : Palette.ink)
                     .lineLimit(1)
             }
         case .place(let row):
@@ -587,29 +587,6 @@ private struct BalanceCell: View {
                     .foregroundStyle(Palette.ink3)
                     .help("Not every balance beneath \(row.title) is one you are told, so there is no total")
             }
-        }
-    }
-}
-
-/// What an account's balance rests on, in full where it fits, else in a word or two with the
-/// full line as its help; nothing for an account nothing checks.
-private struct StandingCell: View {
-    let line: AccountTree.Line
-    let asOf: Day
-    let currency: String
-
-    var body: some View {
-        // Words for an exception alone: an account nothing checks, kept in a ledger or by hand,
-        // has nothing to say here, and its page says why.
-        if let account = line.row?.account, account.hasStanding {
-            let full = account.status(asOf: asOf, currency: currency)
-            ViewThatFits(in: .horizontal) {
-                StandingWords(account: account, words: full)
-                StandingWords(account: account, words: account.shortStatus)
-                    .help(full)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(full)
         }
     }
 }
@@ -672,27 +649,12 @@ private struct QuietToggle: View {
         if count > 0 {
             Toggle(isOn: $shows) {
                 Text(count == 1 ? "Show 1 closed or empty" : "Show \(count) closed and empty")
+                    .lineLimit(1)
             }
             .toggleStyle(.checkbox)
+            .fixedSize()
             .foregroundStyle(Palette.ink2)
             .accessibilityIdentifier("accounts.showQuiet")
-        }
-    }
-}
-
-/// What a balance rests on, on one line: glyph, words, and colour last.
-private struct StandingWords: View {
-    let account: Account
-    let words: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Image(systemName: StandingMark.symbol(account.standing))
-                .foregroundStyle(StandingMark.colour(account.standing))
-            Text(words)
-                .foregroundStyle(account.standing == .failed ? Palette.unfavourable : Palette.ink2)
-                .lineLimit(1)
-                .fixedSize()
         }
     }
 }
@@ -719,6 +681,13 @@ struct StandingLine: View {
 /// One account's own page: its balance, what that rests on, and its transactions.
 struct AccountView: View {
     let screen: AccountScreen
+    /// The words its journal is narrowed to, as typed on the scope bar.
+    @State private var words = ""
+
+    /// Whether its transactions are the viewer's to see, so its journal is shown.
+    private var transactions: Bool { screen.account.content?.account.transactions == true }
+    /// Whether it is a brokerage, whose journal may hold nothing but what it holds.
+    private var invested: Bool { screen.account.content?.account.kind == "Investments" }
     /// How tall the page is given: where its line over time would have to go under its head
     /// and leave its journal no room, it is left out, so the page never asks the window for
     /// more height than it has.
@@ -728,18 +697,27 @@ struct AccountView: View {
         ScreenFrame {
             ScopeBar {
                 // The period is its journal's, where its transactions are shown.
-                if screen.account.content?.account.transactions == true {
+                if transactions {
                     PeriodMenu(model: screen.journal)
                 } else {
                     ScopeGreyed(symbol: "calendar", text: "As of today")
                         .accessibilityIdentifier("scope.period")
+                }
+            } extra: {
+                // Its journal's search and chips, where Transactions has them and as it has
+                // them; none where its journal holds nothing to narrow.
+                if transactions, !JournalView.bare(screen.journal, invested: invested) {
+                    JournalFilters(model: screen.journal, accounts: nil, text: $words)
                 }
             }
         } content: {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                .footnote(screen.account.content?.account.transactions == true ? JournalSummary.footnote(screen.journal) : [])
+                .footnote(
+                    (screen.account.content.map(AccountNotes.lines) ?? [])
+                        + (screen.account.content?.account.transactions == true
+                            ? JournalSummary.footnote(screen.journal) : []))
         }
         .task { await screen.account.watch() }
     }
@@ -760,13 +738,13 @@ struct AccountView: View {
         case .ready(let page):
             VStack(alignment: .leading, spacing: 0) {
                 AccountTop(page: page, short: height < AccountTop.roomForAChartUnder)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 24)
+                    .padding(.horizontal, FrameMetrics.margin)
+                    .padding(.top, FrameMetrics.top)
                     .padding(.bottom, 6)
                 if page.account.transactions {
                     JournalView(
-                        model: screen.journal, accounts: nil, identifier: "account.journal",
-                        invested: page.account.kind == "Investments", held: page.held,
+                        model: screen.journal, accounts: nil, identifier: "account.journal", text: $words,
+                        invested: invested, held: page.held,
                         currency: page.currency)
                 } else if let held = page.held {
                     // What a brokerage holds is told with its balance, its trades with its
@@ -840,40 +818,46 @@ private struct AccountHead: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(account.name)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .accessibilityIdentifier("account.name")
-            if let ledger = account.ledger {
-                // Where the ledger keeps it, told to its owners alone, to copy from.
-                Text(ledger)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Palette.ink3)
-                    .textSelection(.enabled)
-                    .padding(.top, 2)
-                    .accessibilityIdentifier("account.ledger")
-            }
-            if let about {
-                Text(about)
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 2)
+            // Its name, where it is and whose, over its balance, as the mock heads it; where
+            // the ledger keeps it is never shown, only offered to its owners to copy.
+            HStack(alignment: .center, spacing: 8) {
+                Text(account.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .help(account.ledger.map { "\(account.name), kept in your ledger as \($0)" } ?? account.name)
+                    .contextMenu {
+                        if let ledger = account.ledger {
+                            Button("Copy Its Ledger Name") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(ledger, forType: .string)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("account.name")
+                if let about = AccountsWords.eyebrow(account, kept: page.kept != nil) {
+                    Text(about)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink2)
+                        .lineLimit(1)
+                }
+                if !account.owners.isEmpty {
+                    OwnerPill(owners: account.owners, members: navigator.desk.members)
+                }
             }
             Group {
                 if let balance = account.balanceText(currency: page.currency) {
-                    Text(balance)
-                        .font(.system(size: 34, weight: .semibold))
-                        .tracking(-0.5)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.ink)
+                    HeadlineFigure(text: balance)
                         .textSelection(.enabled)
                 } else {
                     Text(absence)
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(Palette.ink2)
                 }
             }
-            .padding(.top, 16)
+            .padding(.top, 2)
             .accessibilityIdentifier("account.balance")
+            // What its balance rests on, where a headline says its one comparison.
             Group {
                 if let kept = page.kept, let said = ByHandWords.standing(kept, counting: account.counting) {
                     // An account kept by hand stands on what its owner counted.
@@ -883,50 +867,42 @@ private struct AccountHead: View {
                             .accessibilityHidden(true)
                         Text(said)
                             .foregroundStyle(Palette.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(2)
+                            .help(said)
                     }
                     .accessibilityElement(children: .combine)
                 } else {
                     StandingLine(account: account, asOf: page.asOf, currency: page.currency)
                 }
             }
-            .padding(.top, 6)
+            .font(.system(size: 13))
+            .padding(.top, 2)
             .accessibilityIdentifier("account.standing")
+            // What is wrong, on the page it is wrong on: a difference with a count, why a
+            // balance is not known or waits to be confirmed, a bank to sign in to again.
             if let kept = page.kept, let waiting = kept.waiting {
-                Text(ByHandWords.difference(waiting, currency: kept.currency))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-                    .accessibilityIdentifier("account.difference")
+                Warning(text: ByHandWords.difference(waiting, currency: kept.currency), identifier: "account.difference")
             }
-            ForEach(notes, id: \.self) { note in
-                Text(note)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
+            if let reason = account.reason {
+                Warning(text: reason, identifier: "account.reason")
             }
             if account.closed {
                 // A closed account is not behind: nothing more is coming.
-                Text("Closed").foregroundStyle(Palette.ink3).lineLimit(1)
+                Text("Closed").font(.system(size: 12)).foregroundStyle(Palette.ink3).padding(.top, 4)
             } else if let attention = account.attentionText {
-                Text(attention)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.warning)
-                    .padding(.top, 4)
+                Warning(text: attention, identifier: "account.attention")
             }
             if let kept = page.kept {
-                // An account kept by hand is added to and counted here.
+                // An account kept by hand is counted and added to here.
                 HStack(spacing: 8) {
-                    Button("Add Transaction…") { navigator.byHand = .add(account: kept.id) }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .help("Add a transaction to it by hand (Command-N)")
-                        .accessibilityIdentifier("account.add")
-                    Button("Count Balance…") { navigator.byHand = .count(kept, today: page.asOf) }
-                        .buttonStyle(SecondaryButtonStyle())
+                    Button("Count it") { navigator.byHand = .count(kept, today: page.asOf) }
+                        .buttonStyle(SmallPrimaryButtonStyle())
                         .help("Say what it holds at the end of a day")
                         .accessibilityIdentifier("account.count")
+                    Button("Add a transaction") { navigator.byHand = .add(account: kept.id) }
+                        .buttonStyle(SmallButtonStyle())
+                        .help("Add a transaction to it by hand (Command-N)")
+                        .accessibilityIdentifier("account.add")
                 }
                 .padding(.top, 12)
             }
@@ -942,32 +918,63 @@ private struct AccountHead: View {
         default: "Not known yet"
         }
     }
+}
 
-    private var about: String? {
-        let parts = [account.unseenKind ?? account.kind].compactMap { $0 } + account.aside
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+/// A line of what is wrong with an account, under its balance: two lines at most, its whole in
+/// its help, so the page never asks the window for more height than it has.
+private struct Warning: View {
+    let text: String
+    let identifier: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.warning)
+            .lineLimit(2)
+            .help(text)
+            .padding(.top, 4)
+            .accessibilityIdentifier(identifier)
     }
+}
 
-    private var notes: [String] {
-        var notes = [account.reason, account.freshness(asOf: page.asOf), page.reviewNote()].compactMap { $0 }
+/// What an account's page says of its history in its footnote, each one fact or two to a
+/// line: when it was last updated, what of its running balance rests on rows nobody has
+/// reviewed, how far its history reaches; then what its history cannot say.
+enum AccountNotes {
+    static func lines(_ page: AccountPage) -> [FootnoteLine] {
+        let account = page.account
         // Days always with their year, as the account's page in the browser writes them.
         func day(_ day: Day) -> String { Figures.day(day, asOf: Day(year: 0, month: 1, day: 1)) }
-        if let first = page.history.first?.from {
-            notes.append("History since \(day(first))")
+        var first = [account.freshness(asOf: page.asOf), page.reviewNote()].compactMap { $0 }
+        if let from = page.history.first?.from {
+            first.append("History since \(day(from))")
         }
+        var lines: [FootnoteLine] = []
+        if !first.isEmpty {
+            lines.append(FootnoteLine(text: first.map(sentence).joined(separator: " "), identifier: "account.notes"))
+        }
+        var second: [String] = []
         if let held = page.heldBack {
-            notes.append(
+            second.append(
                 "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so Hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
             )
         }
         if let start = page.runningStart() {
-            notes.append(start)
+            second.append(sentence(start))
         }
         if let unseen = page.unseen {
-            notes.append(
+            second.append(
                 "Neither the imported ledger nor its bank holds what moved from \(day(unseen.from)) to \(day(unseen.to)), so those months read as incomplete, and what moved then is part of its difference with its bank."
             )
         }
-        return notes
+        if !second.isEmpty {
+            lines.append(FootnoteLine(text: second.joined(separator: " "), identifier: "account.history.notes"))
+        }
+        return lines
+    }
+
+    /// A note as a sentence, ending in its full stop.
+    private static func sentence(_ note: String) -> String {
+        note.hasSuffix(".") ? note : note + "."
     }
 }

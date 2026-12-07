@@ -20,6 +20,7 @@ past day is the one less what moved since. Every check the books hold passed, as
 fail one are not books (``books.compute``).
 """
 
+import heapq
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -47,7 +48,7 @@ from hearth.merchants import merchant
 from hearth.plaid.opening import anchors, held, reconciling
 from hearth.reports.common import is_balance_sheet, root, units
 from hearth.reports.entries import opens
-from hearth.reports.statements import converted, weight
+from hearth.reports.statements import a_row, money_of, unconverted
 from hearth.review import hand
 from hearth.review.entries import ENTRY_ID
 from hearth.review.overlay import WAS_NARRATION, WAS_PAYEE
@@ -371,7 +372,9 @@ def journal(
     shown_in = kept_in(books, account.ledger_account) if one and account else books.currency
     reader = _Reader(h, accounts, changes, None if shown_in == books.currency else shown_in)
     found: list[tuple[tuple[date, int, int], Entry]] = []
-    for index in _places(books, account if one else None, start, end + timedelta(days=1)):
+    last = end + timedelta(days=1)
+    places = _places(books, account, start, last) if one else _seen(books, reader.sees, start, last)
+    for index in places:
         entry = books.entries[index]
         if (
             isinstance(entry, Transaction)
@@ -437,6 +440,27 @@ def _told(books: Books, place: int, one: bool) -> bool:
     return not one and reconciling(entry)
 
 
+def _seen(books: Books, sees: Collection[str], start: date, end: date) -> list[int]:
+    """The places in the books of the entries dated `start` through `end` that move an account
+    in `sees`, in the books' order: from each account's own index, never another member's
+    entries, which no journal of the viewer's could show, so what a journal reads grows with
+    what the viewer may see alone."""
+    index = indexed(books)
+    return sorted({place for account in sees for place in index.on(account, start, end)})
+
+
+def _newest_seen(books: Books, sees: Collection[str], start: date, end: date) -> Iterator[int]:
+    """The same places, newest first, read lazily: each account's own, merged from its newest."""
+    index = indexed(books)
+    last = None
+    for place in heapq.merge(
+        *(reversed(index.on(account, start, end)) for account in sorted(sees)), reverse=True
+    ):
+        if place != last:
+            last = place
+            yield place
+
+
 def _places(books: Books, account: Account | None, start: date, end: date) -> Sequence[int]:
     """The places in the books of the entries dated `start` through `end`: only the account's
     own when it is given, found by day in the index, never by reading the whole history."""
@@ -473,7 +497,12 @@ def newest(
     start = narrowed.start or date(books.as_of.year, 1, 1)
     end = narrowed.end or books.as_of
     reader = _Reader(h, accounts)
-    for index in reversed(_places(books, account, start, end)):
+    places = (
+        reversed(_places(books, account, start, end))
+        if account is not None
+        else _newest_seen(books, reader.sees, start, end)
+    )
+    for index in places:
         entry = books.entries[index]
         if not isinstance(entry, Transaction) or not _told(books, index, account is not None):
             continue
@@ -897,6 +926,11 @@ class _Reader:
             a.ledger_account for a in accounts if gate.may_see_balance_history(a.owners)
         }
 
+    @property
+    def sees(self) -> frozenset[str]:
+        """The ledger accounts whose rows the viewer may see: no other's entry is ever a row."""
+        return frozenset(self._sees)
+
     def _ref(self, ledger_account: str) -> AccountRef:
         account = self._by_ledger[ledger_account]
         return AccountRef(account.id, account.name)
@@ -909,53 +943,27 @@ class _Reader:
         cent is. Keyed by the posting's identity; a lot held at its cost, or money with no rate
         at all, is in no figure in money and not in it. In one account's own journal kept in
         another currency (`_own`), what each posting in that currency moved, and nothing else."""
+        if self._own is None:
+            return money_of(entry, self._prices, self._currency)
+        # An account's own journal in its own currency: what is in it, at its units.
         found: dict[int, Decimal] = {}
         for p in entry.postings:
             held = units(p, entry)
-            if held.number is None:
-                continue
-            if self._own is not None:
-                # An account's own journal in its own currency: what is in it, at its units.
-                if held.currency == self._own:
-                    found[id(p)] = held.number
-                continue
-            if held.currency == self._currency:
+            if held.number is not None and held.currency == self._own:
                 found[id(p)] = held.number
-                continue
-            if isinstance(p.cost, Cost):
-                # A lot held at its cost is a security, which moves no money a row can say.
-                continue
-            # What it weighs: money at its units, or at the price it was booked at, `@` and
-            # `@@` alike, as a statement weighs it, converted at that currency's rate.
-            weighs = weight(p, entry)
-            rate, _ = converted(self._prices, weighs.currency, entry.date, self._currency)
-            if rate is not None and weighs.number is not None:
-                # The same number, without the places the rate's own digits add on.
-                found[id(p)] = (weighs.number * rate).normalize()
         return found
 
     def _unconverted(self, entry: Transaction) -> tuple[str, dict[int, Decimal]] | None:
         """For an entry no balance-sheet posting of which is money the journal's currency
-        holds, the one other currency its money is in, which nothing converts, and what each
-        posting in it moved, at its units: told as it is (`Entry.currency`), never converted
-        and never summed. None for one in no such currency, or in more than one."""
-        found: dict[str, dict[int, Decimal]] = {}
-        for p in entry.postings:
-            held = units(p, entry)
-            if held.number is None or weight(p, entry).currency != held.currency:
-                continue
-            found.setdefault(held.currency, {})[id(p)] = held.number
-        moving = {
-            currency
-            for currency, moved in found.items()
-            if any(is_balance_sheet(p.account) and id(p) in moved for p in entry.postings)
-        }
-        if len(moving) != 1:
-            return None
-        (currency,) = moving
-        return currency, found[currency]
+        holds, the one other currency its money is in (`statements.unconverted`)."""
+        return unconverted(entry)
 
     def entries(self, entry: Transaction) -> list[Entry]:
+        if self._own is None and not a_row(entry, self._prices, self._currency):
+            # What no row of money says, a security moved in kind at its cost alone, is no row
+            # of any journal but one narrowed to the security: the one rule the statements'
+            # ledger counts rows by too (`statements.a_row`).
+            return []
         money = self._money(entry)
         legs = [p for p in entry.postings if is_balance_sheet(p.account) and id(p) in money]
         currency = None
