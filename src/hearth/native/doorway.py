@@ -546,8 +546,78 @@ class _Worth:
 
 
 def accounts(view: Disclosure, _asked: object, around: Around) -> Answer:
-    """Every account the viewer may see, grouped, each with its balance and what it rests on."""
-    return {"groups": [_group(group) for group in view.accounts(around.connections)]}
+    """Every account the viewer may see, grouped, each with its balance and what it rests on;
+    what the balances listed add up to, and what that changed by since the month began; and
+    each part of the household none of whose accounts the viewer may see, named."""
+    groups = view.accounts(around.connections)
+    books = view.books
+    assert books is not None  # noqa: S101 - asked only once there are books
+    listed = [found for group in groups for found in group.accounts]
+    counted: list[Decimal] = []
+    changes: list[Decimal | None] = []
+    for found in listed:
+        balance = _account(found)["balance"]
+        if (found.currency or books.currency) != books.currency or not isinstance(balance, dict):
+            continue
+        if balance.get("value") is None:
+            continue
+        # Each account's balance a leaf, written to the cent once, as a group's total adds it.
+        now = amounts.money(Decimal(str(balance["value"])), books.currency)
+        counted.append(now)
+        change = _change_since(view.history(found.id), balance, month_began(view), books.currency)
+        # Its change the difference of its balance and its balance then, each so written.
+        changes.append(
+            None
+            if change is None
+            else now - amounts.money(Decimal(str(balance["value"])) - change[0], books.currency)
+        )
+    return {
+        "groups": [_group(group) for group in groups],
+        # The balances listed in the books' currency, added up as each is listed, and what that
+        # changed by since the end of the month before, the sum of each account's change as
+        # its own page says it: null where any of them is not told. `counted` says how many
+        # it adds up, of those listed.
+        "total": {
+            "value": _money(sum(counted, Decimal(0))) if counted else None,
+            "counted": len(counted),
+            "listed": len(listed),
+            "since_month_start": (
+                _money(sum((c for c in changes if c is not None), Decimal(0)))
+                if changes and None not in changes
+                else None
+            ),
+        },
+        # Each part of the household none of whose accounts the viewer may see, by name, and
+        # whether its total is in the household's net worth they are shown, as Holdings says.
+        "withheld": [
+            {
+                "name": withheld.part.name,
+                "owners": [owner.display_name for owner in withheld.part.owners],
+                "joint": withheld.part.is_joint,
+                "in_total": withheld.total_shared,
+            }
+            for withheld in view.accounts_withheld()
+        ],
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class AccountAsked:
+    """An account, by its id, and the day a period asked starts on, if one is."""
+
+    id: str
+    start: date | None = None
+
+
+def _account_asked(given: Given) -> AccountAsked:
+    """An account, by its id, and optionally `from`, the first day of a period asked, which its
+    change since then is told for."""
+    if not given.keys() <= {"id", "from"}:
+        raise Malformed
+    identity = _one({"id": given["id"]}) if "id" in given else None
+    if identity is None:
+        raise Malformed
+    return AccountAsked(identity, _day_in(given, "from"))
 
 
 def _one(given: Given) -> str:
@@ -561,7 +631,9 @@ def _one(given: Given) -> str:
 
 def account(view: Disclosure, asked: object, around: Around) -> Answer:
     """One account the viewer may see, as it is listed, with how far its history reaches."""
-    assert isinstance(asked, str)  # noqa: S101 - read by `_one`
+    assert isinstance(asked, AccountAsked)  # noqa: S101 - read by `_account_asked`
+    start = asked.start
+    asked = asked.id
     found = view.standing(asked, around.connections)
     history = view.history(asked)
     spans = () if isinstance(found.spans, Withheld) else found.spans
@@ -596,9 +668,72 @@ def account(view: Disclosure, asked: object, around: Around) -> Answer:
         # Whether the viewer keeps it by hand, so may make entries on it and count it, in
         # which currency, and when they last counted it.
         "kept": _kept(editing.kept_of(view, asked, around), found.id, asks),
+        # What its balance changed by since the end of the month before this one, and since
+        # the day before a period asked starts: each the difference of its balance and its
+        # balance on that day as the page lists it, null where the page lists none then.
+        "changes": _changes(view, history, told, start, found.currency or books.currency),
         # The journal asks its figures lead to, each once (`leads.Asks`).
         "asks": asks.found,
     }
+
+
+def held_on(history: AccountHistory, day: date) -> int | None:
+    """Which of an account's listed balances is what it held at the end of `day`: the one dated
+    that day, as a month end is; None where the page lists none that day."""
+    if isinstance(history.points, Withheld):
+        return None
+    return next(
+        (
+            i
+            for i, p in enumerate(history.points)
+            if not isinstance(p.day, Withheld) and p.day == day
+        ),
+        None,
+    )
+
+
+def _change_since(
+    history: AccountHistory, balance: object, day: date, currency: str
+) -> tuple[Decimal, int] | None:
+    """What an account's balance changed by since the end of `day`, as the difference of its
+    balance and its balance listed on that day, each as written, and which that one is."""
+    at = held_on(history, day)
+    if at is None or not isinstance(balance, dict) or balance.get("value") is None:
+        return None
+    points = history.points
+    assert not isinstance(points, Withheld)  # noqa: S101 - `held_on` found one
+    then = _point(points[at], currency)["value"]
+    return Decimal(str(balance["value"])) - Decimal(str(then)), at
+
+
+def month_began(view: Disclosure) -> date:
+    """The last day of the month before the books' own."""
+    books = view.books
+    assert books is not None  # noqa: S101 - asked only once there are books
+    return books.as_of.replace(day=1) - timedelta(days=1)
+
+
+def _changes(
+    view: Disclosure, history: AccountHistory, told: Answer, start: date | None, currency: str
+) -> Answer:
+    balance = told["balance"]
+    figures: Answer = {}
+    found: Answer = {"since_month_start": None, "since_from": None}
+    for key, day in (
+        ("since_month_start", month_began(view)),
+        ("since_from", None if start is None else start - timedelta(days=1)),
+    ):
+        if day is None:
+            continue
+        change = _change_since(history, balance, day, currency)
+        if change is None:
+            continue
+        value, at = change
+        found[key] = _row(value, currency)
+        figures[key] = leads.of(
+            "/account/balance/value", leads.pointer("balances", at, "value"), by="difference"
+        )
+    return {**leads.told(figures), **found}
 
 
 def _kept(kept: Answer | None, account: str, asks: leads.Asks) -> Answer | None:
@@ -968,6 +1103,8 @@ def holdings(view: Disclosure, _asked: object, _around: Around) -> Answer:
                 for i, a in enumerate(accounts)
             ],
         ),
+        # What the holdings listed are worth by class of asset, at market value.
+        "allocation": _allocation(found.accounts),
         "withheld": [
             {
                 "name": withheld.part.name,
@@ -1008,13 +1145,31 @@ def price_history(view: Disclosure, asked: object, around: Around) -> Answer:
             {"day": _day(close.day), "price": _quantity(close.price), "source": close.source}
             for close in found.closes
         ],
+        # Each account the viewer may see a holding of it in, lot by lot where the books hold
+        # its lots (`known`): the day each was bought, its units, what one cost and all of it.
+        "lots": [
+            {
+                "account": {"id": held.id, "name": held.name},
+                "known": held.known,
+                "lots": [
+                    {
+                        "day": _day(lot.day),
+                        "units": _quantity(lot.units),
+                        "cost": _quantity(lot.cost),
+                        "total": _money(lot.units * lot.cost),
+                    }
+                    for lot in held.lots
+                ],
+            }
+            for held in found.lots
+        ],
     }
 
 
 SCREENS: Mapping[str, Screen] = {
     "overview": Screen(_nothing, overview),
     "accounts": Screen(_nothing, accounts),
-    "account": Screen(_one, account),
+    "account": Screen(_account_asked, account),
     "transactions": Screen(window, transactions),
     "banks": Screen(_nothing, banks, of_books=False),
     "review": Screen(review.read_queue, review.queue_screen),
@@ -1201,6 +1356,59 @@ def _held(held: Held, account: str, asks: leads.Asks) -> Answer:
             if held.gain is None or held.value is None or held.cost is None
             else _money(amounts.money(held.value, CURRENCY) - amounts.money(held.cost, CURRENCY))
         ),
+    }
+
+
+UNCLASSIFIED = "Unclassified"
+"""The line of holdings nothing says the class of: never a guess."""
+
+
+def _allocation(found: Sequence[HeldAccount]) -> Answer:
+    """What the holdings listed are worth by class of asset at market value, each class the
+    holdings' values as written added up, leading to them, so the classes add up to the
+    holdings' total value exactly. A holding with no class the household's ledger says, other
+    than cash, is "Unclassified"; one with no value is in no class, and counted apart."""
+    at: dict[str, list[tuple[int, int]]] = {}
+    values: dict[str, Decimal] = {}
+    unpriced = 0
+    for i, account in enumerate(found):
+        for j, held in enumerate(account.held):
+            if held.value is None:
+                unpriced += 1
+                continue
+            label = held.asset_class or UNCLASSIFIED
+            at.setdefault(label, []).append((i, j))
+            # Each holding's value a leaf, written once, as Holdings writes it.
+            values[label] = values.get(label, Decimal(0)) + amounts.money(held.value, CURRENCY)
+    total = sum(values.values(), Decimal(0))
+    order = sorted(values, key=lambda c: (c == UNCLASSIFIED, -values[c], c))
+    classes = []
+    for label in order:
+        figures: Answer = {
+            "value": leads.of(
+                *(leads.pointer("accounts", i, "held", j, "value") for i, j in at[label])
+            )
+        }
+        if total > 0:
+            figures["share"] = leads.of(leads.relative(0, "value"), "/allocation/total", by="ratio")
+        classes.append(
+            {
+                **leads.told(figures),
+                "label": label,
+                "value": _money(values[label]),
+                "share": _quantity(values[label] / total) if total > 0 else None,
+                "holdings": len(at[label]),
+            }
+        )
+    return {
+        "leads": {
+            "total": leads.of(
+                *(leads.pointer("allocation", "classes", k, "value") for k in range(len(order)))
+            )
+        },
+        "classes": classes,
+        "total": _money(total),
+        "unpriced": unpriced,
     }
 
 

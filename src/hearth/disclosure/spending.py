@@ -15,11 +15,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from hearth.amounts import leaf, written_sum
+from hearth.amounts import written_sum
 from hearth.categories import Kind
 from hearth.disclosure.common import Household
 from hearth.disclosure.grouping import Placed
 from hearth.disclosure.statements import (
+    FEWEST_USUAL,
+    USUAL_MONTHS,
     Period,
     Scope,
     covered,
@@ -28,20 +30,14 @@ from hearth.disclosure.statements import (
     period_of,
     scope,
     taxed,
+    usual_leaf,
+    usual_months,
 )
 from hearth.months import Month
 from hearth.names import labelled
 from hearth.reports.statements import Flows
 
 __all__ = ["FEWEST_USUAL", "USUAL_MONTHS", "Category", "Column", "Spending", "spending"]
-
-USUAL_MONTHS = 11
-"""How many calendar months before the one asked the usual month may be the mean of: with the
-month asked, the twelve months the screen draws."""
-
-FEWEST_USUAL = 3
-"""The fewest of those months the books must hold in full for there to be a usual month at
-all: fewer is too thin an average to set a month against, so the usual is not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,14 +184,12 @@ class Spending:
         days = self.by_day_of(category)
         if days is None or not self.usual:
             return None
-        found = _mean([days[i] for i in self.usual])
-        return None if found is None else leaf(found, self.currency)
+        return usual_leaf([days[i] for i in self.usual], self.currency)
 
     def category_usual(self, category: Category) -> Decimal | None:
         """A category's usual month: the mean of its own months, a leaf written once
         (`amounts.leaf`), which every usual month above it adds up."""
-        found = self.usual_of(category.months)
-        return None if found is None else leaf(found, self.currency)
+        return usual_leaf([category.months[i] for i in self.usual], self.currency)
 
     def usual_of(self, months: Sequence[Decimal]) -> Decimal | None:
         """The usual month of a figure, by its money in each of the twelve months: their mean
@@ -234,6 +228,8 @@ def spending(h: Household, month: Month | None) -> Spending:
     # day it is still so far, set against the usual month by this day.
     so_far = asked == Month.of(today)
     through = period.end.day if so_far else None
+    # The one definition of which months a usual month is the mean of (`usual_months`).
+    usual = {span.start for span in usual_months(h, s, asked)}
     columns = []
     for m in months:
         span = period if m == asked else Period(first_day(m), last_day(m))
@@ -249,7 +245,7 @@ def spending(h: Household, month: Month | None) -> Spending:
                 period=span,
                 partial=so_far and m == asked,
                 covered=whole,
-                usual=whole and m != asked,
+                usual=first_day(m) in usual,
                 flows=books.flows(span, s.ledger, kind),
                 by_day=early,
             )

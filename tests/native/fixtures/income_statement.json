@@ -213,6 +213,14 @@
         }
       }
     ],
+    "usual": {
+      "months": [
+        {
+          "from": "2025-09-01",
+          "to": "2025-09-30"
+        }
+      ]
+    },
     "income": {
       "name": "Income",
       "label": "Income",
@@ -243,7 +251,10 @@
             "total": {
               "rows": 4
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Income:Aardwork",
@@ -264,7 +275,10 @@
             "total": {
               "rows": 5
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Income:Salary",
@@ -285,7 +299,10 @@
             "total": {
               "rows": 5
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         }
       ],
       "leads": {
@@ -296,7 +313,10 @@
         "total": {
           "rows": 6
         }
-      }
+      },
+      "usual": null,
+      "own_usual": null,
+      "own_months": []
     },
     "expenses": {
       "name": "Expenses",
@@ -330,7 +350,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Jointery",
@@ -353,7 +376,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Avocados",
@@ -376,7 +402,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Junipers",
@@ -399,7 +428,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Taxes",
@@ -422,7 +454,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Bunting",
@@ -445,7 +480,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         },
         {
           "name": "Expenses:Umbrellas",
@@ -468,7 +506,10 @@
               "rows": 8,
               "negated": true
             }
-          }
+          },
+          "usual": null,
+          "own_usual": null,
+          "own_months": []
         }
       ],
       "leads": {
@@ -481,7 +522,10 @@
           "rows": 9,
           "negated": true
         }
-      }
+      },
+      "usual": null,
+      "own_usual": null,
+      "own_months": []
     },
     "net": {
       "cells": [

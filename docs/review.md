@@ -15,6 +15,8 @@ One side of a card payment whose other side is not in the books balances against
 Neither is a proposal: accepting such a row settles nothing, and no ruling may book a row against either.
 Metadata carries the row's `review-id`, `review-group`, `model-confidence` and `source`, as beancount_nextgen writes them.
 `pile.read_pile` reads them; a row without a review id or a group is refused, because a ruling on it could not be kept.
+In the household's own books a row Review cannot hold never stops a recompute (`pile.held_pile`): a `!` entry with a review id but no group, one whose review id an earlier entry has, one of more or fewer than two postings, and one that moves no money a row can say, as a security moved in kind at its cost, which no screen shows as a row (`statements.a_row`) and Review must not ask about.
+Each stays in the books as it is written, a row nobody has checked where it is one, in no queue; and its reviewers, the members who may review its first posting's account, are told it by its file's name and line and why, in words, beside their queue (`not_held` in the Mac app).
 
 A row hearth books from a connection (`hearth.plaid.booking`) is named by Plaid's transaction id (`ids.plaid_review_id`), which Plaid keeps when it revises the row.
 It is grouped by the category it suggests, so every row in a group suggests the same one, and a row with nothing suggested by Plaid's category, said to be suggesting nothing.

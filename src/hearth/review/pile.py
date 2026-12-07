@@ -8,7 +8,7 @@ missing). Metadata carries the row's `review-id`, `review-group`, `model-confide
 `source`. Together they are the pile: every row a member may review, whether or not anyone has.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -136,6 +136,35 @@ def _location(entry: Transaction) -> str:
     return f"{entry.meta.get('filename', '?')}:{entry.meta.get('lineno', '?')}"
 
 
+def _where(entry: Transaction) -> str:
+    """Where an entry is, as a person finds it in their own ledger: its file's name and line."""
+    name = str(entry.meta.get("filename", "?")).replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{name}:{entry.meta.get('lineno', '?')}"
+
+
+class Unreadable(ValueError):  # noqa: N818 - it names what a row is, as `Concealed` does
+    """A `!` entry keyed for review that cannot be ruled on durably, and why, in words."""
+
+    def __init__(self, message: str, why: str) -> None:
+        super().__init__(message)
+        self.why = why
+
+
+@dataclass(frozen=True, slots=True)
+class Unheld:
+    """A `!` entry of the household's own ledger keyed for review that Review cannot hold: it
+    stays in the books as it is written, not reviewed, and its owners are told why."""
+
+    where: str
+    """Its ledger file's name and line."""
+    account: str | None
+    """The account of its first posting, as a review row's is its bank's: whose it is."""
+    why: str
+
+
+AS_WRITTEN = "It is in the books as it is written, not reviewed."
+
+
 def read_pile(entries: Iterable[Directive]) -> list[PileItem]:
     """Every review row in `entries`, refusing one that cannot be ruled on durably."""
     items: list[PileItem] = []
@@ -143,45 +172,92 @@ def read_pile(entries: Iterable[Directive]) -> list[PileItem]:
     for entry in entries:
         if not isinstance(entry, Transaction) or entry.flag != "!":
             continue
-        where = _location(entry)
-        review_id = entry.meta.get("review-id")
-        group = entry.meta.get("review-group")
-        if not isinstance(review_id, str) or not review_id:
-            raise ValueError(f"{where}: a set-aside entry has no review-id to key a ruling to")
-        if not isinstance(group, str) or not group:
-            raise ValueError(f"{where}: set-aside entry {review_id} has no review-group")
-        if review_id in seen:
-            raise ValueError(f"{where}: review id {review_id} appears twice in the pile")
-        seen.add(review_id)
-        if len(entry.postings) != 2:
-            raise ValueError(f"{where}: set-aside entry {review_id} must have exactly two postings")
-        bank, proposal = entry.postings
-        units = bank.units
-        if not isinstance(units, Amount) or not isinstance(units.number, Decimal):
-            raise ValueError(f"{where}: set-aside entry {review_id} has no amount")
-        confidence = entry.meta.get("model-confidence")
-        source = entry.meta.get("source")
-        items.append(
-            PileItem(
-                review_id=review_id,
-                group=group,
-                date=entry.date,
-                account=bank.account,
-                amount=units.number,
-                currency=units.currency,
-                payee=entry.payee,
-                narration=entry.narration or "",
-                proposed=None if proposal.account in WAITING else proposal.account,
-                confidence=confidence if isinstance(confidence, Decimal) else None,
-                source=source if isinstance(source, str) else None,
-                location=where,
-                transfer=proposal.account == TRANSFER_PENDING,
-                reason=reasons.read(entry.meta),
-                bank=_text(entry.meta.get(BANK)),
-                plain=_text(entry.meta.get(PLAIN)) or None,
-                formerly=tuple((_text(entry.meta.get(FORMERLY)) or "").split()),
-                alike=tuple((_text(entry.meta.get(ALIKE)) or "").split()),
-                interchangeable=tuple((_text(entry.meta.get(INTERCHANGEABLE)) or "").split()),
-            )
-        )
+        items.append(_item(entry, seen))
     return items
+
+
+def held_pile(
+    entries: Iterable[Directive], told: Callable[[Transaction], bool] = lambda _: True
+) -> tuple[list[PileItem], list[Unheld]]:
+    """Every review row in `entries` Review can hold, and every one it cannot, with why: one
+    that cannot be ruled on durably, or that `told` says no screen shows as a row, which
+    Review must not ask about. Neither stops anything: the entry is in the books as written."""
+    items: list[PileItem] = []
+    unheld: list[Unheld] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, Transaction) or entry.flag != "!":
+            continue
+        account = entry.postings[0].account if entry.postings else None
+        if not told(entry):
+            why = (
+                "It moves no money a row can say, as a security moved at its cost does, so no"
+                " screen shows it and Review does not ask about it."
+            )
+            unheld.append(Unheld(_where(entry), account, f"{why} {AS_WRITTEN}"))
+            continue
+        try:
+            items.append(_item(entry, seen))
+        except Unreadable as refused:
+            unheld.append(Unheld(_where(entry), account, f"{refused.why} {AS_WRITTEN}"))
+    return items, unheld
+
+
+def _item(entry: Transaction, seen: set[str]) -> PileItem:
+    """The review row `entry` is, or why it cannot be one."""
+    where = _location(entry)
+    review_id = entry.meta.get("review-id")
+    group = entry.meta.get("review-group")
+    if not isinstance(review_id, str) or not review_id:
+        raise Unreadable(
+            f"{where}: a set-aside entry has no review-id to key a ruling to",
+            "It is marked for review with no review-id, so no decision on it could be kept.",
+        )
+    if not isinstance(group, str) or not group:
+        raise Unreadable(
+            f"{where}: set-aside entry {review_id} has no review-group",
+            "It is marked for review with a review-id but no review-group, so Review cannot"
+            " hold it.",
+        )
+    if review_id in seen:
+        raise Unreadable(
+            f"{where}: review id {review_id} appears twice in the pile",
+            "Its review-id is an earlier entry's too, so Review holds only the earlier one.",
+        )
+    seen.add(review_id)
+    if len(entry.postings) != 2:
+        raise Unreadable(
+            f"{where}: set-aside entry {review_id} must have exactly two postings",
+            "A row for review has exactly two postings, the bank's and where it went; this one"
+            f" has {len(entry.postings)}.",
+        )
+    bank, proposal = entry.postings
+    units = bank.units
+    if not isinstance(units, Amount) or not isinstance(units.number, Decimal):
+        raise Unreadable(
+            f"{where}: set-aside entry {review_id} has no amount",
+            "Its bank's posting has no amount.",
+        )
+    confidence = entry.meta.get("model-confidence")
+    source = entry.meta.get("source")
+    return PileItem(
+        review_id=review_id,
+        group=group,
+        date=entry.date,
+        account=bank.account,
+        amount=units.number,
+        currency=units.currency,
+        payee=entry.payee,
+        narration=entry.narration or "",
+        proposed=None if proposal.account in WAITING else proposal.account,
+        confidence=confidence if isinstance(confidence, Decimal) else None,
+        source=source if isinstance(source, str) else None,
+        location=where,
+        transfer=proposal.account == TRANSFER_PENDING,
+        reason=reasons.read(entry.meta),
+        bank=_text(entry.meta.get(BANK)),
+        plain=_text(entry.meta.get(PLAIN)) or None,
+        formerly=tuple((_text(entry.meta.get(FORMERLY)) or "").split()),
+        alike=tuple((_text(entry.meta.get(ALIKE)) or "").split()),
+        interchangeable=tuple((_text(entry.meta.get(INTERCHANGEABLE)) or "").split()),
+    )

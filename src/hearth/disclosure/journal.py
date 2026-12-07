@@ -922,6 +922,9 @@ class _Reader:
         }
         self._owns = {a.ledger_account for a in accounts if gate.may_name_other_side(a.owners)}
         self._reviews = {a.ledger_account for a in accounts if gate.may_review(a.owners)}
+        # The rows Review holds: a `!` entry it cannot hold is in the books as written, and
+        # no decision on it is asked from the journal (`pile.held_pile`).
+        self._held = frozenset(item.review_id for item in h.books.pile)
         self._history = {
             a.ledger_account for a in accounts if gate.may_see_balance_history(a.owners)
         }
@@ -1176,7 +1179,7 @@ class _Reader:
         if isinstance(entry_id, str) and entry_id in self._changes:
             return entry_id
         review_id = (entry.meta or {}).get("review-id")
-        if isinstance(review_id, str) and entry.postings:
+        if isinstance(review_id, str) and entry.postings and review_id in self._held:
             return review_id if entry.postings[0].account in self._reviews else None
         return None
 
@@ -1185,6 +1188,8 @@ class _Reader:
         accounts' rows, nobody else's."""
         review_id = (entry.meta or {}).get("review-id")
         if entry.flag != "!" or not isinstance(review_id, str) or not entry.postings:
+            return None
+        if review_id not in self._held:
             return None
         return review_id if entry.postings[0].account in self._reviews else None
 

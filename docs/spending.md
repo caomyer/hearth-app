@@ -36,6 +36,7 @@ It holds every spending category any of the twelve months books to, whatever it 
 ## The usual month
 
 The usual month is the mean of the months before the one asked, among the eleven before it, that the books hold in full for every part of the scope that can move spending (`statements.covered`, `figures.flows_cover`).
+Which months those are is one definition, `statements.usual_months`, and each account's usual month one leaf, `statements.usual_leaf`, which the income statement's usual month column shares (`docs/native.md`, "Statements").
 Fewer than three such months is too thin an average to set a month against, so then it is not known: `usual.month`, `usual.by_day` and every category's `usual` and `usual_by_day` are null, and `usual.months` is 0.
 Otherwise `usual.months` says how many months it is the mean of, and each of the twelve months says whether it is one (`usual`) and whether the books hold it in full (`covered`).
 

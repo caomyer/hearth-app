@@ -86,7 +86,7 @@ from hearth.plaid.feed import Feed
 from hearth.plaid.registry import LinkedAccount, Registry
 from hearth.reports.common import is_balance_sheet, root
 from hearth.review.decision import State
-from hearth.review.pile import PileItem, read_pile
+from hearth.review.pile import PileItem, held_pile
 from hearth.review.rulings import RulingStore
 
 MINIMUM = 5
@@ -575,7 +575,7 @@ def _moved_onto(settings: Settings, today: date) -> dict[str, tuple[PileItem, ..
     a carried account unreviewed (``review.decision.guarded``)."""
     try:
         household = books.household_entries(settings, today)
-        pile = read_pile(
+        pile, _ = held_pile(
             e
             for e in household.entries
             if isinstance(e, Transaction) and e.flag == "!" and "review-id" in (e.meta or {})

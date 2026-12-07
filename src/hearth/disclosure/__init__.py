@@ -86,7 +86,7 @@ from hearth.disclosure.people import (
     person,
     person_of,
 )
-from hearth.disclosure.worth import NetWorthView, net_worth
+from hearth.disclosure.worth import NetWorthView, PrivateHoldings, net_worth
 from hearth.figures import COMPARE_FROM_DAY, Pace, covers, lines
 from hearth.members import Member, MemberId
 from hearth.months import Month
@@ -111,7 +111,7 @@ if TYPE_CHECKING:
     from hearth.review.entries import Amended, Editable
     from hearth.review.entrydesk import EntryDesk
     from hearth.review.hand import Made
-    from hearth.review.pile import PileItem
+    from hearth.review.pile import PileItem, Unheld
     from hearth.review.rulings import RulingStore
 
 EARLIEST = date(1900, 1, 1)
@@ -424,6 +424,17 @@ class Disclosure:
         """Every account the viewer may see, grouped, and what each balance rests on: theirs by
         kind, then those hearth does not see, then others' they may see into, by whose."""
         return standings(self._household(), self._accounts, self.connections(known), self._failed())
+
+    def accounts_withheld(self) -> tuple[PrivateHoldings, ...]:
+        """Each part of the household with accounts, none of which the viewer may see at all
+        (`balances.visible`), and whether its total is shared with them, as Holdings names the
+        parts whose positions it withholds."""
+        h = self._household()
+        return tuple(
+            PrivateHoldings(h.part_ref(p), h.gate.may(Facet.NET_WORTH_TOTAL, p.owners))
+            for p in h.parts
+            if p.accounts and not any(_visible(h, a) for a in p.accounts)
+        )
 
     def standing(self, account_id: str, known: Connections) -> AccountStanding:
         """One account the viewer may see, and what its balance rests on, as its own page tells
@@ -779,6 +790,16 @@ class Disclosure:
         return self._gate.may(Facet.ACCOUNT_BALANCES, account.owners) or self._gate.may(
             Facet.TRANSACTIONS, account.owners
         )
+
+    def unheld(self) -> tuple[Unheld, ...]:
+        """Each `!` entry keyed for review that Review cannot hold, on an account whose rows
+        the viewer reviews (``access.may_review``), and why: the rest are nobody's to be told
+        of, as a row on another member's account is never on the viewer's desk."""
+        books = self.books
+        if books is None:
+            return ()
+        reviews = {a.ledger_account for a in self._accounts if self._gate.may_review(a.owners)}
+        return tuple(u for u in books.unheld if u.account in reviews)
 
     @property
     def viewer_name(self) -> str:

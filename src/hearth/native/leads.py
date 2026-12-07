@@ -79,6 +79,9 @@ class Why(StrEnum):
 PERIOD = "period"
 AGAINST = "against"
 COLUMN = "column"
+USUAL = "usual"
+"""The days of the usual month a figure of a row of them is in: month `i` of the answer's
+`usual.months` for item `i`."""
 Days = str | Mapping[str, str]
 """Which days a `rows` lead's ask is over: the answer's `PERIOD` or `AGAINST`, the `COLUMN`
 the figure is in, or days of its own (`days`)."""

@@ -538,6 +538,8 @@ def _summary(found: Summary, market: bool) -> Answer:
         "net_worth": _net_worth(found.net_worth, period, market),
         "savings_rate": _headline(found.savings_rate, found.lines, "lines"),
         "spending": _headline(found.spending, found.lines, "lines"),
+        # Saved from work, the statements' own: pay less tax and spending.
+        "saved": _headline(_saved(found.lines), found.lines, "lines"),
         "market": _money(found.market),
         "lines": _lines_of(found.lines, asks, "lines"),
         # The same three with tax counted as spending, each worked out by the engine; null
@@ -565,6 +567,19 @@ def _summary(found: Summary, market: bool) -> Answer:
                 market,
             ),
         ),
+        # Each part the statement is without whose total is shared with the viewer: what that
+        # total changed by over the period, one figure of no parts, which leads to no rows but
+        # says why (`shared_total`); null where the books hold nothing to say it by.
+        "shared": [
+            {
+                **leads.told(
+                    {"change": leads.why(leads.Why.SHARED_TOTAL)} if change is not None else {}
+                ),
+                "name": part.name,
+                "change": _money(change),
+            }
+            for part, change in found.shared
+        ],
         "valuing": _valuing(found.valuing),
         "unreviewed": unreviewed_answer(
             found.unreviewed, UnreviewedRows.of(asks, found.lines, leads.PERIOD)
@@ -585,22 +600,46 @@ def _summary(found: Summary, market: bool) -> Answer:
     }
 
 
+def _saved(lines: Sequence[Line]) -> Line:
+    """Saved from work, the line of the summary that says it."""
+    return next(line for line in lines if line.key == "saved")
+
+
 def _node(node: Node, asks: leads.Asks) -> Answer:
     """A row of the tree: each cell the rows booked to it or beneath it over its column's days,
-    its total over the period's."""
+    its total over the period's; its usual month, its own account's usual month and its
+    children's added up, and its own account's, the mean of its money in the usual months."""
     asked = {"category": node.name, "within": leads.STATEMENTS}
     spent = node.name.split(":")[0] == "Expenses"
+    figures: Answer = {
+        "cells": asks.rows(asked, days=leads.COLUMN, negated=spent),
+        "total": asks.rows(asked, days=leads.PERIOD, negated=spent),
+    }
+    if node.usual is not None:
+        made = [leads.relative(0, "children", i, "usual") for i in range(len(node.children))]
+        if node.own_usual is not None:
+            made.insert(0, leads.relative(0, "own_usual"))
+        figures["usual"] = leads.of(*made)
+    if node.own_usual is not None:
+        mine = {"categories": [node.name], "within": leads.STATEMENTS}
+        figures["own_months"] = asks.rows(mine, days=leads.USUAL, negated=spent)
+        figures["own_usual"] = leads.of(
+            *(leads.relative(0, "own_months", i) for i in range(len(node.own_months))),
+            by="mean",
+        )
     return {
         "name": node.name,
         "label": node.label,
         "kind": node.kind.value if node.kind is not None else None,
         "cells": [_money(cell) for cell in node.cells],
         "total": _money(node.total),
+        # Its usual month, as the spending screen's is (``docs/spending.md``): null while
+        # there is none.
+        "usual": _money(node.usual),
+        "own_usual": _money(node.own_usual),
+        "own_months": [_money(n) for n in node.own_months],
         "children": [_node(child, asks) for child in node.children],
-        "leads": {
-            "cells": asks.rows(asked, days=leads.COLUMN, negated=spent),
-            "total": asks.rows(asked, days=leads.PERIOD, negated=spent),
-        },
+        "leads": figures,
     }
 
 
@@ -686,6 +725,9 @@ def _income(found: IncomeStatement) -> Answer:
             }
             for column in found.columns
         ],
+        # The months each row's usual month is the mean of, of the month the period ends in:
+        # none while the books hold fewer than three of them in full.
+        "usual": {"months": [period_answer(p) for p in found.usual]},
         "income": _node(found.income, asks),
         "expenses": _node(found.expenses, asks),
         "net": {

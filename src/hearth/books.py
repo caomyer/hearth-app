@@ -72,7 +72,7 @@ from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.entries import opens_of as opens_of
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
-from hearth.review.pile import UNRESOLVED, PileItem, read_pile
+from hearth.review.pile import UNRESOLVED, PileItem, Unheld, held_pile, read_pile
 from hearth.review.proof import Checks
 from hearth.review.rulings import Covered, RulingStore
 from hearth.valuation import institution, ledgerprices, pricetable
@@ -123,6 +123,10 @@ class Books:
     pile: tuple[PileItem, ...]
     """Every review row as the import wrote it, before any ruling: the `!` entries that carry
     a review id. `entries` hold the same rows as their rulings make them."""
+    unheld: tuple[Unheld, ...] = ()
+    """Every `!` entry keyed for review that Review cannot hold, with why (`pile.held_pile`):
+    one that cannot be ruled on durably, or that no screen shows as a row. Each stays in the
+    books as it is written, not reviewed; none stops a recompute."""
     account_ends: dict[str, date] = field(default_factory=dict)
     """Each balance-sheet account's last day in the ledger, by the rule of `account_ends`."""
     account_reaches: dict[str, Reach] = field(default_factory=dict)
@@ -536,7 +540,13 @@ def compute(
     figure downstream would inherit the error.
     """
     carried = carried or {}
-    pile = tuple(read_pile(e for e in ledger if _set_aside(e)))
+    # A row keyed for review Review cannot hold, or that no screen could show it as a row,
+    # is set aside with why, and stays in the books as written: never a failed recompute.
+    kept, unheld = held_pile(
+        (e for e in ledger if _set_aside(e)),
+        lambda entry: statements.a_row(entry, lookup, CURRENCY),
+    )
+    pile = tuple(kept)
     decisions = decide(pile)
     # No ruling on record may put a posting on a carried account its bank never sent.
     # Nor may one lay a row on an account the books do not hold open for it on its day.
@@ -669,6 +679,7 @@ def compute(
         reported=fixed,
         positioned={**positioned(entries), **counts.first},
         pile=pile,
+        unheld=tuple(unheld),
         carried={account: c.cut_over for account, c in carried.items()},
         held_back=dict(held_back or {}),
         unseen_between={
@@ -767,10 +778,8 @@ def begun_in(settings: Settings, today: date | None = None) -> frozenset[str]:
     household = household_entries(settings, today)
     if not household.carried:
         return frozenset()
-    try:
-        pile = read_pile(e for e in household.entries if _set_aside(e))
-    except ValueError as error:
-        raise LedgerError("A review row in the books cannot be ruled on.") from error
+    # Only the rows Review holds can be ruled on (`held_pile`); the rest are as written.
+    pile, _ = held_pile(e for e in household.entries if _set_aside(e))
     conn = db.connect(settings.database)
     try:
         # A row of a bank connected again is ruled on by what decided the row it was before.
