@@ -38,6 +38,10 @@ struct OnScreen: NSViewRepresentable {
         /// The window's frame, at most as large as its screen's visible frame and at least its
         /// own least size, moved wholly into it.
         static func fit(_ window: NSWindow) {
+            // A debug build asked for a size holds the window at it (`DebugLaunch.windowSize`):
+            // fitted to a smaller screen after the size was set, a slow launch drew it narrower
+            // than it was asked to be.
+            guard DebugLaunch.windowSize == nil else { return }
             guard let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
             let frame = WindowFit.frame(window.frame, least: window.minSize, visible: visible)
             if frame != window.frame {

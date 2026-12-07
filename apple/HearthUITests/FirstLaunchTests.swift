@@ -147,9 +147,15 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
         XCTAssertEqual(status.label, "Not asking your banks")
         status.click()
-        app.buttons["sync.settings"].click()
+        let settings = app.buttons["sync.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Banks panel did not open")
+        settings.click()
         let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
-        XCTAssertTrue(transactions.waitForExistence(timeout: 20), "Settings did not open on Banks")
+        if !transactions.waitForExistence(timeout: 20) {
+            // Where everything was, to say what the click on Open Settings met.
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(transactions.exists, "Settings did not open on Banks")
         transactions.click()
         app.typeKey("w", modifierFlags: .command)
 
