@@ -86,6 +86,8 @@ final class Navigator {
     /// The category Spending opens beside its list, by its ledger name, as Home's top
     /// categories lead there; taken once Spending has it.
     var spendingFocus: String?
+    /// Counts the times the Banks panel asked for Settings, which the books' window opens.
+    var settingsAsked = 0
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -378,6 +380,12 @@ struct BooksView: View {
             // A debug build asked to open on Settings opens it over the books.
             if StartScreen.settings { openSettings() }
         }
+        .onChange(of: navigator.settingsAsked) {
+            // Settings, as the Banks panel asked, opened from the books' own window; then the
+            // panel goes away.
+            openSettings()
+            navigator.banksShown = false
+        }
         .task {
             // A debug build asked for a size draws the sidebar at the width it opens at, once
             // the books' split is up.
@@ -652,7 +660,6 @@ private struct SidebarFoot: View {
 private struct BanksOverlay: View {
     @Bindable var navigator: Navigator
     let isSample: Bool
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         if navigator.banksShown {
@@ -662,9 +669,7 @@ private struct BanksOverlay: View {
                     .onTapGesture { navigator.banksShown = false }
                     .accessibilityHidden(true)
                 BanksPanel(model: navigator.desk.sync, isSample: isSample) {
-                    // Settings first, from the panel still on screen, then the panel away.
-                    openSettings()
-                    DispatchQueue.main.async { navigator.banksShown = false }
+                    navigator.settingsAsked += 1
                 }
                 .padding(.top, 6)
                 .padding(.trailing, 12)
