@@ -1,0 +1,36 @@
+{
+  "start": {
+    "founding": ["bridge", "--found"],
+    "sample_founding": ["demo", "--bridge", "--from-zero"]
+  },
+  "found": {
+    "request": {"id": 1, "found": {"name": "Avery Quill", "username": "avery", "password": "an invented passphrase"}},
+    "outcomes": ["signed_in", "throttled", "refused"],
+    "refused": ["household", "username", "name", "password"],
+    "replies": [
+      {"id": 1, "outcome": "signed_in"},
+      {"id": 1, "outcome": "refused", "refused": {"why": "household", "said": "This folder holds a household already. Sign in to it instead."}},
+      {"id": 1, "outcome": "refused", "refused": {"why": "username", "said": "Usernames are 2 to 32 characters: lower-case letters, digits, '-' and '_', starting with a letter."}},
+      {"id": 1, "outcome": "refused", "refused": {"why": "name", "said": "Display names are 1 to 64 characters."}},
+      {"id": 1, "outcome": "refused", "refused": {"why": "password", "said": "Use at least 12 characters."}}
+    ]
+  },
+  "add_member": {
+    "request": {"id": 2, "act": "add_member", "with": {"name": "Blake Fenn", "username": "blake"}},
+    "outcomes": ["added", "refused", "missing", "signed_out"],
+    "refused": ["username", "name", "taken"],
+    "replies": [
+      {"id": 2, "outcome": "added"},
+      {"id": 2, "outcome": "refused", "refused": {"why": "taken", "said": "That username is taken."}}
+    ]
+  },
+  "plaid_keys": {
+    "request": {"id": 3, "act": "plaid_keys", "with": {"client_id": "invented-client-id", "secret": "invented-secret", "environment": "production", "scope": "own", "allowance": 10, "used_elsewhere": 0}},
+    "outcomes": ["saved", "refused", "missing", "signed_out"],
+    "refused": ["incomplete", "malformed", "not_understood", "in_use"],
+    "replies": [
+      {"id": 3, "outcome": "saved"},
+      {"id": 3, "outcome": "refused", "refused": {"why": "malformed", "said": "That is not a Plaid client ID and secret: each is letters, digits and punctuation with no spaces, as Plaid's dashboard shows them."}}
+    ]
+  }
+}

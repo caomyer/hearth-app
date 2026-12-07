@@ -70,13 +70,25 @@ def data_dir_from_environment() -> Path:
 
 
 def _signing_key(data_dir: Path) -> bytes:
-    """The key that signs session cookies, created on first run and readable only by its owner."""
+    """The key that signs session cookies, created on first run and readable only by its owner.
+
+    Written whole beside its place and linked into it, so a process stopped part way leaves no
+    key at all, never a short one, and of two first runs at once the second reads the first's."""
     path = data_dir / _SIGNING_KEY_FILE
-    try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
+    if path.exists():
         return path.read_bytes()
-    with os.fdopen(descriptor, "wb") as file:
-        key = secrets.token_bytes(32)
-        file.write(key)
+    staged = data_dir / f".{_SIGNING_KEY_FILE}.{secrets.token_hex(8)}"
+    descriptor = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            key = secrets.token_bytes(32)
+            file.write(key)
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.link(staged, path)
+        except FileExistsError:
+            return path.read_bytes()
+    finally:
+        staged.unlink(missing_ok=True)
     return key

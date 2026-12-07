@@ -39,6 +39,9 @@ The scarce thing is banks, not accounts, so every Plaid account a member brings 
   A member links through it only after choosing to, and the page names who registered it.
 - Each set's client id and secret are sealed in the vault, bound to the set (`docs/vault.md`).
   Neither is ever shown again, logged, or put in an exception.
+- The Mac app enters them over its engine's wire (`plaid_keys`, `docs/native.md`) through the very `Connector.save_credentials` the Connect page's form posts to: one act, two ways in, each seeing what the other saved.
+  Neither takes them on a command line, and saving them asks Plaid nothing, so it needs no approval: they are checked in shape alone, each 1 to 128 printable characters with no space, and whether Plaid knows them is learned at the first call made with them, which does.
+  A household's first run in the app asks for its own Plaid account's keys, a member's own by default; no household uses another's.
 - A set with connections keeps its client id and its environment: an Item's token works only with the client and the environment that created it, so switching either would strand every connection, still holding its slot.
 
 ## The connection count

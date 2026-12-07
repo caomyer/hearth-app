@@ -111,6 +111,12 @@ def find(conn: sqlite3.Connection, username: str) -> Member | None:
     return _from_row(row) if row else None
 
 
+def any_member(conn: sqlite3.Connection) -> bool:
+    """Whether the household has a member at all."""
+    (found,) = conn.execute("SELECT EXISTS (SELECT 1 FROM members)").fetchone()
+    return bool(found)
+
+
 def all_members(conn: sqlite3.Connection) -> list[Member]:
     rows = conn.execute(
         "SELECT id, username, display_name, is_admin, must_change_password"

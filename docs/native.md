@@ -7,7 +7,7 @@ It computes nothing itself: it starts hearth as a process of its own and asks it
 ## The wire
 
 `hearth bridge` answers over its standard input and output, one JSON object a line (`hearth.native.stdio`).
-Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask` or `act`; its reply carries the same number.
+Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, `act` or `found`; its reply carries the same number.
 
 ```
 -> {"id": 1, "ask": "overview"}
@@ -40,9 +40,13 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask` o
 - A request that stops on an error hearth did not expect is answered as failed, an ask `{"state": "failed", "summary": ...}` in words of hearth's own and anything else `"outcome": "failed"`, and the bridge carries on; the error is noted in `hearth.log` by its kind and what was asked, never its words (`hearth.native.stdio`).
 - Nothing but replies is written to standard output; anything said for a person goes to standard error.
 - `hearth bridge` reads the household in the data directory (`HEARTH_DATA_DIR`, or `~/.local/share/hearth`), and refuses to start where there is none rather than make an empty one.
+  A data directory holds a household when its app database holds a member (`db.holds_household`): no database, an empty one, or one nobody was ever added to is none, as nobody could sign in to it.
   It recomputes as `hearth serve` does: at start-up, every morning, and whenever another process changes what the books are computed from.
+- `hearth bridge --found` is the opposite: it starts only where no household is, and founds one over the wire (see "Founding a household").
+  So exactly one of the two starts on any data directory, and the other exits with a sentence on standard error and nothing on standard output.
 - `hearth demo --bridge` is the same bridge over the invented household, already signed in as its first member with that member's password. The app's sample runs it.
   Every connection of that household is to hearth's stand-in for Plaid (`hearth.plaid.fake`), so nothing it syncs reaches Plaid or a bank.
+- `hearth demo --bridge --from-zero` is a founding bridge over a throwaway directory where no household is yet, with the stand-in's invented banks to connect and its own `demo` environment for a Plaid account: the app's whole first run, founding included, against invented data.
 - Both write what they ask of Plaid to `hearth.log` in their data directory, as `hearth serve` does (`docs/connections.md`).
 
 ## Signing in
@@ -68,6 +72,40 @@ A bridge starts signed out, and hearth, not the app, decides who is asking (`hea
 
 The app keeps a member's username and password in the login keychain, one generic password item per household under the service `Hearth` with the data directory as its account (`HearthKit.Keychain`), and hands them to a new engine on every launch, so the engine checks them every time.
 If the engine refuses them they are forgotten and the member is asked again; "Sign Out" forgets them too.
+
+## Founding a household
+
+A new person has no household and no terminal, so the app founds one through the engine, never by writing anything itself (`hearth.native.founding`).
+
+- The app starts `hearth bridge --found`, approved as any bridge is by `--approve-plaid`, only where no household is; anywhere else it refuses to start.
+- Until it founds, it answers exactly as a bridge nobody has signed in to: every ask `{"state": "signed_out"}`, every act `signed_out`, and a `sign_in` `rejected`, as nobody is a member to sign in as.
+  It writes nothing at all meanwhile, not even the data directory: a founding bridge closed before it founds leaves the Mac as it was.
+- It takes one request more than a bridge, `found`, with exactly three texts:
+
+  ```
+  -> {"id": 1, "found": {"name": "Avery Quill", "username": "avery", "password": "..."}}
+  <- {"id": 1, "outcome": "signed_in"}
+  ```
+
+  Founding is `auth.create_member`, the very call `hearth add-member` and `/admin/members` make, making the founder the household's first member and an admin with the password they chose, not a one-time one; then `auth.sign_in` signs them in exactly as `sign_in` does, its session a page's.
+  From then on the bridge is a bridge over the household, as if started without `--found`.
+- The rules are every way in's: a username of 2 to 32 characters, lower-case letters, digits, `-` and `_`, starting with a letter, taken less spaces at either end and in lower case (`members.check_username`); a name of 1 to 64 characters (`members.check_display_name`); and a password of 12 to 256 characters (`passwords.check_acceptable`), the rule every password is held to, the pages' change of password included; `hearth add-member` gives a one-time password, which meets it, instead of taking one.
+- What it is told:
+
+  | Outcome | Meaning |
+  |---|---|
+  | `signed_in` | The household is founded and the founder signed in. |
+  | `throttled` | The household is founded, but the throttle kept the founder from signing in: they sign in, as to any household. |
+  | `refused` | Nothing was written, for the reason in `refused`: `{"why", "said"}`, the engine's word and a sentence in the app's words. `why` is `household` (one is there already, whoever founded it), `username`, `name` or `password`; `said` is the rule broken. |
+
+  Every other bridge, signed in or not, tells `found` `refused` with `household`, and writes nothing: a bridge is only ever over a household.
+- Founding is whole or nothing.
+  The one write that makes a data directory a household's is one transaction that asks whether any member exists and adds the founder only if none does, with the audit record of it (`create_member` with `first`).
+  Everything written before it, the data directory (0700), its signing key, written whole and linked into place, and the app database's schema, leaves a directory with no member, which holds no household, so the next `--found` takes it up where it stopped and brings the schema up to date; everything after it is a sign-in, which signing in again does again, with the password the founder chose.
+  So a crash at any write leaves either no household or a whole one, and never anything a recompute fails on (`tests/native/test_founding.py` copies the directory before every statement founding sends and starts each copy again).
+- Of two bridges founding one directory at once, SQLite's own lock on that transaction lets exactly one add its founder; the other is told `refused`, `household`, and is from then on a bridge over that household, which its person signs in to.
+- The password is used once to make the founder and once to sign them in, and is never kept, logged, written to an argument or a variable of the environment, or told back; a line holding one that is no request is refused without repeating it, and an error nobody expected while founding is answered `failed` and logged by its kind alone, as every request's is.
+- Before founding nothing about any household is told, as there is none to tell of; after it, the founder is answered as any member signed in.
 
 ## Asking hearth to do something
 
@@ -116,6 +154,34 @@ These two outcomes are any action's:
   `link` and `remove` cannot be approved for a bridge at all.
   The Plaid client enforces the approval itself, as it does for every run of hearth.
 - The app starts the bridge approved for exactly the switches the person turned on in its Settings, and starts it again when one changes (`HearthKit.Consent`, `apple/README.md`).
+
+### The household itself
+
+Two actions act on the household itself, beside founding it (`hearth.native.household`), each through the call the web pages make for it, so the two ways in are one.
+Neither changes what the books are computed from, so neither starts a recompute, and neither asks anything of Plaid, so neither needs the bridge approved for anything.
+
+| Action | Takes | Does |
+|---|---|---|
+| `add_member` | `name`, `username` | Adds a member by name, for an admin alone, as `/admin/members` adds one (`Disclosure.add_member`, `auth.create_member`), so that an account may be theirs and the viewer's, Joint. |
+| `plaid_keys` | `client_id`, `secret`, `environment`, and optionally `scope`, `allowance`, `used_elsewhere` | Seals a Plaid account's client id and secret in the vault, as `/connect/credentials` does, through the same `Connector.save_credentials`: the viewer's own account, or with `scope` `household` the household's, for an admin alone. |
+
+- A member added is given a one-time password that is let go at once: it is in no reply, no screen, no log and no file in the clear, so nobody, the admin who added them included, can sign in as them.
+  A bridge never signs in with a one-time password anyway (`must_change_password`).
+  Until the second-member work gives them a way in, they are a member to own accounts with, alone or jointly, named on Joint accounts and offered as an owner wherever owners are chosen, and nothing else: they review nothing, connect nothing and see nothing, as they cannot sign in.
+  The one way a password reaches them is an admin's reset in the web pages (`/admin/members`, `auth.reset_password`), which tells it to that admin once, is audited, and is what the second-member work will offer in the app.
+- `scope` is `own` unless said; `allowance`, the connections the Plaid account allows, is 10 unless said, and `used_elsewhere`, those it spends outside hearth, 0, each a whole number; `environment` is one of those the `plaid` screen offers.
+  Keys are read straight into `Secret`, stripped as the web form strips them, and checked in shape alone: each 1 to 128 printable ASCII characters with no space (`Refusal.KEYS_MALFORMED`).
+  Whether Plaid knows them is learned only at the first call made with them, which needs that call approved; saving them makes none.
+  They are never told back, logged or put in an error: the vault seals them under the Keychain's master key, bound to their set (`docs/vault.md`).
+
+| Outcome | Meaning |
+|---|---|
+| `added` | The member is added; nobody can sign in as them yet. |
+| `saved` | The keys are sealed; the `plaid` screen says what may be shown of the account. |
+| `refused` | Nothing was written, for the reason in `refused`, `{"why", "said"}`. For `add_member`, `why` is `username`, `name` or `taken`; for `plaid_keys`, `incomplete` (a key of blanks), `malformed`, `not_understood` (an environment not offered, or an allowance outside 1 to 1,000) or `in_use` (the account has connections, so its client id and environment stay as they are). |
+| `missing` | Given something the act does not take, or, for `add_member` and the household's keys, asked by anyone but an admin. |
+
+These outcomes, and every `why`, are listed in `tests/native/fixtures/first_run.json` with example replies, apart from `acted.json`, which lists what the app already decodes.
 
 ### Reviewing
 
@@ -317,6 +383,8 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `ledger_check` | `path` | What a ledger file holds, read where it is and written nowhere, and why it would not be brought in, if it would not. |
 | `matching` | nothing | Each of the viewer's own connected accounts, and which of the imported ledger's accounts it is (`hearth.matching`). |
 | `ledger_owners` | nothing | To an admin alone, each of the imported ledger's accounts nobody owns yet, by name, and every member, to say whose each is. |
+| `setup` | nothing | What the household holds that the first run goes by, for the viewer alone (see "The first run"). |
+| `plaid` | nothing | The Plaid accounts the viewer may connect through, as `/connect` shows them: never a key (see "The first run"). |
 | `entry` | `id`, or `account` | One entry on the viewer's own desk of entries to change, as the books hold it now and as it came, what of it may change, where its parts may go, and its history; or, asked with one of the viewer's accounts kept by hand, what a new entry on it may say (`Disclosure.entry_desk`). |
 | `kept` | nothing | The viewer's own accounts kept by hand, each with the currency it is kept in, who else owns it, the day it was last counted and what that count and the books disagree by while it waits in Review; the entries made by hand and counts of theirs the books set aside, with why; and how they may name an account hearth does not see. |
 
@@ -521,6 +589,24 @@ Each of `accounts` is one of the viewer's own connected accounts, never another 
 What is said comes from accounts the viewer may name alone: their own, and one nobody has claimed only where it is offered them to move onto.
 Evidence that points at any other account, someone else's or one nobody has claimed, reads exactly as no evidence at all, `unclear`, with nothing proposed and no ids counted `elsewhere`; so does a disagreement or a wrong side that involves one; so a member learns neither such an account's name nor, when somebody claims it, that they did.
 
+### The first run
+
+`setup` and `plaid` are not of the books, so each is answered before the first recompute ends, and both are written from the viewer's own view and their own connector (`Disclosure.connector`).
+
+`setup` says only what the household already holds, never a step: the app works out from it which step of its first run to show, so quitting halfway, or a step that failed, resumes where the household stands, and the one thing the app keeps of the first run is whether it was finished and which way it was begun.
+
+- `you`: the viewer's `username`, `name`, `hue` and whether they are an `admin`;
+- `others`: each other member's `name` and `hue`, which every page already names to every member, and nothing more: never their username, whether they are an admin or can sign in yet, or anything of their connections or keys;
+- `keys`: whether the viewer's next connection has a Plaid account to go through, their own or the household's once chosen;
+- `connections`: how many working connections of the viewer's own hearth holds, `accounts`, how many accounts those reach, and `confirmed`, how many of those feed an account in the books;
+- `ledger`: whether the household's ledger is `imported`, and whether one is `inherited` at `HEARTH_LEDGER`.
+
+Signed in as the founder of a household founded a moment ago, every count is 0 and `keys` false.
+On the banks path the app shows the keys step while `keys` is false, then connecting while `connections` is 0, then whose each account is while `confirmed` is short of `accounts`.
+
+`plaid` says `own` and `household`, each the Plaid account the viewer may connect through or null: its `environment`, `allowance`, connections `used_elsewhere` and held `in_hearth`, how many are `remaining`, who it was `registered_by`, by name, and when it was `saved_at`; `chose_household`, whether the viewer chose the household's; `using`, `own`, `household` or null, which one their next connection would use; `may_set_household`, whether they may enter the household's (an admin); and `environments`, those a Plaid account may be in on this engine, `production` and `sandbox`, and the stand-in's `demo` first in the sample.
+A member's own Plaid account is told to them alone; the household's to every member, who may choose it, with how many of its connections are left, never whose connections use the rest.
+
 ### Banks
 
 `banks` is not of the books, so it is answered before the first recompute ends, and says nothing of which books are shown.
@@ -664,7 +750,7 @@ It is not an HTTP endpoint and must not become one: a bridge that listened on a 
 
 ## One shape, checked from both sides
 
-`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `spending.json`, `ledger.json`, `ledger_check.json`, `matching.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, and `acted.json` every outcome of an action.
+`tests/native/fixtures/overview.json`, `accounts.json`, `account.json`, `transactions.json`, `banks.json`, `review.json`, `review_row.json`, `review_sitting.json`, `where.json`, `holdings.json`, `price_history.json`, `statement_summary.json`, `income_statement.json`, `balance_sheet.json`, `year_by_year.json`, `spending.json`, `ledger.json`, `ledger_check.json`, `matching.json`, `setup.json`, `plaid.json` and `decided.json` are example replies, `tests/native/fixtures/outcomes.json` lists every outcome of signing in, `acted.json` every outcome of an action the app decodes, and `first_run.json` how a founding bridge is started and every outcome and refusal of `found`, `add_member` and `plaid_keys`, with example replies.
 The Python tests check that the bridge still answers in their shape; the Swift tests (`apple/HearthKit`) decode the same files.
 A change of shape that only one side has been taught fails that side's tests.
 

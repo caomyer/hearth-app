@@ -8,7 +8,7 @@ or one out of range is `Malformed`, never guessed at, and answered as missing.
 import re
 import sqlite3
 from collections.abc import Callable, Hashable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -20,6 +20,7 @@ from hearth.config import Settings
 from hearth.connections import Connections
 from hearth.disclosure import Disclosure
 from hearth.native.importer import Importer
+from hearth.plaid.setup import PlaidSetup
 from hearth.refresh import Syncing
 from hearth.review.rulings import RulingStore
 from hearth.told import Numbered as Numbered
@@ -66,6 +67,9 @@ class Around:
     """The household's database, as the viewer's view was loaded from it."""
     teller: Viewer
     """Who every number of a household-wide sequence is told to (``hearth.told``)."""
+    plaid: PlaidSetup = field(default_factory=PlaidSetup)
+    """How this engine reaches Plaid, and where it keeps the vault's master keys: what a
+    Plaid account's keys are sealed under, and which of Plaid's environments one may be in."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,8 +211,49 @@ class Decided:
         return told
 
 
-type Done = Acted | Decided
-"""What an action did: an outcome alone, or, for a decision, what it decided."""
+class Kept(StrEnum):
+    """What the app is told of an act on the household itself: adding a member and saving a
+    Plaid account's keys (``hearth.native.household``), and founding it
+    (``hearth.native.founding``). Listed apart from `Acted`, with what each refusal is, in
+    ``tests/native/fixtures/first_run.json``."""
+
+    ADDED = "added"
+    """The member is added. Nobody can sign in as them yet: nobody was told a password."""
+    SAVED = "saved"
+    """The Plaid account's keys are sealed in the vault; they are never told again."""
+    SIGNED_IN = "signed_in"
+    """The household is founded and its founder signed in, as a `sign_in` signs in."""
+    THROTTLED = "throttled"
+    """The household is founded, but its founder could not be signed in yet: sign in."""
+    REFUSED = "refused"
+    """Nothing was written, for the reason its `refused` says: `{"why", "said"}`, the engine's
+    word and a sentence in the app's words."""
+
+
+@dataclass(frozen=True, slots=True)
+class Settled:
+    """What an act on the household did: its outcome, and why nothing was written if not."""
+
+    outcome: Kept
+    refused: tuple[str, str] | None = None
+
+    def wire(self) -> Answer:
+        told: Answer = {"outcome": self.outcome.value}
+        if self.refused is not None:
+            told["refused"] = {"why": self.refused[0], "said": self.refused[1]}
+        return told
+
+
+HOUSEHOLD_SAID = "This folder holds a household already. Sign in to it instead."
+"""Why a household is not founded where one is: in the app's words, naming no folder."""
+
+HOUSEHOLD = Settled(Kept.REFUSED, ("household", HOUSEHOLD_SAID))
+"""What `found` is told wherever a household is already, signed in or not, changing nothing."""
+
+
+type Done = Acted | Decided | Settled
+"""What an action did: an outcome alone, for a decision what it decided, or for an act on the
+household itself what it settled."""
 
 
 def text_in(given: Given, key: str, longest: int) -> str | None:

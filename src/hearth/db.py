@@ -733,6 +733,30 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def holds_household(path: Path) -> bool:
+    """Whether the app database at `path` holds a household: one member at least.
+
+    A data directory with no app database, an empty one, or one with no member yet holds no
+    household, whatever else is in it: nobody can sign in to it, and nothing in it is anyone's.
+    That is what a founding that stopped before its one transaction leaves (``auth.create_member``
+    with ``first``), so the next founding takes it up, bringing its schema up to date. Read as
+    any reader does, the write-ahead log included, so a member a crash left only in the log is
+    found; nothing is made where no database is."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    conn = connect(path)
+    try:
+        (tables,) = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'members'"
+        ).fetchone()
+        if not tables:
+            return False
+        (found,) = conn.execute("SELECT EXISTS (SELECT 1 FROM members)").fetchone()
+        return bool(found)
+    finally:
+        conn.close()
+
+
 def initialise(path: Path) -> None:
     """Create the database if needed and bring its schema up to date."""
     conn = connect(path)

@@ -14,14 +14,18 @@ plaid`` command that calls Plaid. Without it, they refuse before anything is sen
 output and open no port (``hearth.native``). They write nothing but replies to standard output.
 ``hearth bridge`` answers nothing about the household until the app signs in as a member over
 that wire; ``hearth demo --bridge`` is signed in as the invented household's first member.
+``hearth bridge --found`` starts only where no household is, answers as signed out, and founds
+the household over that wire with its first member, who chose their password
+(``hearth.native.founding``); ``hearth demo --bridge --from-zero`` does so in a throwaway
+directory, with hearth's stand-in for Plaid.
 """
 
 import argparse
 import sqlite3
 import sys
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from pathlib import Path
@@ -51,6 +55,7 @@ from hearth.disclosure import may_learn, rulings_in
 from hearth.members import MemberRejectedError, normalise_username
 from hearth.native import stdio
 from hearth.native.bridge import Bridge, Outcome
+from hearth.native.founding import Founder
 from hearth.native.importer import Importer
 from hearth.plaid import booking, export, feed
 from hearth.plaid import cli as plaid_cli
@@ -266,7 +271,8 @@ def main(argv: list[str] | None = None) -> None:
     try_it.add_argument(
         "--from-zero",
         action="store_true",
-        help="a household on its first day: members only, no ledger, banks to connect",
+        help="a household on its first day: members only, no ledger, banks to connect; with"
+        " --bridge, not even a member yet: the app founds it over the wire",
     )
     try_it.add_argument(
         "--as-of",
@@ -311,6 +317,13 @@ def main(argv: list[str] | None = None) -> None:
         " member, and open no port",
     )
     _add_asking(bridge, "approve one kind of live Plaid call the app's syncs may make: ")
+    bridge.add_argument(
+        "--found",
+        action="store_true",
+        help="where no household is yet, answer as signed out until the app founds one over the"
+        " wire with its first member, an admin with the password they chose; refused where a"
+        " household is",
+    )
 
     arguments = parser.parse_args(argv)
     try:
@@ -393,8 +406,8 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
         case "export":
             _export(arguments.member, arguments.out)
         case "demo":
-            if arguments.bridge and arguments.from_zero:
-                parser.error("--bridge does not go with --from-zero")
+            if arguments.viewer and arguments.from_zero:
+                parser.error("--as does not go with --from-zero: the household has no member yet")
             if arguments.as_of and arguments.from_zero:
                 parser.error("--as-of does not go with --from-zero")
             if arguments.approve_plaid and not arguments.bridge:
@@ -404,7 +417,9 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
             if arguments.set_aside is not None and (arguments.first_review or arguments.from_zero):
                 parser.error("--set-aside goes with neither --first-review nor --from-zero")
             set_aside = demo.SET_ASIDE_DAYS if arguments.set_aside is None else arguments.set_aside
-            if arguments.from_zero:
+            if arguments.from_zero and arguments.bridge:
+                _demo_founding(Approval.of(arguments.approve_plaid))
+            elif arguments.from_zero:
                 _demo_from_zero(arguments.host, arguments.port)
             elif arguments.bridge:
                 approval = Approval.of(arguments.approve_plaid)
@@ -426,7 +441,7 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                     set_aside=set_aside,
                 )
         case "bridge":
-            _bridge(Approval.of(arguments.approve_plaid))
+            _bridge(Approval.of(arguments.approve_plaid), found=arguments.found)
 
 
 def _days_set_aside(text: str) -> int:
@@ -910,16 +925,30 @@ def _demo_bridge(
         )
 
 
-def _bridge(approval: Approval) -> None:
+def _bridge(approval: Approval, *, found: bool = False) -> None:
+    """The Mac app's engine over the household in the data directory, signed out until the app
+    signs in; or, with `found`, where there is no household yet, until the app founds one.
+
+    Exactly one of the two starts on any data directory: a bridge only where a household is,
+    one that founds only where none is (``db.holds_household``)."""
     data_dir = data_dir_from_environment()
-    if not (data_dir / DATABASE_FILE).is_file():
+    holds = db.holds_household(data_dir / DATABASE_FILE)
+    plaid = PlaidSetup(approval=approval)
+    if found:
+        if holds:
+            # Founding where a household is would make a second founder of it.
+            sys.exit(f"hearth: there is a household in {data_dir} already; sign in to it.")
+        _found_and_answer(data_dir, Settings.from_environment, plaid)
+        return
+    if not holds:
         # Signing in to a household that is not there must not make an empty one.
         sys.exit(f"hearth: there is no household in {data_dir}.")
     settings = Settings.from_environment()
-    db.initialise(settings.database)
-    feed.initialise(settings.feed_database)
-    establish = books.from_household(settings, rulings=rulings_in, learns=may_learn)
-    _answer_the_app(settings, establish, PlaidSetup(approval=approval))
+    _answer_the_app(settings, _establish(settings), plaid)
+
+
+def _establish(settings: Settings) -> books.Establish:
+    return books.from_household(settings, rulings=rulings_in, learns=may_learn)
 
 
 def _answer_the_app(
@@ -939,11 +968,54 @@ def _answer_the_app(
 
     The bridge is signed out until the app signs in over the wire, unless `signed_in_as` names
     a member and their password, which the demo's bridge does for its invented household."""
-    runlog.configure(settings.data_dir)
-    # What an import or a check that died left behind, which nothing names.
-    base.sweep_at_start(settings.data_dir, settings.ledger_base)
+    _approved(plaid)
+    with ExitStack() as running:
+        bridge = _open_bridge(settings, establish, plaid, clock, running)
+        if signed_in_as is not None and bridge.sign_in(*signed_in_as) is not Outcome.SIGNED_IN:
+            sys.exit("hearth: the demo household's first member could not sign in.")
+        stdio.serve(bridge, sys.stdin, _write_reply)
+
+
+def _found_and_answer(
+    data_dir: Path,
+    settings: Callable[[], Settings],
+    plaid: PlaidSetup,
+    clock: Clock = system_clock,
+) -> None:
+    """Answer the native app where no household is yet: as signed out, writing nothing, until
+    it founds one over the wire, and from then on as a bridge over it (``native.founding``)."""
+    _approved(plaid)
+    with ExitStack() as running:
+        founder = Founder(
+            data_dir,
+            settings,
+            lambda founded: _open_bridge(founded, _establish(founded), plaid, clock, running),
+            clock,
+        )
+        stdio.serve(founder, sys.stdin, _write_reply)
+
+
+def _approved(plaid: PlaidSetup) -> None:
     approved = ", ".join(sorted(op.value for op in plaid.approval.operations)) or "none"
     print(f"Live Plaid calls approved for this run: {approved}.", file=sys.stderr, flush=True)
+
+
+def _open_bridge(
+    settings: Settings,
+    establish: books.Establish,
+    plaid: PlaidSetup,
+    clock: Clock,
+    running: ExitStack,
+) -> Bridge:
+    """A bridge over the household in `settings`, its books recomputing and its banks syncing
+    as `_answer_the_app` says, every part of it stopped, and its session ended, as `running`
+    closes."""
+    db.initialise(settings.database)
+    feed.initialise(settings.feed_database)
+    runlog.configure(settings.data_dir)
+    running.callback(runlog.stop, settings.data_dir)
+    # What an import or a check that died left behind, which nothing names.
+    base.sweep_at_start(settings.data_dir, settings.ledger_base)
     bookkeeper = books.Bookkeeper(
         establish,
         clock,
@@ -951,19 +1023,14 @@ def _answer_the_app(
         syncing=lambda now: books.syncing(settings, now),
     )
     bookkeeper.recompute_daily()
-    watching = bookkeeper.recompute_on_change()
+    running.callback(bookkeeper.recompute_on_change().set)
     refresher = Refresher(settings, plaid, bookkeeper, clock)
-    bridge = Bridge(settings, bookkeeper, clock, refresher, Importer(bookkeeper, clock))
-    syncing = refresher.daily()
-    try:
-        if signed_in_as is not None and bridge.sign_in(*signed_in_as) is not Outcome.SIGNED_IN:
-            sys.exit("hearth: the demo household's first member could not sign in.")
-        stdio.serve(bridge, sys.stdin, _write_reply)
-    finally:
-        syncing.set()
-        bridge.sign_out()
-        watching.set()
-        runlog.stop(settings.data_dir)
+    bridge = Bridge(
+        settings, bookkeeper, clock, refresher, Importer(bookkeeper, clock), plaid=plaid
+    )
+    running.callback(bridge.sign_out)
+    running.callback(refresher.daily().set)
+    return bridge
 
 
 def _write_reply(line: str) -> None:
@@ -988,3 +1055,15 @@ def _demo_from_zero(host: str, port: int) -> None:
         # Nothing is priced until a brokerage connected through the stand-in gives its prices.
         establish = books.from_household(settings, rulings=rulings_in, learns=may_learn)
         _run(settings, establish, host, port, setup)
+
+
+def _demo_founding(approval: Approval) -> None:
+    """A founding bridge over a throwaway directory where no household is yet, with hearth's
+    stand-in for Plaid and only the invented banks to connect: the whole of a first run, from
+    founding on, against invented data and nobody's bank (``hearth.native.founding``)."""
+    with tempfile.TemporaryDirectory(prefix="hearth-demo-") as directory:
+        data_dir = Path(directory) / "household"
+        setup = demo.plaid_from_zero(lambda: system_clock().astimezone().date())
+        _found_and_answer(
+            data_dir, lambda: Settings.in_directory(data_dir), replace(setup, approval=approval)
+        )

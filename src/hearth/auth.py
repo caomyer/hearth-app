@@ -104,6 +104,10 @@ def reset_password(
     return temporary
 
 
+class HouseholdExists(Exception):  # noqa: N818 - it names an outcome, not a fault
+    """The household has a member already, so nobody is added as its first."""
+
+
 def create_member(
     conn: sqlite3.Connection,
     *,
@@ -113,14 +117,21 @@ def create_member(
     is_admin: bool,
     password: str | None = None,
     now: datetime,
+    first: bool = False,
 ) -> tuple[Member, str]:
     """Add a member, returning them with the password they first sign in with.
 
     Without ``password`` the member gets a one-time password they must change.
-    Raises ``MemberRejectedError`` or ``PasswordRejectedError``.
+    With ``first``, only as the household's first member: that no member exists is asked in
+    the same transaction that adds them, so of two processes founding one household at once
+    exactly one adds its member and the other is refused (``HouseholdExists``), and a
+    household is founded whole or not at all.
+    Raises ``MemberRejectedError``, ``PasswordRejectedError`` or ``HouseholdExists``.
     """
     initial = password if password is not None else passwords.temporary_password()
     with transaction(conn):
+        if first and members.any_member(conn):
+            raise HouseholdExists
         member = members.insert(
             conn,
             username=members.normalise_username(username),
