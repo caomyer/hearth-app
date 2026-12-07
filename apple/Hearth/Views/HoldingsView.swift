@@ -2,10 +2,15 @@ import Charts
 import HearthKit
 import SwiftUI
 
-/// Holdings: what the investment accounts the viewer may see hold, each holding's units, the
-/// price it is valued at with that price's source and day, its value, what it cost and what it
-/// has gained, at market value or at cost. Choosing a holding shows where its price came from,
-/// and its history, beside the list. Read-only: no price or lot is changed here.
+/// Investments (`.lavish/hearth-whole.html`, `#investments`): what the investment accounts the
+/// viewer may see hold, under one headline, grouped by account in the one row style: each
+/// holding's units, the price it is valued at and the day that price is of, its value and what
+/// it has gained. An old price is marked on its own row and said once in the footnote; another
+/// member's positions are one locked line. Choosing a holding shows where its price came from,
+/// and its history, in the one inspector. Read-only: no price or lot is changed here.
+///
+/// The mock's allocation by asset class waits on an answer the engine does not give yet, and
+/// is left out rather than worked out here.
 struct HoldingsView: View {
     let model: ScreenModel<Holdings>
 
@@ -30,7 +35,7 @@ struct HoldingsView: View {
             }
         } content: {
             content
-                .footnote(model.content.flatMap { FrameWords.prices($0) }.map { [FootnoteLine(text: $0, identifier: "holdings.provenance")] } ?? [])
+                .footnote(footnote)
         }
         .task { await model.watch() }
         .modifier(SettlesInspector(resting: $resting, shown: selected != nil))
@@ -39,7 +44,9 @@ struct HoldingsView: View {
                 PriceDetail(
                     desk: navigator.desk, held: found.held, account: found.account,
                     currency: holdings.currency
-                )
+                ) {
+                    self.selected = nil
+                }
                 .id(selected)
                 // Opened at its narrowest, so that beside the list's narrowest fit and the
                 // sidebar it fits the smallest window: an inspector given more takes it from
@@ -67,6 +74,16 @@ struct HoldingsView: View {
         Binding(get: { !resting && selected != nil }, set: { shown in if !shown { selected = nil } })
     }
 
+    /// When the prices are of, what is marked and left out, and where the prices came from,
+    /// the last known to accessibility as the prices' provenance.
+    private var footnote: [FootnoteLine] {
+        guard let holdings = model.content else { return [] }
+        let lines = InvestmentsWords.footnote(holdings, atCost: atCost)
+        return lines.enumerated().map { index, line in
+            FootnoteLine(text: line, identifier: index == 0 ? "holdings.priced" : "holdings.provenance")
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch model.state {
@@ -81,7 +98,7 @@ struct HoldingsView: View {
         case .stopped:
             Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
         case .ready(let holdings):
-            HoldingsList(holdings: holdings, atCost: $atCost, selected: $selected)
+            HoldingsList(holdings: holdings, atCost: atCost, selected: $selected)
         }
     }
 }
@@ -103,42 +120,49 @@ extension Holdings {
 
 /// The columns, as wide as their widest figure, so every account's rows line up.
 private enum Column {
-    static let units: CGFloat = 96
-    static let price: CGFloat = 140
-    static let value: CGFloat = 112
-    static let gain: CGFloat = 136
-    static let spacing: CGFloat = 14
-    /// The narrowest a holding's name is given before the figures beside it give way.
+    static let units: CGFloat = 92
+    static let price: CGFloat = 76
+    static let from: CGFloat = 156
+    static let value: CGFloat = 116
+    static let gain: CGFloat = 100
+    static let spacing: CGFloat = 12
+    /// The narrowest a holding's name is given before the columns beside it give way.
     static let name: CGFloat = 120
+    /// A row's own room inside its edges (`RowStyle`).
+    static let inside: CGFloat = 16
 }
 
-/// How many columns the list is wide enough for. Narrower, the units go under each holding's
-/// name first, as the design has a narrow page drop that column first; narrower still, the
-/// gain goes under the value. Nothing is ever dropped.
+/// How many columns the list is wide enough for. Narrower, the day a price is of goes first,
+/// an old one then marked by its clock beside the price; narrower still, the units, which the
+/// holding's inspector says. The price, the value and the gain always stay.
 private enum Fit: Comparable {
     case narrow, medium, wide
 
     init(width: CGFloat) {
-        let figures = Column.price + Column.value + Column.gain + 3 * Column.spacing
-        if width >= Column.name + figures + Column.units + Column.spacing + 16 {
+        // A name is given more room before a column is added beside it than it keeps once the
+        // columns are all there, so a holding's name is read whole wherever the room allows.
+        let always = Column.price + Column.value + Column.gain + 3 * Column.spacing + Column.inside
+        if width >= always + 200 + Column.units + Column.from + 2 * Column.spacing {
             self = .wide
-        } else if width >= Column.name + figures + 16 {
+        } else if width >= always + 160 + Column.units + Column.spacing {
             self = .medium
         } else {
             self = .narrow
         }
     }
 
-    /// The narrowest the list is drawn, its margins included: a name beside a price and a value.
+    /// The narrowest the list is drawn, its margins included.
     static let narrowest: CGFloat = {
-        let narrowest = Column.name + Column.price + Column.gain + 2 * Column.spacing + 16 + 56
+        let narrowest =
+            Column.name + Column.price + Column.value + Column.gain + 3 * Column.spacing + Column.inside
+            + 2 * FrameMetrics.margin
         // Beside its price at the least window, with the sidebar at its widest.
         assert(InspectorFit.fits(narrowest, beside: InspectorFit.holdings))
         return narrowest
     }()
 
-    var unitsColumn: Bool { self == .wide }
-    var gainColumn: Bool { self != .narrow }
+    var units: Bool { self != .narrow }
+    var from: Bool { self == .wide }
 }
 
 extension EnvironmentValues {
@@ -146,194 +170,109 @@ extension EnvironmentValues {
     @Entry fileprivate var fit = Fit.wide
 }
 
-private struct HoldingsList: View {
-    let holdings: Holdings
-    @Binding var atCost: Bool
-    @Binding var selected: HoldingKey?
-
+/// The width a list is given, never what it would like to be: measured on a space of its own,
+/// with the list laid over it, so no column drawn at an earlier width can ask for more. That
+/// space asks for no least width either: a least width here is what the inspector's split view
+/// adds the inspector's own to, and the sidebar's width that the list runs under with it, and
+/// on a screen too small for the window to grow its content was laid out that wide and centred
+/// over both edges, the sidebar off the leading one (a test runner's 1024-point screen).
+private struct Measured<Content: View>: View {
+    var alignment: Alignment = .center
+    @ViewBuilder let content: (Fit) -> Content
     /// Nothing until the window says: a list first drawn narrow never asks the window for more.
     @State private var width: CGFloat = 0
 
     var body: some View {
-        // The width the window gives the list, never what the list would like to be: it is
-        // measured on a space of its own and the list is laid over it, so no column drawn at an
-        // earlier width can ask for more. That space asks for no least width either. The
-        // window's own least width (`HearthApp`) leaves the list its narrowest fit beside the
-        // sidebar and the price. A least width here is what the price's split view adds the
-        // price's own to, and the sidebar's width that the list runs under with it: 976 and 240
-        // asked for 1216 points, and on a screen too small for the window to grow its content
-        // was laid out that wide and centred over both edges, the sidebar off the leading one
-        // (a test runner's 1024-point screen).
         Color.clear
             .frame(minWidth: 0, idealWidth: Fit.narrowest, maxWidth: .infinity, maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .overlay { list }
+            .overlay(alignment: alignment) {
+                content(Fit(width: width - 2 * FrameMetrics.margin))
+                    .environment(\.fit, Fit(width: width - 2 * FrameMetrics.margin))
+            }
             .clipped()
     }
+}
 
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HoldingsHead(holdings: holdings, atCost: $atCost)
-                    .padding(.bottom, 16)
-                Flags(holdings: holdings)
-                if holdings.accounts.isEmpty {
-                    Text("No investment positions in the accounts you can see.")
-                        .foregroundStyle(Palette.ink2)
-                        .padding(.vertical, 12)
-                        .accessibilityIdentifier("holdings.none")
-                } else {
-                    ColumnHeads(atCost: atCost)
-                    ForEach(holdings.accounts) { account in
-                        AccountHoldings(
-                            account: account, holdings: holdings, atCost: atCost, selected: $selected)
+private struct HoldingsList: View {
+    let holdings: Holdings
+    let atCost: Bool
+    @Binding var selected: HoldingKey?
+
+    var body: some View {
+        Measured { _ in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HoldingsHead(holdings: holdings, atCost: atCost)
+                    SectionHead(title: "Holdings", sub: "By account")
+                        .padding(.top, 26)
+                        .padding(.bottom, 6)
+                    if holdings.accounts.isEmpty {
+                        Text("No investment positions in the accounts you can see.")
+                            .foregroundStyle(Palette.ink2)
+                            .rowStyle(.row)
+                            .accessibilityIdentifier("holdings.none")
+                    } else {
+                        ColumnHeads(atCost: atCost)
+                        ForEach(holdings.accounts) { account in
+                            AccountHoldings(account: account, holdings: holdings, atCost: atCost, selected: $selected)
+                        }
+                        TotalLine(holdings: holdings, atCost: atCost)
+                    }
+                    ForEach(holdings.withheld) { withheld in
+                        WithheldLine(withheld: withheld)
                     }
                 }
-                ForEach(holdings.withheld) { withheld in
-                    WithheldLine(withheld: withheld)
-                        .padding(.top, 16)
-                }
+                .font(.system(size: 13))
+                .padding(.horizontal, FrameMetrics.margin)
+                .padding(.top, FrameMetrics.top)
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 13))
-            .frame(maxWidth: 980, alignment: .leading)
-            .environment(\.fit, Fit(width: min(width - 56, 980)))
-            .padding(.horizontal, FrameMetrics.margin)
-            .padding(.top, FrameMetrics.top)
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
 
-/// The title, the switch between market value and cost, and the total of what is shown.
+/// The headline: what the figure is, the figure, and its one comparison, the gain not yet
+/// realised.
 private struct HoldingsHead: View {
     let holdings: Holdings
-    @Binding var atCost: Bool
+    let atCost: Bool
 
     private var totals: Holdings.Totals { holdings.totals }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The screen's name is the toolbar's, and Market value or Cost the scope bar's.
-            if !holdings.accounts.isEmpty {
-                Text(atCost ? "Positions you can see, at cost" : "Positions you can see")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.ink2)
-                    .accessibilityIdentifier("holdings.basisLabel")
-                HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    // Not made selectable, as the Overview's figure is: this one changes with the
-                    // switch above, and must read as what it says now.
-                    Text(Holdings.total(totals, atCost: atCost, currency: holdings.currency))
-                        .font(.system(size: 34, weight: .semibold))
-                        .tracking(-0.5)
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.ink)
-                        .accessibilityIdentifier("holdings.total")
-                    GainText(gain: totals.gain, currency: holdings.currency, whole: true)
-                        .font(.callout.weight(.semibold))
-                        .accessibilityIdentifier("holdings.gain")
-                }
+            Text(InvestmentsWords.label(atCost: atCost))
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink2)
+                .accessibilityIdentifier("holdings.basisLabel")
+            // Not made selectable, as Home's figure is: this one changes with the scope bar's
+            // switch, and must read as what it says now.
+            HeadlineFigure(text: Holdings.total(totals, atCost: atCost, currency: holdings.currency))
                 .padding(.top, 2)
-                ForEach(Holdings.leavesOut(totals, atCost: atCost), id: \.self) { note in
-                    Text(note)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 4)
-                }
-                if let priced = pricedLine {
-                    Text(priced)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink3)
-                        .padding(.top, 4)
-                        .accessibilityIdentifier("holdings.priced")
-                }
+                .accessibilityIdentifier("holdings.total")
+            let gain = InvestmentsWords.gain(totals, currency: holdings.currency)
+            HStack(spacing: 6) {
+                Text(gain.change)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                    .foregroundStyle(colour(gain.direction))
+                    .accessibilityIdentifier("holdings.gain")
+                Text(gain.against)
+                    .foregroundStyle(Palette.ink2)
             }
+            .font(.system(size: 13))
+            .padding(.top, 2)
         }
     }
 
-    /// The day the prices are from, as the net worth page heads its positions.
-    private var pricedLine: String? {
-        // At cost no price values anything.
-        guard !atCost, let day = holdings.pricedOn else { return nil }
-        let when = Figures.weekday(day, asOf: day)
-        let stale = holdings.accounts.flatMap(\.held).contains { $0.freshness == .stale }
-        return "Prices as of \(when) close" + (stale ? ", except where marked." : ".")
-    }
-}
-
-/// A stale or missing price, said once above the list, as the net worth page says it.
-private struct Flags: View {
-    let holdings: Holdings
-
-    var body: some View {
-        // An old price is said once, whichever accounts hold it; a holding with no price, once
-        // for each account whose totals it leaves a floor.
-        var said = Set<String>()
-        let flagged = holdings.accounts.flatMap { account in
-            account.held.filter { $0.freshness != .current }.map { Flagged(account: account, held: $0) }
-        }.filter { $0.held.freshness == .unpriced || said.insert($0.held.symbol).inserted }
-        if !flagged.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(flagged) { found in
-                    Flag(account: found.account, held: found.held, currency: holdings.currency)
-                }
-            }
-            .padding(.bottom, 16)
+    private func colour(_ direction: Figures.Direction) -> Color {
+        switch direction {
+        case .up: Palette.favourable
+        case .down: Palette.unfavourable
+        case .none: Palette.ink2
         }
-    }
-
-    private struct Flagged: Identifiable {
-        let account: Holdings.HeldAccount
-        let held: Holdings.Held
-
-        var id: HoldingKey { HoldingKey(account: account.id, symbol: held.symbol) }
-    }
-}
-
-private struct Flag: View {
-    let account: Holdings.HeldAccount
-    let held: Holdings.Held
-    let currency: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: held.freshness == .stale ? "clock" : "exclamationmark.triangle")
-                .foregroundStyle(Palette.warning)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(headline).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text(detail).font(.system(size: 12)).foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.warningBackground))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("holdings.flag.\(held.symbol)")
-    }
-
-    private var headline: String {
-        guard let price = held.price else {
-            if let other = held.pricedIn { return "\(held.title) is priced only in \(other)." }
-            return "\(held.title) has no price at all."
-        }
-        return "\(held.title) has no price since \(Figures.weekday(price.day, asOf: price.day))."
-    }
-
-    private var detail: String {
-        guard let price = held.price else {
-            let units = Figures.units(held.units)
-            if let other = held.pricedIn {
-                return HoldingsText.pricedIn(other, units: units, account: account.name)
-            }
-            return "Its \(units) units are left out, so every total that includes \(account.name) is a floor, labelled \u{201C}at least\u{201D}.".unorphaned
-        }
-        let close = Figures.cents(price.value, currency: currency)
-        return price.isLedgers
-            ? HoldingsText.staleLedger(price: close, age: price.ageText)
-            : HoldingsText.stale(close: close, age: price.ageText)
     }
 }
 
@@ -344,24 +283,18 @@ private struct ColumnHeads: View {
     var body: some View {
         HStack(spacing: Column.spacing) {
             Text("Holding").frame(maxWidth: .infinity, alignment: .leading)
-            if fit.unitsColumn {
+            if fit.units {
                 Text("Units").frame(width: Column.units, alignment: .trailing)
             }
             Text("Price").frame(width: Column.price, alignment: .trailing)
-            if fit.gainColumn {
-                Text(atCost ? "Cost" : "Value").frame(width: Column.value, alignment: .trailing)
-                Text("Gain not yet realised").frame(width: Column.gain, alignment: .trailing)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            } else {
-                Text(atCost ? "Cost and gain" : "Value and gain").frame(width: Column.gain, alignment: .trailing)
+            if fit.from {
+                Text("Price from").frame(width: Column.from, alignment: .leading)
             }
+            Text(atCost ? "Cost" : "Value").frame(width: Column.value, alignment: .trailing)
+            Text("Gain").frame(width: Column.gain, alignment: .trailing)
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(Palette.ink3)
-        .padding(.horizontal, 8)
-        .padding(.bottom, 6)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.lineStrong).frame(height: 1) }
+        .rowStyle(.head)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -377,106 +310,105 @@ private struct AccountHoldings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Column.spacing) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(spacing: Column.spacing) {
+                HStack(spacing: 8) {
                     Button(account.name) {
                         navigator.open(AccountRef(id: account.id, name: account.name))
                     }
-                    .buttonStyle(QuietButtonStyle())
+                    .buttonStyle(.plain)
                     .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
                     .help("Open \(account.name)")
                     .accessibilityIdentifier("holdings.account.\(account.name)")
-                    if let whose = account.whose {
-                        Text("· \(whose)").foregroundStyle(Palette.ink3)
+                    if account.whose != nil {
+                        OwnerPill(owners: account.owners, members: navigator.desk.members)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if account.known {
-                    let total = Text(Holdings.total(account.totals, atCost: atCost, currency: holdings.currency))
+                    Text(InvestmentsWords.total(account.totals, atCost: atCost, currency: holdings.currency))
                         .monospacedDigit()
-                        .fontWeight(.semibold)
                         .foregroundStyle(Palette.ink)
+                        .frame(width: Column.value, alignment: .trailing)
                         .accessibilityIdentifier("holdings.account.total.\(account.name)")
-                    let gain = GainText(gain: account.totals.gain, currency: holdings.currency, whole: true)
-                    if fit.gainColumn {
-                        total.frame(width: Column.value, alignment: .trailing)
-                        gain.frame(width: Column.gain, alignment: .trailing)
-                    } else {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            total
-                            gain.font(.system(size: 12))
-                        }
+                    Text(InvestmentsWords.gain(account.totals.gain))
+                        .monospacedDigit()
+                        .foregroundStyle(GainColour.of(account.totals.gain))
                         .frame(width: Column.gain, alignment: .trailing)
-                    }
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 16)
-            .padding(.bottom, 6)
+            .font(.system(size: 13, weight: .semibold))
+            .rowStyle(.group)
             if let absence = account.absence {
                 NotKnown(account: account, absence: absence)
             }
             ForEach(account.held) { held in
                 let key = HoldingKey(account: account.id, symbol: held.symbol)
-                HoldingRow(
-                    held: held, currency: holdings.currency, atCost: atCost, chosen: selected == key
-                ) {
+                HoldingRow(held: held, currencyOf: holdings.currency, atCost: atCost, chosen: selected == key) {
                     openingInspector { selected = held.isCash ? nil : key }
                 }
-                Divider().overlay(Palette.line)
             }
         }
     }
 }
 
-/// What one account holds, on its own page: its holdings as Holdings lists them, under the
+/// What every account listed adds up to.
+private struct TotalLine: View {
+    let holdings: Holdings
+    let atCost: Bool
+
+    var body: some View {
+        HStack(spacing: Column.spacing) {
+            Text("Investments you can see")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(InvestmentsWords.total(holdings.totals, atCost: atCost, currency: holdings.currency))
+                .monospacedDigit()
+                .frame(width: Column.value, alignment: .trailing)
+            Text(InvestmentsWords.gain(holdings.totals.gain))
+                .monospacedDigit()
+                .foregroundStyle(GainColour.of(holdings.totals.gain))
+                .frame(width: Column.gain, alignment: .trailing)
+        }
+        .rowStyle(.total)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("holdings.totalLine")
+    }
+}
+
+/// What one account holds, on its own page: its holdings as Investments lists them, under the
 /// same column heads, so its balance above is seen to be what they add up to. A holding opens
-/// Holdings, where its price's source and history are.
+/// Investments, where its price's source and history are.
 struct AccountHeld: View {
     let account: Holdings.HeldAccount
     let currency: String
 
     @Environment(Navigator.self) private var navigator
-    /// Nothing until the page says: a list first drawn narrow never asks the window for more.
-    @State private var width: CGFloat = 0
 
     var body: some View {
-        Color.clear
-            .frame(minWidth: 0, idealWidth: Fit.narrowest, maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .overlay(alignment: .top) { list }
-            .clipped()
-            .overlay(alignment: .top) { Divider().overlay(Palette.line) }
-            .accessibilityIdentifier("account.held")
-    }
-
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("What it holds, as its brokerage last reported. Hearth holds none of its trades or dividends yet.")
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 14)
-                if let absence = account.absence {
-                    NotKnown(account: account, absence: absence)
-                } else {
-                    ColumnHeads(atCost: false)
-                    ForEach(account.held) { held in
-                        HoldingRow(held: held, currency: currency, atCost: false, chosen: false) {
-                            if !held.isCash { navigator.go(to: .holdings) }
+        Measured(alignment: .top) { _ in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHead(title: "Holdings", sub: "As its brokerage last reported. Hearth holds none of its trades or dividends yet.")
+                        .padding(.bottom, 6)
+                    if let absence = account.absence {
+                        NotKnown(account: account, absence: absence)
+                    } else {
+                        ColumnHeads(atCost: false)
+                        ForEach(account.held) { held in
+                            HoldingRow(held: held, currencyOf: currency, atCost: false, chosen: false) {
+                                if !held.isCash { navigator.go(to: .holdings) }
+                            }
+                            .help(held.isCash ? "" : "Show in Investments")
                         }
-                        .help(held.isCash ? "" : "Show in Holdings")
-                        Divider().overlay(Palette.line)
                     }
                 }
+                .font(.system(size: 13))
+                .padding(.horizontal, FrameMetrics.margin)
+                .padding(.vertical, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 13))
-            .frame(maxWidth: 980, alignment: .leading)
-            .environment(\.fit, Fit(width: min(width - 56, 980)))
-            .padding(.horizontal, 28)
-            .padding(.vertical, 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .accessibilityIdentifier("account.held")
     }
 }
 
@@ -496,20 +428,23 @@ private struct NotKnown: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(absence).foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if notReading {
                     HStack(spacing: 8) {
                         Text("Hearth is not reading what your brokerages hold. You can let it in Settings.")
                             .foregroundStyle(Palette.ink3)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button("Open Settings") { openSettings() }
-                            .buttonStyle(QuietButtonStyle())
+                            .buttonStyle(SmallButtonStyle())
                     }
                     .font(.system(size: 12))
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 12)
+        .lineLimit(nil)
+        .padding(.vertical, 8)
+        .rowStyle(.row)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("holdings.notKnown.\(account.name)")
     }
@@ -521,48 +456,61 @@ private struct NotKnown: View {
     }
 }
 
-/// One holding: chosen, it shows where its price came from beside the list.
+/// One holding, one line: chosen, it shows where its price came from beside the list. An old
+/// price is marked here, on its own row: the day it is of in amber, or, where that column has
+/// given way, a clock beside the price.
 private struct HoldingRow: View {
     let held: Holdings.Held
-    let currency: String
+    /// The books' currency, as every amount on the screen is in.
+    let currencyOf: String
     let atCost: Bool
     let chosen: Bool
     let choose: () -> Void
     @Environment(\.fit) private var fit
 
+    private var marked: Bool { !held.isCash && held.freshness != .current }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Column.spacing) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(held.title).foregroundStyle(Palette.ink)
-                Text(fit.unitsColumn || held.isCash ? held.subtitle : "\(held.subtitle) · \(Figures.units(held.units)) units")
-                    .font(.system(size: 12)).foregroundStyle(Palette.ink3)
+        HStack(spacing: Column.spacing) {
+            // Its ticker beside its name where both fit whole; else its name alone, which the
+            // inspector heads with its ticker.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(held.title).foregroundStyle(Palette.ink)
+                    if let ticker = held.ticker, !held.isCash {
+                        Text(ticker)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                }
+                .fixedSize()
+                Text(held.title).foregroundStyle(Palette.ink).truncationMode(.tail)
             }
-            .frame(minWidth: Column.name, maxWidth: .infinity, alignment: .leading)
-            if fit.unitsColumn {
-                Text(held.isCash ? "\u{2013}" : Figures.units(held.units))
+            .lineLimit(1)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            if fit.units {
+                Text(held.isCash ? "" : Figures.units(held.units))
                     .monospacedDigit()
-                    .foregroundStyle(held.isCash ? Palette.ink3 : Palette.ink)
                     .frame(width: Column.units, alignment: .trailing)
             }
             price.frame(width: Column.price, alignment: .trailing)
-            if fit.gainColumn {
-                value.frame(width: Column.value, alignment: .trailing)
-                gain.frame(width: Column.gain, alignment: .trailing)
-            } else {
-                VStack(alignment: .trailing, spacing: 3) {
-                    value
-                    gain.font(.system(size: 12))
-                }
-                .frame(width: Column.gain, alignment: .trailing)
+            if fit.from {
+                Text(InvestmentsWords.priceFrom(held))
+                    .font(.system(size: 12))
+                    .foregroundStyle(marked ? Palette.warning : Palette.ink3)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: Column.from, alignment: .leading)
+                    .accessibilityIdentifier("holdings.priceFrom")
             }
+            value.frame(width: Column.value, alignment: .trailing)
+            gain.frame(width: Column.gain, alignment: .trailing)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(chosen ? Palette.accentBackground : (held.freshness == .current ? Color.clear : Palette.warningBackground.opacity(0.55))))
+        .rowStyle(.row)
+        .background(chosen ? Palette.accentBackground : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture(perform: choose)
+        .help(marked ? InvestmentsWords.priceFrom(held) : "")
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(held.isCash ? [] : [.isButton])
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
@@ -573,109 +521,63 @@ private struct HoldingRow: View {
     @ViewBuilder
     private var price: some View {
         if held.isCash {
-            Text("\u{2013}").foregroundStyle(Palette.ink3)
-        } else if let price = held.price {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Figures.cents(price.value, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
-                if held.freshness == .stale {
-                    // Which close, then how old, each a line of its own rather than a phrase
-                    // the column breaks where it falls.
-                    Text(price.close())
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.warning)
-                    Label(price.ageText, systemImage: "clock")
-                        .labelStyle(TrailingGlyph())
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.warning)
-                } else {
-                    Text(price.close() + (price.source == "hand" ? ", by hand" : ""))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink3)
+            Text("")
+        } else if let price = InvestmentsWords.price(held) {
+            HStack(spacing: 4) {
+                if marked && !fit.from {
+                    Image(systemName: "clock")
+                        .font(.system(size: 11))
+                        .accessibilityLabel(InvestmentsWords.priceFrom(held))
                 }
+                Text(price).monospacedDigit()
             }
+            .foregroundStyle(marked && !fit.from ? Palette.warning : Palette.ink)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("holdings.price")
         } else {
-            Label("No price", systemImage: "exclamationmark.triangle")
+            Label("None", systemImage: "exclamationmark.triangle")
                 .labelStyle(TrailingGlyph())
+                .font(.system(size: 12))
                 .foregroundStyle(Palette.warning)
+                .help(InvestmentsWords.priceFrom(held))
                 .accessibilityIdentifier("holdings.price")
         }
     }
 
     @ViewBuilder
     private var value: some View {
-        if atCost {
-            if let cost = held.cost {
-                // What it is worth beside what it cost, as Fava's holdings set them side by side.
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(Figures.cents(cost, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
-                    if let value = held.value, !held.isCash {
-                        Text("worth \(Figures.cents(value, currency: currency))")
-                            .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.ink3)
-                    }
+        Group {
+            if atCost {
+                if let cost = held.cost {
+                    Text(Figures.cents(cost, currency: currencyOf)).monospacedDigit()
+                } else {
+                    Text("No cost").font(.system(size: 12)).foregroundStyle(Palette.ink3)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("holdings.value")
+            } else if let value = held.value {
+                Text(Figures.cents(value, currency: currencyOf)).monospacedDigit()
             } else {
-                Text("No cost in the books").font(.system(size: 12)).foregroundStyle(Palette.ink3)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityIdentifier("holdings.value")
+                Text("Not counted").font(.system(size: 12)).foregroundStyle(Palette.warning)
             }
-        } else if let value = held.value {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Figures.cents(value, currency: currency)).monospacedDigit().foregroundStyle(Palette.ink)
-                if held.freshness == .stale {
-                    Text("may be off").font(.system(size: 12)).foregroundStyle(Palette.warning)
-                }
-                // What it cost beside what it is worth, as Fava's holdings set them side by side.
-                if let cost = held.cost, !held.isCash {
-                    Text("cost \(Figures.cents(cost, currency: currency))")
-                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.ink3)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("holdings.value")
-        } else {
-            Text("Not counted").foregroundStyle(Palette.warning)
-                .accessibilityIdentifier("holdings.value")
         }
+        .accessibilityIdentifier("holdings.value")
     }
 
     @ViewBuilder
     private var gain: some View {
-        if held.isCash {
-            Text("\u{2013}").foregroundStyle(Palette.ink3)
-        } else if let gain = held.gain {
-            GainText(gain: gain, currency: currency, whole: false)
+        if let gain = InvestmentsWords.rowGain(held), let money = held.gain {
+            Text(gain)
+                .monospacedDigit()
+                .foregroundStyle(GainColour.of(money))
                 .accessibilityIdentifier("holdings.gainOf")
+        } else if held.isCash {
+            // Cash gains nothing: none to say, never a zero.
+            Text("")
         } else {
             // No gain is shown against a cost or a value that is not known: never one against zero.
-            Text(held.value == nil ? "No price" : "No cost in the books")
+            Text(InvestmentsWords.noGain(held))
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
                 .accessibilityIdentifier("holdings.gainOf")
-        }
-    }
-}
-
-/// A gain or a loss: its arrow, sign and word, then its colour.
-struct GainText: View {
-    let gain: Money
-    let currency: String
-    let whole: Bool
-
-    var body: some View {
-        Text(Figures.gain(gain, currency: currency, whole: whole))
-            .monospacedDigit()
-            .foregroundStyle(colour)
-    }
-
-    private var colour: Color {
-        switch Figures.gainDirection(gain, whole: whole) {
-        case .up: Palette.favourable
-        case .down: Palette.unfavourable
-        case .none: Palette.ink2
         }
     }
 }
@@ -690,113 +592,107 @@ private struct TrailingGlyph: LabelStyle {
     }
 }
 
-/// Someone's positions the viewer may not see, said as the net worth page says it.
+/// Someone's positions the viewer may not see: one locked line.
 private struct WithheldLine: View {
     let withheld: Holdings.Withheld
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "lock")
-                .foregroundStyle(Palette.ink3)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.privacy)
                 .accessibilityHidden(true)
             Text(withheld.sentence)
+                .font(.system(size: 12.5))
                 .foregroundStyle(Palette.ink2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(withheld.sentence)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.sunk))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
+        .rowStyle(.row)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("holdings.withheld")
     }
 }
 
-/// Where a holding's price came from and when, and every price Hearth holds of it.
+/// Where a holding's price came from and when, every price Hearth holds of it, and what its
+/// gain is made of, in the one inspector.
 private struct PriceDetail: View {
     let held: Holdings.Held
     let account: Holdings.HeldAccount
     let currency: String
+    let close: () -> Void
     /// Asked once for the holding it was made for, and kept while it is shown.
     @State private var model: ScreenModel<PriceHistory>
 
-    init(desk: Desk, held: Holdings.Held, account: Holdings.HeldAccount, currency: String) {
+    init(desk: Desk, held: Holdings.Held, account: Holdings.HeldAccount, currency: String, close: @escaping () -> Void) {
         self.held = held
         self.account = account
         self.currency = currency
+        self.close = close
         _model = State(initialValue: desk.priceHistory(held.symbol))
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(held.title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityIdentifier("price.title")
-                Text([held.ticker ?? "No ticker", account.name].joined(separator: " · "))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 2)
-                if let made = HoldingsText.madeOf(held, currency: currency) {
-                    // Its value made up again: prices, not transactions, make it.
-                    Text(made)
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 10)
-                        .accessibilityIdentifier("price.madeOf")
-                }
-                used.padding(.top, 16)
-                history.padding(.top, 24)
-            }
-            .font(.system(size: 13))
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        InspectorShell(
+            eyebrow: "In \(account.name)",
+            title: held.title,
+            titleAside: held.ticker,
+            figure: held.value.map { Figures.cents($0, currency: currency) } ?? "Not counted",
+            sub: InvestmentsWords.madeOf(held, currency: currency),
+            identifiers: .init(title: "price.title", figure: "price.value", sub: "price.madeOf"),
+            close: close
+        ) {
+            history
+            source
+            gain
         }
-        .background(Palette.surface)
+        .font(.system(size: 13))
         .task { await model.watch() }
     }
 
-    /// The price the holding is valued at: what it is, the day it is for, its source, and
-    /// when Hearth fetched it.
-    @ViewBuilder
-    private var used: some View {
-        if let price = held.price {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Price used").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.ink2)
-                Text(Figures.cents(price.value, currency: currency))
-                    .font(.system(size: 24, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.ink)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("price.used")
-                Fact(name: "For", value: "\(Figures.weekday(price.day, asOf: price.day)) \(price.isLedgers ? "price" : "close")", identifier: "price.day")
-                Fact(name: "Source", value: price.sourceText.unorphaned, identifier: "price.source")
-                // A price the ledger states is read with the books, never fetched.
-                if !price.isLedgers {
-                    Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
+    /// Where its price came from: who reported it, for which day, and when Hearth fetched it;
+    /// an old one in amber, saying its value may be off.
+    private var source: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            InspectorHead(title: "Where its price came from")
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if held.freshness != .current {
+                    Image(systemName: held.price == nil ? "exclamationmark.triangle" : "clock")
+                        .font(.system(size: 11))
+                        .accessibilityHidden(true)
                 }
-                if held.freshness == .stale {
-                    Label(
-                        price.isLedgers
-                            ? HoldingsText.noNewerLedgerPrice(age: price.ageText)
-                            : HoldingsText.noNewerClose(age: price.ageText),
-                        systemImage: "clock"
-                    )
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text(InvestmentsWords.source(held, currency: currency).unorphaned)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .font(.system(size: 12.5))
+            .foregroundStyle(held.freshness == .current ? Palette.ink2 : Palette.warning)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("price.source")
+            if let price = held.price, !price.isLedgers {
+                Fact(name: "Fetched", value: Figures.moment(price.fetchedAt), identifier: "price.fetched")
+                    .padding(.top, 6)
+            }
+        }
+    }
+
+    /// What its gain is made of: its value, less its cost, as the engine gave each.
+    @ViewBuilder
+    private var gain: some View {
+        if let value = held.value, let cost = held.cost, let gain = held.gain {
+            Makeup(
+                title: "Gain",
+                rows: [
+                    .init(label: "Value", amount: Figures.cents(value, currency: currency)),
+                    .init(label: "Cost", amount: Figures.cents(Money(-cost.amount), currency: currency)),
+                ],
+                total: .init(label: "Gain not yet realised", amount: Figures.exact(gain, currency: currency, signed: true)))
         } else {
-            Label(
-                held.pricedIn.map { "Its only price is in \($0), which Hearth does not convert, so it is left out of every total, which is then a floor." }
-                    ?? "It has no price at all, so it is left out of every total, which is then a floor.",
-                systemImage: "exclamationmark.triangle"
-            )
-            .foregroundStyle(Palette.warning)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("price.used")
+            InspectorHead(title: "Gain")
+            Text(held.value == nil ? "Without a price it has no value, so no gain." : "The books hold no cost for it, so no gain.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.ink3)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -804,13 +700,29 @@ private struct PriceDetail: View {
     private var history: some View {
         switch model.state {
         case .starting, .loading:
+            InspectorHead(title: "Price")
             ProgressView().controlSize(.small)
         case .ready(let found):
             PriceChart(history: found, title: HoldingsText.chartTitle(held.ticker ?? held.title))
         case .missing, .failed, .signedOut, .stopped:
+            InspectorHead(title: "Price")
             Text("Its price history is not available.")
                 .foregroundStyle(Palette.ink3)
         }
+    }
+}
+
+/// A part of the inspector's heading, as "What makes up this number" is headed.
+private struct InspectorHead: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Palette.ink2)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -821,16 +733,17 @@ private struct Fact: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).foregroundStyle(Palette.ink3).frame(width: 62, alignment: .leading)
-            Text(value).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            Text(name).foregroundStyle(Palette.ink3).frame(width: 56, alignment: .leading)
+            Text(value).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true)
         }
+        .font(.system(size: 12.5))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// A security's price, each close Hearth holds of it. The title says what it is; the line is
-/// the data and carries no colour of its own.
+/// A security's price, each close Hearth holds of it, on a pale ground under its line. The
+/// heading says what it is; the line is the data and carries no colour of its own.
 private struct PriceChart: View {
     let history: PriceHistory
     let title: String
@@ -838,13 +751,12 @@ private struct PriceChart: View {
     @State private var plotWidth: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            InspectorHead(title: "Price")
             if history.closes.count > 1 {
                 Chart(history.closes, id: \.day) { close in
+                    AreaMark(x: .value("Day", close.day.date()), yStart: .value("Low", low), yEnd: .value("Price", value(close)))
+                        .foregroundStyle(Palette.accentBackground)
                     LineMark(x: .value("Day", close.day.date()), y: .value("Price", value(close)))
                         .foregroundStyle(Palette.chartLine)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
@@ -879,7 +791,7 @@ private struct PriceChart: View {
                     let width = proxy.plotSize.width
                     Color.clear.onChange(of: width, initial: true) { _, now in plotWidth = now }
                 }
-                .frame(height: 180)
+                .frame(height: 120)
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("price.chart")
             }
@@ -887,8 +799,15 @@ private struct PriceChart: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.ink3)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
                 .accessibilityIdentifier("price.summary")
         }
+    }
+
+    /// The floor the pale ground is drawn from: the lowest close, so the ground follows the
+    /// line rather than reach down to a zero the scale does not show.
+    private var low: Double {
+        history.closes.map(value).min() ?? 0
     }
 
     /// How many closes, over which days, and from where.
