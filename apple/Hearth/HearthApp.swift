@@ -209,7 +209,7 @@ private struct GoMenu: Commands {
             }
             Divider()
             ForEach(Array(StatementsModel.Tab.allCases.enumerated()), id: \.offset) { index, tab in
-                Button("Statements: \(tab.title)") { navigator?.show(tab) }
+                Button("Reports: \(tab.title)") { navigator?.show(tab) }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: [.command, .option])
                     .disabled(navigator == nil)
             }

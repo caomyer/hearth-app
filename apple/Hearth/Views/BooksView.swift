@@ -4,13 +4,35 @@ import SwiftUI
 
 /// A place in the books the sidebar leads to.
 enum Place: Hashable {
+    /// Home: net worth, and what needs the person.
     case overview
     case review
+    /// Spending, which the engine does not answer yet: its screen says it is coming.
+    case spending
     case transactions
+    /// Investments: what the investment accounts hold.
     case holdings
+    /// Reports: the books read as a business reads its own.
     case statements
     case accounts
+    /// Categories, which the engine does not answer yet: its screen says it is coming.
+    case categories
     case account(String)
+
+    /// The place's name, as the sidebar, the toolbar and the Go menu say it.
+    var name: String {
+        switch self {
+        case .overview: "Home"
+        case .review: "Review"
+        case .spending: "Spending"
+        case .transactions: "Transactions"
+        case .holdings: "Investments"
+        case .statements: "Reports"
+        case .accounts: "Accounts"
+        case .categories: "Categories"
+        case .account: "Account"
+        }
+    }
 }
 
 /// Where the window is in the books: the place, what the journal is narrowed to, and which
@@ -59,6 +81,8 @@ final class Navigator {
     /// The sheet open over the books for an account kept by hand: a new transaction, a count,
     /// or naming one hearth does not see.
     var byHand: ByHandAsk?
+    /// Whether the toolbar's Banks popover is open: Home's Needs you list opens it too.
+    var banksShown = false
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -255,6 +279,9 @@ struct BooksView: View {
     let isSample: Bool
     @State private var navigator: Navigator
     @State private var openedStart = false
+    /// The sidebar shown from the start, whatever the screen: a window a small screen narrows
+    /// keeps its places, as View, Show Sidebar can still hide them.
+    @State private var columns = NavigationSplitViewVisibility.all
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openSettings) private var openSettings
 
@@ -264,13 +291,16 @@ struct BooksView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             Sidebar(navigator: navigator)
-                // Six places and no more, so one width that fits the longest with Review's
+                // Eight places and no more, so one width that fits the longest with Review's
                 // count: drawn wider, it is never wider than every screen's narrowest fit at
                 // the smallest window was measured against (`Sidebar.widest`).
                 .navigationSplitViewColumnWidth(
                     min: Sidebar.narrowest, ideal: Sidebar.width, max: Sidebar.widest)
+                // The toolbar holds Back and Forward, the screen's name and the Banks item,
+                // and nothing else; View, Show Sidebar still shows or hides it.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 if isSample {
@@ -307,10 +337,9 @@ struct BooksView: View {
                     .help("Forward (\u{2318}])")
                     .accessibilityIdentifier("go.forward")
                 }
-                // On every screen of the books: how fresh they are, and asking the banks again.
-                ToolbarItem(placement: .primaryAction) {
-                    SyncControl(model: navigator.desk.sync, isSample: isSample)
-                }
+                // On every screen of the books, and nothing else beside it: how fresh the banks
+                // are, what needs the person, and asking them again.
+                BanksItem(navigator: navigator, isSample: isSample)
             }
         }
         .sheet(item: $navigator.byHand) { ask in
@@ -413,13 +442,8 @@ struct BooksView: View {
     /// The place the window is on, as its title: the screen, or the account by its name.
     private var title: String {
         switch navigator.place ?? .overview {
-        case .overview: "Overview"
-        case .review: "Review"
-        case .transactions: "Transactions"
-        case .holdings: "Holdings"
-        case .statements: "Statements"
-        case .accounts: "Accounts"
         case .account(let id): navigator.desk.accounts.content?.account(id)?.name ?? "Account"
+        case let place: place.name
         }
     }
 
@@ -433,7 +457,11 @@ struct BooksView: View {
     private var detail: some View {
         switch navigator.place ?? .overview {
         case .overview:
-            OverviewView(model: navigator.desk.overview)
+            OverviewView(model: navigator.desk.overview, isSample: isSample)
+        case .spending:
+            ComingScreen(sentence: "Spending is being built.", identifier: "spending.coming")
+        case .categories:
+            ComingScreen(sentence: "Categories is being built.", identifier: "categories.coming")
         case .review:
             ReviewView(desk: navigator.desk)
                 .id("review")
@@ -472,34 +500,56 @@ struct Sidebar: View {
     /// among them, as the pages' own count is.
     private var waiting: Int { navigator.desk.overview.content?.review.waiting ?? 0 }
 
+    /// The member signed in, by the name the engine gives their own part of the household.
+    private var member: String? {
+        navigator.desk.overview.content?.netWorth.parts.first(where: \.yours)?.name
+    }
+
     /// Whether an account the viewer may see needs them: its bank to be signed in to again.
     private var needsYou: Bool {
         navigator.desk.accounts.content?.groups.contains { $0.accounts.contains(where: \.attention) } ?? false
     }
 
     var body: some View {
+        // Three quiet groups and no account's name: every account is on Accounts.
         List(selection: chosen) {
-            Label("Overview", systemImage: "house")
-                .tag(Place.overview)
-                .accessibilityIdentifier("sidebar.overview")
-            Label("Review", systemImage: "checklist")
-                .badge(waiting)
-                .tag(Place.review)
-                .accessibilityIdentifier("sidebar.review")
-            Label("Transactions", systemImage: "list.bullet.rectangle")
-                .tag(Place.transactions)
-                .accessibilityIdentifier("sidebar.transactions")
-            Label("Holdings", systemImage: "chart.line.uptrend.xyaxis")
-                .tag(Place.holdings)
-                .accessibilityIdentifier("sidebar.holdings")
-            Label("Statements", systemImage: "doc.text")
-                .tag(Place.statements)
-                .accessibilityIdentifier("sidebar.statements")
-            AccountsPlace(needsYou: needsYou, chosen: navigator.place == .accounts)
-                .tag(Place.accounts)
-                .accessibilityIdentifier("sidebar.accounts")
+            Section {
+                Label(Place.overview.name, systemImage: "house")
+                    .tag(Place.overview)
+                    .accessibilityIdentifier("sidebar.overview")
+                Label(Place.review.name, systemImage: "checklist")
+                    .badge(waiting)
+                    .tag(Place.review)
+                    .accessibilityIdentifier("sidebar.review")
+            }
+            Section {
+                Label(Place.spending.name, systemImage: "chart.pie")
+                    .tag(Place.spending)
+                    .accessibilityIdentifier("sidebar.spending")
+                Label(Place.transactions.name, systemImage: "list.bullet.rectangle")
+                    .tag(Place.transactions)
+                    .accessibilityIdentifier("sidebar.transactions")
+                Label(Place.holdings.name, systemImage: "chart.line.uptrend.xyaxis")
+                    .tag(Place.holdings)
+                    .accessibilityIdentifier("sidebar.holdings")
+                Label(Place.statements.name, systemImage: "doc.text")
+                    .tag(Place.statements)
+                    .accessibilityIdentifier("sidebar.statements")
+            }
+            Section {
+                AccountsPlace(needsYou: needsYou, chosen: navigator.place == .accounts)
+                    .tag(Place.accounts)
+                    .accessibilityIdentifier("sidebar.accounts")
+                Label(Place.categories.name, systemImage: "tag")
+                    .tag(Place.categories)
+                    .accessibilityIdentifier("sidebar.categories")
+            }
         }
         .listStyle(.sidebar)
+        // The member signed in, and Settings, at the sidebar's foot.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SidebarFoot(member: member)
+        }
         .onAppear {
             // After the pass that first draws the list's rows.
             DispatchQueue.main.async { up = true }
@@ -543,6 +593,59 @@ private struct AccountsPlace: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(needsYou ? "Accounts, an account needs you" : "Accounts")
+    }
+}
+
+/// The sidebar's foot: the member signed in, and a gear; either opens Settings, its own
+/// window.
+private struct SidebarFoot: View {
+    let member: String?
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Button {
+            openSettings()
+        } label: {
+            HStack(spacing: 9) {
+                if let member {
+                    Text(member.prefix(1).uppercased())
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Palette.who1))
+                        .accessibilityHidden(true)
+                    Text(member)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink3)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 34)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 10)
+        .help("Settings")
+        .accessibilityLabel(member.map { "\($0), Settings" } ?? "Settings")
+        .accessibilityIdentifier("sidebar.settings")
+    }
+}
+
+/// The toolbar's Banks status item, on the toolbar's own capsule as Back and Forward are.
+private struct BanksItem: ToolbarContent {
+    @Bindable var navigator: Navigator
+    let isSample: Bool
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            SyncControl(model: navigator.desk.sync, isSample: isSample, shown: $navigator.banksShown)
+        }
     }
 }
 

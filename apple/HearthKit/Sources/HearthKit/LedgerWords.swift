@@ -120,7 +120,7 @@ public enum LedgerWords {
     public static let failed =
         "Something went wrong while bringing it in, so nothing was kept. Hearth's log says what."
     public static let booksFailed =
-        "Hearth could not work out your books from it yet. The Overview says why. Match your accounts in Settings, Ledger, once it can."
+        "Hearth could not work out your books from it yet. Home says why. Match your accounts in Settings, Ledger, once it can."
 
     // Matching.
 

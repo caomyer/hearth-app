@@ -4,9 +4,9 @@ A native Mac app over hearth's engine.
 The app is SwiftUI; the engine is hearth's own Python, with beancount beneath it, carried inside the app and run as a process of its own.
 Nothing is computed twice: every figure on screen is one hearth worked out.
 
-The plan and the screens it is building towards are in `.lavish/hearth-apple.html`.
+The plan and the screens it is building towards are in `.lavish/hearth-apple.html`; the approved redesign every screen is moving to is `.lavish/hearth-whole.html`.
 For now the app opens a household's existing hearth data on this Mac in place, for a member who signs in, or the invented sample household.
-It shows the Overview, the journal (Transactions), Holdings, Statements, the accounts and each account's own page, lets a member review what their banks sent, and brings the household's connections up to date when the person allows it.
+It shows Home, the journal (Transactions), Investments, Reports, the accounts and each account's own page, lets a member review what their banks sent, and brings the household's connections up to date when the person allows it.
 
 ## Opening books
 
@@ -27,7 +27,7 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
   Connecting a bank, signing in to one again and removing a connection stay in Hearth in the browser.
 - The switches are kept per set of books and per data directory (`HearthKit.Consent`), so the sample's never turn anything on for a household's own banks.
 - The engine is started with `--approve-plaid` for exactly the switches that are on, and started again, signed in again, when one changes; it enforces the approval itself (`docs/native.md`).
-- The toolbar's sync control, on every screen, says when the viewer's own banks were last updated, shows a sync running, and asks again now; with asking off it says so, plainly, as the person's own choice, and leads to Settings.
+- The toolbar's one Banks item, on every screen, says when the viewer's own banks were last updated, or in amber that a bank needs them, and shows a sync running; it opens how each bank stands, what needs the person first, and Update now; with asking off it says so, plainly, as the person's own choice, and leads to Settings.
   When the person asked, it then says what arrived from each of their banks, or what went wrong (`HearthKit.SyncModel`).
   Only what needs the person is a warning, and the control then says it in place of the time: a bank to sign in to again, or an update that went wrong.
 - The sample's control says its banks are invented; its bank that wants a sign-in shows what that looks like, and asks nothing of anyone.
@@ -35,7 +35,7 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
 
 ## Review
 
-- The sidebar's Review says how many of the member's own transactions wait, as the pages count them, and the Overview says so too, with how much of this month's own spending is not reviewed yet.
+- The sidebar's Review says how many of the member's own transactions wait, as the pages count them, and Home says so too in its Needs you list, with how much of this month's own spending is not reviewed yet in its footnote.
 - Review is one flow, keyboard first: one row in front, large, with its suggestion, the reason for it in the engine's words, and how its merchant was booked before, from the books, with who decided each; beside it, the queue as an ordering ("Up next"), every row in the order `hearth.review.queue` offers, by group and largest first unless the person chose another order, which is remembered.
   Rows "Where did it go?" asks are in the same flow, asked in place, answered 1, 2 or 3; a difference with a bank, or with a count, is only confirmed, or for a count placed under a category; a row with nothing suggested is asked plainly, its merchant's earlier ways offered as 1 and 2, and Return opens the search rather than accept a guess.
 - A row of a group that is one decision offers the group; A shows every row it would settle, and Return accepts exactly those, as one decision one Undo takes back.
@@ -60,27 +60,27 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
   "Not Now" leaves them all nobody's, to be said later from Settings.
 - Then each of the member's own connected accounts is offered the ledger's account the ledger itself proposes, the others they may choose, and what matching it there meets: the day Hearth adds the bank's transactions from, and how many the ledger holds already (`matching`, `match_account`).
   "Not Now" leaves every account as it is.
-- Last, what is matched, and Open My Books, which lands on the Overview.
+- Last, what is matched, and Open My Books, which lands on Home.
 - Who may do what, and every refusal, is the engine's (`docs/native.md`, "The household's ledger"); a non-admin is never asked, and the sample never is.
 
-## Holdings
+## Investments
 
-- Holdings lists what the investment accounts the member may see hold, by account: each holding's units, the price it is valued at with that price's close, its value, what it cost and what it has gained and not realised, with totals for each account and for all of them, at market value or at cost.
+- Investments lists what the investment accounts the member may see hold, by account: each holding's units, the price it is valued at with that price's close, its value, what it cost and what it has gained and not realised, with totals for each account and for all of them, at market value or at cost.
 - Every absence is said in words: a holding with no price is not counted and makes every total that includes it "at least"; an old price says its day and age and its value "may be off"; a cost the books do not hold has no gain; a brokerage that has not said what it holds says so, and to its owner why; another member's positions are named as private, and inside the household's net worth only where they share their total (`docs/native.md`, "Holdings").
 - Choosing a holding shows beside the list where its price came from (its source, the day it is the close of, when it was fetched) and every close Hearth holds of it, drawn as a line.
 - An account's name opens it.
   Nothing here changes a price or a lot: a price is entered by hand in Hearth in the browser.
 - The list fits the window it is given: narrower, the units go under each name, then the gain under the value.
 
-## Statements
+## Reports
 
-- Statements reads the books the way a business reads its own, over the parts of the household the member may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares everything; each tab says whose accounts it reads and whom it is without (`docs/native.md`, "Statements").
+- Reports reads the books the way a business reads its own, over the parts of the household the member may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares everything; each tab says whose accounts it reads and whom it is without (`docs/native.md`, "Statements").
 - Summary sets this year so far against the same days a year before, or a whole year against the one before: net worth and its change, the savings rate, spending and its change, what the market added, the income statement in a few lines, and why net worth changed, which says it matches the balance sheet or shows any difference.
 - A change is coloured only when it is both over $1,000 and over 10%, and the colour says good or bad for the household, never up or down; every change has its arrow and its word as well.
 - Income statement is the income and expense account tree, a column a month, quarter or year, with net income and how many rows of each column nobody has reviewed yet; Balance sheet is every account at the start of the period beside its end, with cost and gain not yet realised for investments, at market value or at cost; Year by year is every year the books hold, a year with too little of it in the books marked sparse.
-- The period and the valuation are chosen at the top and apply to every tab.
+- The period and the valuation are chosen in the scope bar and apply to every tab; the valuation stands greyed on the income statement, which is never valued, and the period on Year by year.
 - Spending is without tax, which is its own line.
-  Where the books hold any tax, "Include tax in spending" beside the valuation counts it as spending instead, on Summary, Income statement, Year by year and the Overview alike; it is off until turned on and remembered across launches, and tax stays its own line under spending.
+  Where the books hold any tax, "Include tax in spending" beside the tabs counts it as spending instead, on Summary, Income statement, Year by year and Home alike; it is off until turned on and remembered across launches, and tax stays its own line under spending.
   Every figure it changes is sent both ways by the engine, so the app adds nothing up.
   A figure that adds up rows opens Transactions narrowed to exactly those rows, and an account opens its page.
 
@@ -88,9 +88,12 @@ It shows the Overview, the journal (Transactions), Holdings, Statements, the acc
 
 - `HearthKit/` is everything that is not a view: which books are open, who is signed in and what the engine may ask the banks (`Session`, `Setup`, `Consent`), starting the engine, signing in to it, asking it for a screen and asking it to sync (`Engine`), keeping a sign-in in the Keychain (`Keychain`, behind `CredentialStore`), what the answers hold (`Answer`, `Overview`, `Accounts`, `AccountPage`, `Journal`, `Banks`, `Review`, `Holdings`, `PriceHistory`, `Statements`, `Money`, `Quantity`, `Day`), each screen's state (`Desk`, `ScreenModel`, `SyncModel`, `JournalModel` with its `JournalFilter`, `ReviewModel` with its `ReviewQuery`, and `StatementsModel`), the review decisions and the one an Undo takes back (`Decisions`), bringing in a ledger and matching accounts to it (`LedgerFlow`, with `Ledger` and `LedgerWords`), and how figures, balances, holdings and decisions are written for a person (`Figures`, `AccountWords`, `HoldingsWords`, `StatementWords`, `SyncWords`, `ReviewWords`).
   It is a Swift package, so it builds and tests without the app.
-- `Hearth/` is the app: one window, with the start screen, signing in, and the books, with the sync control in the toolbar: a sidebar of Overview, Review, Transactions, Holdings, Statements and Accounts, which marks when an account needs its owner, and the screen chosen; every account the member may see is on Accounts, an outline as the ledger nests them (`HearthKit.AccountTree`).
+- `Hearth/` is the app: one window, with the start screen, signing in, and the books.
+  The books follow one frame (`Views/Frame.swift`, from `.lavish/hearth-whole.html`): a sidebar in three quiet groups, Home and Review, then Spending, Transactions, Investments and Reports, then Accounts and Categories, with the member signed in and Settings at its foot; a toolbar of Back and Forward, the screen's name and the Banks item; on every screen one scope bar (the period, whose money, and Market value or Cost), a slot the screen cannot honour yet drawn greyed in its place, and one footnote of caveats, told from anywhere in the screen with `.footnote(_:)`.
+  Spending and Categories say they are being built: the engine does not answer them yet.
+  Accounts marks when an account needs its owner; every account the member may see is on Accounts, an outline as the ledger nests them (`HearthKit.AccountTree`).
   An account's name anywhere opens the account; a category opens Transactions narrowed to it.
-  `Navigator` is the one place the window moves: the sidebar, a click through, a statement's tab, the Go menu (Command-1 to 6, Command-Option-1 to 4 for Statements' tabs) and Back and Forward (Command-[ and ], and the toolbar's chevrons) all go through it and its `HearthKit.History`, which remembers the place, the journal's filter and the tab; Help > Keyboard Shortcuts lists every key.
+  `Navigator` is the one place the window moves: the sidebar, a click through, a statement's tab, the Go menu (Command-1 to 6 for Home, Review, Transactions, Investments, Reports and Accounts, as they always were; Command-Option-1 to 4 for Reports' tabs) and Back and Forward (Command-[ and ], and the toolbar's chevrons) all go through it and its `HearthKit.History`, which remembers the place, the journal's filter and the tab; Help > Keyboard Shortcuts lists every key.
 - `engine/main.py` and `scripts/bundle-engine.sh` put a pinned Python, everything `uv.lock` names, and `src/hearth` into the app's resources, signed as the app is signed.
 - On the Python side, `hearth.native` is the doorway: `hearth bridge` answers the app over standard input and output, one JSON object a line, with views from `hearth.disclosure` and nothing else (`docs/native.md`).
 
@@ -161,16 +164,16 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 
 - `-openBooks sample|own` opens those books at once.
 - `-startScreen <screen>` opens the books on a screen, and on a state of it; whatever is named is found by its name once its screen is in:
-  - `overview`, `review`, `transactions`, `holdings` or `accounts`;
+  - `home`, `review`, `spending`, `transactions`, `investments`, `reports`, `accounts` or `categories`; each screen's old name, `overview`, `holdings` and `statements`, still opens it, and so with every name below;
   - `review:where`, Review on the first row "Where did it go?" asks;
   - `review:row:<payee>`, Review on that row, the one of that payee's own group first, `review:choose:<payee>` with its search open, and `review:edit:<payee>` in its editor;
   - `transaction:<payee>`, Transactions with that entry open, beside its review when it waits for one;
   - `transactions:find:<words>`, Transactions narrowed to those words;
-  - `holding:<symbol>`, Holdings with that holding's price beside the list;
-  - `statements`, and `statements:<tab>` on its `summary`, `income`, `balance` or `years` tab (any other tab opens the Summary and says so in the log);
+  - `investment:<symbol>` (or `holding:<symbol>`), Investments with that holding's price beside the list;
+  - `reports` (or `statements`), and `reports:<tab>` on its `summary`, `income`, `balance` or `years` tab (any other tab opens the Summary and says so in the log);
   - `account:<name>`, that account's own page;
-  - `settings`, the Overview with the Settings window open over it, and `settings:ledger` on its Ledger pane.
-- `-showSync YES` opens the sync control's account of how the banks stand, as a click on it does.
+  - `settings`, Home with the Settings window open over it, and `settings:ledger` on its Ledger pane.
+- `-showSync YES` opens the Banks item's account of how the banks stand, as a click on it does.
 - `-signInProblem rejected|throttled|mustChangePassword|savedSignInFailed` has the sign-in screen say that refusal, whatever the engine said.
 - `-windowSize <width>x<height>` draws the window at that size, such as `1000x560` for the smallest the window allows, and holds it there, as a screen too small for it to grow would; the size is that run's alone and is not saved.
 - `-firstReview YES` opens the sample as a first import leaves it: two years, over a thousand rows, none reviewed (`hearth demo --first-review`).
@@ -184,8 +187,8 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-signInAs <username>` hands the engine that member with the password in `HEARTH_SIGN_IN_PASSWORD`, in place of the Keychain, which it leaves alone.
 - `-appearance light|dark` draws the app that way whatever the Mac is set to, to look at each screen both ways.
 - `-reviewState <step>[,<step>...]` opens Review in a state, each step in turn, as a person would reach it: `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `entry`, `history`, `help`, `list`, `hidden` (the queue folded away), `rail` (the queue shown or hidden, as its key does), `find:<words>` (a merchant found, as Command-F and typing do), `changed:<payee>` (the row of that payee a joint owner decided, booked as they booked it from a screen shown before they did, which the engine answers as changed), `decide:<n>` (the rows in front accepted as suggested), `group` (the group in front accepted), `leave:<note>`, `skip`, and `refusal:<category or words>` (chosen as a person would, the engine saying why not); `-reviewNotice <words>` says a notice as a decision would.
-- `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Statements so chosen.
-- `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Overview's net worth, where it opens a balance sheet), `summaryNetWorth` (the Summary's), `cell:<row>:<column>` (an income statement cell, its column counted from 0) or `balance:<account>` (an account's end figure on the balance sheet).
+- `-statementsPeriod <year>`, `-statementsValuation cost` and `-statementsColumns quarter|year` open Reports so chosen.
+- `-clickThrough <figure>` clicks a figure once its screen is in, through the very call its click makes (`DebugClick`), so a snapshot shows where it leads: `netWorth` (Home's net worth, where it opens a balance sheet), `summaryNetWorth` (the Summary's), `cell:<row>:<column>` (an income statement cell, its column counted from 0) or `balance:<account>` (an account's end figure on the balance sheet).
 - `-snapshot <path>` draws the window to a PNG at `path` once nothing on it is still working out the books, and quits (`Snapshot`): the window of an app that is not active, which a snapshot's app never is (macOS gives the front only to an app a person or Launch Services brings forward, and a snapshot never takes it from whoever is at the Mac), except that every chosen row and every material is drawn as the front window draws it, since the grey a window behind another chooses a row with is composited by the window server and draws as solid black or white; what a row's own content says, such as its words' weight, is as the inactive window draws it; the sidebar, and a popover over the window where it stands; another window, such as Settings, is written beside it as `<path>-settings.png`.
   `-snapshotAfter <seconds>` is the longest it waits, 60 unless said.
   `apple/scripts/snapshots.sh <out-dir> <Hearth.app>` draws every state `docs/experience.md` audits, at 1200x760 and 1000x640, light and dark, each a launch of its own executable run directly (never `open`, which can start another copy known by the same bundle id), with the sidebar at its own width, so a copy of the app someone is using is never touched; it refuses to write into the repository.
@@ -209,10 +212,10 @@ If `xcodebuild` says it needs Xcode, point it at one: `export DEVELOPER_DIR=/App
 - A new screen is a new entry in `hearth.native.doorway.SCREENS`, a type in `HearthKit` that decodes it, and an example in `tests/native/fixtures` that both sides' tests read.
 - What a screen is asked with, or a decision made on, travels as `Given`: text, whole numbers, and the rows a decision showed; the engine reads it strictly and answers anything it does not take as missing (`docs/native.md`).
 - The start screen is the window's content, not a sheet: a modal sheet would keep the app from quitting until it was answered.
-- Every screen, with whatever it opens beside it, fits the smallest window, 1000 by 560 points of content: the sidebar's narrowest, a list's narrowest fit (`Fit.narrowest` in Holdings, `JournalFit.narrowest` in the journal) and an inspector's ideal width together must stay under it.
+- Every screen, with whatever it opens beside it, fits the smallest window, 1000 by 560 points of content: the sidebar's narrowest, a list's narrowest fit (`Fit.narrowest` in Investments, `JournalFit.narrowest` in the journal) and an inspector's ideal width together must stay under it.
   An inspector opened wider than what is left takes the difference from the sidebar, which is then cut at its leading edge.
   Narrower than its widest, each list moves a column under its rows' names rather than cut anything.
-  A list beside an inspector asks for no least width of its own: the inspector's split view adds the inspector's least width to the list's, and to the sidebar's width that the list runs under, and a window that cannot grow, on a small screen, then lays its content out wider than itself and centres it over both edges (Holdings once asked for 1216 points).
+  A list beside an inspector asks for no least width of its own: the inspector's split view adds the inspector's least width to the list's, and to the sidebar's width that the list runs under, and a window that cannot grow, on a small screen, then lays its content out wider than itself and centres it over both edges (Investments once asked for 1216 points).
   `-windowSize` holds the window at its size, as such a screen does, so this shows on any Mac.
 - A background reaches into the safe area unless told not to, and on the Mac that runs under the sidebar's glass, which then takes its colour; the sample's banner keeps to its own bounds.
 - A list is first drawn with at most a page of rows, and the rest follow on the next update (`FirstFill`).

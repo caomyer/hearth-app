@@ -146,6 +146,17 @@ enum Snapshot {
                     NSColor.windowBackgroundColor.setFill()
                     rect.fill()
                     let dark = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    // What stands in the glass beside its lists, as the member and Settings at
+                    // the sidebar's foot: drawn whole first, the lists over it.
+                    if let content = glass.contentView,
+                        let drawn = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+                    {
+                        content.cacheDisplay(in: content.bounds, to: drawn)
+                        let shown = dark ? vibrant(drawn, dark: true) : drawn
+                        shown.draw(
+                            in: content.convert(content.bounds, to: view), from: .zero, operation: .sourceOver,
+                            fraction: 1, respectFlipped: true, hints: nil)
+                    }
                     for list in lists {
                         let at = list.convert(list.visibleRect, to: view)
                         guard let drawn = list.bitmapImageRepForCachingDisplay(in: list.visibleRect) else { continue }

@@ -15,34 +15,40 @@ struct ReviewView: View {
     private var review: ReviewModel { desk.review }
 
     var body: some View {
-        content
-            .task { await review.watch() }
-            .task(id: ui.find) {
-                // Asked once typing pauses, not at every key.
-                guard ui.find != review.query.text else { return }
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { return }
-                var query = review.query
-                query.text = ui.find
-                await review.apply(query)
-            }
-            .focusedSceneValue(\.reviewCommands, commands)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    ToolbarPill(title: "Up next", symbol: "sidebar.left", on: ui.railShown && !ui.listing) {
-                        ui.toggleRail()
-                    }
-                    .help("Show or hide the queue (\\)")
-                    .accessibilityIdentifier("review.upNext")
+        ScreenFrame {
+            ScopeBar(say: "Only what you may decide: yours and joint") {
+                ScopeGreyed(symbol: "calendar", text: "Everything waiting")
+                    .help("Review holds everything waiting, whatever its day.")
+                    .accessibilityIdentifier("scope.period")
+            } extra: {
+                // The queue and what this sitting decided, shown or hidden, in Review's own
+                // bar rather than the window's toolbar, which is the same on every screen.
+                Rectangle().fill(Palette.lineStrong).frame(width: 1, height: 18).padding(.horizontal, 4)
+                ReviewPill(title: "Up next", symbol: "sidebar.left", on: ui.railShown && !ui.listing) {
+                    ui.toggleRail()
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    ToolbarPill(title: "History", symbol: "clock", on: ui.history) {
-                        toggleHistory()
-                    }
-                    .help("What this sitting decided (H)")
-                    .accessibilityIdentifier("review.history")
+                .help("Show or hide the queue (\\)")
+                .accessibilityIdentifier("review.upNext")
+                ReviewPill(title: "History", symbol: "clock", on: ui.history) {
+                    toggleHistory()
                 }
+                .help("What this sitting decided (H)")
+                .accessibilityIdentifier("review.history")
             }
+        } content: {
+            content
+        }
+        .task { await review.watch() }
+        .task(id: ui.find) {
+            // Asked once typing pauses, not at every key.
+            guard ui.find != review.query.text else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            var query = review.query
+            query.text = ui.find
+            await review.apply(query)
+        }
+        .focusedSceneValue(\.reviewCommands, commands)
     }
 
     @ViewBuilder
@@ -288,8 +294,8 @@ enum ReviewLayout {
     static let toastGap: CGFloat = 12
 }
 
-/// A button of the window's toolbar drawn as a pill, accent when what it shows is shown.
-private struct ToolbarPill: View {
+/// A button of Review's scope bar, drawn as its slots are, accent when what it shows is shown.
+private struct ReviewPill: View {
     let title: String
     let symbol: String
     let on: Bool
@@ -299,12 +305,20 @@ private struct ToolbarPill: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
+                    .font(.system(size: 11))
                 Text(title)
+                    .font(.system(size: 12.5))
             }
-            .foregroundStyle(on ? Palette.accent : Palette.ink2)
-            .padding(.horizontal, 4)
+            .foregroundStyle(on ? Palette.accent : Palette.ink)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentBackground : Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Palette.accent : Palette.lineStrong, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
             .fixedSize()
         }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

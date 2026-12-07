@@ -14,14 +14,20 @@ struct StatementsView: View {
     @AppStorage(TaxInSpending.key) private var withTax = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            StatementsHead(model: model)
-                .padding(.horizontal, 28)
-                .padding(.top, 22)
-                .padding(.bottom, 14)
-            Divider()
-            tab
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        ScreenFrame {
+            ScopeBar(valuation: valuation, say: say) {
+                ReportsPeriod(model: model)
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 0) {
+                StatementsHead(model: model)
+                    .padding(.horizontal, FrameMetrics.margin)
+                    .padding(.top, 14)
+                    .padding(.bottom, 12)
+                Divider()
+                tab
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
         // Year by year says which whole years there are to choose, on every tab.
         .task { await model.years.watch() }
@@ -35,6 +41,33 @@ struct StatementsView: View {
                 if let valuation = StartScreen.statementsValuation { await model.choose(valuation) }
                 if let columns = StartScreen.statementsColumns { await model.choose(columns) }
             }
+        }
+    }
+
+    /// Market value or Cost, for every tab whose figures it changes: the income statement's
+    /// are never valued, so there it stands greyed.
+    private var valuation: ValuationSlot {
+        guard model.tab != .incomeStatement else { return .greyed }
+        let atCost = Binding(
+            get: { model.valuation == .cost },
+            set: { cost in Task { await model.choose(cost ? Valuation.cost : .market) } })
+        return .live(atCost: atCost, identifier: "statements.valuation")
+    }
+
+    /// The days the tab in front reads, as the engine answered them.
+    private var say: String? {
+        switch model.tab {
+        case .summary:
+            return model.summary.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }
+        case .incomeStatement:
+            return model.incomeStatement.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }
+        case .balanceSheet:
+            return model.balanceSheet.content.map { sheet in
+                let from = Figures.day(sheet.period.from, asOf: sheet.period.to)
+                return "\(from) and \(Figures.date(sheet.period.to))"
+            }
+        case .years:
+            return "Each year, Jan 1 to Dec 31"
         }
     }
 
@@ -79,60 +112,32 @@ private struct StatementsHead: View {
     private var asOf: Day? { model.asOf }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The title beside what every tab is asked for, and the tabs under them, so the
-            // head is never wider than the narrowest window.
-            // The period, which every tab but Year by year reads, stays beside the title on
-            // every tab and while one is worked out; only what a tab alone is asked for sits
-            // apart, at the right.
+        // The tabs, and what one tab alone is asked for at the right, or under them where the
+        // window is too narrow for both, so the head is never wider than the narrowest window;
+        // the period and the valuation every tab reads are the scope bar's.
+        ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 12) {
-                Text("Statements")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                periodChoice
+                tabs
                 Spacer(minLength: 12)
                 choices
             }
-            Picker("Statement", selection: tab) {
-                ForEach(StatementsModel.Tab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                tabs
+                HStack(spacing: 12) { choices }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("statements.tabs")
         }
     }
 
-    @ViewBuilder
-    private var periodChoice: some View {
-        if model.tab == .years {
-            // Year by year is every year the books hold, so there is no period to choose.
-            Picker("Period", selection: .constant(0)) {
-                Text("Every year").tag(0)
+    private var tabs: some View {
+        Picker("Statement", selection: tab) {
+            ForEach(StatementsModel.Tab.allCases) { tab in
+                Text(tab.title).tag(tab)
             }
-            .labelsHidden()
-            .fixedSize()
-            .disabled(true)
-            .accessibilityIdentifier("statements.period")
-        } else if let asOf {
-            Picker("Period", selection: period) {
-                ForEach(model.periods, id: \.self) { period in
-                    Text(period.label(asOf: asOf)).tag(period)
-                }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("statements.period")
-        } else {
-            Picker("Period", selection: .constant(0)) {
-                Text("This year so far").tag(0)
-            }
-            .labelsHidden()
-            .fixedSize()
-            .disabled(true)
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("statements.tabs")
     }
 
     @ViewBuilder
@@ -147,15 +152,6 @@ private struct StatementsHead: View {
             .labelsHidden()
             .fixedSize()
             .accessibilityIdentifier("statements.columns")
-        } else {
-            Picker("Value holdings", selection: valuation) {
-                Text("At market value").tag(Valuation.market)
-                Text("At cost").tag(Valuation.cost)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("statements.valuation")
         }
         // Only where the books hold tax, and on the tabs whose figures it changes.
         if model.taxed, model.tab != .balanceSheet {
@@ -172,16 +168,39 @@ private struct StatementsHead: View {
         Binding(get: { model.tab }, set: { navigator.show($0) })
     }
 
-    private var period: Binding<JournalFilter.Period> {
-        Binding(get: { model.period }, set: { chosen in Task { await model.choose(chosen) } })
-    }
-
-    private var valuation: Binding<Valuation> {
-        Binding(get: { model.valuation }, set: { chosen in Task { await model.choose(chosen) } })
-    }
-
     private var columns: Binding<Columns> {
         Binding(get: { model.columns }, set: { chosen in Task { await model.choose(chosen) } })
+    }
+}
+
+/// The period every tab but Year by year reads, in the scope bar: greyed on Year by year,
+/// which is every year the books hold.
+private struct ReportsPeriod: View {
+    let model: StatementsModel
+
+    var body: some View {
+        if model.tab == .years {
+            ScopeGreyed(symbol: "calendar", text: "Every year")
+                .help("Year by year is every year the books hold.")
+                .accessibilityIdentifier("statements.period")
+        } else if let asOf = model.asOf {
+            ScopeMenu(symbol: "calendar", text: model.period.label(asOf: asOf), identifier: "statements.period") {
+                Picker("Period", selection: period) {
+                    ForEach(model.periods, id: \.self) { period in
+                        Text(period.label(asOf: asOf)).tag(period)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+        } else {
+            ScopeGreyed(symbol: "calendar", text: "This year so far")
+                .accessibilityIdentifier("statements.period")
+        }
+    }
+
+    private var period: Binding<JournalFilter.Period> {
+        Binding(get: { model.period }, set: { chosen in Task { await model.choose(chosen) } })
     }
 }
 
@@ -252,15 +271,21 @@ private struct SummaryTab: View {
                     }
                 }
                 .padding(.top, 26)
-                Notes(lines: StatementWords.valuing(summary.valuing) + StatementWords.unreviewed(summary.unreviewed, withTax: counted, currency: currency))
-                    .padding(.top, 22)
-                    .accessibilityIdentifier("statements.notes")
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 22)
             .frame(maxWidth: 1000, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // How holdings were valued and what rests on rows nobody reviewed, at the screen's foot.
+        // How it was valued on one line, what rests on rows nobody reviewed on the next.
+        .footnote(
+            [
+                StatementWords.valuing(summary.valuing).joined(separator: " "),
+                StatementWords.unreviewed(summary.unreviewed, withTax: counted, currency: currency).joined(separator: " "),
+            ]
+            .filter { !$0.isEmpty }
+            .map { FootnoteLine(text: $0, identifier: "statements.notes") })
     }
 
     private var coverage: [String] {
@@ -713,10 +738,9 @@ private struct IncomeTab: View {
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
             .accessibilityIdentifier("statements.income")
-            Notes(lines: footer, wraps: false)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
         }
+        // What of each column rests on rows not reviewed, and what the width leaves out.
+        .footnote(footer)
     }
 
     private var caption: String {
@@ -877,8 +901,10 @@ private struct IncomeTab: View {
     private var footer: [String] {
         let drawn = Set(drawnRefs.map(\.id))
         let hidden = refs.filter { !drawn.contains($0.id) }.map(title)
-        return StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
-            + [StatementWords.later(statement.later), StatementWords.hidden(hidden)].compactMap(\.self)
+        // What rests on rows nobody reviewed on one line; what is priced late or hidden on the next.
+        let unreviewed = StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
+        let apart = [StatementWords.later(statement.later), StatementWords.hidden(hidden)].compactMap(\.self)
+        return [unreviewed.joined(separator: " "), apart.joined(separator: " ")].filter { !$0.isEmpty }
     }
 }
 
@@ -1002,15 +1028,10 @@ private struct SheetTab: View {
             .frame(minWidth: 320, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tableWidth = $0 }
             .accessibilityIdentifier("statements.sheet")
-            // Each one line, its whole in its help, as under every statement's table: a
-            // paragraph that wraps is measured as a word to a line when the window works out
-            // how short it may be, which held a 640-point window 50 points taller than itself
-            // and cut these lines off its bottom. A column the width leaves out is said, never
-            // silently gone.
-            Notes(lines: notes, wraps: false)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 10)
         }
+        // How it was valued, and a column the width leaves out, said at the screen's foot,
+        // never silently gone.
+        .footnote(notes)
     }
 
     private var notes: [String] {

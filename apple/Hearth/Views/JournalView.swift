@@ -41,7 +41,6 @@ struct JournalView: View {
     /// The editor a debug build was asked to open, once its entry is chosen (`StartScreen`).
     @State private var editStart = false
     @State private var text = ""
-    @State private var choosingRange = false
     @State private var openedStart = false
 
     /// A brokerage's journal that holds nothing at all: no filter to set, so none is shown, and
@@ -142,8 +141,7 @@ struct JournalView: View {
     @ViewBuilder
     private var journal: some View {
         JournalHead(
-            model: model, accounts: accounts, text: $text, choosingRange: $choosingRange,
-            identifier: identifier
+            model: model, accounts: accounts, text: $text, identifier: identifier
         )
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 28)
@@ -501,7 +499,6 @@ private struct JournalHead: View {
     let model: JournalModel
     let accounts: Accounts?
     @Binding var text: String
-    @Binding var choosingRange: Bool
     let identifier: String
 
     var body: some View {
@@ -548,20 +545,12 @@ private struct JournalHead: View {
                     }
                 }
             }
-            if let summary {
-                Text(summary)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink3)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("journal.summary")
-            }
         }
     }
 
     @ViewBuilder
     private func menus(compact: Bool) -> some View {
-        PeriodMenu(model: model, choosingRange: $choosingRange, compact: compact)
-            .fixedSize()
+        // The period is the scope bar's, over every screen (`PeriodMenu`).
         if let accounts, model.pinned == nil {
             AccountMenu(model: model, accounts: accounts, compact: compact)
                 .fixedSize()
@@ -585,7 +574,22 @@ private struct JournalHead: View {
         }
     }
 
-    private var summary: String? {
+    private func label(_ token: JournalFilter.Token) -> String {
+        switch token {
+        case .period(let period): period.label(asOf: model.header?.asOf ?? Day(Date()))
+        case .account(let account): account.name
+        case .category(let category): category.label
+        case .text(let words): "\u{201C}\(words)\u{201D}"
+        case .statement(let rows): "\(rows.label), in Reports"
+        }
+    }
+}
+
+/// What a journal shows, in a line at the foot of its screen: how many entries over which
+/// days and what they moved, or, opened from a figure, that figure made up again.
+@MainActor
+enum JournalSummary {
+    static func text(_ model: JournalModel) -> String? {
         guard let header = model.header, model.state == .ready else { return nil }
         if let balance = model.filter.balance {
             // Opened from a balance: the balance made up again, from its opening and its rows.
@@ -607,14 +611,9 @@ private struct JournalHead: View {
         return "\(count) · \(Figures.amount(sum)) \(net) · \(span) · \(whose)"
     }
 
-    private func label(_ token: JournalFilter.Token) -> String {
-        switch token {
-        case .period(let period): period.label(asOf: model.header?.asOf ?? Day(Date()))
-        case .account(let account): account.name
-        case .category(let category): category.label
-        case .text(let words): "\u{201C}\(words)\u{201D}"
-        case .statement(let rows): "\(rows.label), in Statements"
-        }
+    /// The summary as the footnote's line, known to accessibility as the journal's summary.
+    static func footnote(_ model: JournalModel) -> [FootnoteLine] {
+        text(model).map { [FootnoteLine(text: $0, identifier: "journal.summary")] } ?? []
     }
 }
 
@@ -1065,14 +1064,12 @@ struct ClickThrough: View {
 }
 
 /// The period the journal covers: this year so far, a year, a month, or any range.
-private struct PeriodMenu: View {
+struct PeriodMenu: View {
     let model: JournalModel
-    @Binding var choosingRange: Bool
-    /// Its icon alone, where the window is narrow.
-    var compact = false
+    @State private var choosingRange = false
 
     var body: some View {
-        Menu {
+        ScopeMenu(symbol: "calendar", text: model.filter.period.label(asOf: asOf), identifier: "journal.period") {
             Button("This year so far") { choose(.yearToDate) }
             Section("Year") {
                 ForEach(0..<3, id: \.self) { back in
@@ -1088,18 +1085,9 @@ private struct PeriodMenu: View {
             }
             Divider()
             Button("Custom Range…") { choosingRange = true }
-        } label: {
-            if compact {
-                Label(model.filter.period.label(asOf: asOf), systemImage: "calendar")
-                    .labelStyle(.iconOnly)
-            } else {
-                Label(model.filter.period.label(asOf: asOf), systemImage: "calendar")
-                    .labelStyle(.titleAndIcon)
-            }
         }
         .help("Period: \(model.filter.period.label(asOf: asOf))")
-        .accessibilityIdentifier("journal.period")
-        .popover(isPresented: compact ? .constant(false) : $choosingRange, arrowEdge: .bottom) {
+        .popover(isPresented: $choosingRange, arrowEdge: .bottom) {
             RangePicker(asOf: asOf) { from, to in
                 choosingRange = false
                 choose(.range(from: from, to: to))

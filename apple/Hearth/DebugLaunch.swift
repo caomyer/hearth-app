@@ -327,10 +327,21 @@ enum AccountsLaunch {
 enum StartScreen {
     private static var given: String? {
         #if DEBUG
-            UserDefaults.standard.string(forKey: "startScreen")
+            UserDefaults.standard.string(forKey: "startScreen").map(canonical)
         #else
             nil
         #endif
+    }
+
+    /// A screen by the name a person reads, `home`, `investments`, `investment:<symbol>`,
+    /// `reports` and `reports:<tab>`, as the name it had before, which every other name here
+    /// is written in; the old names still work as they always did.
+    private static func canonical(_ named: String) -> String {
+        let renamed = [("home", "overview"), ("investments", "holdings"), ("investment:", "holding:"), ("reports", "statements")]
+        for (new, old) in renamed where named == new || (new.hasSuffix(":") && named.hasPrefix(new)) || named.hasPrefix(new + ":") {
+            return old + named.dropFirst(new.count)
+        }
+        return named
     }
 
     /// What follows `prefix` in the start screen asked for, when it starts so.
@@ -342,6 +353,8 @@ enum StartScreen {
     static var requested: Place? {
         switch given {
         case "overview", "settings", "settings:ledger": .overview
+        case "spending": .spending
+        case "categories": .categories
         case let named? where named.hasPrefix("review"): .review
         case let named? where named.hasPrefix("transaction"): .transactions
         case let named? where named.hasPrefix("edit:"): .transactions
@@ -606,7 +619,7 @@ enum StartScreen {
         guard let tab = named("statements:") else { return nil }
         guard let found = StatementsModel.Tab(rawValue: tab) else {
             let known = StatementsModel.Tab.allCases.map(\.rawValue).joined(separator: ", ")
-            let said = "-startScreen statements:\(tab) is no tab of Statements; the tabs are \(known)"
+            let said = "-startScreen statements:\(tab) is no tab of Reports; the tabs are \(known)"
             Logger(subsystem: "dev.hearth.Hearth", category: "launch").error("\(said, privacy: .public)")
             // And on standard error, where whoever launched the build is looking.
             FileHandle.standardError.write(Data((said + "\n").utf8))

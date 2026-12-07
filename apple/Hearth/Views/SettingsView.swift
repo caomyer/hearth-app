@@ -34,7 +34,7 @@ private struct BanksPane: View {
                     Toggle(isOn: binding(\.transactions)) {
                         Text("Ask your banks for new transactions")
                         Text(
-                            "When Hearth opens, every morning while it is open, and when you press Update Now. Balances come with them."
+                            "When Hearth opens, every morning while it is open, and when you press Update now. Balances come with them."
                         )
                     }
                     .accessibilityIdentifier("settings.transactions")

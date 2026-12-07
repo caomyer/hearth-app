@@ -1,14 +1,25 @@
 import HearthKit
 import SwiftUI
 
-/// The Overview screen: one hero, the household's net worth, and how it got here, and what
-/// waits for the viewer in Review. The books' view keeps it current, as the sidebar's count
-/// reads it on every screen.
+/// Home: the household's net worth and how it got here, beside what needs the person, in the
+/// frame every screen shares. The books' view keeps it current, as the sidebar's count reads
+/// it on every screen.
+///
+/// The mock's month in three figures (spent so far with its pace, income, saved), its top
+/// categories and its latest five rows wait on answers the engine does not give yet; they are
+/// left out rather than worked out here.
 struct OverviewView: View {
     let model: OverviewModel
+    let isSample: Bool
 
     var body: some View {
-        Group {
+        ScreenFrame {
+            ScopeBar(say: model.content.map { FrameWords.monthSoFar($0.asOf) }) {
+                ScopeGreyed(symbol: "calendar", text: "This month")
+                    .help("Home shows this month. Choosing another period is coming.")
+                    .accessibilityIdentifier("scope.period")
+            }
+        } content: {
             switch model.state {
             case .starting, .loading:
                 Waiting(text: "Working out the books", identifier: "overview.loading")
@@ -17,7 +28,7 @@ struct OverviewView: View {
                 Color.clear
             case .ready(let overview):
                 if overview.connected {
-                    Figures(overview: overview)
+                    Home(overview: overview, isSample: isSample)
                 } else {
                     Unavailable(
                         title: "No accounts yet",
@@ -26,7 +37,7 @@ struct OverviewView: View {
             case .failed(let summary):
                 Unavailable(title: "The books could not be worked out", detail: summary)
             case .missing:
-                Unavailable(title: "Nothing to show", detail: "There is no overview for you here.")
+                Unavailable(title: "Nothing to show", detail: "There is nothing for you here.")
             case .stopped:
                 Unavailable(
                     title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
@@ -35,241 +46,198 @@ struct OverviewView: View {
     }
 }
 
-private struct Figures: View {
+private struct Home: View {
     let overview: Overview
-    /// Whether tax is counted as spending, as the person chose in Statements.
+    let isSample: Bool
+    /// Whether tax is counted as spending, as the person chose in Reports.
     @AppStorage(TaxInSpending.key) private var withTax = false
+    @Environment(Navigator.self) private var navigator
+
+    /// The width of the column Needs you is in, the mock's own.
+    private static let side: CGFloat = 372
+
+    var body: some View {
+        ScrollView {
+            HStack(alignment: .top, spacing: 32) {
+                NetWorthSection(overview: overview)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                NeedsYou(overview: overview, isSample: isSample)
+                    .frame(width: Self.side, alignment: .leading)
+            }
+            .padding(.horizontal, FrameMetrics.margin)
+            .padding(.top, FrameMetrics.top)
+            .padding(.bottom, 28)
+        }
+        // A scroll view asks for the width its content would like as its least; Home asks for
+        // none, so a small screen narrows it rather than fold the sidebar away.
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .footnote(footnote)
+        .task(id: overview.computedAt) {
+            // Which prices are older is the holdings' to say, asked for only when one is.
+            if overview.netWorth.stalePrices > 0 { await navigator.desk.holdings.refresh() }
+        }
+    }
+
+    /// When the figures were worked out, and what they rest on and leave out, the first line
+    /// known to accessibility as the figures' freshness.
+    private var footnote: [FootnoteLine] {
+        let lines = FrameWords.homeFootnote(overview, withTax: withTax && overview.taxed)
+        return lines.enumerated().map { index, line in
+            FootnoteLine(text: line, identifier: index == 0 ? "overview.freshness" : "overview.footnote")
+        }
+    }
+}
+
+/// Net worth: whose and on what day, the figure, its one comparison, and how it got here.
+private struct NetWorthSection: View {
+    let overview: Overview
     @Environment(Navigator.self) private var navigator
 
     private var worth: Overview.NetWorth { overview.netWorth }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(heroLabel)
-                    .font(.callout)
-                    .foregroundStyle(Palette.ink3)
-                hero
-                    .padding(.top, 4)
-                changes
-                    .padding(.top, 6)
-                if overview.review.waiting > 0 {
-                    ReviewBanner(
-                        waiting: overview.review, currency: overview.currency, asOf: overview.asOf,
-                        withTax: withTax && overview.taxed)
-                        .padding(.top, 20)
-                }
-                if overview.history.count > 1 {
-                    NetWorthChart(points: overview.history, currency: overview.currency)
-                        .padding(.top, 28)
-                }
-                Text(freshness)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 20)
-                    .accessibilityIdentifier("overview.freshness")
-            }
-            .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
+    /// The balance sheet the figure is, where the engine says it is one.
+    private var sheet: [String: String]? {
+        if worth.isKnown, case .sheet(let given, _) = worth.leads?["value"] { given } else { nil }
     }
-
-    /// Whose total it is, and what it leaves out, in its own label (`Overview.NetWorth.label`).
-    private var heroLabel: String { worth.label() }
-
-    @ViewBuilder
-    private var hero: some View {
-        if worth.isKnown, case .sheet(let given, _) = worth.leads?["value"] {
-            // Net worth opens the balance sheet it is, whose lines lead on.
-            Button { navigator.showSheet(given) } label: { heroFigure }
-                .buttonStyle(.plain)
-                .help("The balance sheet of this day")
-                .accessibilityIdentifier("overview.netWorth")
-        } else {
-            heroFigure
-        }
-    }
-
-    @ViewBuilder
-    private var heroFigure: some View {
-        if worth.isKnown {
-            Text(HearthKit.Figures.total(worth.value, currency: overview.currency))
-                .font(.system(size: 46, weight: .semibold))
-                .tracking(-1)
-                .monospacedDigit()
-                .foregroundStyle(Palette.ink)
-                .textSelection(.enabled)
-                // Drawn anew when it changes: selectable text keeps what accessibility first read
-                // of it, so a figure that changed under it was still read out as the old one.
-                .id(worth.value)
-                // And said from the moment it is drawn: selectable text tells accessibility its
-                // words only once it has laid them out, so the figure read the instant it
-                // appeared was read as nothing.
-                .accessibilityValue(HearthKit.Figures.total(worth.value, currency: overview.currency))
-                .accessibilityIdentifier("overview.netWorth")
-        } else {
-            Text("Not known yet")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(Palette.ink2)
-                .accessibilityIdentifier("overview.netWorth")
-        }
-    }
-
-    @ViewBuilder
-    private var changes: some View {
-        if worth.isKnown {
-            HStack(spacing: 16) {
-                if let since = worth.sinceMonthStart {
-                    Change(amount: since, currency: overview.currency, over: "since \(monthStart)")
-                }
-                if let year = worth.overYear {
-                    Change(amount: year, currency: overview.currency, over: "in 12 months")
-                }
-            }
-            .font(.callout)
-        }
-    }
-
-    private var monthStart: String {
-        let first = Day(year: overview.asOf.year, month: overview.asOf.month, day: 1)
-        return first.date().formatted(.dateTime.month(.abbreviated).day())
-    }
-
-    /// When the books were computed and how old their prices are: no figure without its date.
-    private var freshness: String {
-        var text = "Computed \(HearthKit.Figures.moment(overview.computedAt))"
-        if let priced = worth.pricedOn {
-            // The day as Holdings writes it.
-            text += ", with prices from \(HearthKit.Figures.weekday(priced, asOf: priced))"
-        }
-        text += "."
-        if worth.stalePrices > 0 {
-            let count = worth.stalePrices
-            text += count == 1 ? " One price is older." : " \(count) prices are older."
-        }
-        return text
-    }
-}
-
-/// One change in net worth: arrow, word, amount, period, and colour last.
-private struct Change: View {
-    let amount: Money
-    let currency: String
-    let over: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(HearthKit.Figures.change(amount, currency: currency))
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .foregroundStyle(colour)
-            Text(over).foregroundStyle(Palette.ink2)
-        }
-    }
-
-    /// Rising net worth is favourable, falling unfavourable; no change is neither.
-    private var colour: Color {
-        switch HearthKit.Figures.direction(amount) {
-        case .up: Palette.favourable
-        case .down: Palette.unfavourable
-        case .none: Palette.ink2
-        }
-    }
-}
-
-/// What waits in Review, and the way there: how many transactions, how much of this month's
-/// own spending rests on them, what no total holds until it is placed, and what was booked as
-/// not spending, as the person's own page says them.
-private struct ReviewBanner: View {
-    let waiting: Overview.Waiting
-    let currency: String
-    let asOf: Day
-    /// Whether tax is counted as spending here, as the person chose and the books hold any.
-    let withTax: Bool
-    @Environment(Navigator.self) private var navigator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            waits
-            // What this month's spending leaves out is no review's: said apart, under its own
-            // heading, so tax never reads as waiting to be reviewed.
-            if tax != nil || waiting.notSpending != nil {
-                leftOut
+            SectionHead(
+                title: "Net worth",
+                sub: FrameWords.netWorthSub(worth, asOf: overview.asOf),
+                link: sheet.map { given in
+                    SectionHead.Link(title: "Balance sheet", identifier: "overview.balanceSheet") {
+                        navigator.showSheet(given)
+                    }
+                }
+            )
+            .help(worth.label())
+            Headline(label: "", comparison: comparison) { figure }
+                .padding(.top, 2)
+            if overview.history.count > 1 {
+                NetWorthChart(points: overview.history, currency: overview.currency)
+                    .frame(minWidth: 0)
+                    .padding(.top, 10)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Palette.sunk))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line, lineWidth: 1))
     }
 
-    private var waits: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Circle()
-                .fill(Palette.warning)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(count)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityIdentifier("overview.review.count")
-                if let spending = HearthKit.ReviewWords.unreviewedSpending(waiting, withTax: withTax, month: month, currency: currency) {
-                    Text(spending)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .accessibilityIdentifier("overview.review.spending")
-                }
-                ForEach(HearthKit.ReviewWords.unplaced(waiting, month: month, currency: currency), id: \.self) { line in
-                    Text(line)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("overview.review.unplaced")
-                }
-            }
-            Spacer(minLength: 12)
-            Button("Review") { navigator.place = .review }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityIdentifier("overview.review")
-        }
-    }
-
-    private var tax: String? {
-        HearthKit.ReviewWords.tax(waiting, withTax: withTax, currency: currency)
-    }
-
-    private var leftOut: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Divider().overlay(Palette.line).padding(.vertical, 8)
-            Text("\(month)'s spending")
-                .font(.system(size: 12, weight: .semibold))
+    @ViewBuilder
+    private var figure: some View {
+        if let sheet {
+            // Net worth opens the balance sheet it is, whose lines lead on.
+            Button { navigator.showSheet(sheet) } label: { known }
+                .buttonStyle(.plain)
+                .help("The balance sheet of this day")
+                .accessibilityIdentifier("overview.netWorth")
+        } else if worth.isKnown {
+            known
+        } else {
+            Text("Not known yet")
+                .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(Palette.ink2)
-            if let tax {
-                Text(tax)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("overview.review.tax")
+                .accessibilityIdentifier("overview.netWorth")
+        }
+    }
+
+    private var known: some View {
+        HeadlineFigure(text: Figures.total(worth.value, currency: overview.currency), size: 24)
+            .textSelection(.enabled)
+            // Drawn anew when it changes: selectable text keeps what accessibility first read
+            // of it, so a figure that changed under it was still read out as the old one.
+            .id(worth.value)
+            // And said from the moment it is drawn: selectable text tells accessibility its
+            // words only once it has laid them out, so the figure read the instant it
+            // appeared was read as nothing.
+            .accessibilityValue(Figures.total(worth.value, currency: overview.currency))
+            .accessibilityIdentifier("overview.netWorth")
+    }
+
+    /// One comparison, as every headline has at most: since the month began.
+    private var comparison: HeadlineComparison? {
+        guard worth.isKnown, let since = worth.sinceMonthStart else { return nil }
+        let tone: HeadlineComparison.Tone =
+            switch Figures.direction(since) {
+            case .up: .favourable
+            case .down: .unfavourable
+            case .none: .neither
             }
-            if let kept = waiting.notSpending {
-                Text("\(HearthKit.Figures.total(kept, currency: currency)) booked as not spending, such as a retirement contribution, is not counted as spending.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("overview.review.not-spending")
+        return HeadlineComparison(
+            change: FrameWords.change(since, currency: overview.currency), tone: tone,
+            against: "since \(FrameWords.monthStart(overview.asOf))")
+    }
+}
+
+/// What needs the person, one line and one button each: rows waiting in Review, a bank to
+/// sign in to again or an update that went wrong, a price older than it should be.
+private struct NeedsYou: View {
+    let overview: Overview
+    let isSample: Bool
+    @Environment(Navigator.self) private var navigator
+
+    private var desk: Desk { navigator.desk }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHead(title: "Needs you")
+            NeedsYouList {
+                if overview.review.waiting > 0 {
+                    NeedsYouRow(
+                        text: waitingWords, identifier: "overview.review.count",
+                        action: .init("Review", identifier: "overview.review") { navigator.place = .review })
+                }
+                ForEach(banks, id: \.self) { line in
+                    NeedsYouRow(
+                        text: line, identifier: "overview.bank",
+                        action: .init("Show", identifier: "overview.bank.show", help: "How your banks stand") {
+                            navigator.banksShown = true
+                        })
+                }
+                ForEach(prices, id: \.self) { line in
+                    NeedsYouRow(
+                        text: line, identifier: "overview.stale",
+                        action: .init("Show", identifier: "overview.stale.show") { navigator.place = .holdings })
+                }
+                if overview.review.waiting == 0, banks.isEmpty, prices.isEmpty {
+                    NeedsYouRow(text: "Nothing needs you", identifier: "overview.settled", settled: true)
+                }
             }
         }
-        .padding(.leading, 20)
     }
 
-    private var count: String {
-        waiting.waiting == 1 ? "1 transaction to review" : "\(waiting.waiting.formatted()) transactions to review"
+    private var waitingWords: String {
+        "\(ReviewWords.transactions(overview.review.waiting)) to review"
     }
 
-    private var month: String {
-        Day(year: asOf.year, month: asOf.month, day: 1).date().formatted(.dateTime.month(.wide))
+    /// What the banks need of the person, as the toolbar's item says it, each one line: the
+    /// sample's banks are invented and need nobody.
+    private var banks: [String] {
+        guard let banks = desk.sync.banks else { return [] }
+        var lines: [String] = []
+        if !isSample {
+            for bank in banks.banks where bank.needsSignIn || bank.trouble == .signIn {
+                lines.append("\(bank.institution) needs you to sign in again")
+            }
+        }
+        let signIn = Set(banks.banks.filter { $0.needsSignIn || $0.trouble == .signIn }.map(\.institution))
+        for note in banks.notes(sample: isSample) where note.needsYou {
+            // A bank to sign in to is said above, by its name alone.
+            if signIn.contains(where: { note.text.hasPrefix("\($0) needs you to sign in") }) { continue }
+            lines.append(note.text)
+        }
+        return lines
+    }
+
+    /// Each holding valued at a price older than its source should lag, by its name, once the
+    /// holdings are in; until then, how many, as the net worth says.
+    private var prices: [String] {
+        let stale = overview.netWorth.stalePrices
+        guard stale > 0 else { return [] }
+        if let holdings = desk.holdings.content {
+            var seen = Set<String>()
+            let named = holdings.accounts.flatMap(\.held).compactMap(FrameWords.stale).filter { seen.insert($0).inserted }
+            if !named.isEmpty { return named }
+        }
+        return [stale == 1 ? "One price is older than it should be" : "\(stale.formatted()) prices are older than they should be"]
     }
 }

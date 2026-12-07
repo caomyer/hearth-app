@@ -1,10 +1,11 @@
 import HearthKit
 import SwiftUI
 
-/// The toolbar's sync control, on every screen of the books: when the banks were last
-/// updated, which opens how each of them stands, and the button that asks them again now.
+/// The toolbar's one Banks status item, on every screen of the books: when the banks were last
+/// updated, or, in amber, that a bank needs the person; it opens how each of them stands, what
+/// needs the person first, and the control that asks them again now.
 ///
-/// With asking switched off it says so plainly, as the person's own choice, and its button
+/// With asking switched off it says so plainly, as the person's own choice, and its popover
 /// leads to Settings, where it is switched on: nothing here looks like a sync that does not
 /// happen. Only what needs the person, a bank to sign in to again or an update that went
 /// wrong, is drawn as a warning.
@@ -12,88 +13,53 @@ struct SyncControl: View {
     let model: SyncModel
     /// The sample's banks are invented, and said to be.
     let isSample: Bool
+    /// Whether the popover is open: the window's, so the Needs you list on Home opens it too,
+    /// and the item drawn anew as it changes keeps it open.
+    @Binding var shown: Bool
 
     @Environment(\.openSettings) private var openSettings
-    @State private var showing = false
 
     private var label: String { model.label(sample: isSample) }
     private var attention: Bool { model.needsAttention(sample: isSample) }
 
     var body: some View {
         if model.banks != nil {
-            HStack(spacing: 2) {
+            HStack(spacing: 0) {
                 Button {
-                    showing.toggle()
+                    shown.toggle()
                 } label: {
-                    HStack(spacing: 5) {
-                        if attention {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Palette.warning)
-                        }
-                        Text(label)
-                            .foregroundStyle(attention ? Palette.ink : Palette.ink2)
-                            .monospacedDigit()
-                    }
-                    .padding(.horizontal, 4)
-                    .fixedSize()
+                    BanksPill(label: label, attention: attention, syncing: model.isSyncing, quiet: !model.mayAsk)
                 }
+                .buttonStyle(.plain)
                 .help("How your banks stand")
                 // A button in the toolbar is read as one element: its words are the control's.
                 .accessibilityLabel(label)
                 .accessibilityValue(attention ? "Needs you" : "")
                 .accessibilityIdentifier("sync.status")
-                .popover(isPresented: $showing, arrowEdge: .bottom) {
-                    SyncDetail(model: model, isSample: isSample, openSettings: openSettings)
-                }
-                action
+                // A toolbar item keeps the accessibility of the view it first showed, so what it
+                // says is a new view each time it changes: VoiceOver, and the tests, then read
+                // what is on screen.
+                .id(Appearance(label: label, attention: attention, syncing: model.isSyncing, mayAsk: model.mayAsk))
             }
-            // A toolbar item keeps the accessibility of the view it first showed, so what it says
-            // and offers is a new view each time either changes: VoiceOver, and the tests, then
-            // read what is on screen.
-            .id(Appearance(label: label, attention: attention, syncing: model.isSyncing, mayAsk: model.mayAsk))
+            .popover(isPresented: $shown, arrowEdge: .bottom) {
+                BanksPopover(model: model, isSample: isSample) {
+                    shown = false
+                    openSettings()
+                }
+            }
             .onAppear {
                 // A debug build asked to show how the banks stand shows it once they are known.
-                if DebugLaunch.showSync { showing = true }
+                if DebugLaunch.showSync { shown = true }
             }
             .onChange(of: model.answered) {
                 // The person asked; what came of it is said where they asked.
-                showing = true
+                shown = true
             }
-        }
-    }
-
-    @ViewBuilder
-    private var action: some View {
-        if model.isSyncing {
-            ProgressView()
-                .controlSize(.small)
-                .frame(width: 22)
-                .accessibilityLabel("Updating")
-                .accessibilityIdentifier("sync.progress")
-        } else if model.mayAsk {
-            Button {
-                Task { await model.syncNow() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .help("Ask your banks for anything new")
-            .accessibilityLabel("Update now")
-            .accessibilityIdentifier("sync.now")
-        } else {
-            // Not a sync that will not happen: the way to where asking is switched on.
-            Button {
-                openSettings()
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .help("Hearth is not asking your banks. You can let it in Settings.")
-            .accessibilityLabel("Open Settings to let Hearth ask your banks")
-            .accessibilityIdentifier("sync.settings")
         }
     }
 }
 
-/// Everything the control says and offers, which is its identity.
+/// Everything the item says, which is its identity.
 private struct Appearance: Hashable {
     let label: String
     let attention: Bool
@@ -101,88 +67,202 @@ private struct Appearance: Hashable {
     let mayAsk: Bool
 }
 
-/// How each of the viewer's banks stands, and what the last sync brought or what went wrong.
-private struct SyncDetail: View {
-    let model: SyncModel
-    let isSample: Bool
-    let openSettings: OpenSettingsAction
+/// The item's face: a dot, green while the banks are current, amber when one needs the
+/// person, grey when Hearth is not asking them; and its one line.
+private struct BanksPill: View {
+    let label: String
+    let attention: Bool
+    let syncing: Bool
+    let quiet: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(isSample ? "The sample's banks" : "Your banks")
-                .font(.headline)
-                .foregroundStyle(Palette.ink)
-                .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 7) {
+            if syncing {
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 10, height: 10)
+                    .accessibilityIdentifier("sync.progress")
+            } else {
+                Circle()
+                    .fill(attention ? Palette.warningLine : quiet ? Palette.ink3 : Palette.favourable)
+                    .frame(width: 7, height: 7)
+            }
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundStyle(attention ? Palette.warning : Palette.ink2)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .padding(.leading, attention ? 10 : 4)
+        .padding(.trailing, attention ? 12 : 6)
+        .frame(height: 28)
+        // On the toolbar's capsule; amber of its own when a bank needs the person.
+        .background {
+            if attention {
+                Capsule().fill(Palette.warningBackground)
+                    .overlay(Capsule().strokeBorder(Palette.warningLine.opacity(0.7), lineWidth: 1))
+            }
+        }
+        .contentShape(Capsule())
+        .fixedSize()
+    }
+}
+
+/// How each of the viewer's banks stands: what needs them first, then every bank and when it
+/// was last updated, what the last sync brought, and the way to ask again.
+private struct BanksPopover: View {
+    let model: SyncModel
+    let isSample: Bool
+    let openSettings: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(isSample ? "The sample's banks" : "Banks")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                action
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 46)
             if let banks = model.banks {
-                if isSample {
-                    Text(
-                        model.mayAsk
-                            ? "They are invented, and nothing reaches Plaid."
-                            : "They are invented, and nothing reaches Plaid. Hearth asks them nothing until you let it in Settings."
-                    )
-                    .foregroundStyle(Palette.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-                } else if !model.mayAsk {
-                    Text("Hearth is not asking your banks for anything. You can let it in Settings.")
-                        .foregroundStyle(Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
+                ForEach(banks.notes(sample: isSample), id: \.self) { note in
+                    rule
+                    NoteLine(note: note)
                 }
                 if banks.banks.isEmpty {
+                    rule
                     Text("You have no bank connected. Connect one in Hearth in the browser.")
+                        .font(.system(size: 13))
                         .foregroundStyle(Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(14)
                 }
                 ForEach(banks.banks) { bank in
-                    BankLine(bank: bank)
+                    rule
+                    BankLine(bank: bank, isSample: isSample)
                 }
                 // Each bank says what it brought; with several, so does the whole.
                 if !model.isSyncing, banks.banks.count > 1, let arrived = banks.arrived {
+                    rule
                     Text(arrived)
+                        .font(.system(size: 12))
                         .foregroundStyle(Palette.ink2)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                         .accessibilityIdentifier("sync.arrived")
                 }
-                ForEach(banks.notes(sample: isSample), id: \.self) { note in
-                    Label {
-                        Text(note.text).fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: note.needsYou ? "exclamationmark.triangle.fill" : "info.circle")
-                            .foregroundStyle(note.needsYou ? Palette.warning : Palette.ink3)
-                    }
-                    .foregroundStyle(note.needsYou ? Palette.ink : Palette.ink2)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("sync.trouble")
-                }
             }
-            HStack {
-                Spacer()
-                if model.mayAsk {
-                    Button("Update Now") { Task { await model.syncNow() } }
-                        .disabled(!model.canSyncNow)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Open Settings") { openSettings() }
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
+            rule
+            footer
         }
-        .font(.system(size: 13))
-        .padding(16)
-        .frame(width: 340, alignment: .leading)
+        .frame(width: 372, alignment: .leading)
+        .background(Palette.surface)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Palette.line).frame(height: 1)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if model.mayAsk {
+            if model.isSyncing {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Updating\u{2026}")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink2)
+                }
+            }
+            Button("Update now") { Task { await model.syncNow() } }
+                .buttonStyle(SmallButtonStyle())
+                .disabled(!model.canSyncNow)
+                .keyboardShortcut(.defaultAction)
+                .help("Ask your banks for anything new")
+                .accessibilityIdentifier("sync.now")
+        } else {
+            // Not a sync that will not happen: the way to where asking is switched on.
+            Button("Open Settings", action: openSettings)
+                .buttonStyle(SmallButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .help("Hearth is not asking your banks. You can let it in Settings.")
+                .accessibilityLabel("Open Settings to let Hearth ask your banks")
+                .accessibilityIdentifier("sync.settings")
+        }
+    }
+
+    private var footer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(explained)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.ink2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Palette.sunk)
+        .accessibilityIdentifier("sync.explained")
+    }
+
+    /// What Hearth asks the banks and when, in a sentence: the person's own choice, said as one.
+    private var explained: String {
+        if isSample {
+            return model.mayAsk
+                ? "They are invented, and nothing reaches Plaid."
+                : "They are invented, and nothing reaches Plaid. Hearth asks them nothing until you let it in Settings."
+        }
+        return model.mayAsk
+            ? "Hearth asks as it opens, each morning and when you press Update now, only for what Settings allows."
+            : "Hearth is not asking your banks for anything. You can let it in Settings."
+    }
+}
+
+/// One thing the banks say: amber when it needs the person, quiet when it only tells.
+private struct NoteLine: View {
+    let note: Banks.Note
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle()
+                .fill(note.needsYou ? Palette.warningLine : Palette.ink3)
+                .frame(width: 8, height: 8)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                .accessibilityHidden(true)
+            Text(note.text)
+                .font(.system(size: 13))
+                .foregroundStyle(note.needsYou ? Palette.ink : Palette.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("sync.trouble")
     }
 }
 
 private struct BankLine: View {
     let bank: Bank
+    let isSample: Bool
+
+    /// Its own bank's sign-in is the one thing that leaves it behind; the sample's is invented.
+    private var behind: Bool { !isSample && (bank.needsSignIn || bank.trouble == .signIn) }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center) {
             Text(bank.institution)
+                .font(.system(size: 13))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(2)
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(bank.freshness())
-                    .foregroundStyle(Palette.ink2)
+                    .font(.system(size: 12))
+                    .foregroundStyle(behind ? Palette.warning : Palette.ink2)
                     .monospacedDigit()
                     .fixedSize()
                 if let added = bank.added {
@@ -193,6 +273,8 @@ private struct BankLine: View {
                 }
             }
         }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sync.bank.\(bank.institution)")
     }

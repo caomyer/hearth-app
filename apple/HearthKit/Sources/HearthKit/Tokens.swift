@@ -41,6 +41,18 @@ public enum Tokens {
     public static let who1 = Pair(light: 0x2A78D6, dark: 0x3987E5)
     public static let who2 = Pair(light: 0xEB6834, dark: 0xD95926)
 
+    /// The dot of something that waits on the person, and the edge of the banks' status when
+    /// a bank needs them: the warning's own amber, lighter than its words.
+    public static let warningLine = Pair(light: 0xD9A441, dark: 0xC48A2E)
+    /// The ground of the sidebar, a shade off the surface (`.lavish/hearth-whole.html`).
+    public static let sidebar = Pair(light: 0xFAFAF8, dark: 0x1F1F1D)
+    /// A bar that is data: a figure drawn as a length, and the area under a line.
+    public static let dataBar = Pair(light: 0x5F7FD6, dark: 0x7D9CF0)
+    /// The paler bar of a group, under the bars of what is in it.
+    public static let dataBarPale = Pair(light: 0xC9D4F1, dark: 0x2C3A63)
+    /// The lock of what is private to another member.
+    public static let privacy = Pair(light: 0x5D4A8C, dark: 0xBBA9EF)
+
     /// Every colour words are drawn in inside a list's row.
     public static let rowText: [Pair] = [ink, ink2, ink3, accent, favourable, unfavourable, warning]
 
