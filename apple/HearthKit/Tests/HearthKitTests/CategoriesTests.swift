@@ -309,6 +309,13 @@ struct CategoriesTests {
             #expect(CategoriesWords.field(of: why) == .label, "\(why)")
         }
         #expect(CategoriesWords.field(of: "kind") == .form)
+        // The engine tells each section's root, which leads the name; a member types the rest.
+        let categories = try answer()
+        #expect(categories.sections.map(\.root) == ["Expenses", "Income", "Expenses"])
+        #expect(CategoriesWords.newName("Hobbies", under: "Expenses") == "Expenses:Hobbies")
+        #expect(CategoriesWords.newName(" Travel:Flights ", under: "Expenses") == "Expenses:Travel:Flights")
+        #expect(CategoriesWords.newName("Gifts", under: "Income") == "Income:Gifts")
+        #expect(!CategoriesWords.namePrompt(section: "spending").contains(":"))
         // The engine's sentence is what is said, whatever the app would have said.
         let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
         let refused = (replies["refused_name"] as? [String: Any])?["refused"] as? [String: Any]
@@ -342,6 +349,8 @@ struct CategoriesTests {
         #expect(await desk.remove("Expenses:Zq:Pets") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
         #expect(await desk.start(from: "simple") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
         #expect(after == 4, "after was \(after)")
+        // Each act saved counts, a refusal does not: what was said of one act ends at the next.
+        #expect(desk.saved == 4)
         let sent = await engine.sent
         #expect(sent.map(\.action) == ["new_category", "new_category", "new_category", "remove_category", "start_categories"])
         // No group and no label are left out, never sent empty.

@@ -527,7 +527,8 @@ enum StartScreen {
     }
 
     /// `-categoriesNew open` has Categories, as it opens, open its New Category form;
-    /// `-categoriesNew <section>|<name>[|<label>]` fills it in so and makes it, as a person
+    /// `-categoriesNew <section>|<name>[|<label>]` fills it in so, the name being what follows
+    /// the section's root, and makes it, as a person
     /// would, the engine saying beside its field any refusal. Underscores are spaces.
     static var categoriesNew: (section: String, name: String, label: String)? {
         #if DEBUG

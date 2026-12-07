@@ -24,6 +24,8 @@ public struct Starters: Screen {
         public let summary: String
         /// Whether it may be chosen now.
         public let offered: Bool
+        /// Where it is not offered, why, in the very sentence choosing it is refused with.
+        public var whyNot: String? = nil
         /// What it makes, by section; empty for the ledger, which makes nothing.
         public let sections: [Section]
         /// The categories the viewer is shown that its map folds into its own.

@@ -23,11 +23,23 @@ struct StarterChooser: View {
         HStack(alignment: .top, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(starters.ways) { way in
-                    WayChoice(
-                        way: way, picked: shown?.key == way.key, chosen: starters.chosen == way.key,
-                        open: starters.chosen == nil && way.offered
-                    ) {
-                        selection = way.key
+                    VStack(alignment: .leading, spacing: 4) {
+                        WayChoice(
+                            way: way, picked: shown?.key == way.key, chosen: starters.chosen == way.key,
+                            open: starters.chosen == nil && way.offered
+                        ) {
+                            selection = way.key
+                        }
+                        // Why a way cannot be picked, in the engine's words, under it and not
+                        // greyed with it so it reads. The way chosen already needs none.
+                        if let why = way.whyNot, starters.chosen != way.key {
+                            Text(why)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Palette.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 12)
+                                .accessibilityIdentifier("starters.whyNot.\(way.key)")
+                        }
                     }
                 }
             }
@@ -134,20 +146,24 @@ private struct WayPreview: View {
                     .frame(height: 320)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .top, spacing: 16) {
-                            column(spending)
+                    // Spending, the longest, on the left; on the right the rest, and under them
+                    // what it folds in, where the shorter column leaves room for it whole.
+                    HStack(alignment: .top, spacing: 16) {
+                        column(spending)
+                        VStack(alignment: .leading, spacing: 14) {
                             column(others)
+                            if !way.folds.isEmpty {
+                                folds
+                            }
                         }
-                        if !way.folds.isEmpty {
-                            folds
-                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                // As tall in every way, so picking another never moves the sheet's foot; more
-                // than fits scrolls.
+                // More than fits scrolls, and its scroller shows it does.
+                .scrollIndicators(.visible)
+                // As tall in every way, so picking another never moves the sheet's foot.
                 .frame(height: 320)
             }
         }
@@ -203,6 +219,7 @@ private struct WayPreview: View {
                 }
                 .font(.system(size: 12.5))
                 .lineLimit(1)
+                .truncationMode(.middle)
                 .frame(height: 22)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("starters.fold")

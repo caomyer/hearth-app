@@ -150,6 +150,7 @@
         },
         "key": "spending",
         "label": "Spending",
+        "root": "Expenses",
         "amount": "1248.09",
         "usual": "1165.75",
         "months": [
@@ -548,6 +549,7 @@
         },
         "key": "income",
         "label": "Income",
+        "root": "Income",
         "amount": "5000.00",
         "usual": "5000.00",
         "months": [
@@ -690,6 +692,7 @@
         },
         "key": "not_spending",
         "label": "Not counted as spending",
+        "root": "Expenses",
         "amount": "1500.00",
         "usual": "1500.00",
         "months": [

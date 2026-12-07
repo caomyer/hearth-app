@@ -26,6 +26,9 @@ public enum CategoryActed: Equatable, Sendable {
 public final class CategoryDesk {
     /// True while an act is with the engine.
     public private(set) var isActing = false
+    /// How many acts this desk has saved, counting up: what was said of one act holds only
+    /// until the count passes the one it was said at.
+    public private(set) var saved = 0
 
     private let engine: any Acting
     private let signedOut: @MainActor () -> Void
@@ -135,8 +138,12 @@ public final class CategoryDesk {
         case .signedOut:
             signedOut()
             return .failed
-        case .amended: acted = .saved(act: result.act, group: result.group)
-        case .undone: acted = .undone
+        case .amended:
+            acted = .saved(act: result.act, group: result.group)
+            saved += 1
+        case .undone:
+            acted = .undone
+            saved += 1
         case .refused:
             guard let refused = result.refused else { return .failed }
             return .refused(why: refused.why, said: refused.said)

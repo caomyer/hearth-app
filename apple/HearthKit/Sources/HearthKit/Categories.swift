@@ -57,6 +57,9 @@ public struct Categories: Screen {
         /// counted section.
         public let moved: Moved?
         public let leads: [String: Lead]?
+        /// The root its every category is under, which a name made in it starts with:
+        /// `Expenses` or `Income`. The new category form leads its name field with it.
+        public var root: String? = nil
 
         public var id: String { key }
 

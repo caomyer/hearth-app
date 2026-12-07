@@ -37,6 +37,9 @@ struct StartersTests {
         // The ledger makes nothing household-wide, so it lists nothing.
         let ledger = try #require(starters.way("ledger"))
         #expect(ledger.sections.isEmpty && ledger.folds.isEmpty)
+        // A way not offered says why in the engine's own sentence; one offered says nothing.
+        #expect(simple.whyNot == nil && detailed.whyNot == nil)
+        #expect(ledger.whyNot == "Your household keeps no ledger of its own to start from.")
     }
 
     @Test("a start is offered only while nobody has chosen and a way may be chosen")

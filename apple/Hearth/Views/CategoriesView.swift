@@ -54,6 +54,11 @@ struct CategoriesView: View {
                 if let started { notice = started }
             }
         }
+        // What was just done is said until the next act is saved, whatever it is: the line
+        // over the list speaks of the latest act only.
+        .onChange(of: navigator.desk.categoryDesk.saved) { _, saved in
+            if let shown = notice, saved > shown.at { notice = nil }
+        }
         .modifier(SettlesInspector(resting: $resting, shown: chosen != nil))
         .inspector(isPresented: inspecting) {
             Group {
@@ -168,7 +173,9 @@ struct CategoriesView: View {
     /// with Undo, which gives it back and opens it again.
     private func removed(_ category: Categories.Category, act: String?) {
         chosen = nil
-        notice = CategoriesNotice(text: CategoriesWords.removed(category.label), act: act, reopen: category.name)
+        notice = CategoriesNotice(
+            text: CategoriesWords.removed(category.label), act: act, reopen: category.name,
+            at: navigator.desk.categoryDesk.saved)
     }
 
     private func choose(_ next: Chosen?) {
@@ -214,6 +221,8 @@ struct CategoriesNotice: Equatable {
     let act: String?
     /// The category to open again once Undo gives it back.
     let reopen: String?
+    /// The desk's count of saved acts when it was said: any act saved after it ends it.
+    let at: Int
 }
 
 /// What is beside the list.
@@ -739,6 +748,13 @@ private struct NewCategoryForm: View {
     private var groups: [Categories.Group] {
         categories.sections.first { $0.key == section }?.groups.filter(\.made) ?? []
     }
+    /// The root the engine tells of the section chosen, which leads the name.
+    private var root: String? { categories.sections.first { $0.key == section }?.root }
+    /// The name the category is made with: the root, then what was typed.
+    private var named: String {
+        guard let root else { return name }
+        return CategoriesWords.newName(name, under: root)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -758,12 +774,22 @@ private struct NewCategoryForm: View {
                 .fixedSize()
                 .accessibilityIdentifier("categories.newCategory.section")
             }
-            field("Name in the books", refused: .name) {
-                TextField(CategoriesWords.namePrompt(section: section), text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($naming)
-                    .onSubmit { Task { await make() } }
-                    .accessibilityIdentifier("categories.newCategory.name")
+            field("Name", refused: .name) {
+                HStack(spacing: 4) {
+                    if let root {
+                        // The section's root, which the name is under, fixed: a member types
+                        // only what follows it.
+                        Text("\(root):")
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize()
+                            .accessibilityIdentifier("categories.newCategory.root")
+                    }
+                    TextField(CategoriesWords.namePrompt(section: section), text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($naming)
+                        .onSubmit { Task { await make() } }
+                        .accessibilityIdentifier("categories.newCategory.name")
+                }
             }
             field("Group", refused: .group) {
                 Picker("Group", selection: $group) {
@@ -846,10 +872,11 @@ private struct NewCategoryForm: View {
 
     private func make() async {
         guard !name.isEmpty, !desk.isActing else { return }
-        switch await desk.newCategory(name, in: section, group: group, label: label) {
+        let made = named
+        switch await desk.newCategory(made, in: section, group: group, label: label) {
         case .saved, .undone:
             said = nil
-            done(name)
+            done(made)
         case .refused(let why, let words):
             said = (CategoriesWords.field(of: why), CategoriesWords.refused(why, said: words))
         case .missing: said = (.form, CategoriesWords.missing)
@@ -1013,7 +1040,7 @@ private struct StartFromSet: View {
         case .saved(let act, _):
             said = nil
             let text = model.content?.way(key).map(CategoriesWords.started) ?? CategoriesWords.started(key)
-            done(CategoriesNotice(text: text, act: act, reopen: nil))
+            done(CategoriesNotice(text: text, act: act, reopen: nil, at: desk.saved))
         case .undone: done(nil)
         case .refused(let why, let words): said = CategoriesWords.refused(why, said: words)
         case .missing: said = CategoriesWords.missing

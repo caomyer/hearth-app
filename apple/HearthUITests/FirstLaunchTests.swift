@@ -1450,9 +1450,9 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(coffee.exists, "Undo did not give Coffee back")
     }
 
-    /// A category is made from the list's head, by its name in the books: it is listed and
-    /// opens beside the list, where, made in hearth with nothing booked to it, it is removed,
-    /// and over the list it says so.
+    /// A category is made from the list's head by the name a member types after its section's
+    /// root: it is listed and opens beside the list, where, made in hearth with nothing booked
+    /// to it, it is removed, and over the list it says so.
     @MainActor
     func testACategoryIsMadeShownAndRemoved() {
         let app = sample(startingOn: "categories")
@@ -1461,7 +1461,8 @@ final class FirstLaunchTests: XCTestCase {
         new.click()
         let name = app.textFields["categories.newCategory.name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10), "New Category asks for no name")
-        type("Expenses:Hobbies", into: name, in: app)
+        XCTAssertEqual(text(of: app.staticTexts["categories.newCategory.root"]), "Expenses:")
+        type("Hobbies", into: name, in: app)
 
         let listed = app.descendants(matching: .any)["categories.category.Hobbies"].firstMatch
         let title = app.staticTexts["categories.inspector.title"]

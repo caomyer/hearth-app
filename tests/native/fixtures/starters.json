@@ -13,6 +13,7 @@
         "label": "Simple",
         "summary": "8 categories, no groups",
         "offered": true,
+        "why_not": null,
         "sections": [
           {
             "key": "spending",
@@ -108,6 +109,7 @@
         "label": "Detailed",
         "summary": "Groups, like Essentials and Lifestyle",
         "offered": true,
+        "why_not": null,
         "sections": [
           {
             "key": "spending",
@@ -220,6 +222,7 @@
         "label": "From my ledger",
         "summary": "What your beancount ledger already uses",
         "offered": false,
+        "why_not": "Your household keeps no ledger of its own to start from.",
         "sections": [],
         "folds": []
       }

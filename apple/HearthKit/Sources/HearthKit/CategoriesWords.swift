@@ -128,14 +128,21 @@ public enum CategoriesWords {
         }
     }
 
-    /// What a new category's name field shows before anything is typed: an example of a name
-    /// in the books under the section's root, never sent.
+    /// What a new category's name field shows before anything is typed: an example of what
+    /// follows the section's root, which leads the field, never sent.
     public static func namePrompt(section: String) -> String {
         switch section {
-        case "income": "Income:Gifts"
-        case "not_spending": "Expenses:Savings"
-        default: "Expenses:Garden"
+        case "income": "Gifts"
+        case "not_spending": "Savings"
+        default: "Garden"
         }
+    }
+
+    /// The name a new category is made with: the root the engine tells of its section, then
+    /// what the member typed after it, as in `Expenses:Hobbies` or `Expenses:Travel:Flights`.
+    /// Only the spaces around what was typed are left out; the engine judges the rest.
+    public static func newName(_ typed: String, under root: String) -> String {
+        "\(root):\(typed.trimmingCharacters(in: .whitespaces))"
     }
 
     /// The quiet line over the list after a category was removed, beside its Undo.
