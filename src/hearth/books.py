@@ -27,6 +27,7 @@ import threading
 from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,7 @@ from beancount.ops import validation
 from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
-from hearth import base, carrying, categories, db, ownbooks, runlog
+from hearth import base, carrying, categories, db, merging, ownbooks, runlog
 from hearth.accounts import Account, all_accounts
 from hearth.amounts import written
 from hearth.base import Base, BaseError
@@ -250,6 +251,9 @@ class Books:
     """Every count on record its author may make, before any was proved: what a desk proves a
     new count beside, as the recompute does (``review.hand.counted``)."""
     learned: tuple[Rule, ...] = field(default=(), compare=False)
+    merged: merging.Merged = field(default_factory=merging.Merged, compare=False)
+    """What every merge on record did: each category merged that holds, with where its
+    postings now are, and each set aside, with why (``hearth.merging``)."""
     """What every set of owners has taught the suggestions, as a row of theirs arriving now
     would be suggested (``Proposer.rules``): told to nobody but those owners
     (``hearth.disclosure.categories``), and never read to suggest or decide anything."""
@@ -528,6 +532,7 @@ def compute(
     price_sources: Sequence[str] = PRICE_SOURCES,
     learned: tuple[Rule, ...] = (),
     reviewers: Callable[[str], frozenset[str]] | None = None,
+    merged: merging.Merged = merging.NOTHING,
 ) -> Books:
     """Lay the rulings over the ledger, check it, and value the household today and at each
     recent month end. `synced` is each fed ledger account's connection and its last successful
@@ -627,6 +632,9 @@ def compute(
             sorted((*entries, *reviewed(derived, counted_decided, every)), key=entry_sortkey)
         )
         pile = (*pile, *count_pile)
+    # Every merge on record that holds, laid once everything else is, before the checks: a
+    # merge never touches a checked balance, so it never makes one disagree (``hearth.merging``).
+    entries = merging.lay(entries, merged)
     for check in check_balance_assertions(entries):
         if not check.agrees:
             raise _disagreement(entries, check)
@@ -726,6 +734,7 @@ def compute(
         decisions=_by_id(decided),
         decided_at=dict(decided),
         learned=learned,
+        merged=merged,
         fixed=fixed,
         counted=dict(counts.first),
         count_waits=by_hands.unsettled(entries),
@@ -1544,6 +1553,42 @@ def up_to_date(conn: sqlite3.Connection) -> None:
         raise LedgerError(NOT_UPGRADED) from error
 
 
+def _derived(
+    settings: Settings,
+    today: date,
+    learns: MayLearn,
+    made_on: Mapping[str, date],
+    forgets: Forgets,
+    merges: merging.Merged,
+) -> Entries:
+    return household_entries(
+        settings, today, learns=learns, made_on=made_on, forgets=forgets, merges=merges
+    )
+
+
+def _merged_entries(
+    merges: Sequence[tuple[str, str]], derive: Callable[[merging.Merged], Entries]
+) -> tuple[Entries, merging.Merged]:
+    """The household's entries and the one set of merges that stands over them, which the
+    suggestions and the import read as the books lay it (``hearth.merging``).
+
+    What stands is decided by the categories' directives, which the entries hold: so the
+    entries are derived through what resolves, and then through what of that still stands,
+    until the two agree. Each round keeps only merges both stood by, so it ends within one
+    round per merge, and the set it ends with is one every directive holds."""
+    merged = merging.resolve(merges)
+    while True:
+        household = derive(merged)
+        found = merging.standing(household.entries, merges)
+        kept = {k: v for k, v in merged.steps.items() if found.steps.get(k) == v}
+        if kept == dict(merged.steps):
+            return household, merging.Merged(kept, found.aside)
+        dropped = {
+            k: found.aside.get(k, merging.Why.NOT_HELD) for k in merged.steps if k not in kept
+        }
+        merged = merging.Merged(kept, {**merged.aside, **dropped})
+
+
 def from_household(
     settings: Settings,
     *,
@@ -1587,12 +1632,16 @@ def from_household(
             without: set[str] = set()
             for _ in range(2):
                 days = by_hands.made_on(made, without)
-                household = household_entries(
-                    settings,
-                    now.astimezone().date(),
-                    learns=learns,
-                    made_on=days,
-                    forgets=facts.forgets,
+                household, merged = _merged_entries(
+                    facts.merges,
+                    partial(
+                        _derived,
+                        settings,
+                        now.astimezone().date(),
+                        learns,
+                        days,
+                        facts.forgets,
+                    ),
                 )
                 noted = synced
                 if household.frozen is not None:
@@ -1619,6 +1668,7 @@ def from_household(
                     price_sources=sources,
                     learned=household.learned,
                     reviewers=ruled.reviewers,
+                    merged=merged,
                 )
                 dropped = {made_id for made_id in books.by_hand if made_id not in without}
                 if by_hands.made_on(made, without | dropped) == days:
@@ -1800,6 +1850,7 @@ def household_entries(
     learns: MayLearn = learn_nothing,
     made_on: Mapping[str, date] | None = None,
     forgets: Forgets | None = None,
+    merges: merging.Merged | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1842,6 +1893,7 @@ def household_entries(
                 today=today,
                 learns=learns,
                 forgets=forgets,
+                merges=merges,
                 opens=opens_of(theirs),
                 made_on=made_on,
                 currency=CURRENCY,

@@ -42,6 +42,9 @@ enum Palette {
     static let dataBar = colour(Tokens.dataBar)
     static let dataBarPale = colour(Tokens.dataBarPale)
     static let privacy = colour(Tokens.privacy)
+    /// The classes of asset the allocation draws, and cash.
+    static let series = Tokens.series.map(colour)
+    static let seriesCash = colour(Tokens.seriesCash)
 
     private static func colour(_ pair: Tokens.Pair) -> Color {
         Color(

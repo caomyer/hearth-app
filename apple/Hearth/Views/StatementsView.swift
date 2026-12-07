@@ -277,6 +277,15 @@ private struct IncomeTab: View {
                 }
                 .width(width(nil, totalTitle))
                 .alignment(.trailing)
+                // The usual month, by the spending screen's one definition, where the engine
+                // says one: of the month the period ends in.
+                if showsUsual {
+                    TableColumn(Self.usualTitle) { row in
+                        usualCell(row)
+                    }
+                    .width(usualWidth)
+                    .alignment(.trailing)
+                }
                 TableColumnForEach(drawnRefs) { ref in
                     let heading = title(ref)
                     TableColumn(heading) { row in
@@ -313,7 +322,7 @@ private struct IncomeTab: View {
             .accessibilityIdentifier("statements.income")
         }
         // What of each column rests on rows not reviewed, and what the width leaves out.
-        .footnote(footer)
+        .footnote(sentences: footer)
     }
 
     /// Whose accounts it reads, its days being the scope bar's.
@@ -330,8 +339,10 @@ private struct IncomeTab: View {
     private var drawnRefs: [ColumnRef] {
         let newest = Array(refs.reversed())
         guard tableWidth > 0 else { return newest }
+        // The usual month stands beside the total, so the periods have what is left of both.
+        let beside = showsUsual ? usualWidth + FigureWidth.spacing + FigureWidth.padding : 0
         let shown = SheetFit.periods(
-            total: width(nil, totalTitle), periods: newest.map { width($0.id, title($0)) },
+            total: width(nil, totalTitle) + beside, periods: newest.map { width($0.id, title($0)) },
             // The width measured holds the 8 and 12 points that line the table up with the page.
             // Each of its many columns is drawn a few points wider than the balance sheet's few
             // are measured at, so each is given its cell's inset again, never to cut the last.
@@ -343,6 +354,45 @@ private struct IncomeTab: View {
     /// A column as wide as the widest figure it shows, so no figure is cut.
     private func width(_ index: Int?, _ title: String) -> CGFloat {
         FigureWidth.holding(statement.texts(at: index), title: title)
+    }
+
+    private static let usualTitle = "Usual month"
+
+    /// Whether any row says its usual month: none while the books hold too little history, or
+    /// from an engine that does not say, when the column is not drawn.
+    private var showsUsual: Bool {
+        statement.everyNode.contains { $0.usual != nil }
+    }
+
+    private var usualWidth: CGFloat {
+        FigureWidth.holding(
+            statement.everyNode.compactMap { $0.usual.map { Figures.amount($0, signed: false) } }, title: Self.usualTitle)
+    }
+
+    /// A row's usual month, its own and its children's, the engine's; where it has an account
+    /// of its own beside its children, that account's alone is in its help.
+    @ViewBuilder
+    private func usualCell(_ row: TreeRow<IncomeStatement.Node>) -> some View {
+        if let usual = row.node.usual {
+            Text(Figures.amount(usual, signed: false))
+                .fontWeight(row.total ? .semibold : .regular)
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink2)
+                .lineLimit(1)
+                .help(usualHelp(row.node))
+                .accessibilityIdentifier("statements.usual.\(row.node.label)")
+        }
+    }
+
+    private func usualHelp(_ node: IncomeStatement.Node) -> String {
+        var said = "\(node.label) in a usual month"
+        if let months = statement.usual?.months, let first = months.first, let last = months.last {
+            said += ", the mean of \(Figures.span(from: first.from, to: last.to))"
+        }
+        if !node.children.isEmpty, let own = node.ownUsual {
+            said += ". Its own account alone: \(Figures.amount(own, signed: false))"
+        }
+        return said + "."
     }
 
     /// Whether the columns run over more than one year, so each heading needs its year.
@@ -470,14 +520,27 @@ private struct IncomeTab: View {
     }
 
     /// What of each column rests on rows not reviewed or placed yet.
-    private var footer: [String] {
+    /// Whose accounts it reads, first, as every tab says it; what rests on rows nobody
+    /// reviewed on a line; what is priced late, the periods the width hides and a usual month
+    /// not known yet on the next. What it reads and rests on never gives way; what the width
+    /// hides and the usual month explain, and may.
+    private var footer: [FootnoteSentence] {
         let drawn = Set(drawnRefs.map(\.id))
         let hidden = refs.filter { !drawn.contains($0.id) }.map(title)
-        // What rests on rows nobody reviewed on one line; what is priced late or hidden on the next.
         let unreviewed = StatementWords.unreviewed(statement.unreviewed, withTax: counted, currency: statement.currency)
-        let apart = [StatementWords.later(statement.later), StatementWords.hidden(hidden)].compactMap(\.self)
-        // Whose accounts it reads, first, as every tab says it.
-        return ["\(caption).", unreviewed.joined(separator: " "), apart.joined(separator: " ")].filter { !$0.isEmpty }
+        // A usual month the engine was asked for and could not say: never a column of nothing.
+        let noUsual = statement.usual != nil && !showsUsual ? "No usual month yet: the books hold too little history for one." : nil
+        let apart: [(String, FootnoteSentence.Kind)] =
+            [StatementWords.later(statement.later).map { ($0, .caveat) }, StatementWords.hidden(hidden).map { ($0, .explains) },
+             noUsual.map { ($0, .explains) }].compactMap(\.self)
+        var said = [FootnoteSentence("\(caption).", .caveat, startsLine: true)]
+        for (index, text) in unreviewed.enumerated() {
+            said.append(FootnoteSentence(text, .caveat, startsLine: index == 0))
+        }
+        for (index, part) in apart.enumerated() {
+            said.append(FootnoteSentence(part.0, part.1, startsLine: index == 0))
+        }
+        return said
     }
 }
 

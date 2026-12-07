@@ -117,6 +117,7 @@ public final class JournalModel {
         var filter = filter
         if let pinned { filter.account = pinned }
         guard filter != self.filter || state != .ready else { return }
+        KeyRecord.shared.note("journal: narrowed to \(filter.show.rawValue), was \(self.filter.show.rawValue)")
         self.filter = filter
         await reload()
     }
@@ -139,7 +140,9 @@ public final class JournalModel {
     public func reload() async -> Duration? {
         generation += 1
         let mine = generation
+        KeyRecord.shared.note("journal: reload \(mine) asked, \(filter.show.rawValue)")
         guard let journal = await take(offset: 0, generation: mine) else {
+            KeyRecord.shared.note("journal: reload \(mine) took nothing (now \(generation), \(state))")
             switch state {
             case .loading: return Self.whileLoading
             // A failed recompute is asked about again later, as the Overview asks.
@@ -149,6 +152,7 @@ public final class JournalModel {
         }
         entries = journal.entries
         settle(journal)
+        KeyRecord.shared.note("journal: reload \(mine) shows \(journal.total), recomputing \(journal.recomputing)")
         return journal.recomputing ? Self.whileLoading : Self.whileReady
     }
 
@@ -178,8 +182,18 @@ public final class JournalModel {
         do {
             switch try await engine.ask("transactions", with: filter.given(offset: 0, limit: 1), as: Journal.self) {
             case .ready(let journal):
-                guard mine == generation else { return Self.whileReady }
-                if journal.computedAt != shown.computedAt || journal.total != total {
+                // Asked for again while this ask was out, by a reload that may have taken the
+                // books as they were before: whoever follows this up asks again soon, rather
+                // than leave rows a decision has settled on screen for a quarter of a minute.
+                guard mine == generation else {
+                    KeyRecord.shared.note("journal: refresh overtaken (\(mine), now \(generation))")
+                    return Self.whileLoading
+                }
+                // Its counts too: a decision changes what waits for review without changing how
+                // many rows the journal lists, and books recomputed within the same second, as
+                // the sample's are on its one day, read as computed at the same moment.
+                if journal.computedAt != shown.computedAt || journal.total != total || journal.counts != counts {
+                    KeyRecord.shared.note("journal: refresh found \(journal.total) of \(total), newer \(journal.computedAt != shown.computedAt)")
                     return await reload()
                 }
                 return journal.recomputing ? Self.whileLoading : Self.whileReady
@@ -210,6 +224,7 @@ public final class JournalModel {
                 return
             }
         }
+        KeyRecord.shared.note("journal: watching ended (\(state), cancelled \(Task.isCancelled))")
     }
 
     private func take(offset: Int, generation mine: Int) async -> Journal? {

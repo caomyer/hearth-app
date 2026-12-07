@@ -541,11 +541,24 @@ final class FirstLaunchTests: XCTestCase {
     /// journal; what was done and its Undo stay there after the row is no longer unreviewed.
     @MainActor
     func testTransactionsDecidesAnUnreviewedRow() {
-        let app = sample(startingOn: "transactions")
+        // What the journal asked and showed is recorded, to be said if the row never goes.
+        let app = sample(startingOn: "transactions", extra: ["-recordKeys", "YES"])
 
         let unreviewed = app.buttons["journal.show.unreviewed"]
         XCTAssertTrue(unreviewed.waitForExistence(timeout: 60), "the journal did not open")
         unreviewed.click()
+        // Narrowed, and drawn so, before a row is chosen: the sample's two rows waiting, and
+        // nothing of the whole journal under them.
+        let summary = app.staticTexts["journal.summary"]
+        let narrowed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value BEGINSWITH '2 entries' OR label BEGINSWITH '2 entries'"), object: summary)
+        if XCTWaiter().wait(for: [narrowed], timeout: 30) != .completed {
+            let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+            XCTFail(
+                "Not reviewed did not narrow the journal: it says \(summary.exists ? text(of: summary) : "nothing"); "
+                    + "what the journal asked and showed:\n\(record.exists ? text(of: record) : "no record")")
+            return
+        }
         let market = app.staticTexts.matching(
             NSPredicate(format: "identifier == 'journal.payee' AND value == 'Greenleaf Market'")
         ).firstMatch
@@ -567,9 +580,9 @@ final class FirstLaunchTests: XCTestCase {
         waitFor(settled, toSay: "Reviewed: booked as Groceries.")
         let notice = app.staticTexts["review.notice"]
         waitFor(notice, toSay: "Accepted Greenleaf Market as Groceries.")
-        // Reviewed now, it leaves the unreviewed journal; its detail and Undo stay.
-        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: market)
-        wait(for: [gone], timeout: 30)
+        // Reviewed now, it leaves the unreviewed journal once the books are recomputed with the
+        // decision in them; its detail and Undo stay.
+        waitUntilGone(market, from: app)
         XCTAssertTrue(notice.exists, "the decision's notice went with the row")
 
         app.buttons["review.undo"].click()
@@ -1565,6 +1578,43 @@ final class FirstLaunchTests: XCTestCase {
         // 4 is running in the foreground (`XCUIApplication.State`).
         XCTFail(
             "\(element) never said \(words ?? start ?? ""): it read \(read), the app's state \(app.state.rawValue), and before Command-Z \(offered). What the keys did:\n\(keys)")
+    }
+
+    /// Waits until a row of the journal is gone from it, as it goes once the books are recomputed
+    /// with what was decided: on a runner whose every look at the window takes seconds, the
+    /// recompute that brings it can take most of a minute, so it is given two. At each look
+    /// the journal's own count of what waits, and its summary, are noted beside whether the row
+    /// is still there, so a row the journal still lists after its count dropped (a list that
+    /// was not drawn again) is told apart from a journal not asked again; and the window's
+    /// whole tree is printed when it never goes.
+    @MainActor
+    private func waitUntilGone(_ row: XCUIElement, from app: XCUIApplication, timeout: TimeInterval = 120) {
+        let start = Date()
+        var looks: [String] = []
+        while true {
+            let there = row.exists
+            let elapsed = Int(Date().timeIntervalSince(start))
+            let chip = app.buttons["journal.show.unreviewed"]
+            let waiting = chip.exists ? "\(chip.value ?? "no value")" : "no chip"
+            let summary = app.staticTexts["journal.summary"]
+            let said = summary.exists ? text(of: summary) : "no summary"
+            // The sidebar's count is the Overview's, asked again as the recompute ends.
+            let review = app.descendants(matching: .any)["sidebar.review"].firstMatch
+            let sidebar = review.exists ? "\(review.value ?? "") \(review.label)" : "no sidebar"
+            looks.append("\(elapsed)s: row \(there ? "listed" : "gone"), Not reviewed \(waiting), sidebar \(sidebar), \(said)")
+            if !there {
+                print("The row went after \(elapsed)s:\n" + looks.joined(separator: "\n"))
+                return
+            }
+            if Date().timeIntervalSince(start) > timeout { break }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        print(app.windows.firstMatch.debugDescription)
+        let record = app.descendants(matching: .any)["debug.keys"].firstMatch
+        let journal = record.exists ? text(of: record) : "no record"
+        XCTFail(
+            "the row never left the journal; at each look:\n" + looks.joined(separator: "\n")
+                + "\nWhat the journal asked and showed:\n" + journal)
     }
 
     /// Waits until `element` says `words`.

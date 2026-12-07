@@ -51,7 +51,9 @@ struct JournalFilters: View {
 
     private func others(account: Bool, chips: Bool) -> some View {
         HStack(spacing: 8) {
-            if account, let accounts, model.pinned == nil {
+            // Drawn from the first, whether or not the accounts are in yet: one that appeared
+            // as they arrived would push the chips along, out from under a click on its way.
+            if account, model.pinned == nil {
                 AccountPill(model: model, accounts: accounts)
             }
             if chips {
@@ -72,12 +74,13 @@ struct JournalFilters: View {
 /// The account the journal is narrowed to, or all of them, as a pop-up of the scope bar.
 private struct AccountPill: View {
     let model: JournalModel
-    let accounts: Accounts
+    /// Every account to narrow to, once they are in; until then, all of them alone.
+    let accounts: Accounts?
 
     var body: some View {
         ScopeMenu(symbol: "building.columns", text: model.filter.account?.name ?? "All accounts", identifier: "journal.account") {
             Button("All Accounts") { choose(nil) }
-            ForEach(accounts.groups) { group in
+            ForEach(accounts?.groups ?? []) { group in
                 let open = group.accounts.filter(\.transactions)
                 if !open.isEmpty {
                     Section(group.name) {

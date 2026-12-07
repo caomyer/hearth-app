@@ -22,6 +22,7 @@ A figure with no lead fails.
 import importlib
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -497,12 +498,21 @@ class Crawl:
 
     def journal(self, given: dict[str, Any]) -> list[dict[str, Any]]:
         entries: list[dict[str, Any]] = []
+        left_out: list[Any] = []
         while True:
             found = ask(self.door, "transactions", {**given, "offset": len(entries), "limit": 200})
             assert found["state"] == "ready", (given, found)
             entries += found["entries"]
+            left_out = found["left_out"]
             if len(entries) >= found["total"] or not found["entries"]:
-                return entries
+                break
+        narrowed = [
+            *given.get("categories", []),
+            *([given["category"]] if given.get("category") else []),
+        ]
+        if narrowed:
+            told(entries, narrowed, left_out, given)
+        return entries
 
     @staticmethod
     def days(answer: dict[str, Any], figure: Figure, days: Any) -> dict[str, str]:
@@ -542,6 +552,11 @@ class Crawl:
             known = name is None or any(
                 c == name or c.startswith(f"{name}:") for c in self.categories
             )
+            if not known:
+                # One booked only in a currency nothing converts is told only in a journal
+                # narrowed to it, as a side in its own currency.
+                rows = self.journal({"category": name, "from": "1900-01-01"})
+                known = bool(rows)
             assert known, (screen, figure.at, name)
         if "account" in given:
             assert given["account"] in self.ids, (screen, figure.at)
@@ -554,8 +569,12 @@ class Crawl:
         parts = [e["part"] for e in entries if e["currency"] is None]
         left: dict[str, int] = {}
         for e in entries:
+            # Once for each currency it is wholly in, or a side of it is told in.
+            currencies = {s["currency"] for s in e["sides"] if s.get("currency")}
             if e["currency"] is not None:
-                left[e["currency"]] = left.get(e["currency"], 0) + 1
+                currencies.add(e["currency"])
+            for currency in currencies:
+                left[currency] = left.get(currency, 0) + 1
         found = {o["currency"]: o["rows"] for o in first["left_out"]}
         assert found == left or len(entries) < first["total"], (screen, figure.at, found, left)
         if all(p is not None for p in parts):
@@ -3493,3 +3512,24 @@ def test_whether_an_account_held_shares_is_told_only_with_how_its_balance_came_t
         assert told[0] != told[1], told
     else:
         assert told[0] == told[1], (way, told)
+
+
+def told(
+    entries: list[dict[str, Any]], narrowed: list[str], left_out: list[Any], given: Any
+) -> None:
+    """A journal narrowed to categories lists a row only for a side of it on one of them
+    (``docs/native.md``, "A row of a narrowed journal"), and counts in `left_out`, once per
+    row and currency, every row it lists wholly or partly in a currency nothing converts."""
+
+    def wanted(name: str | None) -> bool:
+        return name is not None and any(name == c or name.startswith(f"{c}:") for c in narrowed)
+
+    counted: Counter[str] = Counter()
+    for entry in entries:
+        sides = entry["sides"]
+        assert any(wanted((s.get("category") or {}).get("name")) for s in sides), (given, entry)
+        shown = {s["currency"] for s in sides if s.get("currency")}
+        if entry.get("currency"):
+            shown.add(entry["currency"])
+        counted.update(shown)
+    assert dict(counted) == {item["currency"]: item["rows"] for item in left_out}, (given, left_out)

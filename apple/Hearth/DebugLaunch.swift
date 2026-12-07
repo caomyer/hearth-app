@@ -320,8 +320,8 @@ enum AccountsLaunch {
 /// - `holding:<symbol>`, Holdings with that holding's price beside the list;
 /// - `statements`, and `statements:<tab>` on its `summary`, `income`, `balance` or `years` tab;
 /// - `account:<name>`, that account's page;
-/// - `settings`, the Overview with the Settings window open over it, and `settings:ledger` on
-///   its Ledger pane.
+/// - `settings`, the Overview with the Settings window open over it, and `settings:<pane>` on
+///   its `household`, `banks`, `data` (or `ledger`) or `appearance` pane.
 ///
 /// An account, a holding, a row or an entry is found by its name once its screen is in.
 enum StartScreen {
@@ -352,7 +352,7 @@ enum StartScreen {
 
     static var requested: Place? {
         switch given {
-        case "overview", "settings", "settings:ledger": .overview
+        case let named? where named == "overview" || named == "settings" || named.hasPrefix("settings:"): .overview
         case let named? where named == "spending" || named.hasPrefix("spending:"): .spending
         case let named? where named == "categories" || named.hasPrefix("categories:"): .categories
         case let named? where named.hasPrefix("review"): .review
@@ -369,10 +369,15 @@ enum StartScreen {
     static var homeNetWorth: Bool { given == "overview:networth" }
 
     /// Whether the Settings window opens over the books.
-    static var settings: Bool { given == "settings" || given == "settings:ledger" }
+    static var settings: Bool { given == "settings" || given?.hasPrefix("settings:") == true }
 
-    /// Whether the Settings window opens on its Ledger pane.
-    static var settingsLedger: Bool { given == "settings:ledger" }
+    /// The pane the Settings window opens on: `settings:household`, `settings:banks`,
+    /// `settings:data` or `settings:appearance`, and `settings:ledger`, the Data pane, by the
+    /// name its ledger's pane had.
+    static var settingsPane: SettingsPane? {
+        guard let pane = named("settings:") else { return nil }
+        return pane == "ledger" ? .data : SettingsPane(rawValue: pane)
+    }
 
     /// Whether Review opens on the first row "Where did it go?" asks.
     static var elsewhere: Bool { given == "review:where" }

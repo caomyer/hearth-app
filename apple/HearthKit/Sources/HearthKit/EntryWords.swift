@@ -81,7 +81,7 @@ public enum EntryWords {
             switch entry.from {
             case .bank: "Put back as the bank sent it."
             case .ledger: "Put back as your ledger had it."
-            case .card: "Put back as Hearth booked it."
+            case .card: "Put back as hearth booked it."
             case .hand: "Taken away. It was made by hand, so there is nothing to put it back to."
             case .count: "Put back to wait in Review."
             }
@@ -92,7 +92,7 @@ public enum EntryWords {
 
     /// The row changed since it was shown, here or by its other owner.
     public static let changed =
-        "That transaction changed since Hearth showed it, so nothing was saved. Here it is as it is now."
+        "That transaction changed since hearth showed it, so nothing was saved. Here it is as it is now."
 
     /// The engine said something this app does not know.
     public static let unknown = "Hearth could not say what became of that. Here it is as it is now."

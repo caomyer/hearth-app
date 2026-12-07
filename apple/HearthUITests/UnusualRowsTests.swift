@@ -64,7 +64,7 @@ final class UnusualRowsTests: XCTestCase {
         XCTAssertTrue(changed.waitForExistence(timeout: 30), "the row decided meanwhile is not said to be")
         // Who decided it is said once the row's history is in, which names them.
         let named = expectation(
-            for: NSPredicate(format: "label BEGINSWITH %@", "Blake decided this since Hearth showed it"), evaluatedWith: changed)
+            for: NSPredicate(format: "label BEGINSWITH %@", "Blake decided this since hearth showed it"), evaluatedWith: changed)
         wait(for: [named], timeout: 30)
         let progress = app.descendants(matching: .any)["review.progress"].firstMatch
         let waiting = try XCTUnwrap(count(in: progress.label))

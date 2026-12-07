@@ -15,6 +15,43 @@ public struct Holdings: Screen {
     public let totals: Totals
     /// Parts of the household whose positions the viewer may not see.
     public let withheld: [Withheld]
+    /// What the holdings listed are worth by class of asset at market value; nil from an
+    /// engine that does not say.
+    public var allocation: Allocation? = nil
+
+    /// The holdings listed by class of asset, at market value, largest first: each class the
+    /// class the household's ledger says, cash, or "Unclassified", never a guess. The classes
+    /// add up to `total` exactly; a holding with no value is in none, and counted apart.
+    public struct Allocation: Decodable, Sendable, Equatable {
+        public var classes: [Class] = []
+        public var total: Money? = nil
+        /// Holdings with no value, in no class.
+        public var unpriced: Int? = nil
+
+        public init(classes: [Class] = [], total: Money? = nil, unpriced: Int? = nil) {
+            self.classes = classes
+            self.total = total
+            self.unpriced = unpriced
+        }
+
+        public struct Class: Decodable, Sendable, Equatable, Identifiable {
+            public let label: String
+            public var value: Money? = nil
+            /// Its share of the total, a ratio from 0 to 1; nil where the total is nothing.
+            public var share: Money? = nil
+            /// How many holdings are in it.
+            public var holdings: Int? = nil
+
+            public var id: String { label }
+
+            public init(label: String, value: Money? = nil, share: Money? = nil, holdings: Int? = nil) {
+                self.label = label
+                self.value = value
+                self.share = share
+                self.holdings = holdings
+            }
+        }
+    }
 
     /// One investment account, and what it holds.
     public struct HeldAccount: Decodable, Sendable, Equatable, Identifiable {
@@ -123,6 +160,28 @@ public struct PriceHistory: Screen {
     public let price: Holdings.Price?
     /// Oldest first, one a day: the price a valuation of that day would take.
     public let closes: [Close]
+    /// Each account the viewer may see a holding of it in, lot by lot; nil from an engine
+    /// that does not say.
+    public var lots: [AccountLots]? = nil
+
+    /// One account's lots of the security, or that they are not known.
+    public struct AccountLots: Decodable, Sendable, Equatable, Identifiable {
+        public let account: AccountRef
+        /// False where any of it was booked with no lot, as a brokerage reports it: then
+        /// `lots` says nothing of it.
+        public var known: Bool = false
+        public var lots: [Lot] = []
+
+        public var id: String { account.id }
+    }
+
+    /// What one lot bought: the day, its units, what one unit cost and all of it.
+    public struct Lot: Decodable, Sendable, Equatable {
+        public var day: Day? = nil
+        public var units: Quantity? = nil
+        public var cost: Money? = nil
+        public var total: Money? = nil
+    }
 
     public struct Close: Decodable, Sendable, Equatable {
         public let day: Day
