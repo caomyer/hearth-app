@@ -185,6 +185,7 @@ public enum SpendingWords {
                 identifier: "spending.asOf")
         ]
         let caveats = [
+            spending.recomputing ? CategoriesWords.recomputing : nil,
             unreviewed(spending, locale: locale),
             without(spending.scope, locale: locale),
             spending.scope.leavesOut.map { "Without \($0)." },

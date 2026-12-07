@@ -492,6 +492,20 @@ enum StartScreen {
         #endif
     }
 
+    /// `-categoriesKind <Category>:<kind>`: Categories, as it opens, says that category, by
+    /// label, counts as that kind (`spending`, `tax`, `not-spending`, ...), as a person would,
+    /// and the books are worked out again. Underscores are spaces.
+    static var categoriesKind: (category: String, kind: String)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesKind") else { return nil }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: ":").map(String.init)
+            guard parts.count == 2 else { return nil }
+            return (parts[0], parts[1])
+        #else
+            nil
+        #endif
+    }
+
     /// `-recordKeys YES`: what Review's keys and its Undo did is recorded (`KeyRecord`), and
     /// told to accessibility as `debug.keys`, for a UI test that waited in vain to say why.
     static var recordsKeys: Bool {

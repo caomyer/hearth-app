@@ -77,6 +77,36 @@ final class UnusualRowsTests: XCTestCase {
         XCTAssertEqual(count(in: progress.label), waiting, "going on decided something")
     }
 
+    /// What hearth learned of a merchant is forgotten, once it is said what that does, and
+    /// listed as forgotten once the books are worked out again; Undo learns it back.
+    @MainActor
+    func testARuleIsForgottenAndLearnedBack() throws {
+        let app = try household(on: "categories:Home")
+        let forget = app.buttons["categories.inspector.forget"].firstMatch
+        XCTAssertTrue(forget.waitForExistence(timeout: 60), "Home's rule offers no Forget")
+        // Scrolled to, as a person scrolls the inspector in a window too short to show it.
+        let scroll = app.scrollViews["inspector.scroll"].firstMatch
+        var step: CGFloat = -80
+        for _ in 0..<12 where !forget.isHittable {
+            let before = forget.frame.minY
+            scroll.scroll(byDeltaX: 0, deltaY: step)
+            if forget.frame.minY > before { step = -step }
+        }
+        forget.click()
+        // Before the first forget on this Mac, what it does, said once.
+        let confirm = app.buttons["categories.inspector.forgetConfirm"]
+        if confirm.waitForExistence(timeout: 5) {
+            XCTAssertTrue(app.staticTexts["categories.inspector.forgetExplained"].exists, "the forget was not explained")
+            confirm.click()
+        }
+        let undo = app.buttons["categories.forgotten.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 90), "the forgotten rule was not listed once the books were worked out")
+        undo.click()
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: undo)
+        wait(for: [gone], timeout: 90)
+        XCTAssertTrue(forget.waitForExistence(timeout: 90), "Undo did not learn the rule back")
+    }
+
     // MARK: Helpers
 
     /// The household opened as Avery on `screen`, with a debug `state` of Review, if one was made.

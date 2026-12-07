@@ -19,7 +19,7 @@ struct TransactionsView: View {
             }
         } content: {
             JournalView(model: model, accounts: accounts, identifier: "transactions", text: $text)
-                .footnote(JournalSummary.footnote(model))
+                .footnote(sentences: JournalSummary.sentences(model))
         }
     }
 }

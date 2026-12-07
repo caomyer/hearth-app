@@ -86,7 +86,7 @@ public final class Desk {
         categories = ScreenModel(engine: engine, screen: "categories", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
-        categoryDesk = CategoryDesk(engine: engine, signedOut: signedOut) { [weak self] in await self?.relabelled() }
+        categoryDesk = CategoryDesk(engine: engine, signedOut: signedOut) { [weak self] in await self?.relabelled(pause: pause) }
         decisions.whenDecided { [weak self] in await self?.decided(pause: pause) }
         // What the ledger's steps change is in the books too, once they are worked out again.
         ledger.whenChanged { [weak self] in await self?.decided(pause: pause) }
@@ -172,7 +172,12 @@ public final class Desk {
 
     /// After an act on how categories read, which starts no recompute: every screen that reads
     /// a category's label, asked again at once.
-    private func relabelled() async {
+    ///
+    /// A kind, a forget or an Undo of one changes the books, and the engine works them out
+    /// again: every screen on hand then asks again while it does, so what changed shows the
+    /// moment the books are ready, and a screen says it is being worked out until then
+    /// (`recomputing`), never showing the figures from before as current.
+    private func relabelled(pause: @escaping @Sendable (Duration) async throws -> Void) async {
         await categories.refresh()
         for screen in [spending, spendingMonth] where screen.state != .starting {
             await screen.refresh()
@@ -181,6 +186,16 @@ public final class Desk {
         for journal in journals.compactMap({ $0() }) where journal.state == .ready {
             await journal.refresh()
         }
+        let categories = categories
+        Task { await Self.follow(pause: pause) { await categories.refresh() } }
+        let holdings = holdings
+        for screen in [spending, spendingMonth] where screen.state != .starting {
+            Task { await Self.follow(pause: pause) { await screen.refresh() } }
+        }
+        if holdings.state != .starting {
+            Task { await Self.follow(pause: pause) { await holdings.refresh() } }
+        }
+        await decided(pause: pause)
     }
 
     /// Asks again while the books are being recomputed, so what a decision changed shows the

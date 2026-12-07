@@ -73,6 +73,12 @@ struct CategoriesView: View {
                 actedStart = true
                 Task { await act(state, on: categories) }
             }
+            if !actedStart, let kind = StartScreen.categoriesKind,
+                let found = categories.sections.flatMap(\.categories).first(where: { $0.label == kind.category })
+            {
+                actedStart = true
+                Task { _ = await navigator.desk.categoryDesk.setKind(found.name, kind.kind) }
+            }
             if !actedStart, let rename = StartScreen.categoriesRename,
                 let found = categories.sections.flatMap(\.categories).first(where: { $0.label == rename.category })
             {
@@ -188,6 +194,10 @@ private struct CategoriesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 head
+                // What hearth was told to forget, above the list, where it is seen.
+                if let forgotten = categories.forgotten, !forgotten.isEmpty {
+                    ForgottenRules(rules: forgotten, asOf: categories.asOf)
+                }
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
                         Text("Category").frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -205,6 +215,9 @@ private struct CategoriesPage: View {
                 .onGeometryChange(for: Bool.self) { $0.size.width < CategoryColumns.narrowUnder } action: { narrow in
                     columns = narrow ? .narrow : .wide
                 }
+                // Worked out again with a change, the figures above are from before it, and
+                // drawn so.
+                .opacity(categories.recomputing ? 0.5 : 1)
             }
             .padding(.horizontal, FrameMetrics.margin)
             .padding(.top, FrameMetrics.top)
@@ -226,6 +239,17 @@ private struct CategoriesPage: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.ink2)
                     .padding(.top, 2)
+                if categories.recomputing {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Working out the books with the latest change")
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.warning)
+                    .padding(.top, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("categories.recomputing")
+                }
             }
             .fixedSize()
             Spacer(minLength: 0)
@@ -606,6 +630,12 @@ private struct CategoryEditor: View {
     @Environment(Navigator.self) private var navigator
     @State private var naming = false
     @State private var said: String?
+    /// What the engine said of a kind it would not set, under "Counts as".
+    @State private var kindSaid: String?
+    /// A rule asked to be forgotten, waiting on the one explanation before the first forget.
+    @State private var forgetting: String?
+    /// Whether this Mac has said what forgetting does, before the first forget.
+    @AppStorage("categories.forgetExplained") private var forgetExplained = false
 
     private var desk: CategoryDesk { navigator.desk.categoryDesk }
 
@@ -636,6 +666,24 @@ private struct CategoryEditor: View {
                 .buttonStyle(LinkButtonStyle())
                 .padding(.top, 6)
                 .accessibilityIdentifier("categories.inspector.ownName")
+            }
+            EditorHead(title: "How it counts")
+            EditorField(label: "Counts as") { kindMenu }
+            if let set = CategoriesWords.kindSet(category) {
+                Text(set)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.leading, 122)
+                    .accessibilityIdentifier("categories.inspector.kindSet")
+            }
+            if let kindSaid {
+                Text(kindSaid)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.unfavourable)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 122)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("categories.inspector.kindRefused")
             }
             EditorHead(title: "How it reads")
             EditorField(label: "Group") { groupMenu }
@@ -691,22 +739,55 @@ private struct CategoryEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(category.rules.enumerated()), id: \.offset) { _, rule in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(rule.says)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(rule.suggested ? Palette.ink : Palette.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let on = CategoriesWords.learnedOn(rule) {
-                        Text(on)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Palette.ink3)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(rule.says)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(rule.suggested ? Palette.ink : Palette.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let on = CategoriesWords.learnedOn(rule) {
+                                Text(on)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("categories.inspector.rule")
+                        if let token = rule.forget {
+                            Button("Forget") { forget(token) }
+                                .buttonStyle(SmallButtonStyle())
+                                .help(CategoriesWords.forgetExplained)
+                                .accessibilityIdentifier("categories.inspector.forget")
+                        }
+                    }
+                    // Before the first forget on this Mac, what it does, once.
+                    if let token = rule.forget, forgetting == token {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(CategoriesWords.forgetExplained)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("categories.inspector.forgetExplained")
+                            HStack(spacing: 6) {
+                                Button("Forget It") {
+                                    forgetExplained = true
+                                    forgetting = nil
+                                    forget(token)
+                                }
+                                .accessibilityIdentifier("categories.inspector.forgetConfirm")
+                                Button("Keep It") { forgetting = nil }
+                            }
+                            .buttonStyle(SmallButtonStyle())
+                        }
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
                     }
                 }
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("categories.inspector.rule")
             }
             if let rows = rows {
                 Button("Show in Transactions") {
@@ -741,21 +822,7 @@ private struct CategoryEditor: View {
             Divider()
             Button("New Group\u{2026}") { naming = true }
         } label: {
-            HStack(spacing: 6) {
-                Text(CategoriesWords.group(group))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(Palette.ink3)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 6)
-            .frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.lineStrong, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
+            PillLabel(text: CategoriesWords.group(group))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -770,6 +837,50 @@ private struct CategoryEditor: View {
                 if let made { put(in: made) }
             }
         }
+    }
+
+    /// How it counts: each kind its root takes, or as its name says. A change moves money
+    /// between spending, tax and not spending on every screen, once the books are worked out.
+    private var kindMenu: some View {
+        Menu {
+            ForEach(Array(categories.kinds(for: category.name).enumerated()), id: \.offset) { _, choice in
+                Button(choice.label) { setKind(choice.kind) }
+            }
+            Divider()
+            Button("As Its Name Says") { setKind(nil) }
+                .disabled(category.kindSet == false)
+        } label: {
+            PillLabel(text: category.kindLabel)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(categories.kinds(for: category.name).isEmpty)
+        .accessibilityLabel("Counts as")
+        .accessibilityValue(category.kindLabel)
+        .accessibilityIdentifier("categories.inspector.kind")
+    }
+
+    private func setKind(_ kind: String?) {
+        Task {
+            let acted = await desk.setKind(category.name, kind)
+            switch acted {
+            case .saved, .undone: kindSaid = nil
+            case .refused(let why, let words): kindSaid = CategoriesWords.refused(why, said: words)
+            case .missing: kindSaid = CategoriesWords.missing
+            case .failed: kindSaid = CategoriesWords.failed
+            }
+        }
+    }
+
+    /// Forgets a rule, after saying once on this Mac what that does.
+    private func forget(_ token: String) {
+        guard forgetExplained else {
+            forgetting = token
+            return
+        }
+        Task { report(await desk.forget(rule: token)) }
     }
 
     private func put(in group: String?) {
@@ -791,6 +902,86 @@ private struct CategoryEditor: View {
         case .missing: said = CategoriesWords.missing
         case .failed: said = CategoriesWords.failed
         }
+    }
+}
+
+/// The rules of the viewer's own owner sets hearth was told to forget, each with Undo where
+/// the viewer did it.
+private struct ForgottenRules: View {
+    let rules: [Categories.Forgotten]
+    let asOf: Day
+    @Environment(Navigator.self) private var navigator
+    @State private var said: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHead(title: "Forgotten", sub: "hearth learns these again from what is decided next")
+            VStack(spacing: 0) {
+                ForEach(Array(rules.enumerated()), id: \.offset) { _, rule in
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(CategoriesWords.forgotten(rule, asOf: asOf))
+                                .font(.system(size: 13))
+                                .foregroundStyle(Palette.ink)
+                            if !rule.on.isEmpty {
+                                Text("Learned on " + rule.on.map(\.name).formatted(.list(type: .and)))
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(Palette.ink3)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if let token = rule.act {
+                            Button("Undo") {
+                                Task {
+                                    switch await navigator.desk.categoryDesk.undo(token) {
+                                    case .saved, .undone: said = nil
+                                    case .refused(let why, let words): said = CategoriesWords.refused(why, said: words)
+                                    case .missing: said = CategoriesWords.missing
+                                    case .failed: said = CategoriesWords.failed
+                                    }
+                                }
+                            }
+                            .buttonStyle(SmallButtonStyle())
+                            .help("Learn it again from what was decided so far")
+                            .accessibilityIdentifier("categories.forgotten.undo")
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("categories.forgotten")
+                }
+            }
+            if let said {
+                Text(said)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.unfavourable)
+            }
+        }
+    }
+}
+
+/// The face of a pop-up in an editor: what it is set to, and the up and down chevron.
+private struct PillLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(Palette.ink3)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.lineStrong, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 
