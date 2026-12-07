@@ -278,6 +278,7 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         # The usual month is its categories' usual months as written, added up: each the
         # leaf, never the mean of the months' totals rounded again.
         usual_summed(answer["usual"]["month"], answer["categories"], screen, "usual")
+        by_day_footed(answer)
         # What `SUMS_OF_ROWS` holds exact is where it says.
         assert answer["not_counted"][2]["key"] == "moved", (screen, answer["not_counted"])
     if screen == "categories":
@@ -297,6 +298,41 @@ def foots(screen: str, answer: dict[str, Any]) -> None:
         for row in answer.get("totals", []):
             cells = [Decimal(c) for c in row["cells"]]
             assert sum(cells, Decimal(0)) == Decimal(row["total"]), (screen, row["key"])
+
+
+def by_day_footed(answer: dict[str, Any]) -> None:
+    """The usual month by this day is its categories' usual months by this day as written,
+    added up, each the mean of what its column tells it came to through the day; so it is
+    never more than the usual month while no category came to more through the day than in
+    its whole month, and is the usual month itself on the month's last day, when every usual
+    month's rows have fallen."""
+    screen = "spending"
+    listed = answer["categories"]
+    usual = answer["usual"]
+    by_day = [c["usual_by_day"] for c in listed]
+    usual_summed(usual["by_day"], [{"usual": u} for u in by_day], screen, "by_day")
+    for column in answer["columns"]:
+        cells = column["by_day_categories"]
+        if column["by_day"] is None:
+            assert cells is None, (screen, column["month"])
+            continue
+        assert [c["name"] for c in cells] == [c["name"] for c in listed], (screen, column["month"])
+        told = sum((Decimal(c["amount"]) for c in cells), Decimal(0))
+        assert told == Decimal(column["by_day"]), (screen, column["month"])
+    if usual["by_day"] is None or usual["month"] is None:
+        return
+    usual_columns = [i for i, c in enumerate(answer["columns"]) if c["usual"]]
+    within = all(
+        Decimal(answer["columns"][i]["by_day_categories"][j]["amount"])
+        <= Decimal(category["months"][i])
+        for j, category in enumerate(listed)
+        for i in usual_columns
+    )
+    if within:
+        assert Decimal(usual["by_day"]) <= Decimal(usual["month"]), (screen, usual)
+    last = date.fromisoformat(answer["period"]["to"])
+    if (last + timedelta(days=1)).month != last.month:
+        assert usual["by_day"] == usual["month"], (screen, usual)
 
 
 def usual_summed(usual: str | None, listed: list[dict[str, Any]], *why: object) -> None:

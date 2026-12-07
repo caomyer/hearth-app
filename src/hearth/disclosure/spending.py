@@ -158,8 +158,34 @@ class Spending:
         return written_sum((n for n in found if n is not None), self.currency)
 
     def usual_by_day(self) -> Decimal | None:
-        found = [self.columns[i].by_day for i in self.usual]
-        return _mean([f.spending for f in found if f is not None]) if self.so_far else None
+        """The usual month by this day: the spending categories' usual months by this day as
+        written, added up, as `usual_month` adds up their whole months; so it is never more
+        than the usual month while no category is refunded after the day, and is it once every
+        usual month's rows have fallen. None while the month asked is over, or there is no
+        usual month."""
+        if not self.so_far or not self.usual:
+            return None
+        found = [self.category_by_day(c) for c in self.categories]
+        return written_sum((n for n in found if n is not None), self.currency)
+
+    def by_day_of(self, category: Category) -> tuple[Decimal, ...] | None:
+        """A category's money in each of the twelve months through the day of the month the
+        month asked has reached, each a leaf; None while the month asked is over."""
+        if not self.so_far:
+            return None
+        found = [
+            c.by_day.by_account.get(category.name, Decimal(0)) for c in self.columns if c.by_day
+        ]
+        return tuple(found) if len(found) == len(self.columns) else None
+
+    def category_by_day(self, category: Category) -> Decimal | None:
+        """A category's usual month by this day: the mean of its money through the day over
+        the usual months, written once (`amounts.leaf`)."""
+        days = self.by_day_of(category)
+        if days is None or not self.usual:
+            return None
+        found = _mean([days[i] for i in self.usual])
+        return None if found is None else leaf(found, self.currency)
 
     def category_usual(self, category: Category) -> Decimal | None:
         """A category's usual month: the mean of its own months, a leaf written once

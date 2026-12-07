@@ -36,7 +36,7 @@ It holds every spending category any of the twelve months books to, whatever it 
 ## The usual month
 
 The usual month is the mean of the months before the one asked, among the eleven before it, that the books hold in full for every part of the scope that can move spending (`statements.covered`, `figures.flows_cover`).
-Fewer than three such months is too thin an average to set a month against, so then it is not known: `usual.month`, `usual.by_day` and every category's `usual` are null, and `usual.months` is 0.
+Fewer than three such months is too thin an average to set a month against, so then it is not known: `usual.month`, `usual.by_day` and every category's `usual` and `usual_by_day` are null, and `usual.months` is 0.
 Otherwise `usual.months` says how many months it is the mean of, and each of the twelve months says whether it is one (`usual`) and whether the books hold it in full (`covered`).
 
 Eleven, not twelve, so that every month the usual is made of is one of the twelve the screen draws, and every usual figure leads to bars on the same screen.
@@ -44,14 +44,16 @@ A month the books do not hold in full is left out rather than counted as little,
 A category's `usual` is the mean of its own money over those months, each month's figure as written, written to the cent once: it is the leaf (`amounts.leaf`).
 `usual.month` is the sum of the categories' usual months as written (`amounts.written_sum`), never the mean of the months' totals written again, so it is the sum of the figures listed beneath it, and the Categories screen's usual months agree with it (`docs/categories.md`).
 
-`usual.by_day` is the same months' mean through the same day of the month as the month asked has reached, or through a shorter month's last day: by the 30th, February is its 28 days.
-No category says its money by a day of the month, so `usual.by_day` has no parts to add up: it is its own figure, the mean of the months' `by_day` as written, written to the cent once.
+`usual.by_day` is the usual month by this day: through the same day of the month as the month asked has reached, or through a shorter month's last day (by the 30th, February is its 28 days).
+It is made as `usual.month` is: each category's `usual_by_day` is the mean of its money through that day over the same months, written once to the cent, the leaf, and `usual.by_day` is the sum of those leaves as written.
+Each of the twelve months tells what each spending category came to through the day (`by_day_categories`, in the order of `categories`), so every leaf leads to the bars it is the mean of.
+So the usual month by this day is never more than the usual month while no category came to more through the day than in its whole month, as a refund after the day would make it, and on the month's last day, every usual month's rows having fallen by it, the two are one figure.
 It is told only while the month asked is not over; a whole month is set against whole months, by `usual.month`.
 
 ## Twelve months
 
 `columns` are the eleven calendar months before the one asked and the month asked, oldest first, the last being the month asked, its days so far while it is not over (`partial`).
-Each says its `spending`, its `income` and, while the month asked is not over, its `by_day`, which `usual.by_day` is the mean of.
+Each says its `spending`, its `income` and, while the month asked is not over, its `by_day` and each spending category's share of it (`by_day_categories`), which the categories' `usual_by_day` are the means of.
 Each, and the month itself, says `later`: how many amounts were booked before anything priced what they are in, converted on their own day at the first price there was, as a statement says it (`Flows.later`).
 Income is every income account under `Income`, as the income statement's income row adds it up, so a month here is that month there to the cent, and so is its spending, the income statement's spending total (`IncomeStatement.totals`).
 Each also says what of it rests on rows nobody has checked yet, as an income statement's column does.
@@ -87,7 +89,7 @@ The scope holds only parts the viewer may see in full, every row of which alread
 
 Every figure leads to what makes it up (`docs/native.md`, "What each figure leads to"), and `tests/native/test_click_through.py` follows every one.
 A category's money, its rows and each of its months lead to the journal narrowed to that category and those days, within the statement; spending, each month's spending and its `by_day`, to the journal of every spending category over those days; income to the journal narrowed to `Income`.
-The usual month leads to the categories' usual months it adds up; its `by_day` and a category's usual lead to the months they are the mean of, by `mean`; a share to the two figures it divides; saved to pay less tax and spending.
+The usual month and its `by_day` lead to the categories' usual months, and usual months by this day, they add up; a category's usual and usual by this day lead to the months they are the mean of, by `mean`, and what each category came to through the day to the journal narrowed to it over those days; a share to the two figures it divides; saved to pay less tax and spending.
 Each line of `not_counted` leads to the journal of its rows: its categories, `show: "moved"`, or `show: "unplaced_out"`.
 
 ## What it costs
