@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request replaces the run on its last head: nobody merges on a head that
+# is no longer the branch's, and the Mac runner is the queue every branch waits in. Main's
+# runs are never cancelled, so every merged commit keeps its own result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
