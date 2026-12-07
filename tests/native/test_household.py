@@ -407,3 +407,22 @@ def test_environments_are_those_this_engine_may_reach(world: World) -> None:
     plain = Bridge(world.settings, world.bookkeeper, world.clock)
     plain.sign_in("avery", password_of("avery"))
     assert screen(plain, "plaid")["environments"] == ["production", "sandbox"]
+
+
+def test_what_the_screens_show_never_opens_the_vaults_keys(world: World) -> None:
+    """Neither screen needs a key, so neither opens the Keychain: one that cannot be reached,
+    as on a machine without one, still lets the app see where the first run stands."""
+
+    def unreachable() -> object:
+        raise AssertionError("a screen opened the vault's master keys")
+
+    door = Bridge(
+        world.settings,
+        world.bookkeeper,
+        world.clock,
+        plaid=replace(world.setup, keys=unreachable),  # type: ignore[arg-type]
+    )
+    door.sign_in("avery", password_of("avery"))
+
+    assert screen(door, "setup")["keys"] is True
+    assert screen(door, "plaid")["own"]["environment"] == "demo"

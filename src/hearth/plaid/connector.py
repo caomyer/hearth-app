@@ -586,7 +586,8 @@ class Connector:
     # What the viewer sees.
 
     def overview(self) -> ConnectView:
-        store = self._store()
+        # What may be shown never needs a key, so the vault's master keys are not even opened.
+        store = CredentialStore(self._db, None)
         own = self._plaid_account(store, sets.personal(self._viewer.id))
         household = self._plaid_account(store, sets.HOUSEHOLD)
         scope = store.scope_for(self._viewer.id)
