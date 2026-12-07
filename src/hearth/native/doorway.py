@@ -1547,6 +1547,8 @@ def _entry(position: int, entry: Entry, reason: str | None, currency: str = CURR
 
 
 def _side(side: Side, currency: str = CURRENCY) -> Answer:
+    # A side told in a currency nothing converts is written by that currency's own places.
+    currency = side.currency or currency
     return {
         "amount": _row(side.amount, currency),
         # Which way the money went, and how much, so a side reads "From Salary 7,200.00"
@@ -1557,6 +1559,9 @@ def _side(side: Side, currency: str = CURRENCY) -> Answer:
         "category": _category(side.category),
         "waiting": side.waiting,
         "elsewhere": side.elsewhere,
+        # A part in a currency nothing converts, told in its own and in no sum: only ever on
+        # a row of a journal narrowed to its category.
+        **({"currency": side.currency} if side.currency is not None else {}),
     }
 
 

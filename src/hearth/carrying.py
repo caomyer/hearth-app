@@ -127,6 +127,9 @@ class BaseEntry:
     review_id: str | None = None
     """The review id of a row the ledger's importer set aside for review, which a ruling may
     decide."""
+    currency: str | None = None
+    """The currency of what it books to its one category, where that is one: what a merge
+    reads to say where the books lay it (``merging.Reach``)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,15 +264,20 @@ def _described(number: int, entry: Transaction) -> BaseEntry:
     categories = {p.account for p in entry.postings if not is_balance_sheet(p.account)}
     flows = {a for a in categories if a.split(":", 1)[0] in ("Income", "Expenses")}
     review_id = (entry.meta or {}).get("review-id")
+    category = next(iter(flows)) if len(flows) == 1 and flows == categories else None
+    currencies = {
+        p.units.currency for p in entry.postings if p.account == category and p.units is not None
+    }
     return BaseEntry(
         number,
         entry.date,
         entry.payee,
         entry.narration or "",
         frozenset(p.account for p in entry.postings if is_balance_sheet(p.account)),
-        next(iter(flows)) if len(flows) == 1 and flows == categories else None,
+        category,
         entry.flag != "!",
         review_id if isinstance(review_id, str) and review_id else None,
+        next(iter(currencies)) if len(currencies) == 1 else None,
     )
 
 
