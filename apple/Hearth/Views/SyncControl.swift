@@ -1,3 +1,4 @@
+import AppKit
 import HearthKit
 import SwiftUI
 
@@ -27,6 +28,13 @@ struct SyncControl: View {
             HStack(spacing: 0) {
                 Button {
                     shown.toggle()
+                    // The toolbar takes a click in a window behind another, the panel under it
+                    // does not: the window comes to the front, so the panel's first click acts.
+                    if shown {
+                        NSApp.activate()
+                        (NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain })?
+                            .makeKeyAndOrderFront(nil)
+                    }
                 } label: {
                     BanksPill(label: label, attention: attention, syncing: model.isSyncing, quiet: !model.mayAsk)
                 }
