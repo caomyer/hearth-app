@@ -286,9 +286,9 @@ class Doorway:
         return done
 
     def _shape(self, action: str, given: Given) -> Done:
-        """Change how a category or a group reads, as the viewer, through their own desk of
-        categories and nothing else (``hearth.native.categories``). Display alone: nothing is
-        recomputed, nor need be, as no recompute reads it."""
+        """Change how a category or a group reads, its kind, or forget a rule, as the viewer,
+        through their own desk of categories and nothing else (``hearth.native.categories``).
+        Only an act that changes the books, which `books.standing` says, is recomputed behind."""
         conn = db.connect(self.settings.database)
         try:
             member = members.find(conn, self.viewer)
@@ -298,9 +298,15 @@ class Doorway:
             if view.books is None:
                 # What a member is told of is the books', so nothing is acted on before them.
                 return Acted.MISSING
-            return categories.shape(view, action, given, self._around(conn, member))
+            before = standing_of(self.settings)
+            done = categories.shape(view, action, given, self._around(conn, member))
         finally:
             conn.close()
+        if standing_of(self.settings) != before:
+            # A kind, a forget, or an Undo of one: the books change, so they are recomputed
+            # behind the app. A display act leaves `books.standing` as it was, and starts none.
+            self.bookkeeper.recompute_in_background()
+        return done
 
     def _ledger(self, action: str, given: Given) -> Acted:
         """Bring a ledger in, or match an account to it, as the viewer, through their own view

@@ -51,6 +51,7 @@ from hearth import base, carrying, categories, db, ownbooks
 from hearth.amounts import written
 from hearth.base import Base, BaseError
 from hearth.carrying import Carry
+from hearth.catalogue import BOOKS_STANDING, CatalogueStore
 from hearth.categories import Kind
 from hearth.clock import Clock
 from hearth.config import Settings
@@ -58,7 +59,7 @@ from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
-from hearth.proposals import MayLearn, Rule, learn_nothing
+from hearth.proposals import Forgets, MayLearn, Rule, learn_nothing
 from hearth.reports import statements
 from hearth.reports.balances import AssertionCheck, check_balance_assertions
 from hearth.reports.common import is_balance_sheet, root
@@ -1432,6 +1433,9 @@ def from_household(
         conn = db.connect(settings.database)
         try:
             ruled = rulings(conn)
+            # The acts on the household's categories that change the books: each kind a person
+            # set, and each rule forgotten (``hearth.catalogue``), read once for this recompute.
+            facts = CatalogueStore(conn).read()
             made = ruled.hand()
             # An account a member named opens by the first day of the entries made by hand
             # and counts on it that stand. Whether one stands rests on the books, which rest on
@@ -1443,7 +1447,11 @@ def from_household(
             for _ in range(2):
                 days = by_hands.made_on(made, without)
                 household = household_entries(
-                    settings, now.astimezone().date(), learns=learns, made_on=days
+                    settings,
+                    now.astimezone().date(),
+                    learns=learns,
+                    made_on=days,
+                    forgets=facts.forgets,
                 )
                 noted = synced
                 if household.frozen is not None:
@@ -1466,7 +1474,7 @@ def from_household(
                     unfed=household.unfed,
                     carried=household.carried,
                     held_back=household.held_back,
-                    kinds=categories.stored(conn),
+                    kinds={a: Kind(k) for a, k in facts.kinds.items()},
                     price_sources=sources,
                     learned=household.learned,
                 )
@@ -1519,7 +1527,7 @@ def standing(settings: Settings) -> Hashable:
                 "SELECT max(id) FROM review_rulings",
                 "SELECT max(id) FROM statement_uploads",
                 "SELECT id, before, after FROM carried_over ORDER BY id",
-                "SELECT account, kind FROM category_kinds ORDER BY account",
+                BOOKS_STANDING,
             )
         )
     finally:
@@ -1649,6 +1657,7 @@ def household_entries(
     *,
     learns: MayLearn = learn_nothing,
     made_on: Mapping[str, date] | None = None,
+    forgets: Forgets | None = None,
 ) -> Entries:
     """The household's entries before any ruling: hearth's own over the ledger it inherits,
     imported or not (`inherited`), each read exactly alike (`load_ledger`).
@@ -1690,6 +1699,7 @@ def household_entries(
                 base=held,
                 today=today,
                 learns=learns,
+                forgets=forgets,
                 opens=opens_of(theirs),
                 made_on=made_on,
                 currency=CURRENCY,

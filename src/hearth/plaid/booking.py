@@ -65,6 +65,7 @@ from hearth.plaid.feed import Feed
 from hearth.plaid.mapping import component
 from hearth.plaid.registry import Item, LinkedAccount, Registry
 from hearth.proposals import (
+    Forgets,
     Ledger,
     MayLearn,
     Opens,
@@ -385,6 +386,7 @@ def book(
     learns: MayLearn = learn_nothing,
     opens: Opens | None = None,
     currency: str,
+    forgets: Forgets | None = None,
 ) -> Booked:
     """Every posted row on an account a member has mapped into the books, as an entry.
 
@@ -424,6 +426,7 @@ def book(
         succeeded.formerly,
         today,
         currency,
+        forgets or {},
     )
 
     def status(row: Transaction) -> Status:
@@ -533,6 +536,7 @@ def _proposer(
     formerly: Mapping[str, tuple[str, ...]],
     today: date,
     currency: str,
+    forgets: Forgets,
 ) -> tuple[Callable[[Transaction, str], Proposal], tuple[Rule, ...]]:
     """How each row on a ledger account is suggested a category (``hearth.proposals``): from
     the rulings on every row hearth books and every row the base set aside for review, and
@@ -591,7 +595,7 @@ def _proposer(
                 if found.category:
                     held.append((found.category, number))
         ledger = Ledger(base.entries, {n: frozenset(m) for n, m in named.items()}, held, owners)
-    proposer = Proposer(learns, ruled, ledger, opens)
+    proposer = Proposer(learns, ruled, ledger, opens, forgets)
     held_in: dict[frozenset[MemberId], set[str]] = {}
     for ledger_account, holders in owned.items():
         taken = (opens.get(ledger_account) or (None, None, None))[2]

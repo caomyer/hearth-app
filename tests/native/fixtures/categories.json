@@ -244,6 +244,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "spending",
+                "kind_set": false,
                 "kind_label": "Spending",
                 "amount": "47.84",
                 "usual": "30.50",
@@ -286,7 +287,8 @@
                         "name": "Checking"
                       }
                     ],
-                    "says": "Zq Bistro was booked more than one way in the last 4 decisions (Dining and Home), so hearth suggests nothing for it from them."
+                    "says": "Zq Bistro was booked more than one way in the last 4 decisions (Dining and Home), so hearth suggests nothing for it from them.",
+                    "forget": "ZQINVENTEDTOKEN2"
                   }
                 ],
                 "history": []
@@ -327,6 +329,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "spending",
+                "kind_set": false,
                 "kind_label": "Spending",
                 "amount": "1040.00",
                 "usual": "1000.00",
@@ -439,6 +442,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "spending",
+                "kind_set": true,
                 "kind_label": "Spending",
                 "amount": "160.25",
                 "usual": "135.25",
@@ -477,7 +481,8 @@
                         "name": "Checking"
                       }
                     ],
-                    "says": "Zq Grocer is usually Groceries: hearth suggests it, as the last 5 decisions agree, 19 in all."
+                    "says": "Zq Grocer is usually Groceries: hearth suggests it, as the last 5 decisions agree, 19 in all.",
+                    "forget": "ZQINVENTEDTOKEN2"
                   }
                 ],
                 "history": [
@@ -610,6 +615,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "pay",
+                "kind_set": false,
                 "kind_label": "Pay",
                 "amount": "5000.00",
                 "usual": "5000.00",
@@ -750,6 +756,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "not-spending",
+                "kind_set": false,
                 "kind_label": "Not spending",
                 "amount": "300.00",
                 "usual": "300.00",
@@ -807,6 +814,7 @@
                 "hides": false,
                 "hidden": false,
                 "kind": "tax",
+                "kind_set": false,
                 "kind_label": "Tax",
                 "amount": "1200.00",
                 "usual": "1200.00",
@@ -845,6 +853,51 @@
           "rows": 1,
           "left_out": []
         }
+      }
+    ],
+    "kinds": {
+      "Income": [
+        {
+          "kind": "pay",
+          "label": "Pay"
+        },
+        {
+          "kind": "investment-income",
+          "label": "Investment income"
+        },
+        {
+          "kind": "other-income",
+          "label": "Other income"
+        }
+      ],
+      "Expenses": [
+        {
+          "kind": "spending",
+          "label": "Spending"
+        },
+        {
+          "kind": "tax",
+          "label": "Tax"
+        },
+        {
+          "kind": "not-spending",
+          "label": "Not spending"
+        }
+      ]
+    },
+    "forgotten": [
+      {
+        "source": "decisions",
+        "merchant": "zq bistro",
+        "on": [
+          {
+            "id": "zq-invented-checking-id",
+            "name": "Checking"
+          }
+        ],
+        "by": "Avery",
+        "at": "2026-10-20T12:00:00Z",
+        "act": "ZQINVENTEDTOKEN3"
       }
     ],
     "asks": [

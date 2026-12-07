@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
-from hearth.categories import root
+from hearth.categories import KINDS, root
 from hearth.db import transaction
 from hearth.members import MemberId
 from hearth.review.rulings import ACCOUNT
@@ -60,6 +60,9 @@ FAR = 1_000_000
 class Subject(StrEnum):
     CATEGORY = "category"
     GROUP = "group"
+    RULE = "rule"
+    """What a set of owners taught hearth of a merchant (``proposals.Rule``), named by its
+    source, its owners and its merchant (`rule_name`)."""
 
 
 class Action(StrEnum):
@@ -74,13 +77,60 @@ class Action(StrEnum):
     SECTION = "section"
     """The section a made group belongs to."""
     UNDO = "undo"
+    KIND = "kind"
+    """A category's kind (``hearth.categories``), or with no value, its guess again."""
+    FORGET = "forget"
+    """A rule forgotten: the newest ruling then, every decision up to which teaches the rule's
+    owners nothing more of its merchant; or, for what the ledger taught, "0"; with no value,
+    remembered again."""
 
 
 ACTIONS: Mapping[Subject, frozenset[Action]] = {
-    Subject.CATEGORY: frozenset({Action.LABEL, Action.GROUP, Action.POSITION, Action.HIDE}),
+    Subject.CATEGORY: frozenset(
+        {Action.LABEL, Action.GROUP, Action.POSITION, Action.HIDE, Action.KIND}
+    ),
     Subject.GROUP: frozenset({Action.DECLARE, Action.LABEL, Action.POSITION, Action.SECTION}),
+    Subject.RULE: frozenset({Action.FORGET}),
 }
 """What may be done to each subject."""
+
+BOOKS = frozenset({Action.KIND, Action.FORGET})
+"""The acts that change the books, which every recompute reads (`BOOKS_STANDING`): every other
+act is display alone, read by no recompute and part of no ``books.standing``."""
+
+BOOKS_STANDING = (
+    "SELECT max(id), count(*) FROM category_acts WHERE action IN ('kind', 'forget')"
+    " OR withdraws IN (SELECT id FROM category_acts WHERE action IN ('kind', 'forget'))"
+)
+"""Where the acts that change the books stand, for ``books.standing``: every one, and every
+undo of one, by the log's own order, so an act made in another process, as by
+``hearth categories``, starts a serving hearth's recompute, and a display act never does."""
+
+SOURCES = frozenset({"decisions", "ledger"})
+"""What a rule may be forgotten of: its owners' decisions, or how the ledger books it."""
+
+_OWNERS = re.compile(r"[1-9]\d{0,9}(,[1-9]\d{0,9})*")
+_UPTO = re.compile(r"0|[1-9]\d{0,18}")
+
+
+def rule_name(source: str, owners: Iterable[int], merchant: str) -> str:
+    """A rule's name in the log: its source, its owners by member and its merchant, apart.
+    Kept in the log alone, never told: a member is told a rule by a token (``hearth.told``)."""
+    return f"{source};{','.join(str(o) for o in sorted(set(owners)))};{merchant}"
+
+
+def read_rule(name: str) -> tuple[str, frozenset[int], str] | None:
+    """A rule's source, owners and merchant from its name, or None where it reads as none."""
+    source, _, rest = name.partition(";")
+    owners, _, merchant = rest.partition(";")
+    if source not in SOURCES or _OWNERS.fullmatch(owners) is None:
+        return None
+    found = [int(o) for o in owners.split(",")]
+    if found != sorted(set(found)) or not merchant or len(merchant) > 400:
+        return None
+    if any(unicodedata.category(c)[0] == "C" for c in merchant):
+        return None
+    return source, frozenset(found), merchant
 
 
 class Refused(StrEnum):
@@ -156,7 +206,8 @@ def new_group_id() -> str:
 @dataclass(frozen=True, slots=True)
 class Act:
     id: int
-    member_id: MemberId
+    member_id: MemberId | None
+    """Who made it: a member, or None for the command line's, which only ever sets a kind."""
     at: datetime
     subject: Subject
     name: str
@@ -189,6 +240,11 @@ class Catalogue:
     name told to every member from then on, as the act said it would."""
     made_groups: tuple[str, ...] = ()
     """Every group a member made that stands, oldest first."""
+    kinds: Mapping[str, str] = field(default_factory=dict)
+    """Each category whose kind a person set and that stands, with it."""
+    forgets: Mapping[tuple[str, frozenset[int], str], int] = field(default_factory=dict)
+    """Each rule forgotten that stands, by source, owners and merchant, with the newest
+    ruling then (0 for the ledger's)."""
 
     @classmethod
     def read(cls, rows: Iterable[sqlite3.Row]) -> Catalogue:
@@ -235,6 +291,7 @@ class Catalogue:
                 withdrawn.add(target.id)
             acts[act.id] = act
         standing: dict[tuple[Subject, str, Action], str | None] = {}
+        declared: set[str] = set()
         on: dict[str, list[Act]] = {}
         batches: dict[int, list[Act]] = {}
         undos: dict[int, Act] = {}
@@ -245,6 +302,10 @@ class Catalogue:
             batches.setdefault(act.batch, []).append(act)
             if act.subject is Subject.CATEGORY:
                 on.setdefault(act.name, []).append(act)
+                if act.member_id is not None and act.action not in BOOKS:
+                    # How it reads makes it the household's; its kind, which changes figures
+                    # its members are told already, does not.
+                    declared.add(act.name)
             if act.batch not in withdrawn:
                 standing[act.subject, act.name, act.action] = act.value
         made = tuple(
@@ -263,8 +324,21 @@ class Catalogue:
             {name: tuple(found) for name, found in on.items()},
             {head: tuple(found) for head, found in batches.items()},
             undos,
-            frozenset(on),
+            frozenset(declared),
             made,
+            {
+                name: value
+                for (subject, name, action), value in standing.items()
+                if subject is Subject.CATEGORY and action is Action.KIND and value is not None
+            },
+            {
+                rule: int(value)
+                for (subject, name, action), value in standing.items()
+                if subject is Subject.RULE
+                and action is Action.FORGET
+                and value is not None
+                and (rule := read_rule(name)) is not None
+            },
         )
 
     def value(self, subject: Subject, name: str, action: Action) -> str | None:
@@ -330,7 +404,9 @@ def _act(row: sqlite3.Row) -> Act | None:
     except ValueError, TypeError:
         return None
     member, name, value = row["member_id"], row["name"], row["said"]
-    if not isinstance(member, int) or at.tzinfo is None or not isinstance(name, str):
+    if at.tzinfo is None or not isinstance(name, str):
+        return None
+    if not isinstance(member, int) and not (member is None and action is Action.KIND):
         return None
     if value is not None and not isinstance(value, str):
         return None
@@ -339,22 +415,39 @@ def _act(row: sqlite3.Row) -> Act | None:
         return None
     withdraws = row["withdraws"]
     if action is Action.UNDO:
-        if not isinstance(withdraws, int) or row["batch"] is not None:
+        if not isinstance(withdraws, int) or row["batch"] is not None or member is None:
             return None
         return Act(row["id"], MemberId(member), at, subject, name, action, None, batch, withdraws)
     if withdraws is not None or action not in ACTIONS[subject] or not _named(subject, name):
         return None
-    if not _readable(action, value):
+    if not _readable(action, value, name):
         return None
-    return Act(row["id"], MemberId(member), at, subject, name, action, value, batch)
+    by = MemberId(member) if member is not None else None
+    return Act(row["id"], by, at, subject, name, action, value, batch)
 
 
 def _named(subject: Subject, name: str) -> bool:
-    return is_category(name) if subject is Subject.CATEGORY else is_group(name)
+    match subject:
+        case Subject.CATEGORY:
+            return is_category(name)
+        case Subject.GROUP:
+            return is_group(name)
+        case Subject.RULE:
+            return read_rule(name) is not None
 
 
-def _readable(action: Action, value: str | None) -> bool:
+def _readable(action: Action, value: str | None, name: str = "") -> bool:
     match action:
+        case Action.KIND:
+            found = root(name)
+            return value is None or (found is not None and value in {k.value for k in KINDS[found]})
+        case Action.FORGET:
+            if value is None:
+                return True
+            source = read_rule(name)
+            if source is None or _UPTO.fullmatch(value) is None:
+                return False
+            return source[0] == "decisions" or value == "0"
         case Action.DECLARE:
             return value is not None and label_problem(value) is None and value == tidy(value)
         case Action.LABEL:
@@ -399,7 +492,7 @@ class CatalogueStore:
         """Every act on record, as `Catalogue.read` reads it."""
         return Catalogue.read(self._db.execute("SELECT * FROM category_acts ORDER BY id"))
 
-    def record(self, member: MemberId, changes: Sequence[Change], *, at: datetime) -> Act:
+    def record(self, member: MemberId | None, changes: Sequence[Change], *, at: datetime) -> Act:
         """Append `changes` as one batch by `member` at `at`, each checked as `read` would
         read it; the head of the batch, which an undo takes back whole."""
         if not changes:
@@ -408,7 +501,8 @@ class CatalogueStore:
             if (
                 change.action not in ACTIONS[change.subject]
                 or not _named(change.subject, change.name)
-                or not _readable(change.action, change.value)
+                or not _readable(change.action, change.value, change.name)
+                or (member is None and change.action is not Action.KIND)
             ):
                 raise ValueError(f"no act reads so: {change}")
         moment = at.isoformat()

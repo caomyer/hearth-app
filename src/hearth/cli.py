@@ -664,7 +664,7 @@ def _categories(chosen: list[str], guessed: list[str]) -> None:
         for account, kind in wanted:
             categories.set_kind(conn, account, kind, now=system_clock())
         for account in guessed:
-            categories.forget(conn, account.strip())
+            categories.forget(conn, account.strip(), now=system_clock())
         stored = categories.stored(conn)
     finally:
         conn.close()

@@ -86,6 +86,25 @@ def told(kind: Numbered, number: int, viewer: Viewer, at: datetime | None = None
     return base64.b32encode(mac).decode("ascii")[:LENGTH]
 
 
+def told_name(kind: str, name: str, viewer: Viewer) -> str:
+    """The token `viewer` is told for a thing kept by a name that must not be told, such as a
+    rule's, which holds its owners by member: as `told`, its name in place of a number."""
+    message = f"name|{kind}|{int(viewer.member_id)}|{name}".encode()
+    mac = hmac.new(viewer.key, message, hashlib.sha256).digest()
+    return base64.b32encode(mac).decode("ascii")[:LENGTH]
+
+
+def resolve_name(token: str, kind: str, names: Iterable[str], viewer: Viewer) -> str | None:
+    """The one of `names` that `token` tells `viewer`, or None, each compared in constant
+    time, as `resolve` does."""
+    found: str | None = None
+    for name in names:
+        expected = told_name(kind, name, viewer).encode("ascii")
+        if hmac.compare_digest(token.encode("ascii", "replace"), expected) and found is None:
+            found = name
+    return found
+
+
 def is_token(value: object) -> bool:
     """Whether `value` is shaped like a token, which a request must send where it names one."""
     return isinstance(value, str) and SHAPE.fullmatch(value) is not None

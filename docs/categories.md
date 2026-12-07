@@ -11,7 +11,7 @@ This document states what a category is, what the screen tells whom, and what la
 A category is an income or expense account of the books, under `Income` or `Expenses`, nothing more.
 Hearth keeps no list of categories: the books open every category an entry names, every one a ruling names, and every one the household's own ledger opens.
 For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`).
-The one thing stored about a category is its kind, and only when a person sets it (`hearth.categories`); otherwise its kind is guessed from its name.
+What a person may set about a category is in one log of acts (`hearth.catalogue`): how it reads, and its kind, which is guessed from its name unless a person set one (`hearth.categories`).
 Its ledger name is its identity everywhere: in rulings, splits, the books file, statements and the journal.
 
 ## Which categories a viewer is told of
@@ -158,12 +158,37 @@ With no act on any category, every answer is what it was before labels were read
 
 The web pages read no label: they say every category as its name does, as before.
 
+## Acts that change the books
+
+Two acts change the books, and every other act on a category is display alone:
+
+- `set_kind`, with `category` and `kind`: the kind of money it is, one its root takes (spending, tax or not spending for an expense; pay, investment income or other income for income), or with a null kind, as its name says again;
+- `forget_rule`, with `rule`, the token a rule's `forget` gives: hearth forgets what it learned of a merchant for the rule's owners.
+
+Each replies as every act does, `amended` with the `act` Undo takes, and is offered to any member: a kind on any category they are told of, a forget only of a rule they are told, which is one of their own owner sets' (`access.may_review`).
+Anything else is `missing`, as something that is not there; a kind no category of its root may be is `refused`, with why `kind`.
+
+They are in the same log as the display acts, and the log is split by its acts, never by a second table: `catalogue.BOOKS` names the two, and `catalogue.BOOKS_STANDING`, part of `books.standing`, reads where those acts and every Undo of one stand, by the log's own order.
+So a kind, a forget or an Undo of one starts a recompute, the doorway's at once and a serving hearth's when `books.standing` changes, as when `hearth categories` sets a kind in another process; a display act leaves `books.standing` as it was and starts none.
+Each recompute reads the kinds and the forgets that stand once (`Catalogue.kinds`, `Catalogue.forgets`), and lays them as it lays rulings.
+
+A kind is the household's, as before, and there is one source of it: the log.
+`hearth categories --kind` writes the very act a member makes in the app, by nobody named, and the kinds a person set before the log were moved into it so, by the migration that made room for them.
+The books, and so every page and every answer, read the kinds that stand; a kind act moves a category's money between spending, tax and not spending, and every total, foot and lead is the books' own, as for any kind.
+A kind act does not make its category the household's, as a display act does: whoever is told of the category is told of its kind, in its figures and its history, and nobody else.
+Undo by its maker gives back the books exactly, `books.beancount` byte for byte.
+
+A forget is kept by the rule's source, owners and merchant, with the newest ruling of the household when it was made, and none of those is ever told: a member is told a rule, and a forget, only by tokens of their own (`hearth.told`).
+While it stands, its owners' decisions on the merchant up to that ruling teach nothing, and later ones teach again; a forget of what the household's ledger taught makes its entries for the merchant teach those owners nothing (`docs/review.md`, "Suggestions, and why").
+It never changes a ruling, so an accepted row books what it was accepted as (`review.decision`); it changes only what an unruled row suggests, at the next recompute.
+Each forget that stands of a rule of the viewer's owners is listed in `forgotten`, with the token Undo takes where the viewer made it.
+
+No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing.
+
 ## Not answered yet
 
 Later steps add, each on its own:
 
-- setting a category's kind from the app, in the same log;
-- forgetting what was learned of a merchant, so decisions from then on teach again;
 - a monthly target, each member's own;
 - merging one category into another, in the books;
 - the household's own map of the bank's categories, and starter sets at first run;
@@ -171,4 +196,4 @@ Later steps add, each on its own:
 
 Any member may merge categories and change kinds, not only an admin.
 The web pages read no label yet.
-Until then, a kind is set only with `hearth categories`.
+A kind is set in the app or with `hearth categories`, the same act.

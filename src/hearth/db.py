@@ -591,6 +591,43 @@ MIGRATIONS: tuple[str, ...] = (
         WHERE withdraws IS NOT NULL;
     CREATE INDEX category_acts_by_name ON category_acts (subject, name);
     """,
+    """
+    -- Two acts on the household's categories change the books (docs/categories.md): a
+    -- category's kind, and forgetting what a rule learned. The log takes them, and the kinds a
+    -- person set move into it, each as an act by nobody, the command line's, so a kind has one
+    -- home, one history and one Undo. An act by nobody is only ever a kind.
+    CREATE TABLE category_acts_v2 (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER REFERENCES members (id),
+        at TEXT NOT NULL,
+        subject TEXT NOT NULL CHECK (subject IN ('category', 'group', 'rule')),
+        name TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (
+            action IN (
+                'declare', 'label', 'group', 'position', 'hide', 'section', 'undo',
+                'kind', 'forget'
+            )
+        ),
+        said TEXT,
+        batch INTEGER REFERENCES category_acts_v2 (id),
+        withdraws INTEGER REFERENCES category_acts_v2 (id),
+        CHECK ((action = 'undo') = (withdraws IS NOT NULL)),
+        CHECK (member_id IS NOT NULL OR action = 'kind')
+    ) STRICT;
+    INSERT INTO category_acts_v2
+        (id, member_id, at, subject, name, action, said, batch, withdraws)
+        SELECT id, member_id, at, subject, name, action, said, batch, withdraws
+        FROM category_acts ORDER BY id;
+    INSERT INTO category_acts_v2 (member_id, at, subject, name, action, said)
+        SELECT NULL, set_at, 'category', account, 'kind', kind
+        FROM category_kinds ORDER BY account;
+    DROP TABLE category_kinds;
+    DROP TABLE category_acts;
+    ALTER TABLE category_acts_v2 RENAME TO category_acts;
+    CREATE UNIQUE INDEX category_acts_withdrawn ON category_acts (withdraws)
+        WHERE withdraws IS NOT NULL;
+    CREATE INDEX category_acts_by_name ON category_acts (subject, name);
+    """,
 )
 
 

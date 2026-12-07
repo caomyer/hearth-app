@@ -16,10 +16,11 @@ or "IRA" not spending. No employer, bank, broker or person is named anywhere in 
 Anything it does not recognise is spending under Expenses and other income under Income, so no
 account is ever left out of every total.
 
-A guess is never stored. A kind is stored, in the app database's `category_kinds`, only when a
-person changes it (`set_kind`), and forgetting it (`forget`) goes back to the guess. For now
-an admin changes one with ``hearth categories``. Kinds are the household's, as its categories
-are, and the books read them on every recompute (``books.Books.kinds``).
+A guess is never stored. A kind is stored only when a person changes it, as an act in the
+household's log of acts on its categories (``hearth.catalogue``): a member in the app, or
+``hearth categories`` on the command line (`set_kind`), the same act either way; going back to
+the guess (`forget`) is one too, and so is a member's Undo. Kinds are the household's, as
+its categories are, and the books read them on every recompute (``books.Books.kinds``).
 
 What a kind changes is the figures that mean "spending": every spending total, by category,
 by day and by pace, counts only spending, never tax nor "not spending" (``figures``). Tax is
@@ -33,8 +34,6 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 from enum import StrEnum
-
-from hearth.db import transaction
 
 
 class Kind(StrEnum):
@@ -161,9 +160,12 @@ def guess(account: str) -> Kind:
 
 
 def stored(conn: sqlite3.Connection) -> dict[str, Kind]:
-    """Every kind a person set, by account."""
-    rows = conn.execute("SELECT account, kind FROM category_kinds ORDER BY account")
-    return {row["account"]: Kind(row["kind"]) for row in rows}
+    """Every kind a person set that stands, by account: the kind acts of the household's log
+    of acts on its categories (``hearth.catalogue``), whoever made them, a member in the app
+    or the command line."""
+    from hearth.catalogue import CatalogueStore
+
+    return {account: Kind(kind) for account, kind in CatalogueStore(conn).read().kinds.items()}
 
 
 def kinds(accounts: Iterable[str], chosen: Mapping[str, Kind]) -> dict[str, Kind]:
@@ -172,24 +174,33 @@ def kinds(accounts: Iterable[str], chosen: Mapping[str, Kind]) -> dict[str, Kind
     return {a: chosen.get(a) or guess(a) for a in sorted(set(accounts)) if root(a) is not None}
 
 
-def set_kind(conn: sqlite3.Connection, account: str, kind: Kind, *, now: datetime) -> None:
-    """Record that a person says `account` is of `kind`, which its root must take."""
+def check(account: str, kind: Kind) -> None:
+    """Refuse `kind` for `account` unless its root takes it (`NotACategory`)."""
     found = root(account)
     if found is None:
         raise NotACategory(f"{account} is not an income or expense account")
     if kind not in KINDS[found]:
         allowed = ", ".join(k.value for k in KINDS[found])
         raise NotACategory(f"an account under {found} is one of: {allowed}")
-    with transaction(conn):
-        conn.execute(
-            "INSERT INTO category_kinds (account, kind, set_at) VALUES (?, ?, ?)"
-            " ON CONFLICT (account) DO UPDATE SET kind = excluded.kind, set_at = excluded.set_at",
-            (account, kind.value, now.isoformat()),
-        )
 
 
-def forget(conn: sqlite3.Connection, account: str) -> bool:
-    """Go back to guessing `account`'s kind; whether a person had set one."""
-    with transaction(conn):
-        cursor = conn.execute("DELETE FROM category_kinds WHERE account = ?", (account,))
-    return cursor.rowcount > 0
+def set_kind(conn: sqlite3.Connection, account: str, kind: Kind, *, now: datetime) -> None:
+    """Record, as the command line, that a person says `account` is of `kind`, which its root
+    must take: the very act a member makes in the app, by nobody named."""
+    from hearth.catalogue import Action, CatalogueStore, Change, Subject
+
+    check(account, kind)
+    change = Change(Subject.CATEGORY, account, Action.KIND, kind.value)
+    CatalogueStore(conn).record(None, [change], at=now)
+
+
+def forget(conn: sqlite3.Connection, account: str, *, now: datetime) -> bool:
+    """Go back to guessing `account`'s kind, as the command line; whether a person had set
+    one, which only then is an act recorded."""
+    from hearth.catalogue import Action, CatalogueStore, Change, Subject
+
+    if account not in stored(conn):
+        return False
+    change = Change(Subject.CATEGORY, account, Action.KIND, None)
+    CatalogueStore(conn).record(None, [change], at=now)
+    return True

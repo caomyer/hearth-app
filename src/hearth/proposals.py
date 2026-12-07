@@ -75,6 +75,12 @@ def learn_nothing(author: MemberId | None, owners: Owners, source: Owners) -> bo
     return False
 
 
+type Forgets = Mapping[tuple[str, frozenset[int], str], int]
+"""Each rule members forgot (``hearth.catalogue``), by its source ("decisions" or "ledger"),
+its owners and its merchant, with the newest ruling when it was forgotten: the owners'
+decisions up to it on the merchant teach nothing, and for the ledger, its entries for the
+merchant teach those owners nothing, while the forget stands."""
+
 type Opens = Mapping[str, tuple[date, date | None, frozenset[str] | None]]
 """Each account a ledger hearth reads opens: the day it opens, the day it closes, if it does,
 and the currencies it takes, if it names them."""
@@ -193,6 +199,9 @@ class Proposer:
     ruled: Sequence[Ruled] = ()
     ledger: Ledger | None = None
     opens: Opens = field(default_factory=dict)
+    forgets: Forgets = field(default_factory=dict)
+    """What members forgot (`Forgets`): it only ever makes an unruled row suggest less, never
+    changes a ruling or what an accepted row books (``review.decision``)."""
 
     def __post_init__(self) -> None:
         self._ruled: defaultdict[str, list[Ruled]] = defaultdict(list)
@@ -379,6 +388,7 @@ class Proposer:
         if row.merchant is None or row.arrived is None:
             return []
         arrived = row.arrived
+        forgot = self.forgets.get(("decisions", frozenset(row.owners), row.merchant), 0)
         decided: list[_Decision] = []
         for source in self._ruled.get(row.merchant, ()):
             if source.review_id == row.review_id:
@@ -390,7 +400,7 @@ class Proposer:
                 and self.may_learn(c.ruling.member_id, row.owners, source.owners)
             ]
             found = decided_as(before)
-            if found is not None:
+            if found is not None and found[0] > forgot:
                 ruling_id, account = found
                 decided.append(_Decision(ruling_id, source.day, source.review_id, account, source))
         decided.sort(key=lambda d: (d.ruling, d.day, d.review_id), reverse=True)
@@ -414,6 +424,8 @@ class Proposer:
         """The ledger's entries for the row's merchant on accounts with exactly its owners,
         newest first."""
         if row.merchant is None or not self._uses_ledger(row):
+            return []
+        if ("ledger", frozenset(row.owners), row.merchant) in self.forgets:
             return []
         found = [e for e in self._entries.get(row.merchant, ()) if self._theirs(e, row.owners)]
         found.sort(key=lambda e: (e.day, e.entry), reverse=True)

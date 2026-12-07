@@ -57,7 +57,7 @@ from hearth.carrying import Carry, Held
 from hearth.plaid import booking, opening
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import Registry
-from hearth.proposals import MayLearn, Opens, Rule, learn_nothing
+from hearth.proposals import Forgets, MayLearn, Opens, Rule, learn_nothing
 from hearth.reports.common import is_balance_sheet
 from hearth.review.pile import FORMERLY, LEDGER_BANK, WAITING
 from hearth.review.rulings import RulingStore
@@ -123,6 +123,7 @@ def derive(
     opens: Opens | None = None,
     made_on: Mapping[str, date] | None = None,
     currency: str = CURRENCY,
+    forgets: Forgets | None = None,
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -185,6 +186,7 @@ def derive(
         learns=learns,
         opens=opens,
         currency=currency,
+        forgets=forgets or {},
     )
     openings = opening.derive(registry, feed, booked)
     proved = opening.carried(registry, feed, booked)
