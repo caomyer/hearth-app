@@ -680,7 +680,7 @@ def _categories(chosen: list[str], guessed: list[str]) -> None:
         print(f"{account}  {kind.value}  {how}")
     for account, said in unread:
         # Kept, never dropped: a kind on record of a name no account of the books can have.
-        print(f"{account}  {said}  kept, but no account can be named so: it decides nothing")
+        print(f"{account}  {said}  kept, but beancount reads no account so named: decides nothing")
 
 
 def _import_ledger(ledger: Path) -> None:

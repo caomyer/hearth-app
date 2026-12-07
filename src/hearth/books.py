@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 from beancount import loader
-from beancount.core.account import is_valid as is_valid_account
 from beancount.core.data import (
     Balance,
     Commodity,
@@ -57,6 +56,7 @@ from hearth.clock import Clock
 from hearth.config import Settings
 from hearth.connections import Connections, RegisteredConnections, item_of
 from hearth.months import Month
+from hearth.names import is_account
 from hearth.plaid import booking, feed, opening
 from hearth.plaid.opening import Unknown
 from hearth.proposals import Forgets, MayLearn, Rule, learn_nothing
@@ -1713,8 +1713,9 @@ def household_entries(
         theirs = _named_entries(theirs, ledger)
     entries = tuple(sorted((*theirs, *own), key=entry_sortkey))
     if own:
-        # Beancount checks a name's spelling only as it parses a file, which these never were.
-        misnamed = sorted({n for entry in own for n in _names(entry) if not is_valid_account(n)})
+        # Beancount checks a name's spelling only as it parses a file, which these never were:
+        # each is asked of its parser (`names.is_account`), so books.beancount reads back.
+        misnamed = sorted({n for entry in own for n in _names(entry) if not is_account(n)})
         problems = misnamed or validation.validate(list(entries), options_map)  # type: ignore[no-untyped-call]
         if problems:
             count = len(problems)

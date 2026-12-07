@@ -6,9 +6,11 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from functools import lru_cache
 from types import MappingProxyType
 
-from beancount.core.account import is_valid
+from beancount.core.data import Open
+from beancount.parser.parser import parse_string
 
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
@@ -18,12 +20,47 @@ ROOTS = frozenset({"Assets", "Liabilities", "Equity", "Income", "Expenses"})
 
 
 def is_account(name: str) -> bool:
-    """Whether `name` is an account's name: beancount's own rule (``account.is_valid``, the
-    names the beancount hearth runs loads: each part a letter or digit of any script, an
-    upper-case letter or a digit first, and hyphens), under one of the five `ROOTS`. The one
-    rule hearth has for an account's name; nothing tests one by a pattern of its own."""
+    """Whether `name` is an account's name: one beancount's own parser, the one every ledger
+    hearth reads goes through, reads as a single account under one of the five `ROOTS`, the
+    very string given and nothing else (no normalising: an NFC and an NFD "Café" are two names,
+    as they are to beancount). A name the books already hold is an account's, whatever it
+    looks like, so this is the one test of a name that refers to an account or a category; a
+    name a member newly types passes `is_typed_account` as well. Nothing tests a name by a
+    pattern of its own: the parser decides, its lexer and its check of the root and first part
+    alike, so whatever passes is written into a ledger and read back as exactly itself."""
+    return isinstance(name, str) and name.split(":", 1)[0] in ROOTS and _parses_as_one(name)
+
+
+@lru_cache(maxsize=1 << 14)
+def _parses_as_one(name: str) -> bool:
+    """Whether beancount's parser reads `name`, opened on a line of its own, as one account of
+    exactly that name, with no error and nothing else: a name holding a line's end, a space, a
+    comment or a directive reads as something more or something less, and is refused."""
+    entries, errors, _ = parse_string(f"2000-01-01 open {name}\n")
     return (
-        isinstance(name, str) and name.split(":", 1)[0] in ROOTS and ":" in name and is_valid(name)
+        not errors
+        and len(entries) == 1
+        and isinstance(entries[0], Open)
+        and entries[0].account == name
+    )
+
+
+UNSEEN = frozenset({"Cc", "Cf", "Cn", "Co", "Cs", "Zl", "Zp", "Zs"})
+"""Unicode's kinds of character that show nothing, or show as nothing: controls, format
+characters (zero-width joiners and spaces, the marks that turn a line's direction),
+unassigned and private ones, and every kind of space."""
+
+
+def is_typed_account(name: str) -> bool:
+    """Whether a member may newly type `name` into hearth as an account's: an account's name
+    (`is_account`), holding no character that shows nothing or turns a line's direction
+    (`UNSEEN`), no part of which mixes scripts that pass for one another's (`mixes_scripts`).
+    The second test is for what a member types alone, never for a name the books already
+    hold, which `is_account` decides by itself."""
+    return (
+        is_account(name)
+        and not any(unicodedata.category(char) in UNSEEN for char in name)
+        and not any(map(mixes_scripts, name.split(":")[1:]))
     )
 
 

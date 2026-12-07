@@ -1,5 +1,6 @@
 """Accounts and categories named in any script beancount loads: one rule for an account's name,
-beancount's own (``names.is_account``), and every screen and act working with such names.
+beancount's own parser (``names.is_account``), and every screen and act working with such
+names; and a second, for a name a member newly types alone (``names.is_typed_account``).
 
 Before this, hearth tested a name by an ASCII pattern of its own in several places, and so on
 main a category such as `Expenses:Zq:Café` could not be labelled, grouped, ordered or hidden
@@ -10,19 +11,25 @@ log's reader. Every name here is invented.
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
+import unicodedata
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from beancount import loader
+from beancount.core.data import Open, Transaction
 
 from hearth import books, categories, db
 from hearth.catalogue import Catalogue, CatalogueStore, rule_name
 from hearth.categories import Kind
-from hearth.names import is_account, is_category
+from hearth.config import DATA_DIR_VARIABLE, LEDGER_VARIABLE
+from hearth.names import is_account, is_category, is_typed_account
 from hearth.native.common import Acted
 from hearth.native.doorway import Doorway
 from tests.conftest import FakeClock
@@ -36,6 +43,21 @@ SHOKUHI = "Expenses:Еда:1食費"
 DOCTORS = "Income:Zq:Ärzte"
 SAVINGS = "Assets:Avery:Épargne"
 CHECKING = "Assets:Avery:Zq:Checking"
+# Each family of name beancount's parser reads that a stricter rule refused: a part starting
+# with a letter of no case, letters with combining signs, a decomposed (NFD) "Café" that is
+# another name than CAFE, a titlecase letter, a numeral letter, and a zero-width or a
+# right-to-left mark inside a name the books already hold.
+CJK = "Expenses:Zq:食費"
+THAI = "Expenses:Zq:กินข้าว"
+HINDI = "Expenses:Zq:खाना-पीना"
+CAFE_NFD = unicodedata.normalize("NFD", CAFE)
+TITLE = "Expenses:Zq:ǅemal"
+ROMAN = "Expenses:Zq:Ⅳ-Fonds"
+UNSEEN = "Expenses:Zq:Ge\u200bschenk"
+TURNED = "Expenses:Zq:Spende\u200f2"
+FAMILIES = (CJK, THAI, HINDI, CAFE_NFD, TITLE, ROMAN, UNSEEN, TURNED)
+SHOPS = ("Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Ginkgo", "Hazel")
+"""The merchant each family of name is bought from, one each."""
 TODAY = date(2026, 6, 20)
 
 TEXT = (
@@ -48,6 +70,7 @@ option "operating_currency" "USD"
 2026-01-01 open {CAFE}
 2026-01-01 open {KAFE}
 2026-01-01 open {SHOKUHI}
+{"".join(f"2026-01-01 open {name}{chr(10)}" for name in FAMILIES)}\
 2026-01-01 open Equity:Zq:Opening
 2026-01-01 open Equity:Review:Unresolved
 2026-01-01 * "Zq Opening" ""
@@ -62,6 +85,18 @@ option "operating_currency" "USD"
         f'2026-{m:02d}-07 * "Zq Sweep" ""\n  {CHECKING}  -100.00 USD\n  {SAVINGS}  100.00 USD\n'
         for m in range(1, 7)
     )
+    + "".join(
+        f'2026-{m:02d}-08 * "Zq {SHOPS[n]}" ""\n  {CHECKING}  -{n + 1}.00 USD\n  {name}\n'
+        for m in range(1, 7)
+        for n, name in enumerate(FAMILIES)
+    )
+    + "".join(
+        f'2026-06-{day} ! "Zq {SHOPS[n]}" ""\n  review-id: "{row}-{n}"\n'
+        f'  review-group: "Zq {SHOPS[n]}"\n  {CHECKING}  -{n + 1}.00 USD\n'
+        "  Equity:Review:Unresolved\n"
+        for day, row in ((12, "laden"), (14, "again"))
+        for n in range(len(FAMILIES))
+    )
     + f"""\
 2026-06-10 ! "Zq Bistro" ""
   review-id: "row-1"
@@ -72,6 +107,11 @@ option "operating_currency" "USD"
   review-id: "row-2"
   review-group: "Zq Markt"
   {CHECKING}  -50.00 USD
+  Equity:Review:Unresolved
+2026-06-13 ! "Zq Kiosk" ""
+  review-id: "row-split"
+  review-group: "Zq Kiosk"
+  {CHECKING}  -7.00 USD
   Equity:Review:Unresolved
 """
 )
@@ -106,12 +146,66 @@ def fresh(tmp_path: Path) -> FirstDay:
 
 
 def test_one_rule_for_a_name_is_beancounts() -> None:
-    for name in (CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS, "Expenses:Zq:Ärzte-Kosten"):
+    held = (CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS, "Expenses:Zq:Ärzte-Kosten", *FAMILIES)
+    for name in held:
         assert is_account(name), name
-    for name in ("Expenses:Zq:my_fund", "Expenses:食費", "Expenses:Zq:x y", "Zq:Café", "Expenses"):
+        assert is_category(name) == (name != SAVINGS), name
+    assert CAFE != CAFE_NFD
+    # What beancount's parser itself refuses: an underscore, a lowercase letter first, and the
+    # first part under a root starting with a letter of no case, which its check of a name's
+    # root and first part refuses ("Invalid account name"), though a later part may.
+    for name in ("Expenses:Zq:my_fund", "Expenses:Zq:cafe", "Expenses:食費", "Zq:Café", "Expenses"):
         assert not is_account(name), name
-    assert is_category(CAFE)
-    assert not is_category(SAVINGS)
+    # What a member newly types passes a second rule as well: nothing unseen or turning a
+    # line's direction, no part mixing scripts that pass for one another's. A name the books
+    # hold is never asked it.
+    for name in (CAFE, KAFE, SHOKUHI, CJK, THAI, HINDI, CAFE_NFD, TITLE, ROMAN):
+        assert is_typed_account(name), name
+    for name in (UNSEEN, TURNED, "Assets:Zq:\u0421ard", "Assets:Zq:A\u00adB", "Expenses:食費"):
+        assert not is_typed_account(name), name
+
+
+INJECTIONS = (
+    "Expenses:Zq:A\n2000-01-01 open Assets:Zq:Planted",
+    "Expenses:Zq:A\r2000-01-01 open Assets:Zq:Planted",
+    "Expenses:Zq:A ;Planted",
+    "Expenses:Zq:A\tAssets:Zq:Planted",
+    "Expenses:Zq:A 5 USD",
+    'Expenses:Zq:A"',
+    "Expenses:Zq:A\x00B",
+    "Expenses:Zq:A:",
+)
+
+
+# A line or paragraph separator beancount takes as a letter of a name: never a new line to it,
+# so a name it may hold, though never one a member may type (`is_typed_account`).
+SEPARATED = ("Expenses:Zq:A\u2028B", "Expenses:Zq:A\u0085B")
+
+
+@pytest.mark.parametrize("name", [*INJECTIONS, *SEPARATED, *FAMILIES, CAFE, SHOKUHI])
+def test_no_name_accepted_carries_a_directive_or_a_line_of_its_own(name: str) -> None:
+    """Whatever the rule accepts, written where the books write an account, reads back as that
+    one account and nothing more; whatever would read as more is refused."""
+    text = (
+        f"2026-01-01 open Assets:Zq:Cash USD\n2026-01-01 open {name}\n"
+        f'2026-01-02 * "Zq"\n  Assets:Zq:Cash  -5.00 USD\n  {name}  5.00 USD\n'
+    )
+    entries, errors, _ = loader.load_string(text)
+    named = {
+        account
+        for entry in entries
+        for account in (
+            [entry.account]
+            if isinstance(entry, Open)
+            else [p.account for p in entry.postings]
+            if isinstance(entry, Transaction)
+            else []
+        )
+    }
+    reads_as_itself = not errors and len(entries) == 3 and named == {"Assets:Zq:Cash", name}
+    assert is_account(name) == reads_as_itself, name
+    assert not (name in INJECTIONS and is_account(name)), name
+    assert not (name in SEPARATED and is_typed_account(name)), name
 
 
 def test_every_screen_and_act_works_with_names_in_any_script(fresh: FirstDay) -> None:
@@ -169,16 +263,136 @@ def test_every_screen_and_act_works_with_names_in_any_script(fresh: FirstDay) ->
     assert any(e["payee"] == "Zq Bistro" for e in booked["entries"])
     chooser = avery.answer("review_row", {"id": "row-1"})
     assert KAFE in {c["name"] for c in chooser["categories"]}
-    # The books file, written by hearth, loads as beancount and holds every name as it is.
-    _, errors, _ = loader.load_file(str(fresh.settings.books_file))
+
+    # Each family of name, in every screen and act a person can touch a category by.
+    for n, name in enumerate(FAMILIES):
+        row = f"laden-{n}"
+        assert found[name]["name"] == name, name
+        for screen, given in (
+            ("transactions", {"category": name}),
+            ("transactions", {"categories": [name]}),
+            ("review", {"category": name}),
+        ):
+            answer = avery.answer(screen, given)
+            assert answer["state"] == "ready", (screen, name)
+        listing = avery.answer("transactions", {"category": name})["entries"]
+        assert {e["payee"] for e in listing} == {f"Zq {SHOPS[n]}"}, name
+        asked = avery.answer("review_row", {"id": row})
+        assert act(fresh, "label_category", category=name, label=f"Laden {n}")["act"], name
+        assert act(fresh, "hide_category", category=name, hide=False)["act"], name
+        assert act(fresh, "set_kind", category=name, kind="not-spending")["act"], name
+        done = act(fresh, "book", row=row, says=asked["row"]["says"], category=name)
+        assert done["outcome"] == "booked", name
+    made = act(fresh, "new_group", section="not_spending", label="Läden")["group"]
+    assert act(fresh, "group_category", category=CJK, group=made)["act"]
+    assert act(fresh, "order_categories", categories=[THAI, CJK, HINDI])["act"]
+    # A split across an NFD name and one holding a zero-width mark: two other names than the
+    # ones they read as.
+    entry = avery.answer("entry", {"id": "row-split"})["entry"]
+    parts = [{"category": CAFE_NFD, "amount": "-2.00"}, {"category": UNSEEN, "rest": True}]
+    split = act(
+        fresh,
+        "amend",
+        entry="row-split",
+        version=entry["version"],
+        says=entry["says"],
+        set={"parts": parts},
+    )
+    assert split["outcome"] == "amended", split.get("refused")
+    recomputed(fresh)
+
+    found = listed(avery.answer("categories", {}))
+    for n, name in enumerate(FAMILIES):
+        assert (found[name]["label"], found[name]["kind"]) == (f"Laden {n}", "not-spending")
+        assert found[name]["section"] == "not_spending", name
+        listing = avery.answer("transactions", {"category": name})["entries"]
+        assert len(listing) == 7 + (name in (CAFE_NFD, UNSEEN)), name
+        # Offered in the chooser of the merchant's next row, as a category the viewer booked.
+        again = avery.answer("review_row", {"id": f"again-{n}"})
+        assert name in {c["name"] for c in again["categories"]}, name
+    assert found[CJK]["group"] == made
+    assert found[CAFE]["label"] == "Kaffeehaus"
+    assert found[CAFE_NFD]["label"] == "Laden 3"
+    spent = {c["name"] for c in avery.answer("spending", {})["categories"]}
+    assert not spent & set(FAMILIES)
+
+    # The books file, written by hearth, reads back as exactly the books: every entry, every
+    # name as the ledger wrote it, and nothing more.
+    held = fresh.bookkeeper.status.books
+    assert held is not None
+    entries, errors, _ = loader.load_string(fresh.settings.books_file.read_text())
     assert errors == []
-    text = fresh.settings.books_file.read_text()
-    assert all(name in text for name in (CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS))
+    assert accounts_named(entries) == accounts_named(held.entries)
+    assert set(FAMILIES) | {CAFE, KAFE, SHOKUHI, DOCTORS, SAVINGS} <= accounts_named(entries)
+    assert sum(isinstance(e, Transaction) for e in entries) == sum(
+        isinstance(e, Transaction) for e in held.entries
+    )
     from tests.native.test_click_through import Crawl
 
     crawl = Crawl(door(fresh))
-    for screen, given in (("spending", {}), ("categories", {}), ("statement_summary", {})):
+    for screen, given in (
+        ("spending", {}),
+        ("categories", {}),
+        ("statement_summary", {}),
+        ("income_statement", {"columns": "month"}),
+    ):
         assert crawl.crawl(screen, given) > 0, screen
+
+
+def accounts_named(entries: Any) -> set[str]:
+    return {
+        account
+        for entry in entries
+        for account in (
+            [entry.account]
+            if isinstance(entry, Open)
+            else [p.account for p in entry.postings]
+            if isinstance(entry, Transaction)
+            else []
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    ("kept", "decided"), [(CJK, UNSEEN), (THAI, CAFE_NFD), (HINDI, TITLE), (ROMAN, TURNED)]
+)
+def test_what_is_learned_and_suggested_and_forgotten_works_with_names_in_any_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str, decided: str
+) -> None:
+    """The household whose suggestions are learned three ways, its own ledger booking Avery's
+    deli as `kept` and Avery booking a grocer's row as `decided` on the review page's form:
+    each is suggested for the merchant's next row, its rule is shown, and forgetting it takes
+    the suggestion back."""
+    from tests import learned as household
+
+    monkeypatch.setitem(household.CATEGORY, household.AVERY_CHK, kept.rsplit(":", 1)[1])
+    monkeypatch.setattr(household, "PANTRY", decided)
+    learned = household.build(tmp_path, FakeClock(noon(household.TODAY)))
+    fresh = learned.fresh
+    recomputed(fresh)
+
+    deli = learned.row(household.AVERY_CHK, household.DELI, "17.00")
+    grocer = learned.row(household.AVERY_CHK, household.GROCER, "22.00")
+    assert (deli.proposed, grocer.proposed) == (kept, decided)
+    avery = door(fresh)
+    asked = avery.answer("review_row", {"id": grocer.review_id})
+    assert asked["row"]["suggested"]["name"] == decided
+    found = listed(avery.answer("categories", {}))
+    (rule,) = [r for r in found[decided]["rules"] if r["source"] == "decisions"]
+    assert act(fresh, "forget_rule", rule=rule["forget"])["outcome"] == "amended"
+    (rule,) = [r for r in found[kept]["rules"] if r["source"] == "ledger"]
+    assert act(fresh, "forget_rule", rule=rule["forget"])["outcome"] == "amended"
+    recomputed(fresh)
+
+    forgotten = learned.row(household.AVERY_CHK, household.GROCER, "22.00")
+    assert forgotten.proposed != decided
+    # The ledger's way with the merchant forgotten, its rows of the bank's category still
+    # name `kept` (step 3), for a reason of their own.
+    again = learned.row(household.AVERY_CHK, household.DELI, "17.00")
+    assert (again.proposed, again.reason != deli.reason) == (kept, True)
+    entries, errors, _ = loader.load_string(fresh.settings.books_file.read_text())
+    assert errors == []
+    assert {kept, decided} <= accounts_named(entries)
 
 
 def test_a_rule_and_a_forget_of_a_merchant_in_any_script_read_as_they_were_kept() -> None:
@@ -217,7 +431,17 @@ KINDS = {
     CAFE: "not-spending",
     DOCTORS: "other-income",
     SHOKUHI: "tax",
+    CJK: "not-spending",
+    THAI: "tax",
+    HINDI: "not-spending",
+    CAFE_NFD: "tax",
+    TITLE: "not-spending",
+    ROMAN: "tax",
+    UNSEEN: "not-spending",
+    TURNED: "tax",
 }
+UNREAD = [("Expenses:Zq:my_fund", "tax"), ("Expenses:食費", "not-spending")]
+"""Kinds of names beancount's parser itself refuses: kept, and said to decide nothing."""
 
 
 def figures(fresh: FirstDay) -> list[Any]:
@@ -254,7 +478,7 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
         (index,) = [n for n, m in enumerate(db.MIGRATIONS) if "category_acts_v2" in m]
         conn.execute("DROP TABLE category_acts")
         conn.executescript(_category_tables(index))
-        rows = [*KINDS.items(), ("Expenses:Zq:my_fund", "tax")]
+        rows = [*KINDS.items(), *UNREAD]
         conn.executemany(
             "INSERT INTO category_kinds (account, kind, set_at)"
             " VALUES (?, ?, '2026-01-02T00:00:00+00:00')",
@@ -263,7 +487,7 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
         conn.execute(f"PRAGMA user_version = {index}")
         db.migrate(conn)
         assert categories.stored(conn) == {n: Kind(k) for n, k in KINDS.items()}
-        assert categories.unread(conn) == [("Expenses:Zq:my_fund", "tax")]
+        assert sorted(categories.unread(conn)) == sorted(UNREAD)
         count = conn.execute("SELECT count(*) FROM category_acts WHERE action = 'kind'")
         assert count.fetchone()[0] == len(rows)
     finally:
@@ -271,6 +495,9 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
     recomputed(before)
 
     assert figures(before) == figures(set_now)
+    # And the kinds moved are the ones the figures read: none of these is spending.
+    spent = {c["name"] for c in door(before).answer("spending", {})["categories"]}
+    assert not spent & set(KINDS)
 
 
 def _category_tables(index: int) -> str:
@@ -289,14 +516,16 @@ def test_a_command_never_crashes_on_a_name(
 
     monkeypatch.setenv(DATA_DIR_VARIABLE, str(fresh.settings.data_dir))
     monkeypatch.setenv(LEDGER_VARIABLE, str(fresh.settings.ledger))
-    main(["categories", "--kind", f"{CAFE}=tax"])
+    for name in (CAFE, *FAMILIES):
+        main(["categories", "--kind", f"{name}=tax"])
     conn = fresh.connect()
     try:
-        assert categories.stored(conn) == {CAFE: Kind.TAX}
+        assert categories.stored(conn) == dict.fromkeys((CAFE, *FAMILIES), Kind.TAX)
     finally:
         conn.close()
-    with pytest.raises(SystemExit, match="hearth: "):
-        main(["categories", "--kind", "Expenses:Zq:my_fund=tax"])
+    for name in ("Expenses:Zq:my_fund", "Expenses:食費", "Expenses:Zq:A B", "Expenses:Zq:"):
+        with pytest.raises(SystemExit, match=r"^hearth: "):
+            main(["categories", "--kind", f"{name}=tax"])
 
 
 def test_every_earlier_schema_migrates_forward_keeping_its_kinds(tmp_path: Path) -> None:
@@ -387,8 +616,8 @@ def test_two_members_setting_kinds_at_once_each_save_and_the_last_stands(
 def test_a_kind_set_by_another_process_is_taken_up_by_a_serving_hearth_once(
     fresh: FirstDay,
 ) -> None:
-    """`hearth categories` writes the database a bridge serves from: the serving hearth's
-    watch recomputes once for it, and not again while nothing more changes."""
+    """`hearth categories`, run as its own process, writes the database a bridge serves from:
+    the serving hearth's watch recomputes once for it, and not again while nothing changes."""
     keeper = fresh.bookkeeper
     seen: list[object] = []
     original = keeper.recompute
@@ -400,21 +629,41 @@ def test_a_kind_set_by_another_process_is_taken_up_by_a_serving_hearth_once(
     keeper.recompute = counted  # type: ignore[method-assign]
     stop = keeper.recompute_on_change(every=0.02)
     try:
-        conn = db.connect(fresh.settings.database)
-        try:
-            categories.set_kind(conn, CAFE, Kind.TAX, now=fresh.clock())
-        finally:
-            conn.close()
-        for _ in range(500):
-            if keeper.status.books is not None and keeper.status.books.kind(CAFE) is Kind.TAX:
-                break
-            time.sleep(0.01)
-        assert keeper.status.books is not None
-        assert keeper.status.books.kind(CAFE) is Kind.TAX
-        settled = len(seen)
-        for _ in range(20):
+        for _ in range(10):
             time.sleep(0.02)
-        assert len(seen) == settled
+        assert seen == []
+        command = Path(sys.executable).with_name("hearth")
+        environment = {
+            **os.environ,
+            DATA_DIR_VARIABLE: str(fresh.settings.data_dir),
+            LEDGER_VARIABLE: str(fresh.settings.ledger),
+        }
+        for count, name in enumerate((CJK, CAFE_NFD), start=1):
+            done = subprocess.run(  # noqa: S603 - hearth's own command, on its own data dir
+                [str(command), "categories", "--kind", f"{name}=tax"],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            assert done.returncode == 0, done.stderr
+            assert f"{name}  tax  set" in done.stdout
+            for _ in range(500):
+                held = keeper.status.books
+                if held is not None and held.kind(name) is Kind.TAX:
+                    break
+                time.sleep(0.01)
+            assert keeper.status.books is not None
+            assert keeper.status.books.kind(name) is Kind.TAX
+            for _ in range(20):
+                time.sleep(0.02)
+            # Once for each command, and not again while nothing more changes.
+            assert len(seen) == count, seen
+        # The NFD name is another category than the NFC one it reads as.
+        assert keeper.status.books is not None
+        assert keeper.status.books.kind(CAFE) is not Kind.TAX
+        assert listed(door(fresh).answer("categories", {}))[CJK]["kind"] == "tax"
     finally:
         stop.set()
 

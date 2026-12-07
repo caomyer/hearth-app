@@ -13,7 +13,17 @@ Hearth keeps no list of categories: the books open every category an entry names
 For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`).
 What a person may set about a category is in one log of acts (`hearth.catalogue`): how it reads, and its kind, which is guessed from its name unless a person set one (`hearth.categories`).
 Its ledger name is its identity everywhere: in rulings, splits, the books file, statements and the journal.
-A name is an account's, or a category's, by beancount's own rule and no other (`names.is_account`, `names.is_category`, over `beancount.core.account.is_valid`): each part letters or digits of any script, beginning with an upper-case letter or a digit, so `Expenses:Zq:Café`, `Income:Zq:Ärzte` and `Expenses:Еда:Кафе` are categories as `Expenses:Groceries` is, while `Expenses:Zq:my_fund`, which beancount would not load, is none.
+A name is an account's, or a category's, by two rules and no others, each a function of `hearth.names`.
+
+1. **A name the books already hold is an account's, whatever it looks like** (`names.is_account`, and `names.is_category` for one under Income or Expenses).
+   It is exactly a name beancount's own parser, which every ledger hearth reads goes through, reads as one account under one of the five roots: the name is opened on a line of its own and parsed, and must give no error and that one account back, the very string given (cached; nothing re-implements the lexer).
+   No name is normalised: an NFC and an NFD "Café" are two names, as they are to beancount.
+   So `Expenses:Zq:Café`, `Expenses:Zq:食費`, `Expenses:Zq:กินข้าว`, `Expenses:Zq:खाना-पीना`, `Expenses:Zq:ǅemal`, `Expenses:Zq:Ⅳ-Fonds` and a name holding a zero-width or right-to-left mark are categories as `Expenses:Groceries` is.
+   `Expenses:Zq:my_fund`, `Expenses:Zq:cafe` and `Expenses:食費` are none: beancount's parser refuses each, the last as its first part under the root must begin with an upper-case letter or a digit, though a later part need not.
+   A name holding a line's end, a comment or anything more reads as more than one account, so is refused, and no accepted name can carry a directive into the books file.
+   Everything that refers to an account or a category asks this rule: a kind, a label and every display act, a ruling, a split, the journal's narrowing, the review filter, what may be learned or suggested, the migration and the check of hearth's own books.
+2. **A name a member newly types into hearth** (naming a new account, `mapping.check_new`) must pass the first rule and `names.is_typed_account` too: no character that shows nothing or turns a line's direction (Unicode's control, format, private, unassigned and separator characters, `names.UNSEEN`), and no part mixing scripts whose letters pass for one another's (`names.mixes_scripts`).
+   This second rule is never asked of a name the books already hold.
 
 ## Which categories a viewer is told of
 
@@ -174,7 +184,7 @@ So a kind, a forget or an Undo of one starts a recompute, the doorway's at once 
 Each recompute reads the kinds and the forgets that stand once (`Catalogue.kinds`, `Catalogue.forgets`), and lays them as it lays rulings.
 
 A kind is the household's, as before, and there is one source of it: the log.
-The migration that made room for kinds in the log moved every kind kept before into it, losing none; a kind on record of a name no account can have, such as one beancount would refuse, is kept as it was, decides nothing, and `hearth categories` says so beside the kinds it lists, never dropping it silently.
+The migration that made room for kinds in the log moved every kind kept before into it, losing none; a kind on record of a name beancount's parser itself would not read as an account, such as `Expenses:Zq:my_fund`, is kept as it was, decides nothing, and `hearth categories` says so beside the kinds it lists, never dropping it silently; every other stands.
 `hearth categories --kind` refuses in words a name it cannot keep a kind for, as it refuses one the books do not name.
 `hearth categories --kind` writes the very act a member makes in the app, by nobody named, and the kinds a person set before the log were moved into it so, by the migration that made room for them.
 The books, and so every page and every answer, read the kinds that stand; a kind act moves a category's money between spending, tax and not spending, and every total, foot and lead is the books' own, as for any kind.

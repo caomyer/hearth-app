@@ -17,7 +17,7 @@ import re
 from collections.abc import Collection, Iterable, Sequence
 from enum import StrEnum
 
-from hearth.names import is_account, mixes_scripts
+from hearth.names import is_typed_account
 
 MAX_LENGTH = 200
 """The longest ledger account name a member may type: far past any real one."""
@@ -145,8 +145,7 @@ def check_new(path: str, *, credit: bool, existing: Collection[str]) -> Problem 
     first = path.partition(":")[0]
     if first != root(credit=credit):
         return Problem.UNDER_LIABILITIES if credit else Problem.UNDER_ASSETS
-    parts = path.split(":")[1:]
-    if len(path) > MAX_LENGTH or not is_account(path) or any(map(mixes_scripts, parts)):
+    if len(path) > MAX_LENGTH or not is_typed_account(path):
         return Problem.MALFORMED
     if in_use(path, existing):
         return Problem.IN_USE
