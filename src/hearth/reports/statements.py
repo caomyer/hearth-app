@@ -326,6 +326,8 @@ class Unreviewed:
     """Of `expenses`, what is of kind spending."""
     tax: Decimal = ZERO
     """Of `expenses`, what is of kind tax, which is never spending."""
+    unplaced_rows_out: int = 0
+    """Of the `unplaced` rows, how many took money out that nothing has placed yet."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,6 +358,9 @@ class Flows:
     later: int = 0
     """Postings booked before anything priced what they are in, converted on their own day at
     the first price there was: said beside the figure, as a stale price is."""
+    waiting: Mapping[str, Decimal] = field(default_factory=dict)
+    """Of each expense account, what rests on rows nobody has checked yet, at their suggested
+    category, signed as `by_account` is: what of `unreviewed.expenses` is that account's."""
 
     def of_kind(self, kind: Kind) -> Decimal:
         return sum(
@@ -597,6 +602,7 @@ def joined(period: Period, parts: Iterable[Flows]) -> Flows:
     market: defaultdict[Other, Decimal] = defaultdict(Decimal)
     marks = priced = beside = ZERO
     waiting = Unreviewed()
+    resting: defaultdict[str, Decimal] = defaultdict(Decimal)
     unconverted = later = 0
     for part in parts:
         for account, amount in part.by_account.items():
@@ -619,7 +625,10 @@ def joined(period: Period, parts: Iterable[Flows]) -> Flows:
             waiting.unplaced_in + u.unplaced_in,
             waiting.spending + u.spending,
             waiting.tax + u.tax,
+            waiting.unplaced_rows_out + u.unplaced_rows_out,
         )
+        for account, amount in part.waiting.items():
+            resting[account] += amount
         unconverted += part.unconverted
         later += part.later
     kept = {a: n for a, n in sorted(by_account.items()) if n != 0}
@@ -635,6 +644,7 @@ def joined(period: Period, parts: Iterable[Flows]) -> Flows:
         unreviewed=waiting,
         unconverted=unconverted,
         later=later,
+        waiting={a: n for a, n in sorted(resting.items()) if n != 0},
     )
 
 
@@ -928,6 +938,8 @@ class Ledger:
         )
         if legs:
             self._file(event)
+        if first:
+            self._count(entry, day)
         self._moved.setdefault(place, []).extend(
             (
                 leg.account,
@@ -983,6 +995,28 @@ class Ledger:
                 return False
         return True
 
+    def _count(self, entry: Transaction, day: date) -> None:
+        """Count `entry` once: whether anyone has checked it, whether anything of it waits to
+        be placed, and money out among that, and by every income and expense account it books
+        to (`rows`). Never once a part, as a row split across currencies is still one row.
+        Filed under the whole entry's balance-sheet accounts, as the journal of a statement's
+        rows keeps or leaves out the whole entry."""
+        accounts = frozenset(p.account for p in entry.postings if is_balance_sheet(p.account))
+        if not accounts:
+            return
+        signature = self._signatures.setdefault(accounts, _Signature(accounts))
+        on = day.toordinal()
+        if entry.flag == "!":
+            signature.add(("rows",), on, Decimal(1))
+        waiting = [p for p in entry.postings if p.account in WAITING]
+        if waiting:
+            signature.add(("prow",), on, Decimal(1))
+        if any(_out(p) for p in waiting):
+            signature.add(("prow-out",), on, Decimal(1))
+        booked = sorted({p.account for p in entry.postings if root(p.account) in ROWS_ROOTS})
+        if booked:
+            signature.add(("n", entry.flag or "*", *booked), on, Decimal(1))
+
     def _file(self, event: _Event) -> None:
         signature = self._signatures.setdefault(event.accounts, _Signature(event.accounts))
         day = event.day.toordinal()
@@ -1011,15 +1045,12 @@ class Ledger:
         for account, weighs in event.others:
             if weighs is not None:
                 add(("o", account), day, weighs)
-        if event.flag == "!" and event.first:
-            add(("rows",), day, Decimal(1))
-            income = [w for a, w in event.others if w is not None and root(a) == "Income"]
-            spent = [w for a, w in event.others if w is not None and root(a) == "Expenses"]
-            add(("unreviewed-in",), day, -sum(income, ZERO))
-            add(("unreviewed-out",), day, sum(spent, ZERO))
-            # By account too, so what rests on them is said by kind, which a recompute decides.
+        if event.flag == "!":
+            # What rests on it, by account, of every part, as a row split across currencies
+            # rests on each of its categories alike: each account's a leaf, so every sum of it
+            # is written as its leaves are, and what is said by kind, a recompute decides.
             for account, weighs in event.others:
-                if weighs is not None and root(account) == "Expenses":
+                if weighs is not None and root(account) in ROWS_ROOTS:
                     add(("unreviewed-o", account), day, weighs)
         # Each income account with the expense accounts of its entry, so whether pay was
         # booked before tax, with a tax posting beside it as a payslip books one, is a
@@ -1027,11 +1058,13 @@ class Ledger:
         paid = tuple(sorted({a for a, _ in event.others if root(a) == "Expenses"}))
         for income_account in {a for a, _ in event.others if root(a) == "Income"}:
             add(("with", income_account, *paid), day, Decimal(1))
-        waiting = [w for a, w in event.others if a in WAITING and w is not None]
-        if waiting:
-            add(("prow",), day, Decimal(1))
-            add(("unplaced-out",), day, sum((w for w in waiting if w > 0), ZERO))
-            add(("unplaced-in",), day, -sum((w for w in waiting if w < 0), ZERO))
+        # What nobody has placed yet, by the account it waits against and which way it went:
+        # each a leaf, as what rests on unchecked rows is.
+        for account, weighs in event.others:
+            if account in WAITING and weighs is not None and weighs > 0:
+                add(("unplaced-out", account), day, weighs)
+            elif account in WAITING and weighs is not None and weighs < 0:
+                add(("unplaced-in", account), day, -weighs)
 
     # Asking it.
 
@@ -1125,6 +1158,8 @@ class Ledger:
         market: defaultdict[Other, Decimal] = defaultdict(Decimal)
         marks = beside = ZERO
         counts: defaultdict[str, Decimal] = defaultdict(Decimal)
+        resting: defaultdict[str, Decimal] = defaultdict(Decimal)
+        unplaced: defaultdict[tuple[str, bool], Decimal] = defaultdict(Decimal)
         for accounts, signature in self._signatures.items():
             inside = accounts & inside_scope
             if not inside:
@@ -1164,21 +1199,12 @@ class Ledger:
             market[Other.OPENING] += gaps["open"]
             market[Other.TAKEN] += gaps["earn"]
             beside += gaps["beside"]
-            for key in (
-                "rows",
-                "unreviewed-in",
-                "unreviewed-out",
-                "prow",
-                "unplaced-out",
-                "unplaced-in",
-            ):
+            for key in ("rows", "prow", "prow-out"):
                 counts[key] += over(key)
             for other in others:
-                waits = over("unreviewed-o", other)
-                if waits and kind(other) is Kind.SPENDING:
-                    counts["unreviewed-spending"] += waits
-                elif waits and kind(other) is Kind.TAX:
-                    counts["unreviewed-tax"] += waits
+                resting[other] += over("unreviewed-o", other)
+                unplaced[other, True] += over("unplaced-out", other)
+                unplaced[other, False] += over("unplaced-in", other)
         priced = self._priced(period, inside_scope)
         market[Other.UNPRICED] += priced
 
@@ -1187,6 +1213,20 @@ class Ledger:
         written = self._leaf
 
         kept = {a: written(n) for a, n in sorted(by_account.items()) if written(n) != 0}
+        # What rests on unchecked rows, each account's a leaf, signed as `by_account` is, and
+        # every figure of it the sum of its leaves as written (``amounts.written_sum``).
+        leaves = {
+            a: written(-n if root(a) == "Income" else n)
+            for a, n in sorted(resting.items())
+            if written(n) != 0
+        }
+
+        def rests(top: str, kinds: Collection[Kind] = tuple(Kind)) -> Decimal:
+            return sum((n for a, n in leaves.items() if root(a) == top and kind(a) in kinds), ZERO)
+
+        def waits(out: bool) -> Decimal:
+            return sum((written(n) for (_, o), n in unplaced.items() if o is out), ZERO)
+
         return Flows(
             period=period,
             by_account=kept,
@@ -1198,17 +1238,67 @@ class Ledger:
             beside=written(beside),
             unreviewed=Unreviewed(
                 int(counts["rows"]),
-                written(counts["unreviewed-in"]),
-                written(counts["unreviewed-out"]),
+                rests("Income"),
+                rests("Expenses"),
                 int(counts["prow"]),
-                written(counts["unplaced-out"]),
-                written(counts["unplaced-in"]),
-                written(counts["unreviewed-spending"]),
-                written(counts["unreviewed-tax"]),
+                waits(True),
+                waits(False),
+                rests("Expenses", {Kind.SPENDING}),
+                rests("Expenses", {Kind.TAX}),
+                int(counts["prow-out"]),
             ),
             unconverted=int(counts["unconverted"]),
             later=int(counts["later"]),
+            waiting={a: n for a, n in leaves.items() if root(a) == "Expenses"},
         )
+
+    def rows(
+        self, period: Period, scope: Collection[str], *, unreviewed: bool = False
+    ) -> dict[str, int]:
+        """How many entries read in full over `scope` in `period` book to each income and
+        expense account, each entry once however many times it books to one; with
+        `unreviewed`, only those nobody has checked yet. The rows a statement's line of one
+        category opens onto, counted."""
+        found: defaultdict[str, int] = defaultdict(int)
+        for booked, n in self._counted(period, scope, unreviewed=unreviewed):
+            for account in booked:
+                found[account] += n
+        return dict(found)
+
+    def rows_of(
+        self,
+        period: Period,
+        scope: Collection[str],
+        categories: Collection[str],
+        *,
+        unreviewed: bool = False,
+    ) -> int:
+        """How many entries read in full over `scope` in `period` book to any of
+        `categories`: each once, however many of them it books to, as the journal narrowed to
+        them lists it once."""
+        wanted = frozenset(categories)
+        return sum(
+            n
+            for booked, n in self._counted(period, scope, unreviewed=unreviewed)
+            if wanted.intersection(booked)
+        )
+
+    def _counted(
+        self, period: Period, scope: Collection[str], *, unreviewed: bool
+    ) -> Iterator[tuple[tuple[str, ...], int]]:
+        """Each set of income and expense accounts entries read in full over `scope` book to,
+        with how many did in `period` (`_count`)."""
+        inside_scope = frozenset(scope)
+        after, through = period.before.toordinal(), period.end.toordinal()
+        for accounts, signature in self._signatures.items():
+            if not accounts or not accounts <= inside_scope:
+                continue
+            for key, running in signature.sums.items():
+                if key[0] != "n" or (unreviewed and key[1] != "!"):
+                    continue
+                n = int(running.over(after, through))
+                if n:
+                    yield key[2:], n
 
     def _priced(self, period: Period, scope: frozenset[str]) -> Decimal:
         """Lots in `scope` first priced inside the period, at that first price: until then
@@ -1243,8 +1333,15 @@ def split_equity(account: str) -> bool:
     )
 
 
+def _out(posting: Posting) -> bool:
+    """Whether a posting against Review's waiting accounts says money went out: a debit."""
+    return posting.units is not None and (posting.units.number or ZERO) > 0
+
+
+ROWS_ROOTS = frozenset({"Income", "Expenses"})
+"""The roots whose accounts each row is counted by (`Ledger.rows`): its categories."""
+
 _KINDS = ("open", "earn", "beside")
-_COUNTED = ("rows", "unreviewed-in", "unreviewed-out", "prow", "unplaced-out", "unplaced-in")
 
 
 def weight(posting: Posting, entry: Transaction) -> Amount:

@@ -18,9 +18,9 @@ figure's own key, and is one of:
   its `change` between them; `without` the accounts it shows with no start, by id, when it
   is a start that claims nothing for them.
 - `of`: the figures, in the same answer and named by their JSON pointer, it is made of, and how:
-  their `sum` (when it says no `by`), the `difference` of the first and the rest, or a `ratio`
-  of them. A pointer that
-  starts with a number is relative to the object the lead is in (`relative`).
+  their `sum` (when it says no `by`), the `difference` of the first and the rest, a `ratio`
+  of them, or their `mean`, written to the currency's places (the usual month of its months).
+  A pointer that starts with a number is relative to the object the lead is in (`relative`).
 - `why`: none of these, and why, the one reason true of the figure (`Why`).
 
 Every lead is built from what the answer already says (its days, its categories, its accounts'
