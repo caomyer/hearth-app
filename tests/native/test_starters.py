@@ -11,7 +11,8 @@ import hashlib
 import json
 import random
 import re
-from collections.abc import Collection
+import sqlite3
+from collections.abc import Callable, Collection, Iterator
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -567,6 +568,223 @@ def test_the_bank_map_never_routes_a_members_rows_by_what_another_member_decided
     assert suggested(fresh)["Zq Green Grocer"] == {"Expenses:Groceries"}
     assert suggested(fresh)["Zq Corner Bistro"] == {"Expenses:EatingOut"}
     assert suggested(fresh, "blake")["Zq Green Grocer"] == {FALCONRY}
+
+
+# Another member's private kind, and two members at once.
+
+
+def _twins(tmp_path: Path, name: str) -> tuple[FirstDay, FirstDay]:
+    """Two households alike but that in one Blake, whose own row books `name`, privately set
+    its kind, which declares nothing."""
+    found = []
+    for twin, kinded in (("plain", False), ("kinded", True)):
+        fresh = household(tmp_path / twin)
+        mews = next(r for r in rows(fresh, "blake") if r["payee"] == "Zq Kibble Barn")
+        shown = door(fresh, "blake").answer("review_row", {"id": mews["id"]})["row"]
+        done = act(fresh, "book", "blake", row=mews["id"], says=shown["says"], category=name)
+        assert done["outcome"] == "booked", done
+        recomputed(fresh)
+        if kinded:
+            assert act(fresh, "set_kind", "blake", category=name, kind="tax")["outcome"] == (
+                "amended"
+            )
+        recomputed(fresh)
+        found.append(fresh)
+    return found[0], found[1]
+
+
+@pytest.mark.parametrize(
+    ("name", "action", "given"),
+    [
+        (
+            "Expenses:Zq:Owls",
+            "new_category",
+            {"category": "Expenses:Zq:Owls", "section": "spending"},
+        ),
+        ("Expenses:Pets", "start_categories", {"start": "detailed"}),
+    ],
+    ids=["new_category", "start_categories"],
+)
+def test_another_members_private_kind_on_a_name_tells_the_maker_nothing(
+    tmp_path: Path, name: str, action: str, given: dict[str, object]
+) -> None:
+    """Blake books a row of his to a name and privately says it counts as tax; Avery then
+    makes that very name, or chooses a set holding it. Her act's reply and every answer she
+    is given are the same as in the household where Blake set no kind: what she writes never
+    reads his act, the kind is hers from then on, and his act is told to him alone."""
+    told = []
+    for fresh in _twins(tmp_path, name):
+        done = act(fresh, action, "avery", **given)
+        assert done["outcome"] == "amended", done
+        recomputed(fresh)
+        told.append((_scrubbed(done), _told(fresh, "avery")))
+        made = listed(fresh)[name]
+        assert (made["kind"], made["kind_set"]) == ("spending", True)
+        assert all(t["by"] != "Blake" for t in made["history"])
+        # Blake is told of his own kind act, and of Avery's, a household act.
+        blakes = [t["by"] for t in listed(fresh, "blake")[name]["history"]]
+        assert "Avery" in blakes
+    assert told[0] == told[1]
+
+
+def test_a_merge_declaring_a_name_never_tells_an_earlier_private_kind_on_it(
+    tmp_path: Path,
+) -> None:
+    """Blake privately says his own category counts as tax, then merges it into one the
+    household has: Avery is told of the merge, never of the kind act he made while the
+    category was his alone, field for field as where he set no kind."""
+    told = []
+    for fresh in _twins(tmp_path, FALCONRY):
+        group = act(fresh, "new_category", category="Expenses:Zq:Birds", section="spending")
+        assert group["outcome"] == "amended", group
+        recomputed(fresh)
+        done = act(fresh, "merge_category", "blake", category=FALCONRY, into="Expenses:Zq:Birds")
+        assert done["outcome"] == "amended", done
+        recomputed(fresh)
+        told.append(_told(fresh, "avery"))
+        assert "Counted it as Tax" not in told[-1]
+    assert told[0] == told[1]
+
+
+@pytest.fixture
+def desks(fresh: FirstDay) -> Iterator[Callable[[], tuple[Any, Any]]]:
+    """Builds Avery's desk and Blake's, each from the log as it stands when built, before
+    either acts; every connection they hold is closed after the test."""
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+
+    opened: list[sqlite3.Connection] = []
+
+    def build() -> tuple[Any, Any]:
+        conn = fresh.connect()
+        opened.append(conn)
+        found = []
+        for who in ("avery", "blake"):
+            member = find(conn, who)
+            assert member is not None
+            view = Disclosure.load(conn, member, fresh.bookkeeper.status)
+            found.append(view.category_desk(conn, fresh.clock))
+        return found[0], found[1]
+
+    yield build
+    for conn in opened:
+        conn.close()
+
+
+@pytest.mark.parametrize("second", ["simple", "detailed"])
+def test_two_members_choosing_a_set_at_once_choose_one(
+    fresh: FirstDay, desks: Callable[[], tuple[Any, Any]], second: str
+) -> None:
+    """Avery and Blake each read the log before either chose: Avery's choice is saved, and
+    Blake's, decided again on the log as it then stands, is refused, so one set stands."""
+    from hearth.disclosure.categories import NotSaved
+    from hearth.starters import Start
+
+    avery, blake = desks()
+    avery.start(Start.SIMPLE)
+    with pytest.raises(NotSaved) as refused:
+        blake.start(Start(second))
+    assert refused.value.why == "chosen"
+    recomputed(fresh)
+    assert door(fresh).answer("starters", {})["chosen"] == "simple"
+
+
+def test_two_members_making_one_name_at_once_make_it_once(
+    fresh: FirstDay, desks: Callable[[], tuple[Any, Any]]
+) -> None:
+    """Each desk read the log before either made Owls: the second is refused as one the
+    member is shown already, and a look-alike made at once is refused as reading the same."""
+    from hearth.categories import Kind
+    from hearth.disclosure.categories import NotSaved
+    from hearth.disclosure.grouping import Sections
+
+    avery, blake = desks()
+    avery.make("Expenses:Zq:Owls", Sections.SPENDING)
+    with pytest.raises(NotSaved) as refused:
+        blake.make("Expenses:Zq:Owls", Sections.SPENDING)
+    assert refused.value.why == "exists"
+    avery, blake = desks()
+    avery.make("Expenses:Zq:Hawks", Sections.SPENDING, Kind.SPENDING.value)
+    with pytest.raises(NotSaved) as alike:
+        blake.make("Expenses:Zq:HAWKS", Sections.SPENDING)
+    assert alike.value.why == "name_taken"
+
+
+def test_an_act_refused_on_a_log_that_moved_on_is_decided_again(
+    fresh: FirstDay, desks: Callable[[], tuple[Any, Any]]
+) -> None:
+    """A removal decided on a log another act moved on since is decided again: Blake's desk
+    read the log before Avery made a category; his removal of it, never made in what he read,
+    is decided on the log as it is and goes through."""
+    from hearth.disclosure.grouping import Sections
+
+    stale = desks()[1]
+    avery = desks()[0]
+    avery.make("Expenses:Zq:Owls", Sections.SPENDING)
+    stale.remove("Expenses:Zq:Owls")
+    recomputed(fresh)
+    assert "Expenses:Zq:Owls" not in listed(fresh)
+
+
+# A ledger brought in after a set.
+
+
+def test_a_ledger_brought_in_after_a_set_carries_its_account_and_no_recompute_fails(
+    tmp_path: Path,
+) -> None:
+    """A household chooses Simple before it has any ledger, then brings its own in and
+    matches its checking account to the ledger's, which the ledger checks a balance of: the
+    account is carried on, every recompute succeeds under the map's merges, the set's
+    categories stay made and listed, and from then on the bank's step suggests only what the
+    ledger books, as for every household with one."""
+    from hearth import accounts, matching
+    from hearth.ledger_import import import_ledger
+    from hearth.plaid.registry import Registry
+    from tests.test_learning import IMPORTED_BANK, LEDGER_CHECKING, NOW, _base
+
+    clock = FakeClock(NOW)
+    fresh = first_day(tmp_path, clock, institutions=(IMPORTED_BANK,))
+    item = fresh.link("avery", IMPORTED_BANK.id)
+    recomputed(fresh)
+    done = act(fresh, "start_categories", start="simple")
+    assert done["outcome"] == "amended", done
+    recomputed(fresh)
+    folder = tmp_path / "kept"
+    folder.mkdir()
+    (folder / "main.beancount").write_text(_base())
+    clock.advance(timedelta(minutes=5))
+    import_ledger(fresh.settings, folder / "main.beancount", now=clock())
+    conn = fresh.connect()
+    try:
+        (linked,) = Registry(conn).accounts_of(item)
+        accounts.claim(
+            conn,
+            ledger_account=LEDGER_CHECKING,
+            name="Checking",
+            owners=[fresh.member_ids["avery"]],
+            now=clock(),
+        )
+    finally:
+        conn.close()
+    matching.confirm(fresh.settings, [(linked.account_id, LEDGER_CHECKING)], now=clock())
+    recomputed(fresh)
+    shown = listed(fresh)
+    assert {"Expenses:Groceries", "Expenses:EatingOut"} <= set(shown)
+    assert shown["Expenses:Groceries"]["made"]
+    for name, found in suggested(fresh).items():
+        # Nothing suggested is a category of the set the ledger does not book.
+        assert not found & {"Expenses:EatingOut", "Expenses:Shopping"}, (name, found)
+    # A merge of the ledger's own category into the set's, and its Undo, fail nothing.
+    merged = act(
+        fresh, "merge_category", category="Expenses:Zq:Groceries", into="Expenses:Groceries"
+    )
+    recomputed(fresh)
+    assert merged["outcome"] in {"amended", "refused"}, merged
+    if merged["outcome"] == "amended":
+        assert act(fresh, "undo_category", act=merged["act"])["outcome"] == "undone"
+        recomputed(fresh)
+    assert act(fresh, "undo_category", act=done["act"])["outcome"] == "undone"
+    recomputed(fresh)
 
 
 # Upgrades.

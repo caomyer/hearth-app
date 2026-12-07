@@ -144,7 +144,7 @@ Who may act, and on what:
 - Anything else, a category only another member's private rows name, one nobody has, a branch none of the member's categories is guessed into, or putting a category in a branch, is answered `missing`, exactly as something that is not there, and nothing is saved.
 - Every act on a category makes it the household's: its name, label and history are told to every member from then on, and listed for each at what their own scope books to it, nothing where it books nothing; the app says so before the first.
 - An act is taken back only by the member who made it, once, as a ruling is; anyone else changes it by acting again. An Undo is never itself taken back.
-- Two members acting at once each have their act saved, once; what stands is the one saved last, and two Undos of one act take it back once.
+- Two members acting at once each have their act decided on the other's: an act is decided on the log as the desk read it, and the check that the log has not moved since and the write are one transaction (`CatalogueStore.record`); where it moved, nothing is written and the act is decided again on the log as it then stands (`categories._afresh`). So of two sets chosen at once one stands and the other is refused `chosen`, of one name made at once the second is refused `exists`, and an act refused or missing on what was read is decided again where the log has moved on; what stands of two acts that both may be is the one saved last, and two Undos of one act take it back once.
 
 A label is tidied, in Unicode's compatible form with its spaces one apiece, and refused, in words, when:
 
@@ -184,7 +184,9 @@ The web pages read no label: they say every category as its name does, as before
 ## Acts that change the books
 
 A kind is the household's by nature: a category counts one way for everyone, so a member who books to a category sees how it counts, whoever said so.
-Who set a kind, and when, is told only to its author and to members for whom the category is declared, some display act standing or having stood on it; to anyone else told of the category by their own rows alone, the category simply counts as it does, exactly as it would had nobody named set its kind from the command line, with no line of its history for that act (`disclosure.categories._history`).
+Who set a kind, and when, is told by when the act was made: a kind act made while no act had declared its category is told only to its author, forever and everywhere, in the category's history and on every screen, even once a later label, merge, making or set declares the category (`catalogue.Catalogue.unattributed`); to anyone else the category simply counts as it does, exactly as it would had nobody named set its kind from the command line (`disclosure.categories._history`).
+A kind act made once the category is declared is told to whoever is told of the category.
+This replaces the earlier rule, under which declaring a category told every member of the kind acts made on it before: declaring a name never tells anyone what another member did to it while it was theirs alone.
 A forget is told, with who and when, only to the owners of the rule it forgot (`forgotten`).
 
 These acts change the books, `set_kind` and `forget_rule` below, `merge_category` ("Merging"), `new_category` and `remove_category` ("Making a category"), and a set chosen with `start_categories` ("Starting from a set"); every other act on a category is display alone:
@@ -268,6 +270,7 @@ A member makes a category before any row books to it (`new_category`), with `cat
 - A name the member is shown already is refused `exists`.
   A name only another member's private rows book to is made exactly as one nobody has, as the ledger's names are one namespace: the act and its answer say nothing of that member's rows, and those rows stay where their rulings put them.
 - Its kind is `kind`, one the section takes, else `kind`; without one, the kind its name says where the section takes that, else the section's first: spending, other income, or not spending.
+  The kind is always written with the making, whatever stands of it, so what the act writes never depends on an act the maker was not told of, such as another member's kind on a name only their rows book: from then on the kind is the maker's, told as theirs.
 - `group` is a group made in that section (`other_section` for one of another; anything else is `missing`), and `label` is held to every rule a label is.
 - It is one batch, the making with its kind, group and label, which one Undo by its maker takes back whole.
 
@@ -297,7 +300,7 @@ How the household thinks about its spending is asked once, at the first run ("Ho
 
 The sets are data (`hearth.starters`), never derived from any household, each with its map of Plaid's detailed categories onto its own; "Between my accounts" is in neither, as money between the household's own accounts is a move, no category ("Between your accounts").
 
-**A set is one batch**, recorded by `CategoryDesk.start`, which one Undo by whoever chose it takes back whole, `books.beancount` byte for byte: it says the household started from it, makes its groups (reusing a made group of spending that already reads the same), makes each category with its kind, group and place, places the groups, and writes one line of the map for each Plaid category the set maps.
+**A set is one batch**, recorded by `CategoryDesk.start`, which one Undo by whoever chose it takes back whole, `books.beancount` byte for byte: it says the household started from it, makes its groups (reusing a made group of spending that already reads the same), makes each category with its kind, always written as `new_category` writes it, its group and its place, places the groups, and writes one line of the map for each Plaid category the set maps.
 From then the household's own copy in the log is what counts: a later hearth whose sets differ never shifts a household that chose one.
 
 **A set is chosen once.** While one stands, or the ledger, a choice is refused `chosen`, for every member; the household changes its categories one act at a time from there, or Undo by whoever chose takes the choice back first.
@@ -305,6 +308,7 @@ Two sets laid over each other would leave which one a category's kind and group 
 
 **A set over names the household has** adopts a category of the very same name, its rows staying where they are, now made, with the set's kind, group and place; a set any of whose names reads the same as one the member is told of, differing only in capitals, width or characters that show nothing, is refused whole, by that name's reason, as a name typed would be, so a set never stands beside a look-alike of the household's own.
 A name only another member's private rows book to is made as one nobody has, as for `new_category`.
+A stated limit: a set holding a name that only reads the same as one another member alone is told of, such as their private `Expenses:PETS` beside the set's `Expenses:Pets`, is not refused, as refusing it would tell the chooser that such a name exists; the two stand side by side, each read by its own members, as for any name typed ("What a category is").
 
 **Beside a ledger of the household's own**, a set is refused `ledger`: the ledger names its categories already, and hearth never invents one beside it (`docs/review.md`, step 4).
 "From my ledger" is refused `no_ledger` without one; with one it records only that the household started from its ledger, and makes nothing household-wide, as the ledger's categories may be one member's private ones: every member is told what they were told before, and `chosen` says the household has started.

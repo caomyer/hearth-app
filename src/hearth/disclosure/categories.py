@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
+from typing import Concatenate
 
 from beancount.core.data import Open, Transaction
 
@@ -29,7 +30,6 @@ from hearth import merging
 from hearth.accounts import Account
 from hearth.books import bank_named
 from hearth.catalogue import (
-    BOOKS,
     GROUP_ID,
     LONGEST_LABEL,
     MOST_ORDERED,
@@ -41,6 +41,7 @@ from hearth.catalogue import (
     CatalogueStore,
     Change,
     Refused,
+    Stale,
     Subject,
     TakenBack,
     is_category,
@@ -412,11 +413,12 @@ def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
 
     But a kind, which declares nothing (``catalogue.Catalogue.declared``), is the household's
     by nature: whoever books to the category sees how it counts, never who said so or when.
-    A kind act, and its undo, is told as an act only to its author and to members for whom a
-    display act stands or stood on the category; to anyone else the category merely counts
-    as it does, as it would had nobody named set it from the command line."""
+    A kind act recorded while no act had declared the category, and its undo, is told as an
+    act only to its author, forever, whatever declares the category later
+    (``catalogue.Catalogue.unattributed``); to anyone else the category merely counts as it
+    does, as it would had nobody named set it from the command line. One recorded once the
+    category was the household's is told to whoever is told of it."""
     found = []
-    attributed = name in catalogue.declared
     for act in catalogue.of(name):
         if act.action is Action.UNDO:
             batch = catalogue.batch(act.withdraws or 0)
@@ -425,9 +427,9 @@ def _history(h: Household, catalogue: Catalogue, name: str) -> tuple[Told, ...]:
             continue
         else:
             batch = catalogue.batch(act.id)
-        books_alone = all(a.action in BOOKS for a in batch)
         author = batch[0].member_id if batch else act.member_id
-        if books_alone and not attributed and (author is None or author != h.viewer.id):
+        private = bool(batch) and batch[0].id in catalogue.unattributed
+        if private and (author is None or author != h.viewer.id):
             continue
         undone = act.id in catalogue.withdrawn
         yours = act.member_id == h.viewer.id and act.action is not Action.UNDO and not undone
@@ -622,6 +624,37 @@ def starters(h: Household, catalogue: Catalogue) -> Starters:
     return Starters(catalogue.start, keeps_ledger(h), tuple(SETS.values()), folds)
 
 
+ATTEMPTS = 100
+"""How many times an act is decided again on the log as it then stands before the desk gives
+up: each time means another member's act was written first."""
+
+
+def _afresh[**P, R](
+    act: Callable[Concatenate[CategoryDesk, P], R],
+) -> Callable[Concatenate[CategoryDesk, P], R]:
+    """Make `act` decided on the log as it stands when it is written: its check of what is
+    on record and its write are one transaction (``CatalogueStore.record``), and where the
+    log moved on since the desk read it, the act is decided again from a fresh read, so two
+    members acting at once each have their act decided on the other's."""
+
+    def run(desk: CategoryDesk, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        for _ in range(ATTEMPTS - 1):
+            try:
+                return act(desk, *args, **kwargs)
+            except Stale:
+                desk._renew()
+            except Concealed, NotSaved:
+                # Refused on what was read: decided again where the log has moved on since,
+                # as what was missing or refused then may stand now.
+                if not desk._moved():
+                    raise
+                desk._renew()
+        return act(desk, *args, **kwargs)
+
+    run.__name__, run.__doc__ = act.__name__, act.__doc__
+    return run
+
+
 class CategoryDesk:
     """Where a member changes how the household's categories read (``hearth.catalogue``):
     only categories they are told of (`told_of`), and groups made or guessed among them, each
@@ -642,6 +675,15 @@ class CategoryDesk:
         self._catalogue = store.read()
         self._told = told_of(h, self._catalogue)
         self._accounts = told or (lambda: self._told)
+
+    def _moved(self) -> bool:
+        """Whether the log has a row the desk did not read."""
+        return self._store.last() != self._catalogue.last
+
+    def _renew(self) -> None:
+        """Read the log again as it stands, for an act the log moved on under (`_afresh`)."""
+        self._catalogue = self._store.current()
+        self._told = told_of(self._h, self._catalogue)
 
     @property
     def catalogue(self) -> Catalogue:
@@ -682,7 +724,9 @@ class CategoryDesk:
         raise Concealed
 
     def _record(self, *changes: Change) -> Act:
-        return self._store.record(self._member(), changes, at=self._clock())
+        return self._store.record(
+            self._member(), changes, at=self._clock(), since=self._catalogue.last
+        )
 
     def _label(self, text: str, taken: Iterable[str]) -> str:
         problem = label_problem(text)
@@ -713,6 +757,7 @@ class CategoryDesk:
         ]
         return found
 
+    @_afresh
     def label(self, name: str, text: str | None) -> Act:
         """Label category `name` `text`, or, with None, read it as its name says again."""
         self._category(name)
@@ -720,6 +765,7 @@ class CategoryDesk:
         value = None if text is None else self._label(text, taken)
         return self._record(Change(Subject.CATEGORY, name, Action.LABEL, value))
 
+    @_afresh
     def regroup(self, name: str, group: str | None) -> Act:
         """Put category `name` in `group`: a made group of its own section, "" for none, or
         None for its guess again. A branch of the ledger's tree is no group to put it in."""
@@ -731,10 +777,12 @@ class CategoryDesk:
                 raise NotSaved(OTHER_SECTION)
         return self._record(Change(Subject.CATEGORY, name, Action.GROUP, group))
 
+    @_afresh
     def hide(self, name: str, hides: bool) -> Act:
         self._category(name)
         return self._record(Change(Subject.CATEGORY, name, Action.HIDE, "1" if hides else "0"))
 
+    @_afresh
     def order(self, names: Sequence[str]) -> Act:
         """Put the categories `names` in that order, each one place after the one before."""
         if not names or len(set(names)) != len(names) or len(names) > MOST_ORDERED:
@@ -745,6 +793,7 @@ class CategoryDesk:
             *(Change(Subject.CATEGORY, n, Action.POSITION, str(i)) for i, n in enumerate(names))
         )
 
+    @_afresh
     def new_group(self, section: Sections, text: str) -> tuple[Act, str]:
         """Make a group of `section` labelled `text`: its id, ten random characters."""
         self._member()
@@ -756,6 +805,7 @@ class CategoryDesk:
         )
         return act, group
 
+    @_afresh
     def label_group(self, group: str, text: str | None) -> Act:
         """Label `group` `text`; for a branch, with None, read it as the ledger names it
         again. A made group always has a label."""
@@ -767,6 +817,7 @@ class CategoryDesk:
         value = None if text is None else self._label(text, self._read_in(sections, group))
         return self._record(Change(Subject.GROUP, group, Action.LABEL, value))
 
+    @_afresh
     def order_groups(self, groups: Sequence[str]) -> Act:
         if not groups or len(set(groups)) != len(groups) or len(groups) > MOST_ORDERED:
             raise Concealed
@@ -776,6 +827,7 @@ class CategoryDesk:
             *(Change(Subject.GROUP, g, Action.POSITION, str(i)) for i, g in enumerate(groups))
         )
 
+    @_afresh
     def set_kind(self, name: str, kind: str | None) -> Act:
         """Say category `name` is of `kind`, one its root takes, or with None, as its name
         says again: a change of figures, which every recompute reads (``catalogue.BOOKS``)."""
@@ -787,6 +839,7 @@ class CategoryDesk:
                 raise NotSaved(NOT_A_KIND) from None
         return self._record(Change(Subject.CATEGORY, name, Action.KIND, kind))
 
+    @_afresh
     def merge(self, name: str, into: str) -> Act:
         """Merge category `name` into `into`, both ones the member is told of, under the same
         root (``hearth.merging``). It declares both: a merge reaches every member's rows on
@@ -830,6 +883,7 @@ class CategoryDesk:
             return False
         return name not in self._catalogue.unmade or name in own(self._h)
 
+    @_afresh
     def make(
         self,
         name: str,
@@ -850,15 +904,19 @@ class CategoryDesk:
         nothing of another member's private category of that name: the ledger's names are one
         namespace, and the books simply open it, as they already do."""
         member = self._member()
-        self._named(name, self._accounts())
+        self._named(name, self._accounts() | self._told)
         if root(name) != SECTION_ROOT[section]:
             raise NotSaved(SECTION)
         if self._shown(name):
             raise NotSaved(EXISTS)
         wanted = section_kind(name, section, kind)
-        changes = [Change(Subject.CATEGORY, name, Action.MAKE, "1")]
-        if (self._catalogue.kinds.get(name) or guess(name)) != wanted:
-            changes.append(Change(Subject.CATEGORY, name, Action.KIND, wanted.value))
+        # Its kind is written always, whatever stands of it: what is written never depends on
+        # an act the member was not told of, such as another member's kind on a name only
+        # their rows book, and the kind it has from then on is the maker's.
+        changes = [
+            Change(Subject.CATEGORY, name, Action.MAKE, "1"),
+            Change(Subject.CATEGORY, name, Action.KIND, wanted.value),
+        ]
         if group:
             if group not in self._catalogue.made_groups:
                 raise Concealed
@@ -868,8 +926,9 @@ class CategoryDesk:
         if label is not None:
             text = self._label(label, self._read_in({section}, name))
             changes.append(Change(Subject.CATEGORY, name, Action.LABEL, text))
-        return self._store.record(member, changes, at=self._clock())
+        return self._store.record(member, changes, at=self._clock(), since=self._catalogue.last)
 
+    @_afresh
     def remove(self, name: str) -> Act:
         """Remove category `name`, which a member made, while nothing the member's statements
         read books to it: the books stop opening it for its making, though a ruling or an entry
@@ -883,6 +942,7 @@ class CategoryDesk:
             raise NotSaved(IN_USE)
         return self._record(Change(Subject.CATEGORY, name, Action.MAKE, None))
 
+    @_afresh
     def start(self, key: Start) -> Act:
         """Start the household's categories: from a set (``hearth.starters``), one batch that
         makes its categories and groups, places them, sets each kind its name does not say,
@@ -904,11 +964,11 @@ class CategoryDesk:
         if key is Start.LEDGER:
             if not ledger:
                 raise NotSaved(NO_LEDGER)
-            return self._store.record(member, [head], at=self._clock())
+            return self._store.record(member, [head], at=self._clock(), since=self._catalogue.last)
         if ledger:
             raise NotSaved(KEEPS_LEDGER)
         chosen = SETS[key]
-        told = self._accounts()
+        told = self._accounts() | self._told
         for starter in chosen.categories:
             self._named(starter.name, told)
         changes = [head]
@@ -931,8 +991,8 @@ class CategoryDesk:
         for place, starter in enumerate(chosen.categories):
             name = starter.name
             changes.append(Change(Subject.CATEGORY, name, Action.MAKE, "1"))
-            if (self._catalogue.kinds.get(name) or guess(name)) != starter.kind:
-                changes.append(Change(Subject.CATEGORY, name, Action.KIND, starter.kind.value))
+            # Written always, as `make` writes it.
+            changes.append(Change(Subject.CATEGORY, name, Action.KIND, starter.kind.value))
             if starter.group is not None:
                 changes.append(Change(Subject.CATEGORY, name, Action.GROUP, groups[starter.group]))
             changes.append(Change(Subject.CATEGORY, name, Action.POSITION, str(place)))
@@ -940,7 +1000,7 @@ class CategoryDesk:
             changes.append(Change(Subject.GROUP, groups[label], Action.POSITION, str(place)))
         for bank, into in sorted(chosen.bank.items()):
             changes.append(Change(Subject.BANK, bank, Action.MAP, into))
-        return self._store.record(member, changes, at=self._clock())
+        return self._store.record(member, changes, at=self._clock(), since=self._catalogue.last)
 
     def rules(self) -> dict[str, Rule]:
         """Every rule the member may forget, by its name in the log (`catalogue.rule_name`):
@@ -952,6 +1012,7 @@ class CategoryDesk:
             if rule.source.value in SOURCES and self._h.gate.may_review(rule.owners)
         }
 
+    @_afresh
     def forget(self, name: str, newest: int) -> Act:
         """Forget the rule `name`, one of the member's own (`rules`): its owners' decisions on
         its merchant up to the newest ruling now, `newest`, or the ledger's entries for it,
@@ -967,6 +1028,7 @@ class CategoryDesk:
         anyone else's (``hearth.told``)."""
         return self._catalogue.undoable(self._member())
 
+    @_afresh
     def undo(self, act_id: int) -> Act:
         """Take back the member's own act `act_id`, whole, once: as a ruling is, only by the
         member who made it; anyone else changes it by acting again. Another's, one taken back
@@ -976,7 +1038,7 @@ class CategoryDesk:
         if found is None or (act_id, found.at) not in self.own_acts():
             raise Concealed
         try:
-            self._store.undo(member, found, at=self._clock())
+            self._store.undo(member, found, at=self._clock(), since=self._catalogue.last)
         except TakenBack:
             raise Concealed from None
         return found

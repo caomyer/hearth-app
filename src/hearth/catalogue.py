@@ -298,6 +298,14 @@ class Catalogue:
     lines: tuple[tuple[int, str, str, bool], ...] = ()
     """Each standing merge and line of the map, the latest of each name, in the log's order:
     its act, what it names, its value, and whether it is a line of the map (`laid`)."""
+    unattributed: frozenset[int] = frozenset()
+    """The heads of the batches of kinds alone recorded while their category was declared by
+    no act before them: told as an act only to their author, forever, whatever declares the
+    category later, so declaring a name never tells anyone what another member did to it
+    while it was theirs alone."""
+    last: int = 0
+    """The id of the log's last row read, act or not: where it stood, which a write made on
+    what was read checks has not moved (`CatalogueStore.record`, `Stale`)."""
 
     def laid(self, proposal: Callable[[str], str | None]) -> tuple[tuple[str, str], ...]:
         """Every merge the books lay, in the log's order (``hearth.merging``): each standing
@@ -335,7 +343,10 @@ class Catalogue:
         Each in one pass, and every index of them in one more."""
         acts: dict[int, Act] = {}
         withdrawn: set[int] = set()
+        last = 0
         for row in rows:
+            if isinstance(row["id"], int):
+                last = max(last, row["id"])
             act = _act(row)
             if act is None:
                 continue
@@ -363,7 +374,7 @@ class Catalogue:
                 withdrawn.add(target.id)
             acts[act.id] = act
         standing: dict[tuple[Subject, str, Action], str | None] = {}
-        declared: set[str] = set()
+        declared: dict[str, int] = {}
         on: dict[str, list[Act]] = {}
         batches: dict[int, list[Act]] = {}
         undos: dict[int, Act] = {}
@@ -382,11 +393,12 @@ class Catalogue:
                 ):
                     # How it reads, or its making, makes it the household's; its kind, which
                     # changes figures its members are told already, does not.
-                    declared.add(act.name)
+                    declared.setdefault(act.name, act.id)
                 if act.action is Action.MERGE and act.value is not None:
                     # A merge reaches every member's rows on it, now and later: it makes both
                     # names the household's, as a display act makes one.
-                    declared.update((act.name, act.value))
+                    declared.setdefault(act.name, act.id)
+                    declared.setdefault(act.value, act.id)
             if act.batch not in withdrawn:
                 standing[act.subject, act.name, act.action] = act.value
         ever_made = {a.name for a in acts.values() if a.action is Action.MAKE}
@@ -436,6 +448,14 @@ class Catalogue:
                 if subject is Subject.BANK and action is Action.MAP and value is not None
             },
             _lines(acts.values(), withdrawn),
+            frozenset(
+                head
+                for head, batch in batches.items()
+                if batch[0].subject is Subject.CATEGORY
+                and all(a.action is Action.KIND for a in batch)
+                and declared.get(batch[0].name, head + 1) > head
+            ),
+            last,
         )
 
     def value(self, subject: Subject, name: str, action: Action) -> str | None:
@@ -626,6 +646,11 @@ class TakenBack(Exception):  # noqa: N818 - it names an outcome, as `Concealed` 
     """Another undo of the same act was recorded first."""
 
 
+class Stale(Exception):  # noqa: N818 - it names an outcome, as `TakenBack` does
+    """The log moved on since what an act was decided on was read: nothing was written, and
+    the act is decided again on the log as it now stands."""
+
+
 @dataclass(frozen=True, slots=True)
 class Change:
     """One thing an act changes: what it is done to, and what it says."""
@@ -644,7 +669,25 @@ class CatalogueStore:
 
     def read(self) -> Catalogue:
         """Every act on record, as `Catalogue.read` reads it."""
+        return self.current()
+
+    def current(self) -> Catalogue:
+        """The log as it stands now, read afresh: what a desk decides an act on again when the
+        log moved on under it (`Stale`)."""
         return Catalogue.read(self._db.execute("SELECT * FROM category_acts ORDER BY id"))
+
+    def last(self) -> int:
+        """The id of the log's last row, 0 for none (`Catalogue.last`)."""
+        (found,) = self._db.execute("SELECT coalesce(max(id), 0) FROM category_acts").fetchone()
+        return int(found)
+
+    def _unmoved(self, since: int | None) -> None:
+        """Inside a write transaction: refuse, `Stale`, where the log has a row after `since`,
+        the last row of what the act was decided on; None checks nothing."""
+        if since is None:
+            return
+        if self.last() != since:
+            raise Stale
 
     def unread_kinds(self) -> list[tuple[str, str | None]]:
         """Every kind on record that is read as no act, with what it says: one whose name is
@@ -653,9 +696,21 @@ class CatalogueStore:
         rows = self._db.execute("SELECT * FROM category_acts WHERE action = 'kind' ORDER BY id")
         return [(str(row["name"]), row["said"]) for row in rows if _act(row) is None]
 
-    def record(self, member: MemberId | None, changes: Sequence[Change], *, at: datetime) -> Act:
+    def record(
+        self,
+        member: MemberId | None,
+        changes: Sequence[Change],
+        *,
+        at: datetime,
+        since: int | None = None,
+    ) -> Act:
         """Append `changes` as one batch by `member` at `at`, each checked as `read` would
-        read it; the head of the batch, which an undo takes back whole."""
+        read it; the head of the batch, which an undo takes back whole.
+
+        With `since`, the last row of the log the act was decided on (`Catalogue.last`), the
+        check that the log has not moved and the write are one transaction, so two members
+        acting at once on what each read never both write what only one of them could: the
+        later is `Stale`, writes nothing, and is decided again."""
         if not changes:
             raise ValueError("an act changes something")
         for change in changes:
@@ -668,6 +723,7 @@ class CatalogueStore:
                 raise ValueError(f"no act reads so: {change}")
         moment = at.isoformat()
         with transaction(self._db):
+            self._unmoved(since)
             head: int | None = None
             for change in changes:
                 cursor = self._db.execute(
@@ -688,11 +744,12 @@ class CatalogueStore:
         first = changes[0]
         return Act(head, member, at, first.subject, first.name, first.action, first.value, head)
 
-    def undo(self, member: MemberId, act: Act, *, at: datetime) -> None:
+    def undo(self, member: MemberId, act: Act, *, at: datetime, since: int | None = None) -> None:
         """Take back the batch `act` heads, which `member` recorded: once, `TakenBack` if
-        another undo of it was recorded first."""
+        another undo of it was recorded first; `Stale`, as `record` is, with `since`."""
         try:
             with transaction(self._db):
+                self._unmoved(since)
                 self._db.execute(
                     "INSERT INTO category_acts (member_id, at, subject, name, action, withdraws)"
                     " VALUES (?, ?, ?, ?, 'undo', ?)",
