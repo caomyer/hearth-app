@@ -16,15 +16,19 @@ struct EntryEditorView: View {
     let decisions: Decisions
     /// Closes the editor, as Escape does.
     let close: () -> Void
+    /// What stands under the row's head, above what the person may change: for a row nobody
+    /// has reviewed, that it waits, and its decision (`NotReviewedCard`).
+    let lead: AnyView?
 
     init(
         editor: EntryEditor, categories: [CategoryRef], currency: String, decisions: Decisions,
-        close: @escaping () -> Void
+        lead: AnyView? = nil, close: @escaping () -> Void
     ) {
         _editor = State(initialValue: editor)
         self.categories = categories
         self.currency = currency
         self.decisions = decisions
+        self.lead = lead
         self.close = close
     }
 
@@ -128,6 +132,9 @@ struct EntryEditorView: View {
                 header(draft)
                 Rectangle().fill(Palette.line).frame(height: 1)
                 VStack(alignment: .leading, spacing: 0) {
+                    if let lead {
+                        lead.padding(.top, 16)
+                    }
                     yours(draft)
                     setBy(draft)
                     said(draft)
