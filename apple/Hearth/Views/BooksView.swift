@@ -279,6 +279,9 @@ struct BooksView: View {
     let isSample: Bool
     @State private var navigator: Navigator
     @State private var openedStart = false
+    /// The sidebar shown from the start, whatever the screen: a window a small screen narrows
+    /// keeps its places, as View, Show Sidebar can still hide them.
+    @State private var columns = NavigationSplitViewVisibility.all
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openSettings) private var openSettings
 
@@ -288,7 +291,7 @@ struct BooksView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             Sidebar(navigator: navigator)
                 // Eight places and no more, so one width that fits the longest with Review's
                 // count: drawn wider, it is never wider than every screen's narrowest fit at

@@ -68,6 +68,9 @@ private struct Home: View {
             .padding(.top, FrameMetrics.top)
             .padding(.bottom, 28)
         }
+        // A scroll view asks for the width its content would like as its least; Home asks for
+        // none, so a small screen narrows it rather than fold the sidebar away.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .footnote(footnote)
         .task(id: overview.computedAt) {
             // Which prices are older is the holdings' to say, asked for only when one is.
