@@ -17,19 +17,20 @@ several things at once is one batch, the first act of it its head, so one Undo t
 An undo is an act of its own, withdrawing one batch's head, once, by the member who made it.
 
 Nothing here is part of ``books.standing``, so an act starts no recompute and no recompute
-reads one. The log is read as untrusted: a row that is not an act this module could have
-written, one whose name, value, batch or undo does not read as such, decides nothing
-(`Catalogue.read`), so no change made to the database by hand can make a page or the app show
-anything but what an act could have said.
+reads one. What stands is decided by the log's own order, never an act's moment, which is
+only shown. A row not shaped as an act this module could have written, by its name, value,
+moment, batch or undo, decides nothing (`Catalogue.read`); whether its member was told of
+what it names was asked once, at the desk, and is never asked again, so an act that stands
+stands from then on.
 """
 
 import re
 import secrets
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 
 from hearth.categories import root
@@ -166,20 +167,6 @@ class Act:
     withdraws: int | None = None
 
 
-type Anchored = Callable[[MemberId, str], bool]
-"""Whether a member is told of a category by what their own scope books to, as things stand
-now: who alone may make the first act on it (`Catalogue.read`)."""
-
-
-def anyone(member: MemberId, name: str) -> bool:
-    """Every member is told of every category: for a reader with no scopes to ask."""
-    return True
-
-
-ALLOWANCE = timedelta(days=1)
-"""How far past the reader's own clock an act may be dated: two machines' clocks apart."""
-
-
 @dataclass(frozen=True, slots=True)
 class Catalogue:
     """What stands of every act on record, read as `read` says, and indexed once, so every
@@ -198,42 +185,31 @@ class Catalogue:
     undos: Mapping[int, Act] = field(default_factory=dict)
     """The undo of each batch taken back, by its head."""
     declared: frozenset[str] = frozenset()
-    """Every category any act stands on record on, taken back or not: each is the household's,
-    its name told to every member from then on, as the act said it would."""
+    """Every category any act is on record on, taken back or not: each is the household's, its
+    name told to every member from then on, as the act said it would."""
     made_groups: tuple[str, ...] = ()
     """Every group a member made that stands, oldest first."""
 
     @classmethod
-    def read(
-        cls,
-        rows: Iterable[sqlite3.Row],
-        members: Mapping[MemberId, datetime],
-        *,
-        now: datetime,
-        anchored: Anchored = anyone,
-    ) -> Catalogue:
-        """The acts of `rows`, oldest first, keeping only what an act could have been:
+    def read(cls, rows: Iterable[sqlite3.Row]) -> Catalogue:
+        """The acts of `rows`, in the log's own order, keeping only rows shaped as an act:
 
-        - a known member's, of a known subject, action, name and value;
-        - dated with a zone, no earlier than the first of `members` joined and no later than
-          `now` and `ALLOWANCE`;
+        - a member's, of a known subject, action, name and value, at a readable moment with a
+          zone, which is only shown and decides nothing;
         - in a batch headed by an act of the same member at the same moment recorded before
           it, which heads its own batch;
-        - an undo withdrawing the head of a batch of its own author's that is no undo, once;
-        - on a category, only once a member told of it by their own scope, as `anchored`
-          says now, made the first act on it: an act before that decides nothing and
-          declares nothing, so no member makes another's private category the household's.
+        - an undo withdrawing the head of a batch of its own author's that is no undo, once.
 
+        Which act is latest is the log's own order, never its moment, so a clock that ran
+        fast or slow when an act was made changes nothing of what stands. Whether the member
+        was told of what they acted on was asked once, at the desk, when the act was made: an
+        act that stands in the log stands from then on, whatever anyone's books say later.
         Each in one pass, and every index of them in one more."""
-        known = dict(members)
-        since = min(known.values(), default=now)
-        until = now + ALLOWANCE
         acts: dict[int, Act] = {}
         withdrawn: set[int] = set()
-        anchors: set[str] = set()
         for row in rows:
-            act = _act(row, known)
-            if act is None or not _within(act.at, since, until):
+            act = _act(row)
+            if act is None:
                 continue
             if act.batch != act.id:
                 head = acts.get(act.batch)
@@ -257,10 +233,6 @@ class Catalogue:
                 ):
                     continue
                 withdrawn.add(target.id)
-            elif act.subject is Subject.CATEGORY and act.name not in anchors:
-                if not anchored(act.member_id, act.name):
-                    continue
-                anchors.add(act.name)
             acts[act.id] = act
         standing: dict[tuple[Subject, str, Action], str | None] = {}
         on: dict[str, list[Act]] = {}
@@ -291,7 +263,7 @@ class Catalogue:
             {name: tuple(found) for name, found in on.items()},
             {head: tuple(found) for head, found in batches.items()},
             undos,
-            frozenset(anchors),
+            frozenset(on),
             made,
         )
 
@@ -350,16 +322,7 @@ class Catalogue:
         ]
 
 
-def _within(at: datetime, since: datetime, until: datetime) -> bool:
-    """Whether `at` falls between `since` and `until`; never, for a moment no clock reads in
-    UTC, as the first or last day of the calendar in a far zone."""
-    try:
-        return since <= at <= until
-    except OverflowError:
-        return False
-
-
-def _act(row: sqlite3.Row, members: Mapping[MemberId, datetime]) -> Act | None:
+def _act(row: sqlite3.Row) -> Act | None:
     """One row as the act it records, or None where it reads as none."""
     try:
         subject, action = Subject(row["subject"]), Action(row["action"])
@@ -367,7 +330,7 @@ def _act(row: sqlite3.Row, members: Mapping[MemberId, datetime]) -> Act | None:
     except ValueError, TypeError:
         return None
     member, name, value = row["member_id"], row["name"], row["said"]
-    if member not in members or at.tzinfo is None or not isinstance(name, str):
+    if not isinstance(member, int) or at.tzinfo is None or not isinstance(name, str):
         return None
     if value is not None and not isinstance(value, str):
         return None
@@ -432,14 +395,9 @@ class CatalogueStore:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._db = conn
 
-    def read(self, now: datetime, anchored: Anchored = anyone) -> Catalogue:
-        """Every act on record, as `Catalogue.read` reads it at `now`."""
-        members = {
-            MemberId(r[0]): datetime.fromisoformat(r[1])
-            for r in self._db.execute("SELECT id, created_at FROM members")
-        }
-        rows = self._db.execute("SELECT * FROM category_acts ORDER BY id")
-        return Catalogue.read(rows, members, now=now, anchored=anchored)
+    def read(self) -> Catalogue:
+        """Every act on record, as `Catalogue.read` reads it."""
+        return Catalogue.read(self._db.execute("SELECT * FROM category_acts ORDER BY id"))
 
     def record(self, member: MemberId, changes: Sequence[Change], *, at: datetime) -> Act:
         """Append `changes` as one batch by `member` at `at`, each checked as `read` would

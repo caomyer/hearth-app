@@ -108,10 +108,12 @@ Each reply is `amended` with `act`, the token Undo takes back (`hearth.told`), `
 Each is display alone, so none is part of `books.standing`, none starts a recompute, and no recompute reads any: nothing a member does here can make one fail.
 Each is appended to `category_acts`, never written over, by `hearth.catalogue`, its one writer and reader, which only `hearth.disclosure` imports (`tests/test_architecture.py`).
 What stands is each category's or group's latest act of each kind that no undo took back; an act that changes several things at once, such as an order, is one batch, which one Undo takes back whole.
-The log is read as untrusted: a row no act could have been decides nothing, so nothing changed in the database by hand can make the app show what no act could say (`Catalogue.read`, `tests/native/test_category_acts.py`).
-That is a row of no member; of a moment before the household's first member joined, or more than a day after the reader's own clock, or of no moment a calendar has in UTC; of a name, action or value no act takes; batched under anything but the head of a batch of its own member's at its own moment; an undo of anything but such a head of its own member's, or of one taken back already; or, on a category, an act before the first by a member whose own scope books to that category as things stand.
-So no row put in by hand makes one member's private category the household's.
-The log is read once for each ask and indexed by category, by batch and by group as it is, so what an ask reads of it grows as the acts do; the first acts are checked against each author's own scope once for each author, never once for each category.
+What stands is decided by the log's own order, the place of each act in it, which is never told: an act's moment is only shown, so a clock that ran fast or slow when an act was made changes nothing of what stands, of which acts a batch holds, or of what an Undo takes back.
+The log's reader rejects a row by its shape alone (`Catalogue.read`): one of a subject, action, name or value no act takes, of no moment with a zone, batched under anything but the head of a batch of its own member's at its own moment, or an undo of anything but such a head of its own member's, or of one taken back already; such a row decides nothing, and every moment is written within the calendar, so no stored row stops a screen (`native.common.moment`).
+That is all the reader can know: whether a member was told of what they acted on is asked once, at the desk, when the act is made, and never again, so an act that stands in the log stands from then on, whatever anyone's books say later, and "told to every member from then on" holds as written.
+So the reader cannot tell a row someone wrote into the database by hand from an act, and trusts it if it is shaped as one: such a row could make a category the household's that its writer was never told of; whoever can write the database can do worse (`tests/native/test_category_acts.py` states the limit).
+No member is ever removed: the database keeps every member an act names. Were one gone, their acts would stand, as their rulings would, by nobody named, and nobody could take them back.
+The log is read once for each ask and indexed by category, by batch and by group, so what an ask reads of it grows as the acts do.
 
 Who may act, and on what:
 

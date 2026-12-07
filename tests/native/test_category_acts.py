@@ -22,6 +22,7 @@ from tests.conftest import FakeClock
 from tests.firstday import FirstDay
 from tests.household import noon
 from tests.native.test_spending import HEAD, household, kept_as
+from tests.native.test_spending import TODAY as TODAY_SPENT
 
 GROCERIES = "Expenses:Zq:Food:Groceries"
 DINING = "Expenses:Zq:Food:Dining"
@@ -387,15 +388,6 @@ def test_no_answer_or_reply_tells_the_number_of_an_act(fresh: FirstDay) -> None:
 
 
 TAMPERED = {
-    "a moment before anyone joined, in a zone far ahead": (
-        "UPDATE category_acts SET at = '0001-01-01T00:00:00+14:00'"
-    ),
-    "a moment far ahead of every clock": (
-        "UPDATE category_acts SET at = '9999-12-31T23:59:59+00:00'"
-    ),
-    "a moment a year before anyone joined": (
-        "UPDATE category_acts SET at = '2025-01-01T00:00:00+00:00'"
-    ),
     "a group a branch of the tree": (
         "UPDATE category_acts SET action = 'group', said = 'Expenses:Zq'"
     ),
@@ -404,7 +396,6 @@ TAMPERED = {
     "a category that is no category": (
         "UPDATE category_acts SET name = 'Assets:Avery:Zq:Checking'"
     ),
-    "a member who is no member": "UPDATE category_acts SET member_id = 999",
     "a moment of no zone": "UPDATE category_acts SET at = '2026-10-20T12:00:00'",
     "a moment of nothing": "UPDATE category_acts SET at = 'soon'",
     "an action of another subject": "UPDATE category_acts SET action = 'section'",
@@ -663,12 +654,13 @@ def test_a_row_batched_under_an_act_that_heads_no_batch_decides_nothing(
     assert "Chained" not in json.dumps(ask(fresh, "avery"))
 
 
-def test_a_first_act_by_a_member_not_told_of_the_category_declares_nothing(
-    fresh: FirstDay,
-) -> None:
-    """Avery's name on a first act on Blake's private falconry, put there by hand: Avery is
-    not told of it by Avery's own scope, so the act decides nothing and tells nobody anything;
-    Blake's own act on it is then its first."""
+def test_a_first_act_put_in_by_hand_is_trusted_as_the_stated_limit(fresh: FirstDay) -> None:
+    """The limit of what the log's reader can know, stated: whether a member was told of a
+    category is asked once, at the desk, when the act is made, never again. A first act on
+    Blake's private falconry put in by hand under Avery's name is shaped as an act, so it is
+    read as one, and makes the falconry the household's, told to Avery too. Whoever can write
+    the database can do worse; the desk alone refuses Avery the act."""
+    assert act(fresh, "avery", "label_category", category=FALCONRY, label="Birds") == "missing"
     conn = fresh.connect()
     try:
         conn.execute(
@@ -679,12 +671,112 @@ def test_a_first_act_by_a_member_not_told_of_the_category_declares_nothing(
     finally:
         conn.close()
 
-    assert FALCONRY not in listed(ask(fresh, "avery"))
-    assert listed(ask(fresh, "blake"))[FALCONRY]["history"] == []
-    assert listed(ask(fresh, "blake"))[FALCONRY]["label"] == "Falconry"
+    told = listed(ask(fresh, "avery"))[FALCONRY]
+    assert (told["label"], told["amount"], told["rows"]) == ("Birds", "0.00", 0)
+    assert [t["by"] for t in told["history"]] == ["Avery"]
+
+
+@pytest.mark.parametrize(
+    "at",
+    ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00", "2000-01-01T00:00:00+00:00"],
+    ids=["the first day, in a zone far ahead", "the last day, far behind", "before anyone"],
+)
+def test_an_acts_moment_is_only_shown_and_any_readable_one_is_shown(
+    fresh: FirstDay, at: str
+) -> None:
+    """An act's moment decides nothing; one at the edge of the calendar, or before anyone
+    joined, is shown at the first or last moment a clock reads, and the screen is there."""
+    act(fresh, "avery", "label_category", category=GROCERIES, label="Food shop")
+    conn = fresh.connect()
+    try:
+        conn.execute("UPDATE category_acts SET at = ?", (at,))
+    finally:
+        conn.close()
+
+    for viewer in ("avery", "blake"):
+        answer = ask(fresh, viewer)
+        assert answer["state"] == "ready", viewer
+        groceries = listed(answer)[GROCERIES]
+        assert groceries["label"] == "Food shop"
+        assert groceries["history"][0]["at"][:4] in {"0001", "9999", "2000"}
+
+
+def test_the_latest_act_is_the_logs_last_whatever_the_clock_said(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """Avery's clock runs backwards between acts, as a machine's may: what stands is the
+    last act made, each Undo takes back its own act, and every act made while the clock was
+    ahead is there to take back."""
+    fresh = household(tmp_path, clock)
+    clock.advance(timedelta(days=400))
+    first = act(fresh, "avery", "label_category", category=GROCERIES, label="Ahead")
+    clock.advance(timedelta(days=-800))
+    second = act(fresh, "avery", "label_category", category=GROCERIES, label="Behind")
+    hidden = act(fresh, "avery", "hide_category", category=GROCERIES, hide=True)
+    clock.advance(timedelta(days=400))
+
+    assert listed(ask(fresh, "avery"))[GROCERIES]["label"] == "Behind"
+    assert act(fresh, "avery", "undo_category", act=second["act"])["outcome"] == "undone"
+    assert listed(ask(fresh, "avery"))[GROCERIES]["label"] == "Ahead"
+    assert listed(ask(fresh, "avery"))[GROCERIES]["hides"] is True
+    assert act(fresh, "avery", "undo_category", act=hidden["act"])["outcome"] == "undone"
+    assert act(fresh, "avery", "undo_category", act=first["act"])["outcome"] == "undone"
+    found = listed(ask(fresh, "avery"))[GROCERIES]
+    assert (found["label"], found["hides"]) == ("Groceries", False)
+
+
+def test_the_acts_of_one_no_longer_a_member_stand_by_nobody_named(fresh: FirstDay) -> None:
+    """No member is ever removed: the household's database keeps every member any act names
+    (its foreign key). Were one gone, as the rulings stand of a member no longer there, so do
+    their acts: what they labelled reads so, by nobody named, and nobody may take it back."""
+    done = act(fresh, "blake", "label_category", category=FALCONRY, label="Hawks")
+    conn = fresh.connect()
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("UPDATE category_acts SET member_id = 999")
+    finally:
+        conn.close()
+
+    falconry = listed(ask(fresh, "avery"))[FALCONRY]
+    assert falconry["label"] == "Hawks"
+    assert [(t["by"], t["act"]) for t in falconry["history"]] == [(None, None)]
+    assert act(fresh, "blake", "undo_category", act=done["act"]) == "missing"
+
+
+@pytest.mark.parametrize(
+    "later",
+    ["booked elsewhere", "booked back", "deleted", "shared otherwise"],
+)
+def test_once_declared_nothing_its_member_does_privately_changes_what_another_is_told(
+    tmp_path: Path, clock: FakeClock, later: str
+) -> None:
+    """Blake labels Blake's falconry, which makes it the household's. From then on, whatever
+    Blake does privately, booking its one row to home, booking it back, taking the row away,
+    or sharing otherwise short of everything, Avery's categories are the same, every field."""
+    falcon = f'2026-10-12 * "Zq Mews" ""\n  Assets:Blake:Zq:Wallet  -73.19 USD\n  {FALCONRY}\n'
+    fresh = kept_as(tmp_path, clock, HEAD + falcon, TODAY_SPENT)
+    share(fresh, "blake", frozenset())
     assert act(fresh, "blake", "label_category", category=FALCONRY, label="Hawks")["act"]
-    assert listed(ask(fresh, "avery"))[FALCONRY]["label"] == "Hawks"
-    assert [t["by"] for t in listed(ask(fresh, "avery"))[FALCONRY]["history"]] == ["Blake"]
+    before = unnamed(ask(fresh, "avery"))
+    assert listed(before)[FALCONRY]["label"] == "Hawks"
+
+    ledger = fresh.settings.ledger
+    assert ledger is not None
+    match later:
+        case "booked elsewhere":
+            ledger.write_text(HEAD + falcon.replace(FALCONRY, HOME))
+        case "booked back":
+            ledger.write_text(HEAD + falcon.replace(FALCONRY, HOME))
+            fresh.bookkeeper.recompute(wait=True)
+            ledger.write_text(HEAD + falcon)
+        case "deleted":
+            ledger.write_text(HEAD)
+        case "shared otherwise":
+            share(fresh, "blake", DEFAULT_SHARED | {Facet.TRANSACTIONS})
+    fresh.bookkeeper.recompute(wait=True)
+    assert fresh.bookkeeper.status.failure is None
+
+    assert unnamed(ask(fresh, "avery")) == before
 
 
 def test_a_category_reads_apart_from_the_groups_of_its_section_too(fresh: FirstDay) -> None:

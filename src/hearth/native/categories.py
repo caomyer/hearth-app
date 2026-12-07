@@ -71,7 +71,7 @@ __all__ = ["categories_screen", "says"]
 
 def categories_screen(view: Disclosure, asked: object, around: Around) -> Answer:
     assert asked is None or isinstance(asked, Month)  # noqa: S101 - read by `read_month`
-    return _categories(view.categories(asked, around.conn, around.clock()), around.teller)
+    return _categories(view.categories(asked, around.conn), around.teller)
 
 
 def _usual(found: Spending) -> Answer:

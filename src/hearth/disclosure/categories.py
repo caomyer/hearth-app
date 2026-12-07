@@ -32,7 +32,6 @@ from hearth.catalogue import (
     MOST_ORDERED,
     Act,
     Action,
-    Anchored,
     Catalogue,
     CatalogueStore,
     Change,
@@ -376,13 +375,11 @@ class CategoryDesk:
     ``access.may_shape_categories`` says. Nothing here changes a figure or starts a recompute.
     """
 
-    def __init__(
-        self, h: Household, store: CatalogueStore, clock: Clock, anchored: Anchored
-    ) -> None:
+    def __init__(self, h: Household, store: CatalogueStore, clock: Clock) -> None:
         self._h = h
         self._store = store
         self._clock = clock
-        self._catalogue = store.read(clock(), anchored)
+        self._catalogue = store.read()
         self._told = told_of(h, self._catalogue)
 
     @property

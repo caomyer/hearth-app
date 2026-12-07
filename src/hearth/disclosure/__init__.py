@@ -10,7 +10,7 @@ Anything that does not exist and anything the viewer may not see raise the same
 """
 
 import sqlite3
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -580,46 +580,19 @@ class Disclosure:
         self,
         month: Month | None,
         conn: sqlite3.Connection | None = None,
-        now: datetime | None = None,
     ) -> categories_view.Categories:
         """Every category the viewer may know of, in its section and group, labelled and
-        ordered as members said in `conn`'s acts on them, read at `now` (``hearth.catalogue``),
+        ordered as members said in `conn`'s acts on them (``hearth.catalogue``),
         with the spending screen's figures of it over the month asked, the books' own unless
         told, and what the viewer has taught hearth to suggest as it
         (``hearth.disclosure.categories``)."""
-        catalogue = None
-        if conn is not None:
-            moment = now or self._require_books().computed_at
-            catalogue = CatalogueStore(conn).read(moment, self._anchored())
+        catalogue = CatalogueStore(conn).read() if conn is not None else None
         return categories_view.categories(self._household(), self.spending(month), catalogue)
 
     def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
         """Where the viewer changes how the household's categories read, which changes no
         figure and starts no recompute (``hearth.catalogue``)."""
-        h = self._household()
-        return categories_view.CategoryDesk(h, CatalogueStore(conn), clock, self._anchored())
-
-    def _anchored(self) -> Callable[[MemberId, str], bool]:
-        """Whether a member is told of a category by what their own scope books to: who alone
-        may make the first act on it (``Catalogue.read``). Worked out once for each member
-        asked of, from the books the recompute read, so it costs a pass over the books'
-        signatures for each member who made a first act, never one for each category."""
-        books = self._require_books()
-        by_id = {m.id: m for m in self._members}
-        own: dict[MemberId, frozenset[str]] = {}
-
-        def anchored(member_id: MemberId, name: str) -> bool:
-            if member_id not in own:
-                member = by_id.get(member_id)
-                if member is None:
-                    own[member_id] = frozenset()
-                else:
-                    gate = Gate(member, self._choices)
-                    h = Household.of(gate, self._members, self._accounts, books)
-                    own[member_id] = categories_view.own(h)
-            return name in own[member_id]
-
-        return anchored
+        return categories_view.CategoryDesk(self._household(), CatalogueStore(conn), clock)
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full
