@@ -83,6 +83,9 @@ final class Navigator {
     var byHand: ByHandAsk?
     /// Whether the toolbar's Banks popover is open: Home's Needs you list opens it too.
     var banksShown = false
+    /// The category Spending opens beside its list, by its ledger name, as Home's top
+    /// categories lead there; taken once Spending has it.
+    var spendingFocus: String?
 
     init(desk: Desk, place: Place = .overview) {
         self.desk = desk
@@ -310,6 +313,11 @@ struct BooksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Palette.surface)
+            // How the banks stand, opened from the toolbar's Banks item, under the toolbar and
+            // inward from the window's trailing edge, as the mock draws it.
+            .overlay(alignment: .topTrailing) {
+                BanksOverlay(navigator: navigator, isSample: isSample)
+            }
             .modifier(KeysRecorded())
             // The window says where the person is, as every Mac window does.
             .navigationTitle(title)
@@ -362,6 +370,8 @@ struct BooksView: View {
             }
         }
         .task { await navigator.desk.overview.watch() }
+        // Home's row of three and its top categories, the books' own month.
+        .task { await navigator.desk.spending.watch() }
         .task { await navigator.desk.accounts.watch() }
         .task { await navigator.desk.sync.watch() }
         .task {
@@ -459,7 +469,7 @@ struct BooksView: View {
         case .overview:
             OverviewView(model: navigator.desk.overview, isSample: isSample)
         case .spending:
-            ComingScreen(sentence: "Spending is being built.", identifier: "spending.coming")
+            SpendingView(model: navigator.desk.spendingMonth)
         case .categories:
             ComingScreen(sentence: "Categories is being built.", identifier: "categories.coming")
         case .review:
@@ -634,6 +644,37 @@ private struct SidebarFoot: View {
         .help("Settings")
         .accessibilityLabel(member.map { "\($0), Settings" } ?? "Settings")
         .accessibilityIdentifier("sidebar.settings")
+    }
+}
+
+/// The Banks item's panel while it is open: a click anywhere else in the screen, Escape or
+/// going elsewhere closes it.
+private struct BanksOverlay: View {
+    @Bindable var navigator: Navigator
+    let isSample: Bool
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        if navigator.banksShown {
+            ZStack(alignment: .topTrailing) {
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { navigator.banksShown = false }
+                    .accessibilityHidden(true)
+                BanksPanel(model: navigator.desk.sync, isSample: isSample) {
+                    navigator.banksShown = false
+                    openSettings()
+                }
+                .padding(.top, 6)
+                .padding(.trailing, 12)
+                .background {
+                    Button("Close") { navigator.banksShown = false }
+                        .keyboardShortcut(.cancelAction)
+                        .hidden()
+                }
+            }
+            .onChange(of: navigator.place) { navigator.banksShown = false }
+        }
     }
 }
 

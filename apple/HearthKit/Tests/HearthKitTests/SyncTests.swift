@@ -171,7 +171,7 @@ struct SyncTests {
                 "Plaid could not be reached. Hearth tries again in the morning.",
             ])
         // The control's line says who needs the person, in place of how fresh the banks are.
-        #expect(model.label(now: afternoon, calendar: utc, locale: unitedStates) == "Wrenfield Brokerage needs you")
+        #expect(model.label(now: afternoon, calendar: utc, locale: unitedStates) == "1 bank needs you")
     }
 
     @Test("asking switched off is a choice, said plainly; only what needs the person warns")
@@ -202,7 +202,7 @@ struct SyncTests {
         #expect(two.label() == "2 banks need you")
     }
 
-    @Test("the sample's banks are said to be invented, and its sign-in is shown, not asked for")
+    @Test("the sample's banks are said to be invented, and its bank to sign in to needs the person as their own would")
     func sample() async {
         let answer = banks(
             asking: [],
@@ -213,18 +213,18 @@ struct SyncTests {
         let model = SyncModel(engine: ScriptedSyncs([answer]))
         await model.refresh()
 
-        #expect(model.label(sample: true) == "Invented banks")
-        #expect(!model.needsAttention(sample: true))
+        #expect(model.label(sample: true) == "1 bank needs you")
+        #expect(model.needsAttention(sample: true))
         #expect(
             model.banks?.notes(sample: true) == [
                 Banks.Note(
                     text:
-                        "Cedar Card shows a bank that wants you to sign in again. With your own banks, you do that in Hearth in the browser.",
-                    needsYou: false)
+                        "Cedar Card needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in Hearth in the browser.",
+                    needsYou: true)
             ])
-        // The same banks in a household's own books need the person.
+        // The same banks in a household's own books need the person, said as their own.
         #expect(model.needsAttention)
-        #expect(model.label() == "Cedar Card needs you")
+        #expect(model.label() == "1 bank needs you")
     }
 
     @Test("a sync that stopped, or keys the Keychain would not give, are said as such")

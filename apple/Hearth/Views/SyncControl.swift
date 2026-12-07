@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The toolbar's one Banks status item, on every screen of the books: when the banks were last
 /// updated, or, in amber, that a bank needs the person; it opens how each of them stands, what
-/// needs the person first, and the control that asks them again now.
+/// needs the person first, and the control that asks them again now (`BanksPanel`, which the
+/// books' window draws under the toolbar, its trailing edge on the window's).
 ///
 /// With asking switched off it says so plainly, as the person's own choice, and its popover
 /// leads to Settings, where it is switched on: nothing here looks like a sync that does not
@@ -17,7 +18,6 @@ struct SyncControl: View {
     /// and the item drawn anew as it changes keeps it open.
     @Binding var shown: Bool
 
-    @Environment(\.openSettings) private var openSettings
 
     private var label: String { model.label(sample: isSample) }
     private var attention: Bool { model.needsAttention(sample: isSample) }
@@ -40,12 +40,6 @@ struct SyncControl: View {
                 // says is a new view each time it changes: VoiceOver, and the tests, then read
                 // what is on screen.
                 .id(Appearance(label: label, attention: attention, syncing: model.isSyncing, mayAsk: model.mayAsk))
-            }
-            .popover(isPresented: $shown, arrowEdge: .bottom) {
-                BanksPopover(model: model, isSample: isSample) {
-                    shown = false
-                    openSettings()
-                }
             }
             .onAppear {
                 // A debug build asked to show how the banks stand shows it once they are known.
@@ -110,7 +104,7 @@ private struct BanksPill: View {
 
 /// How each of the viewer's banks stands: what needs them first, then every bank and when it
 /// was last updated, what the last sync brought, and the way to ask again.
-private struct BanksPopover: View {
+struct BanksPanel: View {
     let model: SyncModel
     let isSample: Bool
     let openSettings: () -> Void
@@ -160,6 +154,11 @@ private struct BanksPopover: View {
         }
         .frame(width: 372, alignment: .leading)
         .background(Palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.lineStrong, lineWidth: 1))
+        .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sync.panel")
     }
 
     private var rule: some View {
