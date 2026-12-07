@@ -77,33 +77,46 @@ extension View {
 /// and is never cut, the footnote taking another line instead; the moment, then what only
 /// explains, give way first. Each line is one line of text, never a paragraph that wraps,
 /// which the window would measure as a word to a line when it works out how short it may be.
+///
+/// Its width is the frame's to give, never its words' to ask: it asks for no width at all, so
+/// nothing it says can widen the window or the split it is in, and the lines are laid out
+/// again only when the width it was given, or what it says, changes, never as it is drawn.
 struct Footnote: View {
     let sentences: [FootnoteSentence]
-    /// The width the footnote's words have, once it is known.
+    /// The width the frame gives the footnote's words, once it is known.
     @State private var width: Double = 0
+    /// Its sentences laid in lines that width wide.
+    @State private var lines: [FootnoteDrawn] = []
 
     var body: some View {
         if !sentences.isEmpty {
-            let lines = FrameWords.footnoteLines(
-                sentences, width: width > 0 ? width : .greatestFiniteMagnitude, measure: Self.measure)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.text)
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink3)
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
                         .accessibilityIdentifier(line.identifier ?? "footnote")
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            // Whatever it says, it asks for no width: the frame gives it its own.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .clipped()
             .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width = $0 }
+            .onChange(of: width, initial: true) { layOut() }
+            .onChange(of: sentences) { layOut() }
             .padding(.horizontal, FrameMetrics.margin)
             .padding(.vertical, lines.count > 1 ? 6 : 0)
             .background(Palette.surface)
             .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         }
+    }
+
+    /// The lines, for the width given; nothing until the frame has given one, so the footnote
+    /// never stands taller than its words need while the window settles.
+    private func layOut() {
+        let laid = width >= 1 ? FrameWords.footnoteLines(sentences, width: width, measure: Self.measure) : []
+        if laid != lines { lines = laid }
     }
 
     /// How wide a line is drawn, in the footnote's own font.

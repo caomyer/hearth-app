@@ -1274,6 +1274,42 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove Housing, in Reports"].waitForExistence(timeout: 30), "the journal is not narrowed to the category")
     }
 
+    /// Every screen stands at CI's window and at the least window Hearth allows, with its
+    /// inspector open where it has one, and moving through the places by their keys: the app
+    /// keeps running, and the footnote says what each figure rests on, whatever gives way.
+    @MainActor
+    func testEveryScreenStandsAtTheLeastWindowItsCaveatsSaid() {
+        // Each screen opened, what its footnote must say, if anything, and what shows it is in.
+        let screens: [(start: String, caveat: String?, shown: String)] = [
+            ("overview:networth", "not reviewed yet", "overview.inspector.title"),
+            ("spending:Groceries", "not reviewed yet", "spending.inspector.edit"),
+            ("categories:Groceries", "Without", "categories.inspector.title"),
+            ("transaction:Greenleaf Market", nil, "transactions.list"),
+            ("holding:BIDX", nil, "price.title"),
+        ]
+        for size in ["1024x674", "1000x560"] {
+            for screen in screens {
+                let app = sample(startingOn: screen.start, size: size)
+                let shown = app.descendants(matching: .any)[screen.shown].firstMatch
+                XCTAssertTrue(shown.waitForExistence(timeout: 60), "\(screen.start) at \(size) did not open")
+                if let caveat = screen.caveat {
+                    let said = app.staticTexts.matching(
+                        NSPredicate(format: "(identifier CONTAINS 'footnote' OR identifier CONTAINS 'freshness' OR identifier CONTAINS 'asOf') AND (value CONTAINS %@ OR label CONTAINS %@)", caveat, caveat)
+                    ).firstMatch
+                    if !said.waitForExistence(timeout: 20) { print(app.debugDescription) }
+                    XCTAssertTrue(said.exists, "\(screen.start) at \(size): the footnote does not say \(caveat)")
+                }
+                // Through every place by its key and back, the window settling at each.
+                for key in ["1", "2", "3", "4", "5", "6", "1"] {
+                    app.typeKey(key, modifierFlags: .command)
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+                    XCTAssertEqual(app.state, .runningForeground, "\(screen.start) at \(size): the app stopped after Command-\(key)")
+                }
+                app.terminate()
+            }
+        }
+    }
+
     /// A category opened from Spending is opened on Categories, beside its list.
     @MainActor
     func testSpendingsEditCategoryOpensItInCategories() {

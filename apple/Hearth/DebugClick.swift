@@ -12,7 +12,8 @@ import HearthKit
 /// - `balance:<account>`, the balance sheet's end figure of the account of that name, which
 ///   opens the account's page, its rows from its opening through the day;
 /// - `editCategory:<category>`, Spending's Edit Category of the category of that label, which
-///   opens it on Categories.
+///   opens it on Categories;
+/// - `tour`, every place in turn, twice, as Command and a number moves the window through them.
 ///
 /// Underscores stand for spaces, as the snapshot script writes them.
 enum DebugClick {
@@ -59,6 +60,15 @@ enum DebugClick {
                 case .parts(_, let on, let exchanged) = end.leads?["value"]
             else { return }
             navigator.showBalance(of: account, on: on, figure: end.value, exchanged: exchanged)
+        case "tour":
+            // Every place in turn, as Command and a number moves the window through them, so a
+            // place whose drawing unsettles the window is met as a person would meet it.
+            for _ in 0..<2 {
+                for place in [Place.statements, .overview, .spending, .categories, .transactions, .holdings, .accounts, .review] {
+                    navigator.go(to: place)
+                    try? await Task.sleep(for: .milliseconds(700))
+                }
+            }
         case "editCategory" where parts.count == 2:
             let label = parts[1].replacingOccurrences(of: "_", with: " ")
             guard let spending = await ready({ navigator.desk.spendingMonth.content }),
