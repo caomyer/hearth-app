@@ -32,6 +32,8 @@ public final class Desk {
     public let spendingMonth: ScreenModel<Spending>
     /// The household's categories, as the viewer is told of them.
     public let categories: ScreenModel<Categories>
+    /// How the household started its categories, and each way it may start.
+    public let starters: ScreenModel<Starters>
     /// How the categories read: each act display alone, never a recompute.
     public private(set) var categoryDesk: CategoryDesk!
 
@@ -84,6 +86,7 @@ public final class Desk {
         spending = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
         spendingMonth = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
         categories = ScreenModel(engine: engine, screen: "categories", pause: pause, signedOut: signedOut)
+        starters = ScreenModel(engine: engine, screen: "starters", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
         categoryDesk = CategoryDesk(engine: engine, signedOut: signedOut) { [weak self] in await self?.relabelled(pause: pause) }
@@ -181,6 +184,10 @@ public final class Desk {
     /// (`recomputing`), never showing the figures from before as current.
     private func relabelled(pause: @escaping @Sendable (Duration) async throws -> Void) async {
         await categories.refresh()
+        // Whether the household has started, which a set chosen or taken back changes.
+        if starters.state != .starting {
+            await starters.refresh()
+        }
         for screen in [spending, spendingMonth] where screen.state != .starting {
             await screen.refresh()
         }

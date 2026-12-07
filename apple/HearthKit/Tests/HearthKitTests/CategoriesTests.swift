@@ -266,6 +266,92 @@ struct CategoriesTests {
         #expect(sent[0].given.count == 2)
     }
 
+    @Test("a category says whether a member made it, and which of the bank's categories land in it")
+    func madeAndBank() throws {
+        let plain = try answer()
+        let home = try #require(plain.category("Expenses:Zq:Home"))
+        #expect(home.made == false)
+        #expect(home.bank == [])
+        let says = "Food and drink: groceries"
+        let categories = try changed([
+            "Expenses:Zq:Home": [
+                "made": true, "bank": [["category": "FOOD_AND_DRINK_GROCERIES", "says": says]],
+            ]
+        ])
+        let made = try #require(categories.category("Expenses:Zq:Home"))
+        #expect(made.made == true)
+        #expect(made.bank?.map(\.says) == [says])
+        #expect(made.bank?.first?.category == "FOOD_AND_DRINK_GROCERIES")
+        #expect(CategoriesWords.bank(made, locale: unitedStates) == says)
+        #expect(CategoriesWords.bank(home) == nil)
+        let two = try changed([
+            "Expenses:Zq:Home": [
+                "made": true,
+                "bank": [
+                    ["category": "FOOD_AND_DRINK_GROCERIES", "says": says],
+                    ["category": "GENERAL_MERCHANDISE_SUPERSTORES", "says": "General merchandise: superstores"],
+                ],
+            ]
+        ])
+        let both = try #require(two.category("Expenses:Zq:Home"))
+        #expect(
+            CategoriesWords.bank(both, locale: unitedStates)
+                == "Food and drink: groceries and General merchandise: superstores")
+    }
+
+    @Test("a new category's refusal is said beside the field it is about, in the engine's words")
+    func newCategoryFields() throws {
+        for why in ["not_a_category", "section", "exists", "name_unseen", "name_mixed", "name_taken"] {
+            #expect(CategoriesWords.field(of: why) == .name, "\(why)")
+        }
+        #expect(CategoriesWords.field(of: "other_section") == .group)
+        for why in ["empty", "long", "unreadable", "mixed", "taken"] {
+            #expect(CategoriesWords.field(of: why) == .label, "\(why)")
+        }
+        #expect(CategoriesWords.field(of: "kind") == .form)
+        // The engine's sentence is what is said, whatever the app would have said.
+        let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
+        let refused = (replies["refused_name"] as? [String: Any])?["refused"] as? [String: Any]
+        let said = try #require(refused?["said"] as? String)
+        #expect(CategoriesWords.refused("name_taken", said: said) == said)
+        #expect(CategoriesWords.refused("in_use", said: "").hasPrefix("Transactions are booked to it"))
+    }
+
+    @Test("making, removing and starting are sent as the engine reads them, and the screens ask again")
+    @MainActor
+    func makeRemoveStart() async throws {
+        let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
+        func result(_ key: String) throws -> ActResult {
+            let value = replies[key] as Any
+            let object = (value as? [String: Any]) ?? ["outcome": value]
+            return try replyDecoder().decode(ActResult.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let engine = Acts(results: [
+            try result("new_category"), try result("refused_name"), try result("new_category"),
+            try result("remove_category"), try result("start_categories"),
+        ])
+        var after = 0
+        let desk = CategoryDesk(engine: engine, after: { after += 1 })
+        #expect(await desk.newCategory("Expenses:Zq:Pets", in: "spending") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        guard case .refused(let why, let said) = await desk.newCategory("Expenses:Zq:PETS", in: "spending") else {
+            Issue.record("a name like one shown was not refused")
+            return
+        }
+        #expect(why == "name_taken" && CategoriesWords.field(of: why) == .name && said.hasPrefix("That name reads the same"))
+        _ = await desk.newCategory("Expenses:Zq:Vet", in: "spending", group: "a73df1f988", label: "Vet bills")
+        #expect(await desk.remove("Expenses:Zq:Pets") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        #expect(await desk.start(from: "simple") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        #expect(after == 4, "after was \(after)")
+        let sent = await engine.sent
+        #expect(sent.map(\.action) == ["new_category", "new_category", "new_category", "remove_category", "start_categories"])
+        // No group and no label are left out, never sent empty.
+        #expect(sent[0].given == ["category": .text("Expenses:Zq:Pets"), "section": .text("spending")])
+        #expect(sent[2].given["group"] == .text("a73df1f988"))
+        #expect(sent[2].given["label"] == .text("Vet bills"))
+        #expect(sent[3].given == ["category": .text("Expenses:Zq:Pets")])
+        #expect(sent[4].given == ["start": .text("simple")])
+    }
+
     @Test("a label set back to its name, and a category back in its guess, send null")
     @MainActor
     func nulls() async throws {

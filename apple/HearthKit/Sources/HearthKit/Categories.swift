@@ -114,8 +114,21 @@ public struct Categories: Screen {
         public var mergedFrom: [Named]? = nil
         /// Its own merge on record that the books set aside, changing nothing.
         public var mergeAside: MergeAside? = nil
+        /// Whether a member made it, and it stands made, so it may be removed while nothing of
+        /// the viewer's books to it; nil from an older engine.
+        public var made: Bool? = nil
+        /// Each of the bank's own categories the household's map sends to it, in the engine's
+        /// words.
+        public var bank: [BankCategory]? = nil
 
         public var id: String { name }
+    }
+
+    /// One of the bank's own categories whose rows land in a category, by the household's map:
+    /// its name at the bank, and what the engine says of it.
+    public struct BankCategory: Decodable, Sendable, Equatable {
+        public let category: String
+        public let says: String
     }
 
     /// A category named beside its label.

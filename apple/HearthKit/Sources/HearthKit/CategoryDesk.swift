@@ -17,9 +17,9 @@ public enum CategoryActed: Equatable, Sendable {
 
 /// The viewer's own desk of categories (`hearth.native.categories.ACTS`, `docs/categories.md`):
 /// how a category or a group reads, which group a category is in, their order, and hiding when
-/// unused, each display alone; and the three acts that change the books, a category's kind,
-/// forgetting a rule and merging one category into another, which the engine works out again
-/// behind the app. After each act saved or
+/// unused, each display alone; and the acts that change the books, a category's kind,
+/// forgetting a rule, merging one category into another, making and removing a category, and
+/// starting from a set, which the engine works out again behind the app. After each act saved or
 /// taken back, every screen on hand asks again, and keeps asking while the books are worked out.
 @MainActor
 @Observable
@@ -91,6 +91,29 @@ public final class CategoryDesk {
     /// the other's from then on. It changes the books, which the engine works out again.
     public func merge(_ category: String, into: String) async -> CategoryActed {
         await act("merge_category", ["category": .text(category), "into": .text(into)])
+    }
+
+    /// Makes a category no row need book to yet: `category` its ledger name, in `section`,
+    /// optionally in `group`, a group made there, and labelled `label`. It changes the books,
+    /// which the engine works out again.
+    public func newCategory(_ category: String, in section: String, group: String? = nil, label: String? = nil) async
+        -> CategoryActed
+    {
+        var given: Given = ["category": .text(category), "section": .text(section)]
+        if let group, !group.isEmpty { given["group"] = .text(group) }
+        if let label, !label.isEmpty { given["label"] = .text(label) }
+        return await act("new_category", given)
+    }
+
+    /// Removes a category a member made, while none of the viewer's rows book to it.
+    public func remove(_ category: String) async -> CategoryActed {
+        await act("remove_category", ["category": .text(category)])
+    }
+
+    /// Starts the household's categories from a way the `starters` screen offers: a set, which
+    /// is one act one Undo takes back whole, or the household's own ledger.
+    public func start(from way: String) async -> CategoryActed {
+        await act("start_categories", ["start": .text(way)])
     }
 
     /// Takes back one of the viewer's own acts, whole.

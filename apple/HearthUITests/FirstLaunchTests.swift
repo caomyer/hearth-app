@@ -1450,6 +1450,44 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(coffee.exists, "Undo did not give Coffee back")
     }
 
+    /// A category is made from the list's head, by its name in the books: it is listed and
+    /// opens beside the list, where, made in hearth with nothing booked to it, it is removed,
+    /// and over the list it says so.
+    @MainActor
+    func testACategoryIsMadeShownAndRemoved() {
+        let app = sample(startingOn: "categories")
+        let new = app.buttons["categories.newCategory"]
+        XCTAssertTrue(new.waitForExistence(timeout: 60), "Categories offers no New Category")
+        new.click()
+        let name = app.textFields["categories.newCategory.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "New Category asks for no name")
+        type("Expenses:Hobbies", into: name, in: app)
+
+        let listed = app.descendants(matching: .any)["categories.category.Hobbies"].firstMatch
+        let title = app.staticTexts["categories.inspector.title"]
+        let deadline = Date().addingTimeInterval(90)
+        while !(listed.exists && title.exists && text(of: title) == "Hobbies"), Date() < deadline {
+            XCTAssertFalse(app.staticTexts["categories.newCategory.refused"].exists, "the category was refused")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertTrue(listed.exists, "the category made is not listed")
+        XCTAssertEqual(text(of: title), "Hobbies", "the category made did not open beside the list")
+
+        let remove = app.buttons["categories.inspector.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "a category made in hearth offers no Remove")
+        reveal(remove, in: app)
+        remove.click()
+        let notice = app.staticTexts["categories.notice.text"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 30), "nothing said the category was removed")
+        XCTAssertEqual(text(of: notice), "Removed Hobbies")
+        XCTAssertFalse(app.staticTexts["categories.inspector.removeRefused"].exists, "the removal was refused")
+        let gone = Date().addingTimeInterval(90)
+        while listed.exists, Date() < gone {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertFalse(listed.exists, "the category removed is still listed")
+    }
+
     /// Home's net worth opens what it is made of beside it, whose groups open the balance
     /// sheet.
     @MainActor
