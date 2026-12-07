@@ -60,7 +60,7 @@ from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.members import Member
 from hearth.names import readable
-from hearth.native import editing, leads, ledger, review, statements
+from hearth.native import editing, leads, ledger, review, spending, statements
 from hearth.native.common import (
     CATEGORY,
     DAY,
@@ -905,6 +905,7 @@ SCREENS: Mapping[str, Screen] = {
     "income_statement": Screen(statements.read_columns, statements.income_statement_screen),
     "balance_sheet": Screen(statements.read_valued, statements.balance_sheet_screen),
     "year_by_year": Screen(statements.read_years, statements.years_screen),
+    "spending": Screen(spending.read_month, spending.spending_screen),
     "holdings": Screen(_nothing, holdings),
     "entry": Screen(editing.read_entry, editing.entry_screen),
     "kept": Screen(_nothing, editing.kept_screen),

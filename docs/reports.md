@@ -217,6 +217,7 @@ The floor is of what the viewer reads, so whether a statement is there says noth
   Its net worth at market value is Overview's, for the same parts and day.
 - Year by year is net worth, pay, tax, spending, saved from work and the savings rate for every year the books hold.
   A year is sparse when the books hold fewer than half its months in full, of those it has had so far for the year in progress (`SPARSE_SHARE`).
+- Spending is a month of these figures by category, against the usual month, beside twelve months of spending and income, over the same scope (`docs/spending.md`).
 
 ### What it costs
 

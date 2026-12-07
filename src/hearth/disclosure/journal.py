@@ -126,6 +126,10 @@ class Show(StrEnum):
     """The rows against equity outside Review's waiting accounts: a pad or an adjustment after
     an account's rows, what a balance and the books disagree by; each by that part, as why
     net worth changed counts it beside the openings, which no row is (`Other.OPENING`)."""
+    MOVED = "moved"
+    """The moves between the viewer's own accounts (`TRANSFERS`), each by what moved
+    (`Entry.amount`, whichever way): a transfer nets to nothing in `Journal.sum`, so the money
+    moved between them is these rows' parts added up."""
 
 
 UNPLACED = frozenset(
@@ -680,7 +684,7 @@ def _by_part(narrowed: Filter) -> bool:
         or narrowed.category is not None
         or _unplaced(narrowed)
         or _held(narrowed)
-        or narrowed.show is Show.ADJUSTMENTS
+        or narrowed.show in (Show.ADJUSTMENTS, Show.MOVED)
         or narrowed.within is Within.ACROSS
     )
 
@@ -780,6 +784,8 @@ def _part(entry: Entry, narrowed: Filter) -> Entry:
         return replace(entry, part=_not_placed(entry, narrowed.show))
     if narrowed.show is Show.ADJUSTMENTS:
         return replace(entry, part=-(entry.adjusts or Decimal(0)))
+    if narrowed.show is Show.MOVED:
+        return replace(entry, part=abs(entry.amount))
     mine = sum((s.amount for s in entry.sides if _wanted(s.category, narrowed)), Decimal(0))
     return replace(entry, part=-mine)
 
@@ -840,7 +846,7 @@ def _shows(entry: Entry, show: Show) -> bool:
             return True
         case Show.UNREVIEWED:
             return entry.unreviewed
-        case Show.TRANSFERS:
+        case Show.TRANSFERS | Show.MOVED:
             return entry.kind is Kind.TRANSFER
         case Show.CHECKS:
             return entry.kind is Kind.BALANCE
