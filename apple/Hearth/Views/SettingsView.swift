@@ -34,7 +34,7 @@ private struct BanksPane: View {
                     Toggle(isOn: binding(\.transactions)) {
                         Text("Ask your banks for new transactions")
                         Text(
-                            "When Hearth opens, every morning while it is open, and when you press Update now. Balances come with them."
+                            "When hearth opens, every morning while it is open, and when you press Update now. Balances come with them."
                         )
                     }
                     .accessibilityIdentifier("settings.transactions")
@@ -63,11 +63,11 @@ private struct BanksPane: View {
                 } footer: {
                     // What is not done here, said as quietly as the sample's footnote.
                     Text(
-                        "Connecting a bank, signing in to one again, and removing a connection are done in Hearth in the browser."
+                        "Connecting a bank, signing in to one again, and removing a connection are done in hearth in the browser."
                     )
                 }
             } else {
-                Text("Open your books to choose what Hearth may ask your banks.")
+                Text("Open your books to choose what hearth may ask your banks.")
                     .foregroundStyle(.secondary)
             }
         }

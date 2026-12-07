@@ -240,7 +240,7 @@ private struct NameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Name an Account Hearth Does Not See")
+            Text("Name an Account hearth Does Not See")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Palette.ink)
             Text("A cash wallet, a loan between family, or a bank nobody connected. Hearth keeps it by hand: you add what moves in and out of it, and count what it holds when you like.")
@@ -300,7 +300,7 @@ private struct NameSheet: View {
                         .background(RoundedRectangle(cornerRadius: 6).fill(Palette.warningBackground))
                         .accessibilityIdentifier("name.refusal")
                 }
-                Text("No balance is asked for: count it once it is named, and Hearth keeps it from then on.")
+                Text("No balance is asked for: count it once it is named, and hearth keeps it from then on.")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink3)
                     .fixedSize(horizontal: false, vertical: true)

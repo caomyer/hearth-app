@@ -33,7 +33,7 @@ struct AccountsView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There are no accounts for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let accounts):
             if accounts.groups.isEmpty {
                 Unavailable(title: "No accounts yet", detail: "Accounts appear once one is in the books.")
@@ -314,7 +314,7 @@ private struct AccountList: View {
                     Label("Add an account by hand", systemImage: "plus")
                 }
                 .buttonStyle(SmallButtonStyle())
-                .help("Add an account Hearth does not see, such as cash or a loan between family, to keep by hand")
+                .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
                 .accessibilityIdentifier("accounts.name")
                 Button { openSettings() } label: {
                     Label("Connect a bank", systemImage: "plus")
@@ -734,7 +734,7 @@ struct AccountView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is no such account for you here.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let page):
             VStack(alignment: .leading, spacing: 0) {
                 AccountTop(page: page, short: height < AccountTop.roomForAChartUnder)
@@ -956,7 +956,7 @@ enum AccountNotes {
         var second: [String] = []
         if let held = page.heldBack {
             second.append(
-                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so Hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
+                "Its imported ledger holds an entry on it dated ahead, on \(day(held.from)), so hearth brings in its bank's transactions only from then. Until then its data ends on \(day(held.through)), and the months since read as incomplete."
             )
         }
         if let start = page.runningStart() {

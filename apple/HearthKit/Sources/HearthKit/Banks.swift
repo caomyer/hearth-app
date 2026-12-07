@@ -41,15 +41,35 @@ public struct Bank: Decodable, Sendable, Equatable, Identifiable {
     public let added: Int?
     /// What went wrong the last time the engine asked it.
     public let trouble: Trouble?
+    /// The viewer's accounts it feeds, by id and name; empty from an older engine.
+    public let accounts: [AccountRef]
 
     public var id: String { institution }
 
-    public init(institution: String, syncedAt: Date?, needsSignIn: Bool, added: Int?, trouble: Trouble?) {
+    public init(
+        institution: String, syncedAt: Date?, needsSignIn: Bool, added: Int?, trouble: Trouble?,
+        accounts: [AccountRef] = []
+    ) {
         self.institution = institution
         self.syncedAt = syncedAt
         self.needsSignIn = needsSignIn
         self.added = added
         self.trouble = trouble
+        self.accounts = accounts
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case institution, syncedAt, needsSignIn, added, trouble, accounts
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        institution = try container.decode(String.self, forKey: .institution)
+        syncedAt = try container.decodeIfPresent(Date.self, forKey: .syncedAt)
+        needsSignIn = try container.decode(Bool.self, forKey: .needsSignIn)
+        added = try container.decodeIfPresent(Int.self, forKey: .added)
+        trouble = try container.decodeIfPresent(Trouble.self, forKey: .trouble)
+        accounts = try container.decodeIfPresent([AccountRef].self, forKey: .accounts) ?? []
     }
 }
 

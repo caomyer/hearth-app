@@ -118,6 +118,9 @@ struct JournalView: View {
         .onChange(of: model.entries) { _, entries in
             openStart(entries)
         }
+        .onChange(of: model.entries, initial: true) { _, entries in
+            takeFocus(entries)
+        }
         .onChange(of: selected) { _, selected in
             openingInspector {
                 review = selected.flatMap { id in model.entries.first { $0.id == id }?.review }
@@ -160,6 +163,16 @@ struct JournalView: View {
         content
     }
 
+    /// The row Home's latest led to, chosen once Transactions holds the journal of its day.
+    private func takeFocus(_ entries: [Entry]) {
+        guard identifier == "transactions", let focus = navigator.journalFocus, model.state == .ready,
+            model.filter.period == .range(from: focus.day, to: focus.day),
+            entries.contains(where: { $0.position == focus.position })
+        else { return }
+        navigator.journalFocus = nil
+        selected = focus.position
+    }
+
     /// What a debug build was asked to open Transactions on: an entry by its payee, or the
     /// journal narrowed to words (`StartScreen`).
     private func openStart(_ entries: [Entry]) {
@@ -198,7 +211,7 @@ struct JournalView: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "These transactions are not shared with you.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready:
             if model.entries.isEmpty {
                 empty
@@ -235,7 +248,7 @@ private struct NoTrades: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("No trades in Hearth yet")
+            Text("No trades in hearth yet")
                 .font(.headline)
                 .foregroundStyle(Palette.ink)
             Text("Hearth holds what its brokerage reports this account holds, not its trades or dividends yet.")
@@ -888,7 +901,7 @@ private struct CategoryCell: View {
                     Text("suggested")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.warning)
-                        .help(entry.reason ?? "Suggested by Hearth, not reviewed yet")
+                        .help(entry.reason ?? "Suggested by hearth, not reviewed yet")
                 }
             } else if let other {
                 Text(other.from ? "From" : "To").foregroundStyle(Palette.ink3)

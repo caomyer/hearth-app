@@ -222,7 +222,7 @@ private struct Answered<Content: Screen, Shown: View>: View {
         case .missing:
             Unavailable(title: "Nothing to show", detail: "There is no statement for these days.")
         case .stopped:
-            Unavailable(title: "Hearth's engine stopped", detail: "Quit Hearth and open it again.")
+            Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let content):
             shown(content)
         }

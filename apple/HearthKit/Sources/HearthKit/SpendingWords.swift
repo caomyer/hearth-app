@@ -138,7 +138,38 @@ public enum SpendingWords {
         guard let waiting = category.unreviewed, waiting.rows > 0 else { return nil }
         let money = Figures.total(waiting.amount, currency: currency, locale: locale)
         let verb = waiting.rows == 1 ? "is" : "are"
-        return "\(waiting.rows.formatted()) of these \(verb) not reviewed yet, \(money), counted at what Hearth suggests."
+        return "\(waiting.rows.formatted()) of these \(verb) not reviewed yet, \(money), counted at what hearth suggests."
+    }
+
+    /// What of the month's spending rests on rows nobody has reviewed, from the answer's own
+    /// `unreviewed` block (`rows`, and `spending`, without tax): "2 transactions not reviewed
+    /// yet, $12 of this month's spending." Home and Spending both say exactly this.
+    public static func unreviewed(_ spending: Spending, locale: Locale = .current) -> String? {
+        guard let waiting = spending.unreviewed, waiting.rows > 0 else { return nil }
+        var said = "\(ReviewWords.transactions(waiting.rows)) not reviewed yet"
+        if waiting.spending.amount != 0 {
+            let month = spending.soFar ? "this month's" : "\(FrameWords.monthName(spending.period.from, locale: locale))'s"
+            said += ", \(Figures.total(waiting.spending, currency: spending.currency, locale: locale)) of \(month) spending"
+        }
+        return said + "."
+    }
+
+    /// The month's rows nobody has said what they were yet, from the same block (`unplaced`,
+    /// `unplaced_out`): "1 transaction with no category yet, $23, in no total until placed."
+    public static func unplaced(_ spending: Spending, locale: Locale = .current) -> String? {
+        guard let waiting = spending.unreviewed, waiting.unplaced > 0 else { return nil }
+        let money = Figures.total(waiting.unplacedOut, currency: spending.currency, locale: locale)
+        return "\(ReviewWords.transactions(waiting.unplaced)) with no category yet, \(money), in no total until placed."
+    }
+
+    /// Whose accounts a statement's figures are without: "Without Blake's and Casey's accounts."
+    public static func without(_ scope: StatementScope, locale: Locale = .current) -> String? {
+        guard !scope.without.isEmpty else { return nil }
+        let members = scope.without.filter { $0 != "Joint accounts" }.map { "\($0)'s" }
+        var left: [String] = []
+        if !members.isEmpty { left.append(members.formatted(.list(type: .and).locale(locale)) + " accounts") }
+        if scope.without.contains("Joint accounts") { left.append("the joint accounts") }
+        return "Without " + left.formatted(.list(type: .and).locale(locale)) + "."
     }
 
     /// The footnote, a fact or two to a line: when the figures were worked out and what rests
@@ -147,30 +178,19 @@ public enum SpendingWords {
     public static func footnote(
         _ spending: Spending, now: Date = .now, calendar: Calendar = .current, locale: Locale = .current
     ) -> [String] {
-        let currency = spending.currency
         var first = FrameWords.asOf(spending.computedAt, now: now, calendar: calendar, locale: locale)
-        if let waiting = spending.unreviewed, waiting.rows > 0 {
-            first += " \(ReviewWords.transactions(waiting.rows)) not reviewed yet"
-            if waiting.spending.amount != 0 {
-                let month = spending.soFar ? "this month's" : "the month's"
-                first += ", \(Figures.total(waiting.spending, currency: currency, locale: locale)) of \(month) spending"
-            }
-            first += "."
+        if let waiting = unreviewed(spending, locale: locale) {
+            first += " " + waiting
         }
         var second: [String] = []
-        if !spending.scope.without.isEmpty {
-            let members = spending.scope.without.filter { $0 != "Joint accounts" }.map { "\($0)'s" }
-            var left: [String] = []
-            if !members.isEmpty { left.append(members.formatted(.list(type: .and).locale(locale)) + " accounts") }
-            if spending.scope.without.contains("Joint accounts") { left.append("the joint accounts") }
-            second.append("Without " + left.formatted(.list(type: .and).locale(locale)) + ".")
+        if let without = without(spending.scope, locale: locale) {
+            second.append(without)
         }
         if let unseen = spending.scope.leavesOut {
             second.append("Without \(unseen).")
         }
-        if let waiting = spending.unreviewed, waiting.unplaced > 0 {
-            let money = Figures.total(waiting.unplacedOut, currency: currency, locale: locale)
-            second.append("\(ReviewWords.transactions(waiting.unplaced)) with no category yet, \(money), in no total until placed.")
+        if let unplaced = unplaced(spending, locale: locale) {
+            second.append(unplaced)
         }
         if let line = StatementWords.later(spending.later) {
             second.append(line)

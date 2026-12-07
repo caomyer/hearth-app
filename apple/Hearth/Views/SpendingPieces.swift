@@ -118,8 +118,8 @@ extension Text {
     fileprivate func tileSub() -> some View {
         font(.system(size: 12))
             .foregroundStyle(Palette.ink3)
-            .lineLimit(1)
-            .truncationMode(.tail)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

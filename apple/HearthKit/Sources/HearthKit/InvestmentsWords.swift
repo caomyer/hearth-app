@@ -87,7 +87,7 @@ public enum InvestmentsWords {
     public static func source(_ held: Holdings.Held, currency: String, locale: Locale = .current) -> String {
         guard let price = held.price else {
             if let other = held.pricedIn {
-                return "Its only price is in \(other), which Hearth does not convert, so it is left out of every total, which is then at least what it says."
+                return "Its only price is in \(other), which hearth does not convert, so it is left out of every total, which is then at least what it says."
             }
             return "It has no price at all, so it is left out of every total, which is then at least what it says."
         }

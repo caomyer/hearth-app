@@ -1,0 +1,174 @@
+import Foundation
+import Testing
+
+@testable import HearthKit
+
+@Suite("Categories, as the engine answers it, acts on it and the screen says it")
+struct CategoriesTests {
+    private struct Unready: Error {}
+
+    private func answer() throws -> Categories {
+        let reply = try replyDecoder().decode(Reply<Categories>.self, from: fixture("categories"))
+        guard case .ready(let categories) = reply.answer else { throw Unready() }
+        return categories
+    }
+
+    @Test("the fixture the engine's own tests check is the one the app reads, in its order")
+    func fixtureShape() throws {
+        let categories = try answer()
+        #expect(categories.sections.map(\.key) == ["spending", "income", "not_spending"])
+        let spending = try #require(categories.sections.first)
+        #expect(spending.amount == money("1248.09"))
+        #expect(spending.groups.map(\.label) == ["Zq", "Essentials"])
+        #expect(spending.groups.map(\.made) == [false, true])
+        #expect(spending.categories.map(\.label) == ["Dining", "Home", "Food shop"])
+        let shop = try #require(categories.category("Expenses:Zq:Food:Groceries"))
+        #expect(shop.guessedLabel == "Groceries")
+        #expect(shop.rows == 2)
+        #expect(shop.months.count == 12)
+        #expect(shop.rules.first?.says.contains("usually") == true)
+        #expect(shop.history.map(\.act) == ["UGXXDEB4UANND4Z6", "Y6AFPEZWCZDPVNPR"])
+        // Between your accounts is a line of the not counted section, and no category.
+        let not = try #require(categories.sections.last)
+        #expect(not.moved?.label == "Between your accounts")
+        #expect(not.categories.map(\.kindLabel) == ["Not spending", "Tax"])
+        #expect(categories.place(of: "Expenses:Zq:Food:Groceries")?.group.label == "Essentials")
+        // Every lead of a category names an ask the answer holds.
+        let ask = try #require(categories.journal(shop.leads?["amount"]))
+        #expect(ask["categories"] == .list(["Expenses:Zq:Food:Groceries"]))
+        #expect(ask["from"] == .text("2026-10-01"))
+    }
+
+    @Test("the screen says what counts as spending, a category's month and where it is")
+    func words() throws {
+        let categories = try answer()
+        #expect(CategoriesWords.counted(categories) == "3 of 6 categories count as spending")
+        let shop = try #require(categories.category("Expenses:Zq:Food:Groceries"))
+        let place = try #require(categories.place(of: shop.name))
+        #expect(CategoriesWords.eyebrow(shop, in: place.group, section: place.section) == "Category in Essentials")
+        #expect(
+            CategoriesWords.sub(shop, in: categories, locale: unitedStates)
+                == "2 transactions this month \u{00B7} usual month $135")
+        let taxes = try #require(categories.category("Expenses:Zq:Taxes"))
+        let taxed = try #require(categories.place(of: taxes.name))
+        #expect(CategoriesWords.eyebrow(taxes, in: taxed.group, section: taxed.section) == "Tax in Zq")
+        let rule = try #require(shop.rules.first)
+        #expect(CategoriesWords.learnedOn(rule, locale: unitedStates) == "Learned on Checking")
+        #expect(CategoriesWords.refused("empty", said: "") == "A name needs at least one letter or number.")
+    }
+
+    @Test("each act's reply is read as saved with its token, refused in words, missing or undone")
+    @MainActor
+    func acts() async throws {
+        let replies = try JSONSerialization.jsonObject(with: fixture("category_acts")) as? [String: Any] ?? [:]
+        func result(_ key: String) throws -> ActResult {
+            let value = replies[key] as Any
+            let object = (value as? [String: Any]) ?? ["outcome": value]
+            return try replyDecoder().decode(ActResult.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        let engine = Acts(results: [
+            try result("label_category"), try result("new_group"), try result("refused"),
+            try result("missing"), try result("undo_category"),
+        ])
+        var after = 0
+        let desk = CategoryDesk(engine: engine, after: { after += 1 })
+        #expect(await desk.label("Expenses:Zq:Home", "House") == .saved(act: "QPO2B6QNU5INQGCY", group: nil))
+        #expect(await desk.newGroup(in: "spending", label: "Lifestyle") == .saved(act: "TTZXUSG35SIFXJ6G", group: "a73df1f988"))
+        #expect(await desk.label("Expenses:Zq:Home", "") == .refused(why: "empty", said: "A name needs at least one letter or number."))
+        #expect(await desk.group("Expenses:Zq:Home", in: "nowhere") == .missing)
+        #expect(await desk.undo("QPO2B6QNU5INQGCY") == .undone)
+        // Only what was saved or taken back sends the screens to ask again.
+        #expect(after == 3, "after was \(after)")
+        let sent = await engine.sent
+        #expect(sent.map(\.action) == ["label_category", "new_group", "label_category", "group_category", "undo_category"])
+        #expect(sent[0].given["label"] == .text("House"))
+        #expect(sent[1].given["section"] == .text("spending"))
+    }
+
+    @Test("a label set back to its name, and a category back in its guess, send null")
+    @MainActor
+    func nulls() async throws {
+        let engine = Acts(results: [ActResult(outcome: .amended), ActResult(outcome: .amended)])
+        let desk = CategoryDesk(engine: engine)
+        _ = await desk.label("Expenses:Zq:Home", nil)
+        _ = await desk.group("Expenses:Zq:Home", in: nil)
+        let sent = await engine.sent
+        #expect(sent[0].given["label"] == .nothing)
+        #expect(sent[1].given["group"] == .nothing)
+    }
+}
+
+@Suite("Home and Spending read one unreviewed figure, and the answers the frame reads")
+struct HomeFiguresTests {
+    private struct Unready: Error {}
+
+    private func ready<Content: Decodable & Sendable>(_ name: String, as content: Content.Type) throws -> Content {
+        let reply = try replyDecoder().decode(Reply<Content>.self, from: fixture(name))
+        guard case .ready(let found) = reply.answer else { throw Unready() }
+        return found
+    }
+
+    @Test("Home's footnote says what rests on review exactly as Spending's does")
+    func oneFigure() throws {
+        let spending = try ready("spending", as: Spending.self)
+        let overview = try ready("overview", as: Overview.self)
+        let line = try #require(SpendingWords.unreviewed(spending, locale: unitedStates))
+        #expect(line == "2 transactions not reviewed yet, $12 of this month's spending.")
+        let home = FrameWords.homeFootnote(overview, withTax: false, spending: spending, locale: unitedStates)
+        let said = SpendingWords.footnote(spending, locale: unitedStates)
+        #expect(home.joined(separator: " ").contains(line))
+        #expect(said.joined(separator: " ").contains(line))
+        // And the overview's own count of what waits is not said beside it.
+        #expect(!home.joined(separator: " ").contains("accounts you alone own"))
+    }
+
+    @Test("the overview says who the viewer is, its latest rows and what net worth is made of")
+    func overview() throws {
+        let overview = try ready("overview", as: Overview.self)
+        #expect(overview.you == "Avery")
+        #expect(overview.latest?.first?.payee == "Quill Bookshop")
+        #expect(overview.latest?.first?.position == 2)
+        let made = try #require(overview.netWorth.madeOf)
+        #expect(made.groups.map(\.title) == ["Cash", "Investments", "Credit"])
+        #expect(made.shared.map(\.title) == ["Blake"])
+        #expect(made.total == money("354105.63"))
+    }
+
+    @Test("each bank names the accounts it feeds")
+    func banks() throws {
+        let reply = try replyDecoder().decode(Reply<Banks>.self, from: fixture("banks"))
+        guard case .ready(let banks) = reply.answer else { throw Unready() }
+        #expect(banks.banks.map { $0.accounts.map(\.name) } == [["Everyday checking"], ["Brokerage"]])
+    }
+
+    @Test("Spending's categories come by the household's groups, the rest after them")
+    func groups() throws {
+        let spending = try ready("spending", as: Spending.self)
+        let grouped = spending.grouped
+        #expect(grouped.map { $0.group?.label } == ["Food", nil])
+        #expect(grouped[0].categories.map(\.label) == ["Dining"])
+        #expect(grouped[1].categories.map(\.label) == ["Groceries", "Home"])
+    }
+}
+
+/// Answers acts from a list, in order, and keeps what each was sent.
+private actor Acts: Acting {
+    private var results: [ActResult]
+    private(set) var sent: [(action: String, given: Given)] = []
+
+    init(results: [ActResult]) {
+        self.results = results
+    }
+
+    func ask<Content: Decodable & Sendable>(
+        _ screen: String, with given: Given, as content: Content.Type
+    ) async throws -> Answer<Content> {
+        throw Engine.Failure.stopped
+    }
+
+    func act(_ action: String, with given: Given) async throws -> ActResult {
+        sent.append((action, given))
+        guard !results.isEmpty else { throw Engine.Failure.stopped }
+        return results.removeFirst()
+    }
+}

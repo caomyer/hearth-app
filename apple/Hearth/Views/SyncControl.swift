@@ -140,7 +140,7 @@ struct BanksPanel: View {
                 }
                 if banks.banks.isEmpty {
                     rule
-                    Text("You have no bank connected. Connect one in Hearth in the browser.")
+                    Text("You have no bank connected. Connect one in hearth in the browser.")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +199,7 @@ struct BanksPanel: View {
                 .buttonStyle(SmallButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .help("Hearth is not asking your banks. You can let it in Settings.")
-                .accessibilityLabel("Open Settings to let Hearth ask your banks")
+                .accessibilityLabel("Open Settings to let hearth ask your banks")
                 .accessibilityIdentifier("sync.settings")
         }
     }
@@ -264,10 +264,20 @@ private struct BankLine: View {
 
     var body: some View {
         HStack(alignment: .center) {
-            Text(bank.institution)
-                .font(.system(size: 13))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bank.institution)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2)
+                // The viewer's accounts it feeds, by name.
+                if !bank.accounts.isEmpty {
+                    Text(bank.accounts.map(\.name).formatted(.list(type: .and)))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink3)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer(minLength: 12)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(bank.freshness())
@@ -284,6 +294,7 @@ private struct BankLine: View {
             }
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .frame(minHeight: 50)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("sync.bank.\(bank.institution)")

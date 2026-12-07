@@ -8,7 +8,7 @@ public enum LedgerWords {
     public static let question = "Do you keep a beancount ledger?"
     public static let yes = "Yes, bring it in"
     public static let yesDetail = "Choose its file next. Hearth keeps a copy and reads only that."
-    public static let no = "No, use Hearth's own books"
+    public static let no = "No, use hearth's own books"
     public static let noDetail = "Built from your connected accounts."
 
     // The file's check.
@@ -63,7 +63,7 @@ public enum LedgerWords {
     /// "5 lines not used by Hearth", or nil when every line is used.
     public static func unusedTitle(_ found: LedgerCheck.Found, locale: Locale = .current) -> String? {
         guard !found.unused.isEmpty else { return nil }
-        return "\(counted(found.unused.count, "line", "lines", locale: locale)) not used by Hearth"
+        return "\(counted(found.unused.count, "line", "lines", locale: locale)) not used by hearth"
     }
 
     /// "3 plugins and 2 custom directives. Hearth keeps them in its copy and never runs a
@@ -79,8 +79,8 @@ public enum LedgerWords {
         let listed = list(parts)
         let kept =
             kinds.plugins > 0
-            ? "They are kept in Hearth's copy, and a plugin that is not beancount's own never runs."
-            : "They are kept in Hearth's copy as they are."
+            ? "They are kept in hearth's copy, and a plugin that is not beancount's own never runs."
+            : "They are kept in hearth's copy as they are."
         return listed.isEmpty ? kept : "\(listed.prefix(1).uppercased())\(listed.dropFirst()). \(kept)"
     }
 
@@ -97,7 +97,7 @@ public enum LedgerWords {
     public static let confirmDetail =
         "Hearth keeps a copy of the ledger and the files it includes, and reads only that copy from now on."
     public static let once =
-        "This happens once. What you change in the file afterwards is not brought in, and Hearth's books are the truth from then on."
+        "This happens once. What you change in the file afterwards is not brought in, and hearth's books are the truth from then on."
     public static let bringIn = "Bring In"
 
     // Bringing it in.
@@ -126,7 +126,7 @@ public enum LedgerWords {
 
     public static let matchTitle = "Match your accounts"
     public static let matchDetail =
-        "Say which of your ledger's accounts each connected account is. Your ledger's transactions are kept up to the day shown, and Hearth adds its bank's from then on."
+        "Say which of your ledger's accounts each connected account is. Your ledger's transactions are kept up to the day shown, and hearth adds its bank's from then on."
     public static let leaveAsItIs = "Leave as it is"
     public static let notNow = "Not Now"
     public static let match = "Match"
@@ -201,18 +201,18 @@ public enum LedgerWords {
         case "closed": return "Your ledger closes it, so nothing can be added to it."
         case "moved_into": return "Transactions are moved into it in Review, so no bank can feed it."
         case "unclaimed": return "Nobody has said whose it is yet."
-        case "named": return "It is an account Hearth does not see, which no bank feeds."
+        case "named": return "It is an account hearth does not see, which no bank feeds."
         case "not_yours": return "It is not yours."
         case "not_carried": return "Hearth does not carry an account of its kind on from a ledger yet."
         case "currency": return "Your ledger keeps it in another currency than its bank reports, so no bank can feed it."
-        case "ruled_onto": return "Transactions were moved into the account Hearth keeps it as, in Review."
-        case "amended": return "A transaction your ledger holds on it was changed in Hearth, so no bank can feed it."
-        case "other_owners": return "It belongs to other people than the account Hearth keeps it as."
+        case "ruled_onto": return "Transactions were moved into the account hearth keeps it as, in Review."
+        case "amended": return "A transaction your ledger holds on it was changed in hearth, so no bank can feed it."
+        case "other_owners": return "It belongs to other people than the account hearth keeps it as."
         case "would_lose":
             let count = refused.count ?? 0
             let rows = count == 1 ? "1 transaction" : "\(number(count, locale: locale)) transactions"
             let day = refused.day.map { " from before \(Figures.day($0, locale: locale))" } ?? ""
-            return "Your ledger does not hold \(rows)\(day) that Hearth has, so matching it would take them out of your books."
+            return "Your ledger does not hold \(rows)\(day) that hearth has, so matching it would take them out of your books."
         case "unsure":
             return "Hearth cannot tell yet whether a decision rests on its match, so it is not changed."
         case "booking":
@@ -250,7 +250,7 @@ public enum LedgerWords {
     /// and nothing of the ledger nobody's.
     public static func doneBody(_ matching: Matching, standing: LedgerStanding?) -> String? {
         guard matching.accounts.isEmpty, unclaimed(standing) == nil else { return nil }
-        return "Its history is in your books now. A bank you connect later, in Hearth in the browser, is matched to its account in Settings, Ledger."
+        return "Its history is in your books now. A bank you connect later, in hearth in the browser, is matched to its account in Settings, Ledger."
     }
 
     public static func doneTitle(_ matching: Matching) -> String {
@@ -289,8 +289,8 @@ public enum LedgerWords {
         let booked = matching.totals.booked
         if booked == 0 { return "Hearth adds what your banks send from then on." }
         return booked == 1
-            ? "1 from then on is added by Hearth."
-            : "\(number(booked, locale: locale)) from then on are added by Hearth."
+            ? "1 from then on is added by hearth."
+            : "\(number(booked, locale: locale)) from then on are added by hearth."
     }
 
     /// What nobody sees yet: "12 of your ledger's accounts are nobody's yet, so nobody sees them."

@@ -61,7 +61,8 @@ public enum FrameWords {
     /// on it, with this month's tax, which no spending figure counts; and what no total holds
     /// yet. Every amount is the engine's own (`Overview.Waiting`).
     public static func homeFootnote(
-        _ overview: Overview, withTax: Bool, now: Date = .now, calendar: Calendar = .current,
+        _ overview: Overview, withTax: Bool, spending: Spending? = nil, now: Date = .now,
+        calendar: Calendar = .current,
         locale: Locale = .current
     ) -> [String] {
         let currency = overview.currency
@@ -81,7 +82,10 @@ public enum FrameWords {
 
         let waiting = overview.review
         var review: [String] = []
-        if waiting.waiting > 0 {
+        if let spending {
+            // The month's own figure, as Spending says it, never a second one.
+            if let line = SpendingWords.unreviewed(spending, locale: locale) { review.append(line) }
+        } else if waiting.waiting > 0 {
             var line = "\(ReviewWords.transactions(waiting.waiting)) not reviewed yet"
             let (amount, what) =
                 withTax ? (waiting.spendingWithTax, "spending and tax") : (waiting.spending, "spending")
@@ -96,7 +100,12 @@ public enum FrameWords {
         if !review.isEmpty { lines.append(review.joined(separator: " ")) }
 
         var apart: [String] = []
+        if let spending, let line = SpendingWords.unplaced(spending, locale: locale) {
+            apart.append(line)
+        }
         for (found, total) in [(waiting.unplacedSpending, "spending"), (waiting.unplacedIncome, "income")] {
+            // Spending's own rows with no category yet are said as Spending says them.
+            if spending != nil, total == "spending" { continue }
             guard let found, found.rows > 0 else { continue }
             let money = Figures.total(found.moved, currency: currency, locale: locale)
             let one = found.rows == 1

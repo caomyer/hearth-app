@@ -34,6 +34,9 @@ public struct Spending: Screen {
     public let later: Int
     public let usual: Usual
     public let categories: [Category]
+    /// The household's groups, in its order, each with its categories (`docs/categories.md`,
+    /// "Where a label is read"); nil from an older engine.
+    public var groups: [Group]? = nil
     public let notCounted: [NotCounted]
     /// The eleven months before the one asked, and the month asked, oldest first.
     public let columns: [Column]
@@ -118,6 +121,38 @@ public struct Spending: Screen {
         public let leads: [String: Lead]?
 
         public var id: String { month }
+    }
+
+    /// One of the household's groups of spending: a group a member made, a branch of the
+    /// ledger's tree, or the categories in no group, whose name and label are null. Its money,
+    /// months and usual month are its categories', added up as written.
+    public struct Group: Decodable, Sendable, Equatable, Identifiable {
+        public let name: String?
+        public let label: String?
+        public let made: Bool
+        public let amount: Money
+        public let usual: Money?
+        public let months: [Money]?
+        /// Its categories, by ledger name, in the household's order.
+        public let categories: [String]
+        public let leads: [String: Lead]?
+
+        public var id: String { name ?? "" }
+    }
+
+    /// The categories by the household's groups, in its order, each group with its categories
+    /// as `categories` tells them; any category no group names after them, as no group. One
+    /// group of them all from an engine that sends none.
+    public var grouped: [(group: Group?, categories: [Category])] {
+        guard let groups, !groups.isEmpty else { return [(nil, categories)] }
+        let byName = Dictionary(categories.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        var listed: [(group: Group?, categories: [Category])] = groups.map { group in
+            (group, group.categories.compactMap { byName[$0] })
+        }
+        let placed = Set(groups.flatMap(\.categories))
+        let rest = categories.filter { !placed.contains($0.name) }
+        if !rest.isEmpty { listed.append((nil, rest)) }
+        return listed
     }
 
     /// The first day of the month asked.
