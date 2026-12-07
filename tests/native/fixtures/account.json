@@ -129,6 +129,19 @@
         "account": "h1LQFxEvalLFwj4a",
         "show": "unreviewed"
       }
-    ]
+    ],
+    "changes": {
+      "leads": {
+        "since_month_start": {
+          "of": [
+            "/account/balance/value",
+            "/balances/2/value"
+          ],
+          "by": "difference"
+        }
+      },
+      "since_month_start": "-318.42",
+      "since_from": null
+    }
   }
 }

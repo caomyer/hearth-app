@@ -167,6 +167,26 @@ def security_names(h: Household, parts: Sequence[Part]) -> dict[str, str]:
     }
 
 
+ASSET_CLASS = "asset-class"
+"""The metadata a ledger's commodity directive says a security's asset class by, in the
+household's own words: the one place hearth is told what class a security is."""
+
+
+def security_classes(h: Household, parts: Sequence[Part]) -> dict[str, str]:
+    """What asset class each security the parts hold today is, from the ledger's commodity
+    directives (`ASSET_CLASS`): those it says none of are left out, as nothing else says it."""
+    held = {
+        p.holding.commodity for part in parts for p in figures.worth(h.books.today, part).positions
+    }
+    return {
+        entry.currency: str(entry.meta[ASSET_CLASS]).strip()
+        for entry in h.books.entries
+        if isinstance(entry, Commodity)
+        and entry.currency in held
+        and str(entry.meta.get(ASSET_CLASS, "")).strip()
+    }
+
+
 def viewer_first(h: Household, parts: Sequence[Part]) -> list[Part]:
     """The viewer's own accounts, then joint accounts, then everyone else."""
     return sorted(parts, key=lambda p: (p.owners != {h.viewer.id}, not p.is_joint))

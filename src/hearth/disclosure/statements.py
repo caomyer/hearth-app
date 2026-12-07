@@ -15,6 +15,7 @@ not see are never valued (`books.unseen`); the statement says it is without them
 account's balance is not known yet, nothing that adds up balances is a figure.
 """
 
+import calendar
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -25,7 +26,7 @@ from beancount.core.data import Directive
 
 from hearth import figures
 from hearth.accounts import Account
-from hearth.amounts import leaf
+from hearth.amounts import leaf, written_sum
 from hearth.catalogue import Catalogue
 from hearth.categories import Kind
 from hearth.disclosure.common import Household, LeftOut, PartRef, left_out
@@ -55,6 +56,7 @@ from hearth.reports.statements import (
     tone,
     total,
 )
+from hearth.sharing import Facet
 from hearth.valuation.holdings import holdings_at
 
 __all__ = [
@@ -415,6 +417,10 @@ class Summary:
     """What the period's rows across the statement's edge moved, exactly as the journal adds
     them up (`journal.Within.ACROSS`): the part of the moves across it that is rows, beside
     openings that cross it."""
+    shared: tuple[tuple[PartRef, Decimal | None], ...] = ()
+    """Each part the statement is without whose net worth its owners share with the viewer,
+    and what that net worth changed by over the period, as a total of no parts (`shared`):
+    None where the books hold no valuation of the period's start, or it does not end today."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,7 +500,34 @@ def summary(h: Household, period: Period, *, market: bool) -> Summary:
         floor=whole.is_floor(market),
         taxed=has_tax,
         with_tax=_with_tax(both, pay_label(h, s)) if has_tax else None,
+        shared=shared(h, s, period),
     )
+
+
+def shared(h: Household, s: Scope, period: Period) -> tuple[tuple[PartRef, Decimal | None], ...]:
+    """Each part the statement is without whose net worth total its owners share with the
+    viewer (``Facet.NET_WORTH_TOTAL``), with what that total changed by over `period`: a total
+    of no parts, as Overview adds it in, which nothing of the part's own breaks down. Known only
+    over a period that ends on the books' own day and starts the day after a valuation the
+    books keep (a month end), as the household page's change is; None otherwise."""
+    within = set(s.parts)
+    since = next(
+        (v for v in h.books.month_ends if v.as_of == period.before),
+        None,
+    )
+    found = []
+    for part in h.parts:
+        if not part.accounts or part in within:
+            continue
+        if not h.gate.may(Facet.NET_WORTH_TOTAL, part.owners):
+            continue
+        change = (
+            h.change_since(part, since)
+            if since is not None and period.end == h.books.as_of
+            else None
+        )
+        found.append((h.part_ref(part), change if isinstance(change, Decimal) else None))
+    return tuple(found)
 
 
 def _bridge(h: Household, s: Scope, now: Reading, *, market: bool) -> Bridge:
@@ -694,6 +727,13 @@ class Node:
     cells: tuple[Decimal, ...]
     total: Decimal
     children: tuple[Node, ...]
+    usual: Decimal | None = None
+    """Its usual month: what the usual months of the accounts beneath it, itself among them,
+    add up to as written (`usual_leaf`); None while there is no usual month."""
+    own_usual: Decimal | None = None
+    """Its own account's usual month, a leaf, where the books book to it itself."""
+    own_months: tuple[Decimal, ...] = ()
+    """Its own account's money in each month `own_usual` is the mean of."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -738,6 +778,9 @@ class IncomeStatement:
     groups: tuple[Grouped, ...] = ()
     """Every category by section and group, as members grouped and ordered them
     (``disclosure.grouping``), each group the sum of its categories' leaves as written."""
+    usual: tuple[Period, ...] = ()
+    """The months each account's usual month is the mean of (`usual_months`), of the month the
+    period ends in: none while the books hold fewer than `FEWEST_USUAL` of them in full."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -762,8 +805,10 @@ def income_statement(
     found = ledger(h).written()
     per = [found.flows(span, s.ledger, books.kind) for span in spans]
     whole = found.flows(period, s.ledger, books.kind)
-    income = _tree("Income", per, whole)
-    expenses = _tree("Expenses", per, whole)
+    usual = usual_months(h, s, Month.of(period.end))
+    months = [found.flows(m, s.ledger, books.kind) for m in usual]
+    income = _tree("Income", per, whole, months, books.currency)
+    expenses = _tree("Expenses", per, whole, months, books.currency)
     return IncomeStatement(
         period=period,
         scope=s,
@@ -786,6 +831,7 @@ def income_statement(
         taxed=taxed(h, s),
         totals=_totals(per, whole),
         groups=_grouped(per, whole, books.kind, catalogue or Catalogue()),
+        usual=usual,
     )
 
 
@@ -843,8 +889,18 @@ def _whole(span: Period, by: Columns) -> Period:
     return next(p for p in columns(year, by) if span.start in p)
 
 
-def _tree(top: str, per: Sequence[Flows], whole: Flows) -> Node:
+def _tree(
+    top: str,
+    per: Sequence[Flows],
+    whole: Flows,
+    months: Sequence[Flows] = (),
+    currency: str = "USD",
+) -> Node:
     accounts = sorted({a for f in (*per, whole) for a in f.by_account if root(a) == top})
+    # Each account's usual month, a leaf, over the usual months (`usual_leaf`).
+    leaves = {
+        a: usual_leaf([m.by_account.get(a, Decimal(0)) for m in months], currency) for a in accounts
+    }
 
     def node(name: str) -> Node:
         beneath = [a for a in accounts if a == name or a.startswith(name + ":")]
@@ -867,9 +923,57 @@ def _tree(top: str, per: Sequence[Flows], whole: Flows) -> Node:
             # column, so its total column foots whatever the columns are.
             total=sum(cells, Decimal(0)),
             children=tuple(sorted(kids, key=lambda k: (-k.total, k.label))),
+            usual=(
+                written_sum((v for a in beneath if (v := leaves[a]) is not None), currency)
+                if months
+                else None
+            ),
+            own_usual=leaves.get(name) if name in leaves else None,
+            own_months=(
+                tuple(m.by_account.get(name, Decimal(0)) for m in months)
+                if name in leaves and months
+                else ()
+            ),
         )
 
     return node(top)
+
+
+# -- The usual month ---------------------------------------------------------------------------
+
+
+USUAL_MONTHS = 11
+"""How many calendar months before a month its usual month may be the mean of: with the month
+itself, the twelve months the spending screen draws."""
+
+FEWEST_USUAL = 3
+"""The fewest of those months the books must hold in full for there to be a usual month at
+all: fewer is too thin an average to set a month against, so the usual is not known."""
+
+
+def usual_months(h: Household, s: Scope, month: Month) -> tuple[Period, ...]:
+    """The months a usual month of `month` is the mean of, the one definition the spending
+    screen and the income statement share (``docs/spending.md``): of the `USUAL_MONTHS`
+    calendar months before it, those the books hold in full for the scope (`covered`); none
+    while fewer than `FEWEST_USUAL` are."""
+    before = [month.previous()]
+    while len(before) < USUAL_MONTHS:
+        before.append(before[-1].previous())
+    found = tuple(span for m in reversed(before) if covered(h, s, span := Period(*_bounds(m))))
+    return found if len(found) >= FEWEST_USUAL else ()
+
+
+def _bounds(month: Month) -> tuple[date, date]:
+    last = calendar.monthrange(month.year, month.month)[1]
+    return date(month.year, month.month, 1), date(month.year, month.month, last)
+
+
+def usual_leaf(amounts: Sequence[Decimal], currency: str) -> Decimal | None:
+    """A usual month of one account's money: the mean of `amounts`, its money in each usual
+    month, written once (`amounts.leaf`); None of no months."""
+    if not amounts:
+        return None
+    return leaf(sum(amounts, Decimal(0)) / len(amounts), currency)
 
 
 # -- Balance sheet ----------------------------------------------------------------------------

@@ -8,7 +8,8 @@ rejected row books nothing, and an unreviewed row stays exactly as imported, fla
 every figure can say how much of it rests on rows nobody has looked at.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping
+from typing import Any
 
 from beancount.core.amount import Amount
 from beancount.core.data import Directive, Transaction
@@ -19,12 +20,17 @@ from hearth.review.rulings import Ruling, Words
 REVIEWED_FLAG = "*"
 
 
+Key = Callable[[Transaction], Hashable | None]
+"""Which decision of a mapping an entry takes, if any: by default its review id."""
+
+
 def reviewed(
-    entries: Iterable[Directive], decisions: Mapping[str, Decision]
+    entries: Iterable[Directive], decisions: Mapping[Any, Decision], key: Key | None = None
 ) -> Iterator[Directive]:
-    """`entries` with every decided review row as its decision makes it."""
+    """`entries` with every decided review row as its decision makes it, each by `key`: by
+    its review id unless told, or by what the books hold the row by (``hearth.books``)."""
     for entry in entries:
-        decision = _decision(entry, decisions) if isinstance(entry, Transaction) else None
+        decision = _decision(entry, decisions, key) if isinstance(entry, Transaction) else None
         if decision is None:
             yield entry
             continue
@@ -36,9 +42,14 @@ def reviewed(
         # A rejected row is not a transaction, so nothing of it is yielded.
 
 
-def _decision(entry: Transaction, decisions: Mapping[str, Decision]) -> Decision | None:
+def _decision(
+    entry: Transaction, decisions: Mapping[Any, Decision], key: Key | None = None
+) -> Decision | None:
     if entry.flag != "!":
         return None
+    if key is not None:
+        found = key(entry)
+        return None if found is None else decisions.get(found)
     review_id = entry.meta.get("review-id") if isinstance(entry.meta, dict) else None
     return decisions.get(review_id) if isinstance(review_id, str) else None
 
