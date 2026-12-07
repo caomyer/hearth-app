@@ -89,7 +89,8 @@ def dump(out: Path) -> None:
                     if screen not in SCREENS:
                         continue
                     answer = door.answer(screen, given)
-                    which = n if screen in ("account", "review_row") else json.dumps(given)
+                    asked = json.dumps(given, sort_keys=True)
+                    which = n if screen in ("account", "review_row") else asked
                     key = f"{name}/{viewer}/{screen}/{which}"
                     found[key] = scrub(json.loads(json.dumps(answer, default=str)))
     out.write_text(json.dumps(found, indent=1, sort_keys=True, ensure_ascii=False))

@@ -132,11 +132,20 @@ def test_the_command_line_and_the_app_make_one_act_in_one_log(
     recomputed(fresh)
     told = categories_of(door(fresh, "avery").answer("categories", {}))[HOME]
     assert (told["kind"], told["kind_set"]) == ("not-spending", True)
-    assert [(t["by"], t["says"], t["act"]) for t in told["history"]] == [
-        (None, "Counted it as Not spending", None)
-    ]
+    # A kind is the household's: on a category nobody declared, it is told as how it counts,
+    # and as nobody's act.
+    assert told["history"] == []
     # A kind set by nobody declares nothing: Blake, who books no home, is told of none.
     assert HOME not in categories_of(door(fresh, "blake").answer("categories", {}))
+    # Once a display act declares the category, its history tells the kind's act too.
+    labelled = act(fresh, "avery", "label_category", category=HOME, label="Zq Rent")
+    assert labelled["outcome"] == "amended"
+    told = categories_of(door(fresh, "avery").answer("categories", {}))[HOME]
+    assert next((t["by"], t["says"], t["act"]) for t in told["history"]) == (
+        None,
+        "Counted it as Not spending",
+        None,
+    )
 
 
 def test_a_display_act_leaves_the_books_standing_and_a_kind_moves_it(
