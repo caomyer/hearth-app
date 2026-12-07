@@ -524,6 +524,13 @@ def test_a_part_shared_in_all_but_one_facet_is_named_and_changes_nothing(
 
     assert shared[0]["scope"]["parts"] == ["Casey"]
     assert shared[0]["scope"]["without"] == ["Avery", "Blake", "Joint accounts"]
+    # The one thing a part left out adds is its own total, as one figure of no parts, where
+    # its owners share their total: nothing of it is in any other figure.
+    names = [s["name"] for s in shared[0].pop("shared")]
+    totals = facet is not Facet.NET_WORTH_TOTAL
+    assert names == (["Avery", "Blake", "Joint accounts"] if totals else [])
+    for answer in [*shared, *alone]:
+        answer.pop("shared", None)
     assert shared == alone
     # Shared in full, they are in.
     world.choose("avery", EVERYTHING)

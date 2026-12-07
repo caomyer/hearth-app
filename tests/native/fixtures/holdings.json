@@ -473,6 +473,62 @@
         }
       }
     },
+    "allocation": {
+      "leads": {
+        "total": {
+          "of": [
+            "/allocation/classes/0/value",
+            "/allocation/classes/1/value"
+          ]
+        }
+      },
+      "classes": [
+        {
+          "leads": {
+            "value": {
+              "of": [
+                "/accounts/0/held/0/value",
+                "/accounts/0/held/2/value",
+                "/accounts/0/held/3/value"
+              ]
+            },
+            "share": {
+              "of": [
+                "0/value",
+                "/allocation/total"
+              ],
+              "by": "ratio"
+            }
+          },
+          "label": "Unclassified",
+          "value": "18633.40",
+          "share": "0.988735",
+          "holdings": 3
+        },
+        {
+          "leads": {
+            "value": {
+              "of": [
+                "/accounts/0/held/4/value"
+              ]
+            },
+            "share": {
+              "of": [
+                "0/value",
+                "/allocation/total"
+              ],
+              "by": "ratio"
+            }
+          },
+          "label": "Cash",
+          "value": "212.30",
+          "share": "0.011265",
+          "holdings": 1
+        }
+      ],
+      "total": "18845.70",
+      "unpriced": 1
+    },
     "withheld": [
       {
         "name": "Blake",

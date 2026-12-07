@@ -47,6 +47,7 @@ from beancount.parser import booking as beancount_booking
 from beancount.parser import options
 
 from hearth import base, carrying, categories, db, ownbooks
+from hearth.accounts import Account, all_accounts
 from hearth.amounts import written
 from hearth.base import Base, BaseError
 from hearth.carrying import Carry
@@ -73,7 +74,7 @@ from hearth.review.decision import Decision, State, guarded, postable
 from hearth.review.entries import opens_of as opens_of
 from hearth.review.ids import base_entry_id
 from hearth.review.overlay import reviewed
-from hearth.review.pile import UNRESOLVED, PileItem, read_pile
+from hearth.review.pile import UNRESOLVED, PileItem, Unheld, asked_pile, read_pile
 from hearth.review.proof import Checks
 from hearth.review.rulings import Covered, RulingStore
 from hearth.valuation import institution, ledgerprices, pricetable
@@ -124,6 +125,10 @@ class Books:
     pile: tuple[PileItem, ...]
     """Every review row as the import wrote it, before any ruling: the `!` entries that carry
     a review id. `entries` hold the same rows as their rulings make them."""
+    unheld: tuple[Unheld, ...] = ()
+    """Every `!` entry keyed for review that Review cannot hold, with why (`pile.held_pile`):
+    one that cannot be ruled on durably, or that no screen shows as a row. Each stays in the
+    books as it is written, not reviewed; none stops a recompute."""
     account_ends: dict[str, date] = field(default_factory=dict)
     """Each balance-sheet account's last day in the ledger, by the rule of `account_ends`."""
     account_reaches: dict[str, Reach] = field(default_factory=dict)
@@ -219,7 +224,11 @@ class Books:
     ruling has been recorded on the entry since (`amended`)."""
     decisions: Mapping[str, Decision] = field(default_factory=dict, compare=False)
     """Each review row's decision as the books laid it, every one proved (`_proved`): what
-    Review shows of a row while no ruling has been recorded on it since."""
+    Review shows of a row while no ruling has been recorded on it since. By its review id: of
+    two rows on different desks that share one, `decided_at` holds each."""
+    decided_at: Mapping[tuple[str, str], Decision] = field(default_factory=dict, compare=False)
+    """The same, by each row's review id and its bank's account, which tells apart two rows
+    that share a review id on different members' desks."""
     amended: Mapping[str, editing.Amended] = field(default_factory=dict, compare=False)
     """What the changes members recorded came to on each entry they changed, and why any of
     them decides nothing (``review.entries.lay``)."""
@@ -494,6 +503,9 @@ class Ruled:
     decide: Decide
     amend: editing.Amend = editing.keep_as_imported
     hand: by_hands.Hand = by_hands.nothing_by_hand
+    reviewers: Callable[[str], frozenset[str]] | None = None
+    """Who reviews the rows of each ledger account, by member id: whose desk each row is on
+    (`pile.held_pile`)."""
 
 
 def compute(
@@ -515,6 +527,7 @@ def compute(
     kinds: Mapping[str, Kind] | None = None,
     price_sources: Sequence[str] = PRICE_SOURCES,
     learned: tuple[Rule, ...] = (),
+    reviewers: Callable[[str], frozenset[str]] | None = None,
 ) -> Books:
     """Lay the rulings over the ledger, check it, and value the household today and at each
     recent month end. `synced` is each fed ledger account's connection and its last successful
@@ -537,33 +550,45 @@ def compute(
     figure downstream would inherit the error.
     """
     carried = carried or {}
-    pile = tuple(read_pile(e for e in ledger if _set_aside(e)))
-    decisions = decide(pile)
+    # The rows Review holds, by the one definition (`pile.asked_pile`): a row Review cannot
+    # hold, or one no screen shows that nobody ruled on, stays in the books as written, its
+    # reviewers told why, and never fails a recompute; nobody's decision stops applying.
+    candidates = [e for e in ledger if _set_aside(e)]
+    kept, unheld, decisions = asked_pile(
+        candidates,
+        decide,
+        lambda entry: statements.a_row(entry, lookup, CURRENCY),
+        reviewers,
+    )
+    pile = tuple(kept)
+    key = _keyed(_held_entries(candidates, pile))
     # No ruling on record may put a posting on a carried account its bank never sent.
     # Nor may one lay a row on an account the books do not hold open for it on its day.
     opens = opens_of(ledger)
     decided = {
-        item.review_id: postable(item, guarded(item, decisions[item.review_id], carried), opens)
+        (item.review_id, item.account): postable(
+            item, guarded(item, decisions[item.review_id, item.account], carried), opens
+        )
         for item in pile
-        if item.review_id in decisions
+        if (item.review_id, item.account) in decisions
     }
     # A split's shares written as a row's amount is, padded to their currency's places and
     # never cut (``amounts.written``).
-    by_id = {item.review_id: item for item in pile}
+    by_key = {(item.review_id, item.account): item for item in pile}
     decided = {
-        review_id: replace(
+        found: replace(
             decision,
             parts=tuple(
-                (account, written(share, by_id[review_id].currency))
+                (account, written(share, by_key[found].currency))
                 for account, share in decision.parts
             ),
         )
         if decision.parts
         else decision
-        for review_id, decision in decided.items()
+        for found, decision in decided.items()
     }
-    decided = _proved(ledger, decided)
-    entries = tuple(reviewed(ledger, decided))
+    decided = _proved(ledger, decided, key=key)
+    entries = tuple(reviewed(ledger, decided, key))
     # Every entry a member may change, then every change laid over it, each change of facts
     # proved against the ledger's own checks, so none of them can fail the checks below.
     fixed = frozenset({*fed, *carried, *(held_back or {}), *invested})
@@ -589,13 +614,18 @@ def compute(
         count_decisions = decide(count_pile)
         count_opens = opens_of((*entries, *derived))
         counted_decided = {
-            item.review_id: postable(item, count_decisions[item.review_id], count_opens)
+            (item.review_id, item.account): postable(
+                item, count_decisions[item.review_id], count_opens
+            )
             for item in count_pile
             if item.review_id in count_decisions
         }
-        counted_decided = _proved((*entries, *derived), counted_decided, counts=True)
+        every = _keyed(None)
+        counted_decided = _proved((*entries, *derived), counted_decided, counts=True, key=every)
         decided = {**decided, **counted_decided}
-        entries = tuple(sorted((*entries, *reviewed(derived, counted_decided)), key=entry_sortkey))
+        entries = tuple(
+            sorted((*entries, *reviewed(derived, counted_decided, every)), key=entry_sortkey)
+        )
         pile = (*pile, *count_pile)
     for check in check_balance_assertions(entries):
         if not check.agrees:
@@ -670,6 +700,7 @@ def compute(
         reported=fixed,
         positioned={**positioned(entries), **counts.first},
         pile=pile,
+        unheld=tuple(unheld),
         carried={account: c.cut_over for account, c in carried.items()},
         held_back=dict(held_back or {}),
         unseen_between={
@@ -678,7 +709,7 @@ def compute(
             if c.unseen is not None
         },
         reconciling=reconciling(entries),
-        begun=begun(ledger, carried, {r for r, d in decided.items() if d.ruling is not None}),
+        begun=begun(ledger, carried, {r for (r, _), d in decided.items() if d.ruling is not None}),
         closes={
             account: closed
             for account, (_, closed, _) in opens_of(entries).items()
@@ -692,7 +723,8 @@ def compute(
         editable=found,
         amended=laid.amended,
         resolved=resolved,
-        decisions=dict(decided),
+        decisions=_by_id(decided),
+        decided_at=dict(decided),
         learned=learned,
         fixed=fixed,
         counted=dict(counts.first),
@@ -711,9 +743,57 @@ CHECKED_ROW = (
 category the ledger checks the total of (`_proved`)."""
 
 
+def _held_entries(candidates: Sequence[Directive], pile: Sequence[PileItem]) -> frozenset[int]:
+    """The entries of `candidates` Review holds, by identity: the first with each held row's
+    review id and bank's account, as `held_pile` keeps no two alike."""
+    wanted = {(item.review_id, item.account) for item in pile}
+    found: set[int] = set()
+    taken: set[tuple[str, str]] = set()
+    for entry in candidates:
+        if not isinstance(entry, Transaction) or not entry.postings:
+            continue
+        review_id = (entry.meta or {}).get("review-id")
+        if not isinstance(review_id, str):
+            continue
+        pair = (review_id, entry.postings[0].account)
+        if pair in wanted and pair not in taken:
+            taken.add(pair)
+            found.add(id(entry))
+    return frozenset(found)
+
+
+def _keyed(held: frozenset[int] | None) -> Callable[[Transaction], tuple[str, str] | None]:
+    """What the books hold a review row's decision by: its review id and its bank's account,
+    of an entry Review holds (`held`, every one where None), and nothing of any other, so no
+    decision lays over an entry Review does not hold."""
+
+    def key(entry: Transaction) -> tuple[str, str] | None:
+        if held is not None and id(entry) not in held:
+            return None
+        review_id = (entry.meta or {}).get("review-id")
+        if not isinstance(review_id, str) or not entry.postings:
+            return None
+        return review_id, entry.postings[0].account
+
+    return key
+
+
+def _by_id(decided: Mapping[tuple[str, str], Decision]) -> dict[str, Decision]:
+    """Each row's decision by its review id alone, as a member's desk asks it: where two rows
+    on different desks share one, each desk is given its own (``Disclosure.review_desk``)."""
+    found: dict[str, Decision] = {}
+    for (review_id, _), decision in decided.items():
+        found.setdefault(review_id, decision)
+    return found
+
+
 def _proved(
-    ledger: Sequence[Directive], decided: Mapping[str, Decision], *, counts: bool = False
-) -> dict[str, Decision]:
+    ledger: Sequence[Directive],
+    decided: Mapping[tuple[str, str], Decision],
+    *,
+    counts: bool = False,
+    key: Callable[[Transaction], tuple[str, str] | None],
+) -> dict[tuple[str, str], Decision]:
     """`decided`, each decision that would break a balance check of the ledger's set aside,
     its row waiting at its proposal and saying why: every check passes as imported.
 
@@ -723,22 +803,22 @@ def _proved(
     keep every check, as they did before decisions were proved, and otherwise each in the
     order it was made that keeps them. A row whose bank has revised it is no longer decided
     by its ruling, so what is left of that act is proved without it."""
-    acts: dict[object, list[tuple[str, Transaction, Transaction | None]]] = {}
+    acts: dict[object, list[tuple[tuple[str, str], Transaction, Transaction | None]]] = {}
     order: dict[object, int] = {}
     for entry in ledger:
         if not isinstance(entry, Transaction) or entry.flag != "!":
             continue
-        review_id = (entry.meta or {}).get("review-id")
-        if not isinstance(review_id, str):
+        found = key(entry)
+        if found is None:
             continue
-        decision = decided.get(review_id)
+        decision = decided.get(found)
         if decision is None or decision.state is State.UNREVIEWED:
             continue
         ruling = decision.ruling
-        act: object = ruling.id if ruling is not None else ("row", review_id)
-        laid = list(reviewed([entry], {review_id: decision}))
+        act: object = ruling.id if ruling is not None else ("row", found)
+        laid = list(reviewed([entry], {found: decision}, key))
         after = laid[0] if laid and isinstance(laid[0], Transaction) else None
-        acts.setdefault(act, []).append((review_id, entry, after))
+        acts.setdefault(act, []).append((found, entry, after))
         order[act] = ruling.id if ruling is not None else 0
     ordered = sorted(acts, key=lambda act: (order[act], str(act)))
     kept = proof.standing(
@@ -747,8 +827,8 @@ def _proved(
     proved = dict(decided)
     for act in ordered:
         if act not in kept:
-            for review_id, _, _ in acts[act]:
-                proved[review_id] = decided[review_id].set_aside(CHECKED_ROW)
+            for found, _, _ in acts[act]:
+                proved[found] = decided[found].set_aside(CHECKED_ROW)
     return proved
 
 
@@ -768,19 +848,34 @@ def begun_in(settings: Settings, today: date | None = None) -> frozenset[str]:
     household = household_entries(settings, today)
     if not household.carried:
         return frozenset()
-    try:
-        pile = read_pile(e for e in household.entries if _set_aside(e))
-    except ValueError as error:
-        raise LedgerError("A review row in the books cannot be ruled on.") from error
     conn = db.connect(settings.database)
     try:
-        # A row of a bank connected again is ruled on by what decided the row it was before.
-        lineage = {i.review_id: i.formerly for i in pile if i.formerly}
-        found = RulingStore(conn).covering([i.review_id for i in pile], lineage)
-        ruled = {c.review_id for c in found}
+        store = RulingStore(conn)
+
+        def covering(layer: Sequence[PileItem]) -> dict[str, object]:
+            # A row of a bank connected again is ruled on by what decided the row before it.
+            lineage = {i.review_id: i.formerly for i in layer if i.formerly}
+            found = store.covering([i.review_id for i in layer], lineage)
+            return {c.review_id: c for c in found}
+
+        # Only the rows Review holds can be ruled on, by the one definition the books read
+        # their review rows by (`pile.asked_pile`); the rest are as written.
+        _, _, decided = asked_pile(
+            [e for e in household.entries if _set_aside(e)],
+            covering,
+            lambda entry: statements.a_row(entry, pricetable.none(), CURRENCY),
+            reviewers_of(all_accounts(conn)),
+            stands=lambda covered: covered is not None,
+        )
     finally:
         conn.close()
-    return begun(household.entries, household.carried, ruled)
+    return begun(household.entries, household.carried, {r for r, _ in decided})
+
+
+def reviewers_of(accounts: Sequence[Account]) -> Callable[[str], frozenset[str]]:
+    """Who reviews the rows of each ledger account, by member id: its owners."""
+    found = {a.ledger_account: frozenset(str(o) for o in a.owners) for a in accounts}
+    return lambda account: found.get(account, frozenset())
 
 
 PADDED = "P"
@@ -1477,6 +1572,7 @@ def from_household(
                     kinds={a: Kind(k) for a, k in facts.kinds.items()},
                     price_sources=sources,
                     learned=household.learned,
+                    reviewers=ruled.reviewers,
                 )
                 dropped = {made_id for made_id in books.by_hand if made_id not in without}
                 if by_hands.made_on(made, without | dropped) == days:

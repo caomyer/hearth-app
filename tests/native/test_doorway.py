@@ -255,6 +255,7 @@ def narrowings(world: World) -> list[tuple[str, dict[str, object]]]:
     words += [m[1] for m in household.MOVED] + ["Transfer", "Memo", "zz-nothing"]
     asked: list[tuple[str, dict[str, object]]] = [("transactions", {})]
     asked += [("account", {"id": i}) for i in ids]
+    asked += [("account", {"id": i, "from": "2026-09-01"}) for i in ids]
     asked += [("transactions", {"account": i}) for i in ids]
     asked += [("transactions", {"category": c}) for c in categories]
     asked += [("transactions", {"text": w}) for w in words]

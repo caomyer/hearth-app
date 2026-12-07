@@ -301,6 +301,20 @@ def queue_screen(view: Disclosure, asked: object, around: Around) -> Answer:
         "kept": found.kept,
         "elsewhere": _tally(found.one_sided),
         "left": _lefts(lefts),
+        # Each row of the viewer's own ledger marked for review that Review cannot hold, where
+        # it is and why, in words: it is in the books as written, and asks nothing.
+        "not_held": [
+            {
+                "file": u.file,
+                "date": day(u.date),
+                "payee": u.payee or u.narration or None,
+                "amount": row_amount(u.amount, u.currency) if u.currency else row_amount(u.amount),
+                "currency": u.currency,
+                "account": {"id": u.account.id, "name": u.account.name},
+                "why": u.why,
+            }
+            for u in view.unheld()
+        ],
         "accounts": [_choice(choice) for choice in found.accounts],
         "categories": [_choice(choice) for choice in found.categories],
         "groups": [_group(group, asking.get(group.name)) for group in found.groups],

@@ -39,6 +39,20 @@
       "by_you": 0,
       "said": "Blake left one transaction for you."
     },
+    "not_held": [
+      {
+        "file": "main.beancount",
+        "date": "2026-10-08",
+        "payee": "Lantern Noodle Bar",
+        "amount": "-36.10",
+        "currency": "USD",
+        "account": {
+          "id": "eDUVDA9IScyfzS3o",
+          "name": "Rewards card"
+        },
+        "why": "It is marked for review with a review-id but no review-group, so Review cannot hold it. It is in the books as it is written, not reviewed."
+      }
+    ],
     "accounts": [
       {
         "value": "eDUVDA9IScyfzS3o",
