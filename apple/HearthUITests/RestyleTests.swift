@@ -76,7 +76,7 @@ final class RestyleTests: XCTestCase {
     /// never says all is done.
     @MainActor
     func testReviewListsWhatItCannotHold() {
-        let app = sample(startingOn: "review", extra: ["-reviewNotHeld", "YES", "-reviewState", "end"])
+        let app = sample(startingOn: "review", extra: ["-reviewNotHeld", "YES", "-reviewState", "decide:2"])
         let title = app.staticTexts["review.caughtUp"]
         XCTAssertTrue(title.waitForExistence(timeout: 60), "the end did not come")
         XCTAssertEqual(text(of: title), "Nothing Review can ask about")
