@@ -34,22 +34,22 @@ private struct JournalFilters: View {
     @Binding var text: String
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            row(search: 210, account: true, chips: true)
-            row(search: 170, account: true, chips: true)
-            row(search: 170, account: false, chips: true)
-            row(search: 150, account: false, chips: false)
+        // The field is one view whatever else fits beside it: were it drawn anew as the chips
+        // come and go with what the words leave, it would lose the keyboard mid-word.
+        HStack(spacing: 8) {
+            Rectangle().fill(Palette.lineStrong).frame(width: 1, height: 18).padding(.horizontal, 4)
+            SearchBox(text: $text, prompt: "Payee or bank text", identifier: "journal.search", compact: true)
+                .frame(width: 170)
+            ViewThatFits(in: .horizontal) {
+                others(account: true, chips: true)
+                others(account: false, chips: true)
+                Color.clear.frame(width: 0, height: 0)
+            }
         }
     }
 
-    private func row(search: CGFloat, account: Bool, chips: Bool) -> some View {
+    private func others(account: Bool, chips: Bool) -> some View {
         HStack(spacing: 8) {
-            Rectangle().fill(Palette.lineStrong).frame(width: 1, height: 18).padding(.horizontal, 4)
-            // Its prompt whole, never cut: where the field is narrower, a shorter one.
-            SearchBox(
-                text: $text, prompt: search >= 210 ? "Payee, note or bank text" : "Payee or bank text",
-                identifier: "journal.search", compact: true)
-                .frame(width: search)
             if account, let accounts, model.pinned == nil {
                 AccountPill(model: model, accounts: accounts)
             }
