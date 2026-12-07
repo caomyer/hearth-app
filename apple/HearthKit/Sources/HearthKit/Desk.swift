@@ -180,8 +180,10 @@ public final class Desk {
             await screen.refresh()
         }
         await overview.refresh()
+        // Asked for afresh, never only asked whether anything changed: a label changes no
+        // books, so their moment, the rows they list and their counts all stay as they were.
         for journal in journals.compactMap({ $0() }) where journal.state == .ready {
-            await journal.refresh()
+            await journal.reload()
         }
     }
 
