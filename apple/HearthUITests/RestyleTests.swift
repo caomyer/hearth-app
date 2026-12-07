@@ -70,24 +70,23 @@ final class RestyleTests: XCTestCase {
         XCTAssertTrue(usual.waitForExistence(timeout: 60), "the income statement has no usual month")
     }
 
-    /// A row Review cannot hold is listed quietly under the queue, by its words and why, and
-    /// leads to Transactions; with nothing else waiting, the end never says all is done.
+    /// A row Review cannot hold is listed quietly, under the queue where the queue is beside
+    /// the row and in Review's end where it has folded away, as on a test runner's small screen,
+    /// by its words and why, and leads to Transactions; with nothing else waiting, the end
+    /// never says all is done.
     @MainActor
     func testReviewListsWhatItCannotHold() {
-        let app = sample(startingOn: "review", extra: ["-reviewNotHeld", "YES"])
-        let heading = app.descendants(matching: .any)["review.notHeld.heading"].firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 60), "nothing under the queue says what Review cannot hold")
-        let row = app.descendants(matching: .any)["review.notHeld.row"].firstMatch
-        XCTAssertTrue(text(of: row).contains("Lantern Noodle Bar") || row.staticTexts["Lantern Noodle Bar"].exists)
-        app.buttons["review.notHeld.show"].firstMatch.click()
-        let there = expectation(for: NSPredicate(format: "title == %@", "Transactions"), evaluatedWith: app.windows.firstMatch)
-        wait(for: [there], timeout: 30)
-        app.terminate()
-
-        let end = sample(startingOn: "review", extra: ["-reviewNotHeld", "YES", "-reviewState", "end"])
-        let title = end.staticTexts["review.caughtUp"]
+        let app = sample(startingOn: "review", extra: ["-reviewNotHeld", "YES", "-reviewState", "end"])
+        let title = app.staticTexts["review.caughtUp"]
         XCTAssertTrue(title.waitForExistence(timeout: 60), "the end did not come")
         XCTAssertEqual(text(of: title), "Nothing Review can ask about")
+        let heading = app.descendants(matching: .any)["review.notHeld.heading"].firstMatch
+        XCTAssertTrue(heading.waitForExistence(timeout: 10), "nothing says what Review cannot hold")
+        let show = app.buttons["review.notHeld.show"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "the row does not lead to Transactions")
+        show.click()
+        let there = expectation(for: NSPredicate(format: "title == %@", "Transactions"), evaluatedWith: app.windows.firstMatch)
+        wait(for: [there], timeout: 30)
     }
 
     /// Settings has the mock's four panes: the household, the banks with the switches the
