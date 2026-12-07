@@ -1,0 +1,26 @@
+{
+  "id": 5,
+  "answer": {
+    "state": "ready",
+    "you": {
+      "username": "avery",
+      "name": "Avery Quill",
+      "hue": 1,
+      "admin": true
+    },
+    "others": [
+      {
+        "name": "Blake Fenn",
+        "hue": 2
+      }
+    ],
+    "keys": true,
+    "connections": 0,
+    "accounts": 0,
+    "confirmed": 0,
+    "ledger": {
+      "imported": false,
+      "inherited": false
+    }
+  }
+}

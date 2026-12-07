@@ -304,6 +304,7 @@ class Coverage:
 
 
 def initialise(path: Path) -> None:
+    db.create_private(path)
     conn = connect(path)
     try:
         db.use_wal(conn)

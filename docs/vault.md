@@ -19,6 +19,7 @@ A token for an Item made outside hearth, taken in by `hearth plaid adopt` (`docs
 ## Plaid keys
 
 Each Plaid account's client id and secret are sealed the same way, in `vault_credential`, bound to the set they belong to (`member:<id>` or `household`) and their name, so one member's keys copied onto another's set fail to open.
+They are sealed by one call, `Connector.save_credentials`, whether entered on the Connect page or by the Mac app (`plaid_keys`, `docs/native.md`).
 Rotation re-encrypts their data keys with the tokens'.
 
 ## The master key

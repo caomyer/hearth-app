@@ -25,7 +25,7 @@ screen. Days are ISO dates, and moments are UTC to the second (``2026-10-15T12:0
 import json
 import sqlite3
 from collections.abc import Callable, Hashable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import cast
@@ -60,7 +60,15 @@ from hearth.disclosure.household import Headline, HouseholdView
 from hearth.disclosure.journal import Entry, Show, Side, Within
 from hearth.members import Member
 from hearth.names import is_category_or_root, labelled, labels_told
-from hearth.native import categories, editing, leads, ledger, review, spending, statements
+from hearth.native import (
+    categories,
+    editing,
+    leads,
+    ledger,
+    review,
+    spending,
+    statements,
+)
 from hearth.native.common import (
     DAY,
     LONGEST_ID,
@@ -83,8 +91,11 @@ from hearth.native.common import moment as _moment
 from hearth.native.common import money as _money
 from hearth.native.common import quantity as _quantity
 from hearth.native.common import row_amount as _row
+from hearth.native.household import ACTS as SETTLING
+from hearth.native.household import plaid_screen, setup_screen
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
+from hearth.plaid.setup import PlaidSetup
 from hearth.refresh import NOT_SYNCING, Syncing
 from hearth.review import hand
 from hearth.review.rulings import RulingStore
@@ -115,6 +126,9 @@ class Doorway:
     """How this engine brings a ledger in, or None for one that never does."""
     worker: Worker | None = None
     """Where this engine works out a slow answer off the wire, or None to work it out at once."""
+    plaid: PlaidSetup = field(default_factory=PlaidSetup)
+    """How this engine reaches Plaid, and the vault's master keys a Plaid account's keys are
+    sealed under (``hearth.native.household``)."""
 
     def answer(self, ask: str, given: Given | None = None) -> Answer:
         screen = SCREENS.get(ask)
@@ -207,6 +221,7 @@ class Doorway:
             self.viewer,
             conn,
             Viewer.of(conn, member.id),
+            self.plaid,
         )
 
     def act(self, action: str, given: Given | None = None) -> Done:
@@ -219,6 +234,8 @@ class Doorway:
             self.worker.forget(self.viewer)
         if action in LEDGER_ACTIONS:
             return self._ledger(action, given or {})
+        if action in SETTLING:
+            return self._settle(action, given or {})
         if action in editing.ACTS:
             return self._edit(action, given or {})
         if action in categories.ACTS:
@@ -306,6 +323,23 @@ class Doorway:
             # behind the app. A display act leaves `books.standing` as it was, and starts none.
             self.bookkeeper.recompute_in_background()
         return done
+
+    def _settle(self, action: str, given: Given) -> Done:
+        """Add a member, or save a Plaid account's keys, as the viewer, through their own view
+        and their own connector and nothing else (``hearth.native.household``). Neither changes
+        what the books are computed from, so neither starts a recompute."""
+        conn = db.connect(self.settings.database)
+        try:
+            member = members.find(conn, self.viewer)
+            if member is None:
+                return Acted.MISSING
+            view = Disclosure.load(conn, member, self.bookkeeper.status)
+            try:
+                return SETTLING[action](view, given, self._around(conn, member))
+            except Malformed, Concealed:
+                return Acted.MISSING
+        finally:
+            conn.close()
 
     def _ledger(self, action: str, given: Given) -> Acted:
         """Bring a ledger in, or match an account to it, as the viewer, through their own view
@@ -1202,6 +1236,8 @@ SCREENS: Mapping[str, Screen] = {
     ),
     "matching": Screen(_nothing, ledger.matching_screen, of_books=False, slow=True),
     "ledger_owners": Screen(_nothing, ledger.owners_screen, of_books=False),
+    "setup": Screen(_nothing, setup_screen, of_books=False),
+    "plaid": Screen(_nothing, plaid_screen, of_books=False),
 }
 """Every screen the app may ask for, by the name it asks with."""
 

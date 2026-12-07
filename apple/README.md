@@ -12,6 +12,8 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 
 - On first launch the app asks which books to open.
   If hearth is set up on this Mac (`~/.local/share/hearth` holds `hearth.sqlite3`) it offers "Use this setup" and a sample; otherwise only the sample.
+  Whether a folder holds a household, and so which engine to start, is the engine's to say, never the file's presence: `hearth bridge --which` prints `found`, `sign-in` or `refused` with why (`docs/native.md`), and `Setup.isPresent` must use it.
+  A folder whose founding was cut off early holds `hearth.sqlite3` and no household: it needs `hearth bridge --found`, and a plain `hearth bridge` refuses it.
   The choice is remembered per data directory, and File > Open Your Books and Open the Sample switch between them.
 - A household's books run the bundled engine's `hearth bridge` against that data directory, with only `HOME`, `TMPDIR`, `LC_ALL` and `HEARTH_DATA_DIR` in its environment.
   The engine answers nothing until a member signs in; it, not the app, checks the password (`docs/native.md`).

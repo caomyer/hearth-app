@@ -5,10 +5,11 @@ same transaction as the change itself.
 """
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from hearth import audit, members, passwords, sessions, throttle
+from hearth import audit, db, members, passwords, sessions, throttle
 from hearth.audit import EventKind
 from hearth.db import transaction
 from hearth.members import Member
@@ -104,6 +105,15 @@ def reset_password(
     return temporary
 
 
+class HouseholdExists(Exception):  # noqa: N818 - it names an outcome, not a fault
+    """The household has a member already, so nobody is added as its first."""
+
+
+class NotUnused(Exception):  # noqa: N818 - it names an outcome, not a fault
+    """Where a household would be founded is somebody's data that is no household: never a
+    founder's to inherit."""
+
+
 def create_member(
     conn: sqlite3.Connection,
     *,
@@ -121,21 +131,85 @@ def create_member(
     """
     initial = password if password is not None else passwords.temporary_password()
     with transaction(conn):
-        member = members.insert(
+        member = _add(
             conn,
-            username=members.normalise_username(username),
-            display_name=display_name.strip(),
-            password=initial,
+            actor=actor,
+            username=username,
+            display_name=display_name,
             is_admin=is_admin,
-            must_change_password=password is None,
+            password=initial,
+            must_change=password is None,
             now=now,
         )
-        audit.record(
-            conn,
-            EventKind.MEMBER_CREATED,
-            at=now,
-            actor=actor.id if actor else None,
-            subject=member.id,
-            detail="as an admin" if is_admin else "",
-        )
     return member, initial
+
+
+def found_household(
+    conn: sqlite3.Connection,
+    *,
+    username: str,
+    display_name: str,
+    password: str,
+    now: datetime,
+    alone: Callable[[], bool],
+) -> Member:
+    """Found the household in the database on `conn`: its whole schema, a key of its own and
+    its first member, an admin with the password they chose, in one transaction, so a household
+    is founded whole or not at all.
+
+    In that same transaction it asks that the database is one nobody has used (``db.unused``)
+    and that nothing is beside it (`alone`), so nothing a founder did not make is inherited
+    (``NotUnused``), and that it has no member, so of two processes founding one household at
+    once exactly one adds its member and the other is refused (``HouseholdExists``).
+    Raises ``MemberRejectedError``, ``PasswordRejectedError``, ``HouseholdExists`` or
+    ``NotUnused``.
+    """
+    with transaction(conn):
+        if db.has_member(conn):
+            raise HouseholdExists
+        if not db.unused(conn) or not alone():
+            raise NotUnused
+        db.lay_schema(conn)
+        return _add(
+            conn,
+            actor=None,
+            username=username,
+            display_name=display_name,
+            is_admin=True,
+            password=password,
+            must_change=False,
+            now=now,
+        )
+
+
+def _add(
+    conn: sqlite3.Connection,
+    *,
+    actor: Member | None,
+    username: str,
+    display_name: str,
+    is_admin: bool,
+    password: str,
+    must_change: bool,
+    now: datetime,
+) -> Member:
+    """The one place a member is written, with its record in the audit log, in the transaction
+    the caller holds."""
+    member = members.insert(
+        conn,
+        username=members.normalise_username(username),
+        display_name=display_name.strip(),
+        password=password,
+        is_admin=is_admin,
+        must_change_password=must_change,
+        now=now,
+    )
+    audit.record(
+        conn,
+        EventKind.MEMBER_CREATED,
+        at=now,
+        actor=actor.id if actor else None,
+        subject=member.id,
+        detail="as an admin" if is_admin else "",
+    )
+    return member
