@@ -274,7 +274,7 @@ An act the desk refuses records nothing.
 
 ### How categories read
 
-Ten actions act on the household's categories (`hearth.native.categories`, `docs/categories.md`): eight change how they read, display alone, and never start a recompute ("Labels, groups, order and hiding"); `set_kind` and `forget_rule` change the books, and the doorway recomputes them behind the app, as it does for an Undo of one ("Acts that change the books").
+Fourteen actions act on the household's categories (`hearth.native.categories`, `docs/categories.md`): eight change how they read, display alone, and never start a recompute ("Labels, groups, order and hiding"); `set_kind`, `forget_rule`, `merge_category`, `new_category`, `remove_category` and a set chosen with `start_categories` change the books, and the doorway recomputes them behind the app, as it does for an Undo of one ("Acts that change the books", "Merging", "Making a category", "Starting from a set").
 Each is one of the viewer's own desk of categories' calls (`Disclosure.category_desk`).
 
 | Action | Takes | Does |
@@ -288,10 +288,17 @@ Each is one of the viewer's own desk of categories' calls (`Disclosure.category_
 | `order_groups` | `groups` | Puts those groups in that order. |
 | `set_kind` | `category`, `kind` | Says what kind of money a category is, one its root takes; null, as its name says again. |
 | `forget_rule` | `rule` | Forgets a rule of the viewer's own owner sets, named by the token its `forget` gave. |
+| `merge_category` | `category`, `into` | Merges one category into another of the same root, both ones the viewer is told of. |
+| `new_category` | `category`, `section`, and optionally `kind`, `group`, `label` | Makes a category no row need book to yet, in that section, of a kind it takes, in a group made there, labelled so: `{"category": "Expenses:Zq:Pets", "section": "spending", "group": "a73df1f988"}`. |
+| `remove_category` | `category` | Removes a category a member made, while none of the viewer's own rows book to it. |
+| `start_categories` | `start` | Starts the household's categories: `simple` or `detailed`, a set, or `ledger`, from the household's own ledger, which makes nothing. |
 | `undo_category` | `act` | Takes back one of the viewer's own acts, whole, named by the token the viewer was told of it. |
 
 Each saved act is `amended`, with `act`, the token `undo_category` takes; an Undo is `undone`.
 A label no label may be is `refused`, `refused.why` one of `empty`, `long`, `unreadable`, `mixed`, `taken`, for a group of another section `other_section`, and for a kind its root does not take `kind` (`categories.REFUSALS`).
+A merge that cannot stand is `refused` with `merge_same` (into itself, or a loop), `merge_roots`, `merge_not_open` or `merge_checked`.
+A category made is `refused` with `not_a_category` for a name beancount does not read as one category, `section` for one under the other root, `exists` for one the viewer is shown already, and, for a name newly typed, `name_unseen`, `name_mixed` or `name_taken`, in `names.SAID`'s words; removing one is `refused` with `not_made` where nobody made it and `in_use` while the viewer's rows book to it; starting is `refused` with `chosen` once the household has started, `ledger` for a set beside the household's own ledger, and `no_ledger` for the ledger without one, and a set any of whose names is newly typed and refused is refused whole, by that name's reason.
+Every refusal carries `said`, the sentence the app shows; the fixtures `tests/native/fixtures/category_acts.json` and `starters.json` are the replies and the screen as the app decodes them.
 A category, group or act the viewer is not told of, or not theirs to take back, is `missing`, exactly like one that does not exist, and nothing is saved.
 
 ### The household's ledger
@@ -389,7 +396,8 @@ The `entry` and `kept` screens add nothing up: an entry's amounts are the entry 
 | `balance_sheet` | `from`, `to`, `valuation` | Every account at the start of the period beside its end (`Disclosure.balance_sheet`). |
 | `year_by_year` | `valuation` | Every year the books hold (`Disclosure.years`). |
 | `spending` | `month` | A month of spending over what the viewer's statements read, the books' own month unless told: by category, against the usual month, beside twelve months of spending and income and the money out that is not spending, with Home's spent, income and saved (`Disclosure.spending`, `docs/spending.md`). |
-| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners; labelled, grouped, ordered and hidden as members said, with each category's history (`Disclosure.categories`, `docs/categories.md`). |
+| `categories` | `month` | Every category the viewer's statements book to, at any time, in its section and group, with the Spending screen's figures of it over the month asked, the books' own unless told, what moved between the statement's own accounts beside them, and what hearth has learned to suggest as each, told only to the rule's owners; labelled, grouped, ordered and hidden as members said, with each category's history, whether a member made it (`made`) and the bank's categories the household's map sends to it (`bank`) (`Disclosure.categories`, `docs/categories.md`). |
+| `starters` | nothing | How the household started its categories (`chosen`: `simple`, `detailed`, `ledger`, or null while nobody has chosen), whether it keeps its own ledger (`ledger`), and each way to start (`ways`): its `key`, `label` and `summary`, whether it is `offered`, what a set makes, by `sections` and their groups, each category with its name, label and kind, and `folds`, the categories the viewer is shown that the set's map folds into its own; what the first run's "How you think about spending" and Categories' "Start from a set" draw (`Disclosure.starters`, `docs/categories.md`, "Starting from a set"). |
 | `holdings` | nothing | What the investment accounts the viewer may see hold, each holding with its price, value, cost and gain, and whose positions are withheld (`Disclosure.holdings`); `allocation`, what they are worth by class of asset at market value (see "Holdings"). |
 | `price_history` | `symbol` | Where one security's price comes from, and every price hearth holds of it (`Disclosure.price_history`); `lots`, each account the viewer may see a holding of it in, lot by lot: the day each was bought, its units, what one unit cost and all of it, or `known: false` where any of it was booked with no lot, as a brokerage reports it. |
 | `ledger` | nothing | Where the household's own ledger stands, and the import this bridge last ran for the viewer. |
@@ -655,6 +663,7 @@ An entry is one of `transaction`, `transfer` or `balance` (`hearth.disclosure.jo
   A row of a journal narrowed to categories (`category`, `categories`) follows one rule, kept where the journal is built (`_Reader.unconverted_on`), with or without merges.
   It is listed exactly when one of its postings is on one of them, and never without a side that shows it.
   Every posting the viewer may see on them is told as a side of the row: one in a currency nothing converts in that currency, the side's own `currency` beside it (absent on every side in the journal's own), with the legs that paid it in that currency, each on an account the viewer sees as that account and every other as one side elsewhere, as a side in the journal's currency is.
+  Where such a row is split in that currency between one of them and other categories, those other categories are sides too, in that currency, after the ones asked for, so the row's sides in each currency add up to nothing; they count toward neither `part` nor `left_out`, which read only the categories asked for ("Zq Both", 12 euros to Toys and 8 to Gifts, narrowed to Gifts, tells both categories and the 20 euros that paid them).
   `part` is what converts; `left_out` counts the row once for each currency it is wholly in or has such a side in, so `sum`, `left_out` and `total` together account for every row listed: "Zq Mixed gift", 10 dollars and 5 euros to Gifts, and "Zq Euro only", 7 euros to Gifts, are two rows in euros left out of the Gifts journal's sum of the dollars.
   Every other journal, the whole journal and an account's own, reads each row exactly as before, with no side in another currency (pinned by `tests/native/test_narrowed_journal.py`; the click-through crawl checks every narrowed journal it follows by the same rule).
   Both are told only of entries the viewer is told anyway.

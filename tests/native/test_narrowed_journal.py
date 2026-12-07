@@ -144,6 +144,44 @@ def test_a_row_listed_for_a_part_in_another_currency_says_that_part(tmp_path: Pa
     )
 
 
+TOYS = "Expenses:Zq:Toys"
+BOTH = f"""\
+2026-01-01 open {TOYS}
+2026-03-11 * "Zq Both" ""
+  {CHK}  -1.00 USD
+  {FOOD}  1.00 USD
+  {PURSE}  -2.00 EUR
+  {GIFTS}  1.00 EUR
+  {TOYS}  1.00 EUR
+"""
+
+
+def test_a_row_split_across_two_categories_in_euros_adds_up_in_euros(tmp_path: Path) -> None:
+    """The reviewer's case, "Zq Both": a dollar to Food, and 2 euros from the purse split
+    between Gifts and Toys. Narrowed to Gifts, the row tells the purse's 2 euros, Gifts' euro
+    and Toys' euro too, so its euros add up to nothing as its dollars do; Toys' euro is in no
+    `part` and the row is counted once in euros, as before."""
+    fresh = household(tmp_path, BASE + BOTH)
+    found = journal(fresh, category=GIFTS, **{"from": "2026-03-01", "to": "2026-03-31"})
+    (row,) = found["entries"]
+    assert row["payee"] == "Zq Both"
+    euros = {s for s in sides(row) if s[3] == "EUR"}
+    assert euros == {
+        ("Purse", None, "-2.00", "EUR"),
+        (None, GIFTS, "1.00", "EUR"),
+        (None, TOYS, "1.00", "EUR"),
+    }
+    assert row["part"] == "0.00"
+    assert found["left_out"] == [{"currency": "EUR", "rows": 1}]
+    both = journal(fresh, categories=[GIFTS, TOYS], **{"from": "2026-03-01", "to": "2026-03-31"})
+    (row,) = both["entries"]
+    assert {s for s in sides(row) if s[3] == "EUR"} == euros
+    assert both["left_out"] == [{"currency": "EUR", "rows": 1}]
+    crawl = Crawl(door(fresh))
+    for screen in ("categories", "spending"):
+        assert crawl.crawl(screen, {"month": "2026-03"}) > 0, screen
+
+
 def test_a_row_on_one_category_in_two_currencies_is_one_row_in_euros_left_out(
     tmp_path: Path,
 ) -> None:

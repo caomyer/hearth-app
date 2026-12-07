@@ -994,20 +994,21 @@ class _Reader:
         category the journal is narrowed to that is in a currency nothing converts told as a
         side in its own currency, with the legs that paid it in that currency: each on an
         account the viewer sees as that account, and every other as one side elsewhere, as a
-        side in the journal's currency is. Nothing of it is in `part` or any sum; the journal
-        counts the row once for each such currency (`Journal.left_out`). Only narrowed to
-        categories, so every other journal reads each row as it always did."""
+        side in the journal's currency is; and every other category's part of it in that
+        currency, as a side in the journal's currency is told whatever category it is on, so
+        the row's sides in each currency add up to nothing. Nothing of it is in `part` or any
+        sum; the journal counts the row once for each currency a part on the categories asked
+        is in (`Journal.left_out`). Only narrowed to categories, so every other journal reads
+        each row as it always did."""
         narrowed = self.narrowed
         if narrowed is None or not (narrowed.categories or narrowed.category is not None):
             return told
-        parts = [
+        others = [
             p
             for p in entry.postings
-            if id(p) not in money
-            and p.units is not None
-            and root(p.account) in CATEGORY_ROOTS
-            and _wanted(p.account, narrowed)
+            if id(p) not in money and p.units is not None and root(p.account) in CATEGORY_ROOTS
         ]
+        parts = [p for p in others if _wanted(p.account, narrowed)]
         if not parts:
             return told
         added: list[Side] = []
@@ -1032,9 +1033,13 @@ class _Reader:
             )
             if rest:
                 added.append(Side(rest, elsewhere=True, currency=currency))
+            # Its parts on the categories asked first, then every other category's, which no
+            # `part` counts: the row adds up in this currency as it does in the journal's.
+            asked = {id(p) for p in parts}
+            ordered = [*parts, *(p for p in others if id(p) not in asked)]
             added += [
                 Side(_number_of(p), category=p.account, currency=currency)
-                for p in parts
+                for p in ordered
                 if p.units is not None and p.units.currency == currency
             ]
         return replace(told, sides=(*told.sides, *added))

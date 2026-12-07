@@ -1,0 +1,228 @@
+{
+  "answer": {
+    "state": "ready",
+    "computed_at": "2026-10-15T19:00:02Z",
+    "as_of": "2026-10-15",
+    "currency": "USD",
+    "recomputing": false,
+    "chosen": null,
+    "ledger": false,
+    "ways": [
+      {
+        "key": "simple",
+        "label": "Simple",
+        "summary": "8 categories, no groups",
+        "offered": true,
+        "sections": [
+          {
+            "key": "spending",
+            "label": "Spending",
+            "groups": [
+              {
+                "label": null,
+                "categories": [
+                  {
+                    "name": "Expenses:Housing",
+                    "label": "Housing",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  },
+                  {
+                    "name": "Expenses:Groceries",
+                    "label": "Groceries",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "income",
+            "label": "Income",
+            "groups": [
+              {
+                "label": null,
+                "categories": [
+                  {
+                    "name": "Income:Pay",
+                    "label": "Pay",
+                    "kind": "pay",
+                    "kind_label": "Pay"
+                  },
+                  {
+                    "name": "Income:OtherIncome",
+                    "label": "Other income",
+                    "kind": "other-income",
+                    "kind_label": "Other income"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "not_spending",
+            "label": "Not counted as spending",
+            "groups": [
+              {
+                "label": null,
+                "categories": [
+                  {
+                    "name": "Expenses:Tax",
+                    "label": "Tax",
+                    "kind": "tax",
+                    "kind_label": "Tax"
+                  },
+                  {
+                    "name": "Expenses:SavingAndInvesting",
+                    "label": "Saving and investing",
+                    "kind": "not-spending",
+                    "kind_label": "Not spending"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "folds": [
+          {
+            "name": "Expenses:FoodAndDrink:Groceries",
+            "label": "Groceries",
+            "into": {
+              "name": "Expenses:Groceries",
+              "label": "Groceries"
+            }
+          },
+          {
+            "name": "Expenses:FoodAndDrink:Restaurant",
+            "label": "Restaurant",
+            "into": {
+              "name": "Expenses:EatingOut",
+              "label": "Eating out"
+            }
+          }
+        ]
+      },
+      {
+        "key": "detailed",
+        "label": "Detailed",
+        "summary": "Groups, like Essentials and Lifestyle",
+        "offered": true,
+        "sections": [
+          {
+            "key": "spending",
+            "label": "Spending",
+            "groups": [
+              {
+                "label": "Essentials",
+                "categories": [
+                  {
+                    "name": "Expenses:Housing",
+                    "label": "Housing",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  },
+                  {
+                    "name": "Expenses:Groceries",
+                    "label": "Groceries",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  }
+                ]
+              },
+              {
+                "label": "Lifestyle",
+                "categories": [
+                  {
+                    "name": "Expenses:Dining",
+                    "label": "Dining",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  },
+                  {
+                    "name": "Expenses:Shopping",
+                    "label": "Shopping",
+                    "kind": "spending",
+                    "kind_label": "Spending"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "income",
+            "label": "Income",
+            "groups": [
+              {
+                "label": null,
+                "categories": [
+                  {
+                    "name": "Income:Pay",
+                    "label": "Pay",
+                    "kind": "pay",
+                    "kind_label": "Pay"
+                  },
+                  {
+                    "name": "Income:Interest",
+                    "label": "Interest",
+                    "kind": "investment-income",
+                    "kind_label": "Investment income"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "key": "not_spending",
+            "label": "Not counted as spending",
+            "groups": [
+              {
+                "label": null,
+                "categories": [
+                  {
+                    "name": "Expenses:Tax",
+                    "label": "Tax",
+                    "kind": "tax",
+                    "kind_label": "Tax"
+                  },
+                  {
+                    "name": "Expenses:SavingAndInvesting",
+                    "label": "Saving and investing",
+                    "kind": "not-spending",
+                    "kind_label": "Not spending"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "folds": [
+          {
+            "name": "Expenses:FoodAndDrink:Groceries",
+            "label": "Groceries",
+            "into": {
+              "name": "Expenses:Groceries",
+              "label": "Groceries"
+            }
+          },
+          {
+            "name": "Expenses:FoodAndDrink:Restaurant",
+            "label": "Restaurant",
+            "into": {
+              "name": "Expenses:Dining",
+              "label": "Dining"
+            }
+          }
+        ]
+      },
+      {
+        "key": "ledger",
+        "label": "From my ledger",
+        "summary": "What your beancount ledger already uses",
+        "offered": false,
+        "sections": [],
+        "folds": []
+      }
+    ]
+  }
+}

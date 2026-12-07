@@ -126,6 +126,7 @@ def derive(
     currency: str = CURRENCY,
     forgets: Forgets | None = None,
     merges: Merged | None = None,
+    made: Collection[str] = (),
 ) -> Derived:
     """Hearth's own entries: an `open` for each ledger account a confirmed mapping feeds,
     every transaction the import books for them (``hearth.plaid.booking``), and each one's
@@ -145,8 +146,10 @@ def derive(
     where the two disagree
     (``opening.Carrying``).
 
-    Every other account an entry names, and every category a member has reviewed a row as,
-    opens on the first of those days, or on `since`, the inherited ledger's first day, when
+    Every other account an entry names, every category a member has reviewed a row as, and
+    every category in `made`, which members made before any row books to it
+    (``catalogue.Catalogue.made``), opens on the first of those days, or on `since`, the
+    inherited ledger's first day, when
     hearth opens none of its own. Every account a member named (`Unseen`) opens on the
     earliest of the first row ruled onto it and the household's first day of history, so a
     ruling is never refused for a day before it opened. Every other account the household
@@ -207,7 +210,12 @@ def derive(
     equity = {opening.EQUITY} if openings.anchors else set()
     if any(proof.difference for proof in proved.proofs):
         equity.add(LEDGER_BANK)
-    extra = (booked.accounts | equity | _ruled(conn)) - set(opened) - found.keys() - unseen.keys()
+    extra = (
+        (booked.accounts | equity | _ruled(conn) | set(made))
+        - set(opened)
+        - found.keys()
+        - unseen.keys()
+    )
     ordered = sorted(found.values(), key=lambda o: (o.day, o.account))
     entries: list[Directive] = [o.entry(0) for o in ordered]
     named_first = sorted(unseen.values(), key=lambda u: (u.day, u.ledger_account))

@@ -613,3 +613,42 @@ def test_a_confirmed_account_the_books_cannot_take_in_is_never_said_to_be_in_the
     assert "Not in your figures yet" in page
     assert "the accounts you confirmed are not in them yet" in page
     assert "Today's figures could not be computed. Your figures are still from" in page
+
+
+def test_a_set_chosen_in_one_process_steers_a_sync_by_hand_and_the_serving_hearth(
+    watching: FirstDay,
+) -> None:
+    """Avery chooses the Simple set through a desk of her own, as another process writes the
+    database a serving hearth reads: `books.standing` moves, so the serving hearth recomputes;
+    then a grocery row the bank posts, fetched by `hearth plaid sync` in a process of its own,
+    lands on the set's Groceries in the books that process writes and in the serving
+    hearth's, the set's map steering where the bank's own category goes."""
+    from beancount.core.data import Transaction
+
+    from hearth.disclosure import Disclosure
+    from hearth.members import find
+    from hearth.starters import Start
+
+    fresh = watching
+    standing = books.standing(fresh.settings)
+    conn = fresh.connect()
+    try:
+        avery = find(conn, "avery")
+        assert avery is not None
+        desk = Disclosure.load(conn, avery, fresh.bookkeeper.status).category_desk(
+            conn, fresh.clock
+        )
+        desk.start(Start.SIMPLE)
+    finally:
+        conn.close()
+    assert books.standing(fresh.settings) != standing
+    (item_id,) = fresh.plaid.items()
+    day = fresh.clock().astimezone().date()
+    row = FakeTransaction(PAYEE, Decimal("23.10"), day, "FOOD_AND_DRINK_GROCERIES")
+    fresh.plaid.change(item_id, "added", row, "chk")
+
+    assert sync_by_hand(fresh) == 0
+    assert "Expenses:Groceries" in fresh.settings.books_file.read_text()
+    held = until_holding(fresh)
+    (entry,) = [e for e in held.entries if isinstance(e, Transaction) and e.payee == PAYEE]
+    assert "Expenses:Groceries" in {p.account for p in entry.postings}

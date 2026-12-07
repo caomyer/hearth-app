@@ -436,6 +436,53 @@ def test_rows_accepted_before_learning_in_a_household_with_no_ledger_stay_accept
     assert arrived.review_id not in _waiting(household)
 
 
+@pytest.mark.parametrize("start", ["simple", "detailed"])
+def test_rows_accepted_before_a_set_was_chosen_stay_accepted_and_move_only_by_its_merge(
+    tmp_path: Path, clock: FakeClock, start: str
+) -> None:
+    """Two rows of the bean counter accepted at the bank's category, one as the app accepts
+    and one as hearth recorded an accept before it kept the bank's category; then a set is
+    chosen, whose map sends the bank's coffee to one of its own categories. Both stay
+    accepted, nothing of them waits in Review again, and the books post them to the set's
+    category by the merge, saying so (``merged-from``); Undo of the set puts them back."""
+    from beancount.core.data import Transaction
+
+    from hearth.merging import MERGED_FROM
+    from hearth.starters import SETS, Start
+
+    household = connected(tmp_path, clock)
+    first, second = (
+        household.row(name, amount)
+        for name, amount in (("Zq Bean Counter", "5.25"), ("ZQ BEAN COUNTER #0042", "3.75"))
+    )
+    clock.advance(timedelta(hours=1))
+    done = door(household).act("accept", {"row": first.review_id, "shown": PLAID_COFFEE})
+    assert isinstance(done, Decided)
+    assert done.outcome is Acted.ACCEPTED
+    _legacy_accept(household, second, PLAID_COFFEE)
+    into = SETS[Start(start)].bank[COFFEE]
+    started = door(household).act("start_categories", {"start": start})
+    assert isinstance(started, Decided)
+    assert started.outcome is Acted.AMENDED
+
+    for item in (first, second):
+        assert household.state(item) is State.REVIEWED
+        assert item.review_id not in _waiting(household)
+        (entry,) = [
+            e
+            for e in household.books().entries
+            if isinstance(e, Transaction) and e.meta.get("review-id") == item.review_id
+        ]
+        assert entry.postings[1].account == into
+        assert (entry.postings[1].meta or {})[MERGED_FROM] == PLAID_COFFEE
+    undone = door(household).act("undo_category", {"act": started.act})
+    assert isinstance(undone, Decided)
+    assert undone.outcome is Acted.UNDONE
+    for item in (first, second):
+        assert household.state(item) is State.REVIEWED
+        assert booked_to(household, item) == PLAID_COFFEE
+
+
 def test_an_old_accept_the_ledger_has_closed_the_account_of_is_asked_again(
     tmp_path: Path, clock: FakeClock
 ) -> None:

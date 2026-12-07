@@ -736,7 +736,23 @@ class Disclosure:
     def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
         """Where the viewer changes how the household's categories read, which changes no
         figure and starts no recompute (``hearth.catalogue``)."""
-        return categories_view.CategoryDesk(self._household(), CatalogueStore(conn), clock)
+        return categories_view.CategoryDesk(
+            self._household(),
+            CatalogueStore(conn),
+            clock,
+            told=lambda: self.told_accounts(conn),
+        )
+
+    def starters(self, conn: sqlite3.Connection) -> categories_view.Starters:
+        """How the household started its categories, and what each way to start would make,
+        the categories the viewer is shown that a set would fold among it
+        (``categories.starters``)."""
+        return categories_view.starters(self._household(), self.catalogue(conn))
+
+    def made_categories(self, conn: sqlite3.Connection) -> frozenset[str]:
+        """Every category members made that stands, the household's, which Review's chooser
+        offers whatever books to it (``catalogue.Catalogue.made``)."""
+        return self.catalogue(conn).made
 
     def statement_parts(self) -> frozenset[str]:
         """The names of the parts of the household the viewer's statements read in full

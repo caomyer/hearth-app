@@ -556,7 +556,8 @@ class Crawl:
                 # One booked only in a currency nothing converts is told only in a journal
                 # narrowed to it, as a side in its own currency.
                 rows = self.journal({"category": name, "from": "1900-01-01"})
-                known = bool(rows)
+                # One a member made that nothing books to yet leads to no rows, for nothing.
+                known = bool(rows) or figure.value == 0
             assert known, (screen, figure.at, name)
         if "account" in given:
             assert given["account"] in self.ids, (screen, figure.at)
@@ -3532,4 +3533,11 @@ def told(
         if entry.get("currency"):
             shown.add(entry["currency"])
         counted.update(shown)
+        # Its sides in each currency nothing converts add up to nothing: every leg that paid
+        # them and every category's part, the categories asked or not, as in the journal's.
+        for currency in {s["currency"] for s in sides if s.get("currency")}:
+            moved = sum(
+                (Decimal(s["amount"]) for s in sides if s.get("currency") == currency), Decimal(0)
+            )
+            assert moved == 0, (given, entry, currency)
     assert dict(counted) == {item["currency"]: item["rows"] for item in left_out}, (given, left_out)

@@ -9,8 +9,8 @@ This document states what a category is, what the screen tells whom, and what la
 ## What a category is
 
 A category is an income or expense account of the books, under `Income` or `Expenses`, nothing more.
-Hearth keeps no list of categories: the books open every category an entry names, every one a ruling names, and every one the household's own ledger opens.
-For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`).
+Hearth keeps no list of categories: the books open every category an entry names, every one a ruling names, every one a member made ("Making a category"), and every one the household's own ledger opens.
+For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`), unless the household's map of the bank's categories sends it to one of its own ("Starting from a set").
 What a person may set about a category is in one log of acts (`hearth.catalogue`): how it reads, and its kind, which is guessed from its name unless a person set one (`hearth.categories`).
 Its ledger name is its identity everywhere: in rulings, splits, the books file, statements and the journal.
 A name is an account's, or a category's, by two rules and no others, each a function of `hearth.names`.
@@ -41,7 +41,7 @@ The only people who can type a name are the household's own members, so such a n
 The screen reads exactly what the viewer's statements read (`docs/reports.md`, "Statements"; `docs/privacy-boundary.md`, "Statements"), as the Spending screen does (`docs/spending.md`).
 That is the parts of the household the viewer may see in full: their own accounts, joint accounts with their co-owners, and another member's only when that member shares every facet.
 It lists every category those parts book to, at any time, whatever it comes to, one booked only in a currency nothing converts among them (`Ledger.books_to`), and every category any member has acted on, which the act made the household's ("Labels, groups, order and hiding"), and no other (`categories.told_of`).
-The desk acts on exactly `told_of`, and the screen lists exactly `told_of` but a category merged away that none of the viewer's rows stay on (`listed`, below, "Merging"): one definition, so a category a member is shown is one every act reaches.
+The desk acts on exactly `told_of`, and the screen lists exactly `told_of` but a category merged away, or made once and removed since, that none of the viewer's rows stay on (`listed`, below, "Merging", "Making a category"): one definition, so a category a member is shown is one every act reaches.
 So a category that only another member's rows name, or only rows of a part shared short of everything, is never named, counted or given a figure, and that part is named in `scope.without`.
 `tests/native/test_categories.py` proves it on a pair of households, one where Blake spends and is paid from an account of Blake's own and one where Blake does not: whatever Blake shares short of everything, every field of every month Avery can ask for is the same in both, and Blake's own category is never in it.
 A category booked only before the twelve months is still listed, at nothing in each of them.
@@ -144,7 +144,7 @@ Who may act, and on what:
 - Anything else, a category only another member's private rows name, one nobody has, a branch none of the member's categories is guessed into, or putting a category in a branch, is answered `missing`, exactly as something that is not there, and nothing is saved.
 - Every act on a category makes it the household's: its name, label and history are told to every member from then on, and listed for each at what their own scope books to it, nothing where it books nothing; the app says so before the first.
 - An act is taken back only by the member who made it, once, as a ruling is; anyone else changes it by acting again. An Undo is never itself taken back.
-- Two members acting at once each have their act saved, once; what stands is the one saved last, and two Undos of one act take it back once.
+- Two members acting at once each have their act decided on the other's: an act is decided on the log as the desk read it, and the check that the log has not moved since and the write are one transaction (`CatalogueStore.record`); where it moved, nothing is written and the act is decided again on the log as it then stands (`categories._afresh`). So of two sets chosen at once one stands and the other is refused `chosen`, of one name made at once the second is refused `exists`, and an act refused or missing on what was read is decided again where the log has moved on; what stands of two acts that both may be is the one saved last, and two Undos of one act take it back once.
 
 A label is tidied, in Unicode's compatible form with its spaces one apiece, and refused, in words, when:
 
@@ -184,10 +184,12 @@ The web pages read no label: they say every category as its name does, as before
 ## Acts that change the books
 
 A kind is the household's by nature: a category counts one way for everyone, so a member who books to a category sees how it counts, whoever said so.
-Who set a kind, and when, is told only to its author and to members for whom the category is declared, some display act standing or having stood on it; to anyone else told of the category by their own rows alone, the category simply counts as it does, exactly as it would had nobody named set its kind from the command line, with no line of its history for that act (`disclosure.categories._history`).
+Who set a kind, and when, is told by when the act was made: a kind act made while no act had declared its category is told only to its author, forever and everywhere, in the category's history and on every screen, even once a later label, merge, making or set declares the category (`catalogue.Catalogue.unattributed`); to anyone else the category simply counts as it does, exactly as it would had nobody named set its kind from the command line (`disclosure.categories._history`).
+A kind act made once the category is declared is told to whoever is told of the category.
+This replaces the earlier rule, under which declaring a category told every member of the kind acts made on it before: declaring a name never tells anyone what another member did to it while it was theirs alone.
 A forget is told, with who and when, only to the owners of the rule it forgot (`forgotten`).
 
-Two acts change the books, and every other act on a category is display alone:
+These acts change the books, `set_kind` and `forget_rule` below, `merge_category` ("Merging"), `new_category` and `remove_category` ("Making a category"), and a set chosen with `start_categories` ("Starting from a set"); every other act on a category is display alone:
 
 - `set_kind`, with `category` and `kind`: the kind of money it is, one its root takes (spending, tax or not spending for an expense; pay, investment income or other income for income), or with a null kind, as its name says again;
 - `forget_rule`, with `rule`, the token a rule's `forget` gives: hearth forgets what it learned of a merchant for the rule's owners.
@@ -195,7 +197,7 @@ Two acts change the books, and every other act on a category is display alone:
 Each replies as every act does, `amended` with the `act` Undo takes, and is offered to any member: a kind on any category they are told of, a forget only of a rule they are told, which is one of their own owner sets' (`access.may_review`).
 Anything else is `missing`, as something that is not there; a kind no category of its root may be is `refused`, with why `kind`.
 
-They are in the same log as the display acts, and the log is split by its acts, never by a second table: `catalogue.BOOKS` names the two, and `catalogue.BOOKS_STANDING`, part of `books.standing`, reads where those acts and every Undo of one stand, by the log's own order.
+They are in the same log as the display acts, and the log is split by its acts, never by a second table: `catalogue.BOOKS` names them, and `catalogue.BOOKS_STANDING`, part of `books.standing`, reads where those acts and every Undo of a batch holding one stand, by the log's own order.
 So a kind, a forget or an Undo of one starts a recompute, the doorway's at once and a serving hearth's when `books.standing` changes, as when `hearth categories` sets a kind in another process; a display act leaves `books.standing` as it was and starts none.
 Each recompute reads the kinds and the forgets that stand once (`Catalogue.kinds`, `Catalogue.forgets`), and lays them as it lays rulings.
 
@@ -212,12 +214,12 @@ While it stands, its owners' decisions on the merchant up to that ruling teach n
 It never changes a ruling, so an accepted row books what it was accepted as (`review.decision`); it changes only what an unruled row suggests, at the next recompute.
 Each forget that stands of a rule of the viewer's owners is listed in `forgotten`, with the token Undo takes where the viewer made it.
 
-No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing; a merge that cannot hold is set aside (below, "Merging").
+No act can make a recompute fail: a kind its root does not take, a forget of no rule, or of the ledger up to a ruling, is shaped as no act and read as nothing; a kind of a category the books no longer hold, or a forget of a merchant nobody books any more, changes nothing; a merge that cannot hold is set aside (below, "Merging"); a category made is opened only by a name beancount reads as one, and a line of the bank map, laid as a merge, steers nothing unless its category stands made.
 
 ## Merging
 
 A member merges one category into another (`merge_category`, A into B), both ones they are told of and under the same root; any member may, as for every act on the household's categories.
-A merge is the third act that changes the books (`catalogue.BOOKS`, part of `books.standing`), laid at every recompute by `hearth.merging` in `books.compute`, after the rulings, the amendments, the entries made by hand and the counts, and before the balance checks run.
+A merge changes the books (`catalogue.BOOKS`, part of `books.standing`), laid at every recompute by `hearth.merging` in `books.compute`, after the rulings, the amendments, the entries made by hand and the counts, and before the balance checks run.
 The base, every ledger file and every ruling stay exactly as they are; Undo by its maker gives back the books exactly, `books.beancount` byte for byte and every answer but each category's history, which tells the merge and its Undo.
 
 A ledger has one namespace, so a merge reaches every member's rows on A, those there now and those that arrive later, Blake's private rows as well as Avery's.
@@ -256,12 +258,80 @@ What it means for everything else:
 - **Cents**: a merge changes what a leaf is (`docs/amounts.md`): A's and B's money under a line over a period were two leaves, each rounded, and merged are one, so a household total can move by a cent for each pair of merged leaves in a period, and the screens stay consistent with each other.
 - **Elsewhere**: the web pages read the same books, so their figures follow the merge; `hearth export` holds the bank's rows and no category, so a merge changes nothing in it.
 
+## Making a category
+
+A member makes a category before any row books to it (`new_category`), with `category`, its ledger name, and `section`, and optionally `kind`, `group` and `label`:
+
+```json
+{"category": "Expenses:Zq:Pets", "section": "spending", "group": "a73df1f988", "label": "Pets"}
+```
+
+- The name is checked as every name a member gives is (`names.check_named`, against `Disclosure.told_accounts`), so a newly typed name is refused `name_unseen`, `name_mixed` or `name_taken` in `names.SAID`'s words; it must then be a category (`names.is_category`), else `not_a_category`, under its section's root, else `section`.
+- A name the member is shown already is refused `exists`.
+  A name only another member's private rows book to is made exactly as one nobody has, as the ledger's names are one namespace: the act and its answer say nothing of that member's rows, and those rows stay where their rulings put them.
+- Its kind is `kind`, one the section takes, else `kind`; without one, the kind its name says where the section takes that, else the section's first: spending, other income, or not spending.
+  The kind is always written with the making, whatever stands of it, so what the act writes never depends on an act the maker was not told of, such as another member's kind on a name only their rows book: from then on the kind is the maker's, told as theirs.
+- `group` is a group made in that section (`other_section` for one of another; anything else is `missing`), and `label` is held to every rule a label is.
+- It is one batch, the making with its kind, group and label, which one Undo by its maker takes back whole.
+
+Making is a change of the books (`catalogue.BOOKS`): each recompute reads the categories that stand made (`Catalogue.made`) and opens each on the first day of the household's books (`ownbooks.derive`), so `books.beancount` opens it, a ruling may book a row to it and a merge may go into it, and Review's chooser offers it to every member.
+Nothing is ever written to a ledger: the open is the books' own, an output, and the household's ledger and the base stay as they are.
+Like every act, it makes the category the household's, told to every member with its label and history, and listed for each at what their own scope books to it, nothing where it books nothing; its entry says `made`.
+
+A made category is not a made group, and not a hidden one.
+A group is display alone, named by a random id, no account of the books, and no row can book to it; a made category is an account the books open and rows book to.
+Hiding a category only says how it reads, and it is still there; removing one takes back its making.
+
+A member removes a made category (`remove_category`, with `category`) while none of the rows their statements read book to it; else it is refused `in_use`, and it is merged into another instead.
+A category nobody made, or one removed already, is refused `not_made`.
+From then the books stop opening it for its making, though a ruling that ever named it, or an entry booking to it, still opens it, as for any category (`RulingStore.accounts`), so another member's private rows on it stay exactly where they are, and Avery's removal tells her nothing of them.
+It is listed for nobody but whoever's own rows book to it, and a line of the bank map into it steers nothing ("Starting from a set").
+Undo of the removal makes it again; Undo of the making, by its maker, takes it back as if never made, `books.beancount` byte for byte.
+
+## Starting from a set
+
+How the household thinks about its spending is asked once, at the first run ("How you think about spending") and in Categories ("Start from a set"), as the `starters` screen answers it (`Disclosure.starters`): `chosen`, null until someone chooses, whether the household keeps its own ledger, and each way to start, with what it makes and, for the viewer, which of the categories they are shown its map folds into its own.
+
+`start_categories`, with `start`, is one of three:
+
+- `simple`, "Simple": eight categories of spending in no group, Housing, Groceries, Bills, Transport, Eating out, Shopping, Health and Everything else, with Pay and Other income, Tax, and Saving and investing, not counted as spending;
+- `detailed`, "Detailed": Housing, Groceries, Utilities and Transport in Essentials, and Dining, Shopping, Fitness, Pets and Gifts in Lifestyle, with Pay, Interest (investment income), Tax, and Saving and investing;
+- `ledger`, "From my ledger": the household's own ledger's categories.
+
+The sets are data (`hearth.starters`), never derived from any household, each with its map of Plaid's detailed categories onto its own; "Between my accounts" is in neither, as money between the household's own accounts is a move, no category ("Between your accounts").
+
+**A set is one batch**, recorded by `CategoryDesk.start`, which one Undo by whoever chose it takes back whole, `books.beancount` byte for byte: it says the household started from it, makes its groups (reusing a made group of spending that already reads the same), makes each category with its kind, always written as `new_category` writes it, its group and its place, places the groups, and writes one line of the map for each Plaid category the set maps.
+From then the household's own copy in the log is what counts: a later hearth whose sets differ never shifts a household that chose one.
+
+**A set is chosen once.** While one stands, or the ledger, a choice is refused `chosen`, for every member; the household changes its categories one act at a time from there, or Undo by whoever chose takes the choice back first.
+Two sets laid over each other would leave which one a category's kind and group came from to the order of two Undos, which no person reads off the screen.
+
+**A set over names the household has** adopts a category of the very same name, its rows staying where they are, now made, with the set's kind, group and place; a set any of whose names reads the same as one the member is told of, differing only in capitals, width or characters that show nothing, is refused whole, by that name's reason, as a name typed would be, so a set never stands beside a look-alike of the household's own.
+A name only another member's private rows book to is made as one nobody has, as for `new_category`.
+A stated limit: a set holding a name that only reads the same as one another member alone is told of, such as their private `Expenses:PETS` beside the set's `Expenses:Pets`, is not refused, as refusing it would tell the chooser that such a name exists; the two stand side by side, each read by its own members, as for any name typed ("What a category is").
+
+**Beside a ledger of the household's own**, a set is refused `ledger`: the ledger names its categories already, and hearth never invents one beside it (`docs/review.md`, step 4).
+"From my ledger" is refused `no_ledger` without one; with one it records only that the household started from its ledger, and makes nothing household-wide, as the ledger's categories may be one member's private ones: every member is told what they were told before, and `chosen` says the household has started.
+Which of the ledger's categories to share is a later step.
+
+**The bank map** is a change of the books (`catalogue.BOOKS`), and is laid as merges: each line whose category stands made merges hearth's own name for that Plaid category (`booking.proposal`: `FOOD_AND_DRINK_RESTAURANT` is `Expenses:FoodAndDrink:Restaurant`) into the set's, by the one rule of every merge ("Merging", `Catalogue.laid`), each posting moving exactly when the set's category could take it.
+So, on a household that has rows:
+
+- every row booked to the bank's name, accepted or not, lands on the set's category, visibly, by `merged-from`, and back with Undo; its ruling is unchanged, and an accepted row stays accepted (`review.decision`; `tests/test_accept_holds.py`);
+- an unruled row hearth would suggest as the bank's name is suggested as the set's category, as any merge reads; what the household learned, from decisions and from its ledger, comes first and is never overridden, and a decision that booked the bank's name agrees with one that booked the set's (`docs/review.md`, "Suggestions, and why");
+- the bank's name is listed only for a viewer whose own rows stay on it, its rows being the set's category's (`merged_from`), and a member who merges it elsewhere afterwards replaces the map's line, the later of the two standing;
+- the map declares nothing: Plaid's names are made the household's by no line, and a line whose category was removed steers nothing, whatever books to it, so where a member's rows go never rests on anyone's rulings.
+
+A Plaid category a set does not map (a transfer, a loan payment, one Plaid adds later, and in Detailed the medical, travel, entertainment, personal care, services, government and bank fee categories, among others) is booked as hearth names it, as before any set.
+The map reaches every member's rows, Blake's private ones too, as a merge does; figures stay each viewer's own scope, so Avery is told the set's names and nothing of Blake's rows, under every sharing short of everything (`tests/native/test_starters.py`).
+A ledger brought in after a set leaves the set standing, its categories made; from then step 4 suggests only categories the ledger books, as for every household with one.
+
 ## Not answered yet
 
 Later steps add, each on its own:
 
 - a monthly target, each member's own;
-- the household's own map of the bank's categories, and starter sets at first run;
+- renaming a category in the books too, rather than only how it reads;
 - choosing from the household's own ledger at first run which of its categories to share.
 
 Any member may merge categories and change kinds, not only an admin.

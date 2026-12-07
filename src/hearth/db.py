@@ -665,6 +665,41 @@ MIGRATIONS: tuple[str, ...] = (
         WHERE withdraws IS NOT NULL;
     CREATE INDEX category_acts_by_name ON category_acts (subject, name);
     """,
+    """
+    -- Making a category before any row books to it, the household's map of the bank's own
+    -- categories onto its categories, and how the household started its categories, a set
+    -- chosen or its own ledger (docs/categories.md): the log takes them beside every act
+    -- before, the first two of which change the books; every act on record stays as it was.
+    CREATE TABLE category_acts_v4 (
+        id INTEGER PRIMARY KEY,
+        member_id INTEGER REFERENCES members (id),
+        at TEXT NOT NULL,
+        subject TEXT NOT NULL CHECK (
+            subject IN ('category', 'group', 'rule', 'bank', 'household')
+        ),
+        name TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (
+            action IN (
+                'declare', 'label', 'group', 'position', 'hide', 'section', 'undo',
+                'kind', 'forget', 'merge', 'make', 'map', 'start'
+            )
+        ),
+        said TEXT,
+        batch INTEGER REFERENCES category_acts_v4 (id),
+        withdraws INTEGER REFERENCES category_acts_v4 (id),
+        CHECK ((action = 'undo') = (withdraws IS NOT NULL)),
+        CHECK (member_id IS NOT NULL OR action = 'kind')
+    ) STRICT;
+    INSERT INTO category_acts_v4
+        (id, member_id, at, subject, name, action, said, batch, withdraws)
+        SELECT id, member_id, at, subject, name, action, said, batch, withdraws
+        FROM category_acts ORDER BY id;
+    DROP TABLE category_acts;
+    ALTER TABLE category_acts_v4 RENAME TO category_acts;
+    CREATE UNIQUE INDEX category_acts_withdrawn ON category_acts (withdraws)
+        WHERE withdraws IS NOT NULL;
+    CREATE INDEX category_acts_by_name ON category_acts (subject, name);
+    """,
 )
 
 
