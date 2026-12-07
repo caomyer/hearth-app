@@ -662,15 +662,25 @@ def _categories(chosen: list[str], guessed: list[str]) -> None:
                 )
                 sys.exit(f"hearth: {account} is one of: {allowed}. Nothing was changed.")
         for account, kind in wanted:
-            categories.set_kind(conn, account, kind, now=system_clock())
+            try:
+                categories.set_kind(conn, account, kind, now=system_clock())
+            except ValueError:
+                sys.exit(
+                    f"hearth: {account} is no name of a category hearth can keep a kind for."
+                    " Nothing more was changed."
+                )
         for account in guessed:
             categories.forget(conn, account.strip(), now=system_clock())
         stored = categories.stored(conn)
+        unread = categories.unread(conn)
     finally:
         conn.close()
     for account, kind in categories.kinds(known, stored).items():
         how = "set" if account in stored else "guessed"
         print(f"{account}  {kind.value}  {how}")
+    for account, said in unread:
+        # Kept, never dropped: a kind on record of a name no account of the books can have.
+        print(f"{account}  {said}  kept, but no account can be named so: it decides nothing")
 
 
 def _import_ledger(ledger: Path) -> None:

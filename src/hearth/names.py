@@ -1,13 +1,58 @@
 """How a ledger account's name reads to someone who has never seen a ledger."""
 
 import re
+import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from beancount.core.account import is_valid
+
 _WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+ROOTS = frozenset({"Assets", "Liabilities", "Equity", "Income", "Expenses"})
+"""The five kinds of account the books keep, each the first part of an account's name."""
+
+
+def is_account(name: str) -> bool:
+    """Whether `name` is an account's name: beancount's own rule (``account.is_valid``, the
+    names the beancount hearth runs loads: each part a letter or digit of any script, an
+    upper-case letter or a digit first, and hyphens), under one of the five `ROOTS`. The one
+    rule hearth has for an account's name; nothing tests one by a pattern of its own."""
+    return (
+        isinstance(name, str) and name.split(":", 1)[0] in ROOTS and ":" in name and is_valid(name)
+    )
+
+
+LOOKALIKE = frozenset({"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC"})
+"""Scripts whose letters pass for one another's."""
+
+
+def mixes_scripts(text: str) -> bool:
+    """Whether `text` holds letters of more than one of the scripts that pass for one
+    another's, as a Latin "ard" after a Cyrillic letter that reads as C: no question of
+    whether it is an account's name (`is_account`), which any script may be, but of whether
+    it would read as another's."""
+    scripts = {
+        script
+        for char in text
+        if unicodedata.category(char)[0] == "L"
+        and (script := unicodedata.name(char, "").split(" ", 1)[0]) in LOOKALIKE
+    }
+    return len(scripts) > 1
+
+
+def is_category(name: str) -> bool:
+    """Whether `name` is a category's: an account's name under Income or Expenses."""
+    return is_account(name) and name.split(":", 1)[0] in ("Income", "Expenses")
+
+
+def is_category_or_root(name: str) -> bool:
+    """A category, or the whole of Income or of Expenses, as the journal is narrowed."""
+    return name in ("Income", "Expenses") or is_category(name)
 
 
 def readable(component: str) -> str:

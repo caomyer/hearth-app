@@ -47,9 +47,9 @@ from typing import NamedTuple
 
 from hearth.carrying import BaseEntry
 from hearth.members import MemberId
-from hearth.names import readable
+from hearth.names import is_category, readable
 from hearth.review.reasons import Reason, Why
-from hearth.review.rulings import ACCOUNT, BOOKING, Action, Covered, Scope, standing
+from hearth.review.rulings import BOOKING, Action, Covered, Scope, standing
 
 LATEST = 5
 """How many of a merchant's latest decisions, or of the ledger's latest entries for it, must
@@ -352,7 +352,7 @@ class Proposer:
     def usable(self, account: str, row: Target) -> bool:
         """Whether the books can post `row` to `account`: a category, open on the row's day
         in a ledger hearth reads if that ledger opens it, and taking the row's currency."""
-        if not ACCOUNT.fullmatch(account) or account.split(":", 1)[0] not in CATEGORIES:
+        if not is_category(account):
             return False
         found = self.opens.get(account)
         if found is None:

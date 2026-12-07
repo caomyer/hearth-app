@@ -36,7 +36,8 @@ from enum import StrEnum
 from hearth.categories import KINDS, root
 from hearth.db import transaction
 from hearth.members import MemberId
-from hearth.review.rulings import ACCOUNT
+from hearth.names import is_category as _is_category
+from hearth.names import mixes_scripts
 
 LONGEST_LABEL = 60
 """The most characters a label may have once tidied: room for any category's name in words."""
@@ -47,8 +48,6 @@ MOST_ORDERED = 1000
 GROUP_ID = re.compile(r"[0-9a-f]{10}")
 """A group a member made is named by ten random hex characters, never a number in sequence."""
 
-BRANCH = re.compile(r"(Income|Expenses):[^:]+")
-"""A branch of the ledger's tree a group may be: a root and one part beneath it."""
 
 SECTIONS = frozenset({"spending", "income", "not_spending"})
 """The sections a group a member made belongs to (``disclosure.categories.Sections``)."""
@@ -147,10 +146,6 @@ class Refused(StrEnum):
     """Another category, or group, the member is told of reads the same."""
 
 
-_LOOKALIKE = frozenset({"LATIN", "CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE", "COPTIC"})
-"""Scripts whose letters pass for one another's: a label may use letters of one of them."""
-
-
 def tidy(text: str) -> str:
     """A label as it is kept and shown: in Unicode's compatible form, its spaces one apiece."""
     return " ".join(unicodedata.normalize("NFKC", text).split())
@@ -174,29 +169,22 @@ def label_problem(text: str) -> Refused | None:
         return Refused.EMPTY
     if len(found) > LONGEST_LABEL:
         return Refused.LONG
-    scripts: set[str] = set()
-    for char in found:
-        kind = unicodedata.category(char)
-        if kind[0] == "C" or kind in ("Zl", "Zp"):
-            return Refused.UNREADABLE
-        if kind[0] == "L":
-            script = unicodedata.name(char, "").split(" ", 1)[0]
-            if script in _LOOKALIKE:
-                scripts.add(script)
-    if len(scripts) > 1:
+    if any(
+        unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") for c in found
+    ):
+        return Refused.UNREADABLE
+    if mixes_scripts(found):
         return Refused.MIXED
     return None
 
 
 def is_category(name: str) -> bool:
-    return ACCOUNT.fullmatch(name) is not None and root(name) is not None
+    return _is_category(name)
 
 
 def is_group(name: str) -> bool:
     """Whether `name` names a group: one a member made, or a branch of the ledger's tree."""
-    return GROUP_ID.fullmatch(name) is not None or (
-        BRANCH.fullmatch(name) is not None and ACCOUNT.fullmatch(name) is not None
-    )
+    return GROUP_ID.fullmatch(name) is not None or (name.count(":") == 1 and _is_category(name))
 
 
 def new_group_id() -> str:
@@ -491,6 +479,13 @@ class CatalogueStore:
     def read(self) -> Catalogue:
         """Every act on record, as `Catalogue.read` reads it."""
         return Catalogue.read(self._db.execute("SELECT * FROM category_acts ORDER BY id"))
+
+    def unread_kinds(self) -> list[tuple[str, str | None]]:
+        """Every kind on record that is read as no act, with what it says: one whose name is
+        no account beancount would load, kept as it was, never dropped, and said by
+        ``hearth categories`` so a person knows it decides nothing."""
+        rows = self._db.execute("SELECT * FROM category_acts WHERE action = 'kind' ORDER BY id")
+        return [(str(row["name"]), row["said"]) for row in rows if _act(row) is None]
 
     def record(self, member: MemberId | None, changes: Sequence[Change], *, at: datetime) -> Act:
         """Append `changes` as one batch by `member` at `at`, each checked as `read` would

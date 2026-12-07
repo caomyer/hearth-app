@@ -27,7 +27,7 @@ from hearth.disclosure.journal import Filter as JournalFilter
 from hearth.disclosure.journal import Kind, Origin, Show, Waiting
 from hearth.disclosure.people import OwnMonth
 from hearth.merchants import merchant
-from hearth.names import told_label
+from hearth.names import is_category, told_label
 from hearth.native import leads
 from hearth.native.common import (
     LONGEST_ID,
@@ -82,7 +82,7 @@ from hearth.review.queue import (
     explain,
     queue,
 )
-from hearth.review.rulings import ACCOUNT, Ruling
+from hearth.review.rulings import Ruling
 from hearth.review.where import Answer as WhereAnswer
 from hearth.review.where import alike, answers, where
 
@@ -226,7 +226,7 @@ def read_queue(given: Given) -> Narrowed:
     if order is not None and order not in {o.value for o in Order}:
         raise Malformed
     category = text_in(given, "category", LONGEST_TEXT)
-    if category is not None and category != NOTHING_SUGGESTED and not ACCOUNT.fullmatch(category):
+    if category is not None and category != NOTHING_SUGGESTED and not is_category(category):
         raise Malformed
     elsewhere = given.get("elsewhere", False)
     if not isinstance(elsewhere, bool):

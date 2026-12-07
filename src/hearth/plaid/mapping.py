@@ -17,11 +17,11 @@ import re
 from collections.abc import Collection, Iterable, Sequence
 from enum import StrEnum
 
+from hearth.names import is_account, mixes_scripts
+
 MAX_LENGTH = 200
 """The longest ledger account name a member may type: far past any real one."""
 
-_COMPONENT = re.compile(r"[A-Z0-9][A-Za-z0-9-]*")
-"""beancount's rule for each name after the root, in ASCII so no two names look alike."""
 _CAMEL = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _KINDS = {
     "checking": "Checking",
@@ -142,10 +142,11 @@ def check_new(path: str, *, credit: bool, existing: Collection[str]) -> Problem 
     """
     if not path:
         return Problem.MISSING
-    first, _, rest = path.partition(":")
+    first = path.partition(":")[0]
     if first != root(credit=credit):
         return Problem.UNDER_LIABILITIES if credit else Problem.UNDER_ASSETS
-    if len(path) > MAX_LENGTH or not all(_COMPONENT.fullmatch(c) for c in rest.split(":")):
+    parts = path.split(":")[1:]
+    if len(path) > MAX_LENGTH or not is_account(path) or any(map(mixes_scripts, parts)):
         return Problem.MALFORMED
     if in_use(path, existing):
         return Problem.IN_USE

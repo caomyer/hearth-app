@@ -13,6 +13,7 @@ Hearth keeps no list of categories: the books open every category an entry names
 For a household with no ledger, the names come from the bank's own category by a fixed rule (`booking.proposal`: `FOOD_AND_DRINK_COFFEE` is `Expenses:FoodAndDrink:Coffee`).
 What a person may set about a category is in one log of acts (`hearth.catalogue`): how it reads, and its kind, which is guessed from its name unless a person set one (`hearth.categories`).
 Its ledger name is its identity everywhere: in rulings, splits, the books file, statements and the journal.
+A name is an account's, or a category's, by beancount's own rule and no other (`names.is_account`, `names.is_category`, over `beancount.core.account.is_valid`): each part letters or digits of any script, beginning with an upper-case letter or a digit, so `Expenses:Zq:Café`, `Income:Zq:Ärzte` and `Expenses:Еда:Кафе` are categories as `Expenses:Groceries` is, while `Expenses:Zq:my_fund`, which beancount would not load, is none.
 
 ## Which categories a viewer is told of
 
@@ -173,6 +174,8 @@ So a kind, a forget or an Undo of one starts a recompute, the doorway's at once 
 Each recompute reads the kinds and the forgets that stand once (`Catalogue.kinds`, `Catalogue.forgets`), and lays them as it lays rulings.
 
 A kind is the household's, as before, and there is one source of it: the log.
+The migration that made room for kinds in the log moved every kind kept before into it, losing none; a kind on record of a name no account can have, such as one beancount would refuse, is kept as it was, decides nothing, and `hearth categories` says so beside the kinds it lists, never dropping it silently.
+`hearth categories --kind` refuses in words a name it cannot keep a kind for, as it refuses one the books do not name.
 `hearth categories --kind` writes the very act a member makes in the app, by nobody named, and the kinds a person set before the log were moved into it so, by the migration that made room for them.
 The books, and so every page and every answer, read the kinds that stand; a kind act moves a category's money between spending, tax and not spending, and every total, foot and lead is the books' own, as for any kind.
 A kind act does not make its category the household's, as a display act does: whoever is told of the category is told of its kind, in its figures and its history, and nobody else.

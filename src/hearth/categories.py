@@ -175,9 +175,12 @@ def kinds(accounts: Iterable[str], chosen: Mapping[str, Kind]) -> dict[str, Kind
 
 
 def check(account: str, kind: Kind) -> None:
-    """Refuse `kind` for `account` unless its root takes it (`NotACategory`)."""
+    """Refuse `kind` for `account` unless it is a category's name (``names.is_category``) and
+    its root takes it (`NotACategory`)."""
+    from hearth.names import is_category
+
     found = root(account)
-    if found is None:
+    if found is None or not is_category(account):
         raise NotACategory(f"{account} is not an income or expense account")
     if kind not in KINDS[found]:
         allowed = ", ".join(k.value for k in KINDS[found])
@@ -204,3 +207,11 @@ def forget(conn: sqlite3.Connection, account: str, *, now: datetime) -> bool:
     change = Change(Subject.CATEGORY, account, Action.KIND, None)
     CatalogueStore(conn).record(None, [change], at=now)
     return True
+
+
+def unread(conn: sqlite3.Connection) -> list[tuple[str, str | None]]:
+    """Every kind on record that no act reads, kept and said, never dropped
+    (``CatalogueStore.unread_kinds``)."""
+    from hearth.catalogue import CatalogueStore
+
+    return CatalogueStore(conn).unread_kinds()

@@ -86,6 +86,9 @@ BOOKS = {"Assets:Bank:Checking", "Liabilities:Bank:Card"}
     [
         ("Assets:Bank:Savings", False),
         ("Assets:Bank:Checking2", False),
+        # Any one script beancount takes, as it takes it.
+        ("Assets:Bank:Épargne", False),
+        ("Assets:Банк:Сбережения", False),
         ("Assets:2024:Deposit-Account", False),
         ("Liabilities:Bank:Travel", True),
         ("Liabilities:B", True),
@@ -108,8 +111,9 @@ def test_a_new_name_the_books_can_take_is_accepted(path: str, credit: bool) -> N
         ("Assets::Savings", False, Problem.MALFORMED),
         ("Assets:Bank:savings", False, Problem.MALFORMED),
         ("Assets:Bank:Rainy Day", False, Problem.MALFORMED),
-        ("Assets:Bank:Épargne", False, Problem.MALFORMED),
-        # A Cyrillic capital Es, which reads as the C of "Card".
+        # A Cyrillic capital Es, which reads as the C of "Card", among Latin letters: an
+        # account's name in any one script is a name, but one mixing look-alikes reads as
+        # another's.
         ("Assets:Bank:\u0421ard", False, Problem.MALFORMED),
         ("Assets:Bank:Savings:", False, Problem.MALFORMED),
         ("Assets:" + "A" * MAX_LENGTH, False, Problem.MALFORMED),
