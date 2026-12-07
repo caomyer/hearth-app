@@ -478,6 +478,20 @@ enum StartScreen {
         #endif
     }
 
+    /// `-categoriesRename <Category>:<Name>[:undo]`: Categories, as it opens, renames that
+    /// category, by label, and with `undo` takes the rename back from its history, as a person
+    /// would. Underscores are spaces.
+    static var categoriesRename: (category: String, name: String, undo: Bool)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesRename") else { return nil }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: ":").map(String.init)
+            guard parts.count >= 2 else { return nil }
+            return (parts[0], parts[1], parts.count > 2 && parts[2] == "undo")
+        #else
+            nil
+        #endif
+    }
+
     /// `-recordKeys YES`: what Review's keys and its Undo did is recorded (`KeyRecord`), and
     /// told to accessibility as `debug.keys`, for a UI test that waited in vain to say why.
     static var recordsKeys: Bool {

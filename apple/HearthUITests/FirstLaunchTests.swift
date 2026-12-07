@@ -1278,7 +1278,11 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 60), "the category did not open beside Spending's list")
         edit.click()
         let title = app.staticTexts["categories.inspector.title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 30), "Edit Category did not open Categories beside the category")
+        if !title.waitForExistence(timeout: 30) {
+            // Where everything was, to say what the click on Edit Category met.
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(title.exists, "Edit Category did not open Categories beside the category")
         XCTAssertEqual(text(of: title), "Housing")
     }
 
@@ -1303,7 +1307,10 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 20), "the rename has no Undo in its history")
         undo.click()
         let back = app.descendants(matching: .any)["categories.category.Groceries"].firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: 20), "Undo did not take the rename back")
+        if !back.waitForExistence(timeout: 20) {
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(back.exists, "Undo did not take the rename back")
     }
 
     /// Home's net worth opens what it is made of beside it, whose groups open the balance

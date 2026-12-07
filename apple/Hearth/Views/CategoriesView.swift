@@ -75,6 +75,19 @@ struct CategoriesView: View {
                 actedStart = true
                 Task { await act(state, on: categories) }
             }
+            if !actedStart, let rename = StartScreen.categoriesRename,
+                let found = categories.sections.flatMap(\.categories).first(where: { $0.label == rename.category })
+            {
+                actedStart = true
+                Task {
+                    let desk = navigator.desk.categoryDesk!
+                    _ = await desk.label(found.name, rename.name)
+                    // Undo as its history offers it, from the answer asked again.
+                    guard rename.undo, let token = model.content?.category(found.name)?.history.compactMap(\.act).last
+                    else { return }
+                    _ = await desk.undo(token)
+                }
+            }
             // A category Spending led here to opens once the categories are in; so does one a
             // debug build was asked to open on, by its label.
             if !openedStart, let label = StartScreen.categoriesCategory {
@@ -658,6 +671,16 @@ private struct CategoryEditor: View {
                     .padding(.top, 4)
                     .accessibilityIdentifier("categories.inspector.said")
             }
+            // What was done to it, newest first, beside the fields it was done with, so the
+            // Undo of an act is where the act was made.
+            if !category.history.isEmpty {
+                EditorHead(title: "History")
+                ForEach(category.history.reversed()) { act in
+                    HistoryLine(act: act, asOf: categories.asOf) { token in
+                        Task { report(await desk.undo(token)) }
+                    }
+                }
+            }
             EditorHead(title: "Twelve months", aside: category.usual == nil ? nil : "Dashed: usual month")
             MonthBars(months: category.months, usual: category.usual, columns: categories.columns)
             EditorHead(title: "Rules", aside: "Suggestions, never bookings")
@@ -684,14 +707,6 @@ private struct CategoryEditor: View {
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("categories.inspector.rule")
-            }
-            if !category.history.isEmpty {
-                EditorHead(title: "History")
-                ForEach(category.history.reversed()) { act in
-                    HistoryLine(act: act, asOf: categories.asOf) { token in
-                        Task { report(await desk.undo(token)) }
-                    }
-                }
             }
             if let rows = rows {
                 Button("Show in Transactions") {
