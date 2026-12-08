@@ -58,6 +58,9 @@ class Item:
     """When hearth next asks for history Plaid has not finished sending, while it waits."""
     next_check_by: str | None
     """The process that will ask then (``hearth.plaid.owner``)."""
+    signed_in_at: datetime | None = None
+    """When its member signed it in again (Link's update mode), until a sync finishes after
+    it: so whether one has is never a comparison of two processes' clocks."""
 
     @property
     def active(self) -> bool:
@@ -117,6 +120,7 @@ def _item(row: sqlite3.Row) -> Item:
         removed_at=when(row["removed_at"]),
         next_check_at=when(row["next_check_at"]),
         next_check_by=row["next_check_by"],
+        signed_in_at=when(row["signed_in_at"]),
     )
 
 
@@ -336,6 +340,29 @@ class Registry:
                 (state.value, problem, item_id),
             )
 
+    def signed_in_again(
+        self, item_id: str, *, at: datetime, hosted_claim: str | None = None
+    ) -> bool:
+        """Its member signed the Item in again: it works from here on, and is synced by the
+        next process that takes it up (``Refresher.take_up``). With `hosted_claim`, recorded as
+        the Hosted Link session of that claim's, in the same transaction, as `add` records a
+        new Item. Says whether the Item was there to sign in, not removed."""
+        with transaction(self._db):
+            changed = self._db.execute(
+                "UPDATE plaid_items SET state = 'working', problem = NULL, signed_in_at = ?"
+                " WHERE item_id = ? AND state != 'removed'",
+                (at.isoformat(), item_id),
+            )
+            if changed.rowcount != 1:
+                return False
+            if hosted_claim is not None:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO hosted_link_items (claim, member_id, item_id)"
+                    " SELECT ?, member_id, item_id FROM plaid_items WHERE item_id = ?",
+                    (hosted_claim, item_id),
+                )
+        return True
+
     def name_institution(self, item_id: str, institution: Institution) -> None:
         """Record the institution Plaid says the Item is at, keeping the name it had if Plaid
         gives none."""
@@ -351,7 +378,8 @@ class Registry:
         with transaction(self._db):
             self._db.execute(
                 "UPDATE plaid_items SET state = 'working', problem = NULL, last_synced_at = ?,"
-                " history = coalesce(?, history) WHERE item_id = ? AND state != 'removed'",
+                " history = coalesce(?, history), signed_in_at = NULL"
+                " WHERE item_id = ? AND state != 'removed'",
                 (at.isoformat(), history, item_id),
             )
 

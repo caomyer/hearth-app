@@ -665,11 +665,11 @@ A member's own Plaid account is told to them alone; the household's to every mem
 
 `banks` is not of the books, so it is answered before the first recompute ends, and says nothing of which books are shown.
 It says what the bridge may ask (`asking`, of `read`, `holdings` and `activity`), whether it is asking now (`running`), when its last sync ended (`finished_at`), and what stopped that sync before it asked every connection (`stopped`).
-Then `banks`, the viewer's own connections and nobody else's (`access.may_use_connection`), each with its institution, when it last synced to the end (`synced_at`), whether its bank wants its member to sign in again (`needs_sign_in`), the accounts it feeds that the viewer may see, by `id` and `name`, as Accounts lists them (`accounts`), how many new transactions the bridge's last sync brought from it (`added`, null when the bridge has not asked it), and what went wrong (`trouble`):
+Then `banks`, the viewer's own connections and nobody else's (`access.may_use_connection`), each with its `id`, a token of the viewer's own for it (`common.bank`, below), its institution, when it last synced to the end (`synced_at`), whether its bank wants its member to sign in again (`needs_sign_in`), whether a sign-in started from the app for it waits to be finished (`sign_in_waiting`), the accounts it feeds that the viewer may see, by `id` and `name`, as Accounts lists them (`accounts`), how many new transactions the bridge's last sync brought from it (`added`, null when the bridge has not asked it), and what went wrong (`trouble`):
 
 | Trouble | Meaning |
 |---|---|
-| `sign_in` | The bank wants its member to sign in again, which is done in Hearth in the browser: the app never opens Link. |
+| `sign_in` | The bank wants its member to sign in again, which `hearth link`'s `sign_in_again` does ("Signing in to a bank again from the app"), as the pages do. |
 | `unreachable` | Plaid could not be reached. |
 | `keys` | Its access token or its Plaid account's keys could not be opened from the Keychain. |
 | `refused` | Plaid answered with an error of its own. |
@@ -1031,6 +1031,74 @@ Each step is a live call that needs its own approval, and each spends at most on
 6. Production, quitting the app while Link is open, opening it again within six hours, and "Finish connecting".
 7. Production, connecting a bank, quitting before hearth exchanges it, and coming back after its public token expired: whether Plaid made and counts an Item hearth can never reach, and whether the dashboard removes it.
 8. Sandbox: whether Plaid allows two sessions under one Hosted Link token, a bank connected in each of two tabs, and whether `/link/token/get` then lists both.
+
+## Signing in to a bank again from the app
+
+The owner decided on 2026-12-08 that a click on "Sign in again" for a bank in the Mac app is the approval for that one Plaid call, for that one bank and nothing more.
+It is Link's update mode, which the web pages already use on `/connect/link` for a connection whose bank wants its member to sign in again (`Connector.start_reconnect`), approved there under `link` and `read`.
+So it is no operation of its own: the app starts the same `hearth link --approve-plaid link --approve-plaid read`, which takes exactly one act, either `connect` or `sign_in_again`.
+The engine's part is `hearth.native.linking`, `Connector.start_hosted(item_id=...)` and `Connector.follow_hosted`.
+
+### Naming the bank
+
+The doorway names a connection to its own member alone, by a token of theirs: `common.bank`, `told.told_name("bank", item_id, viewer)`, the `id` of each bank on the `banks` screen.
+The Plaid Item id is never told, and a token reads differently to each member.
+`hearth link` resolves the token it is sent against the viewer's own connections hearth holds and nothing else (`Disclosure.connections` over `RegisteredConnections`, removed ones never among them), comparing each in constant time and never decoding it (`common.bank_of`).
+Another member's connection, by the token told them or one made for the viewer, a removed connection, a forged token, a token of no shape and a request naming nothing are one answer, `missing`, before Plaid is asked anything, and the process ends as after any act.
+`Connector.start_hosted` asks again of the Item it is given, and raises `Concealed` for one that is not the viewer's own (`_own_item`), which `hearth link` tells as `missing` too.
+
+### The wire
+
+1. One `sign_in`, as for `connect`.
+2. `{"id": 2, "act": "sign_in_again", "with": {"bank": "K7QW2M4XRT5PZB3N"}}`, exactly once.
+   It is told `{"id": 2, "outcome": "opening", "url": "https://hosted.plaid.com/...", "resumed": false}`, and then, under the same number, one final outcome:
+   - `connected`: the person signed in at their bank, and the connection is working again.
+   - `closed`, `left`, `failed` and `expired`, as for `connect`, the connection still wanting its member to sign in.
+   - Before anything is opened instead: `missing` (above), `no_keys`, the Plaid account the connection was made through is no longer the member's, `failed` for a Plaid refusal or a run not approved, or `busy` (below).
+   It never says `no_slot`: signing in again uses no connection.
+3. While Link is open, another `connect` or `sign_in_again` is told `not_allowed`, as a second `connect` is, and everything else is answered as it is while connecting.
+
+On the stand-in, `opening` carries `"banks"` with the one bank, `{"name": "Pinecone Card", "id": "ins_pinecone"}`, and `choose` with that id signs in, `null` closes Link, and any other is `missing`.
+
+### What it does
+
+- The Link token is made with the connection's own access token, which goes from the vault to Plaid in the request and nowhere else: never on the wire, a command line, a log line or plain in the database.
+- No products and no history are asked for again (`PlaidClient.create_hosted_link(access_token=...)`), nothing is exchanged and no Item is made, so no connection is used; the Link token is made through the Plaid account the connection was made with, as `start_reconnect` makes it.
+- A session that finished holding a public token, or holding no exit at all, signed the person in: `Registry.signed_in_again` sets the connection working and notes when (`signed_in_at`), in one transaction with the session's claim in `hosted_link_items`, so a process that follows the session after it was forgotten is told `connected` too.
+  Any public token of it is dropped unexchanged, as Plaid's update mode needs none exchanged.
+- It neither syncs nor recomputes.
+  The change of state is part of `books.standing`, and `Refresher.take_up` in a bridge approved for `read` syncs a connection signed in again in the last six hours that no sync has finished for since, through `sync_then_recompute`, at once and then after each of `check_waits` until one does; `Registry.synced` clears `signed_in_at`, so whether one has is never a comparison of two processes' clocks.
+  A bridge still cannot be approved for `link` or `remove`.
+
+### One session at a time
+
+The member's one `hosted_links` row holds either kind, `item_id` naming the connection a session signs in again and null for a new one, so one live session of either kind per member, under the same claim lock.
+A waiting session is resumed only as the same kind for the same bank: `sign_in_again` for the bank it signs in finishes it as `connect` finishes a waiting connection, with `"resumed": true` and the same address.
+A waiting session of the other kind, or signing in another bank, is never resumed as this one: the act is told `busy` and Plaid is asked nothing, while that session can still succeed.
+One that can no longer succeed, past its address's expiry and a public token's life, its Plaid account no longer the member's, or the connection it signs in removed, is forgotten instead and the act carries on.
+The `setup` screen's `link_waiting` is true only for a new connection waiting; a sign-in waiting is told on its bank, `sign_in_waiting`.
+
+### The demo
+
+```sh
+hearth demo --bridge --from-zero --connected --needs-sign-in --dir DIR   # DIR empty
+hearth demo --link --dir DIR                                              # per click
+```
+
+`--needs-sign-in` goes with `--connected`: the last of the founder's invented banks, Pinecone Card, then wants its member to sign in again, as a sync told `ITEM_LOGIN_REQUIRED` marks it.
+Only hearth's record says so: nothing syncs a connection that wants a sign-in, and the `hearth link` that signs it in again has a stand-in of its own, which takes up the Item when asked with its access token, as the bridge's takes up one `hearth link` made.
+
+### Proving it
+
+- `tests/native/test_linking.py` speaks the wire for every outcome of `sign_in_again`: signed in, with and without a public token, and nothing made, exchanged or synced; closed, left and failed; expired; a refused call; unapproved, before any call; every name that is not the viewer's own told `missing` alike, asking Plaid nothing and changing nothing; a sign-in left open resumed for its own bank alone, `busy` for a new connection and another bank and the other way round; a session of the other kind forgotten once it can no longer succeed, or once its bank is removed; one finished by another process told `connected`; the access token in no answer, log line or plain in the database; the stand-in's one bank; the `banks` screen's tokens and `sign_in_waiting`; and the demo's two processes, the bridge syncing what `hearth link` signed in again.
+- `tests/plaid/test_hosted.py` holds the client's update-mode Hosted Link token and its reading of a finished session's exit, the stand-in's update mode, another stand-in taking up an Item to sign in again, and `Refresher.take_up` syncing a connection signed in again once.
+- `tests/native/test_doorway.py`'s crawl holds every answer to telling no other member's Item id and no token of any connection but the viewer's own for their own.
+
+### What needs the owner at a keyboard
+
+1. Sandbox: an Item put into `ITEM_LOGIN_REQUIRED` with `/sandbox/item/reset_login`, then "Sign in again": whether Plaid accepts `hosted_link` together with `access_token`, which its documentation does not say outright.
+2. The same: what `/link/token/get` lists for a finished update-mode session, a public token in `results.item_add_results`, the older `on_success`, or neither; hearth reads any of them, or a session finished with no exit, as signed in, and a wrong reading costs no more than the next sync marking the connection again.
+3. Production, one bank of each kind, OAuth and not, once each.
 
 ## The boundary
 

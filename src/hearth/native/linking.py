@@ -16,6 +16,19 @@ It speaks the bridge's wire (``hearth.native.stdio``) on its own standard input 
   ``expired``; or, before anything is opened, ``no_keys`` or ``no_slot``. A ``failed`` or
   ``left`` carries Plaid's error ``code`` and its ``request`` id where Plaid gave them. Then
   the process revokes its session and exits.
+- Or, instead of ``connect``, exactly one
+  ``{"id": 2, "act": "sign_in_again", "with": {"bank": "<token>"}}``: Link's update mode for one
+  of the member's own connections, named by the token the ``banks`` screen tells it as
+  (``common.bank``), whose bank wants its member to sign in again. It is told the same
+  ``opening`` and then ``connected``, the connection working again, or ``closed``, ``left``,
+  ``failed`` or ``expired`` as ``connect`` is; or, before anything is opened, ``no_keys``. It
+  makes no Item, exchanges nothing and uses no connection: the connection's own access token
+  goes from the vault to Plaid to make the Link token, and nowhere else. A name that is no
+  connection of the member's own, another member's, a removed one or a forged one alike, is
+  told ``missing`` before Plaid is asked anything.
+- The member has one session at a time, of either kind: while one waits of the other kind, or
+  signing in another bank, the act is told ``busy`` before anything is opened, and never
+  resumes it as itself.
 - While a session the member started before waits, because the ``hearth link`` that started it
   ended before hearing how it ended, ``connect`` finishes that one rather than opening another
   (``Connector.start_hosted``): ``opening`` says ``"resumed": true`` with the same address while
@@ -28,14 +41,15 @@ It speaks the bridge's wire (``hearth.native.stdio``) on its own standard input 
   session's is (``Connector.follow_hosted``).
 
 It builds no ``Doorway``, answers no ask (``{"state": "missing"}`` signed in, ``signed_out``
-before), and tells nothing of the household: it can only connect a bank for the member signed in
-to it. Any act but ``connect`` is ``missing``; a second sign-in or act is ``not_allowed``; a
-``sign_out`` ends it. When its standard input closes, it stops at once, revokes its session and
-exits, leaving a session still open sealed for the next ``hearth link`` to finish.
+before), and tells nothing of the household: it can only connect a bank, or sign one in again,
+for the member signed in to it. Any other act is ``missing``; a second sign-in or act is
+``not_allowed``; a ``sign_out`` ends it. When its standard input closes, it stops at once,
+revokes its session and exits, leaving a session still open sealed for the next ``hearth link``
+to finish.
 
-It neither syncs nor recomputes: the serving bridge takes in the new connection through
-``books.standing`` and syncs it through its own `Refresher` when it may read
-(``Connector.finish_link``).
+It neither syncs nor recomputes: the serving bridge takes in the new connection, or the one
+signed in again, through ``books.standing`` and syncs it through its own `Refresher` when it may
+read (``Connector.finish_link``, ``Refresher.take_up``).
 """
 
 import json
@@ -53,10 +67,11 @@ from typing import Final
 from hearth import db, runlog
 from hearth.books import Status
 from hearth.config import Settings
-from hearth.disclosure import Disclosure
+from hearth.connections import RegisteredConnections
+from hearth.disclosure import Concealed, Disclosure
 from hearth.members import Member
 from hearth.native import signing
-from hearth.native.common import MISSING, Acted, Answer
+from hearth.native.common import MISSING, Acted, Answer, Viewer, bank_of
 from hearth.native.signing import Outcome, Signed
 from hearth.native.stdio import BAD_REQUEST, read_request
 from hearth.plaid.connector import Ended, Followed, HostedStart, Refusal, Refused
@@ -70,6 +85,9 @@ _KINDS = ("ask", "act", "sign_in", "sign_out", "found", "choose")
 """What a line may hold here: the bridge's five, and the stand-in's `choose`."""
 
 CONNECT = "connect"
+SIGN_IN_AGAIN = "sign_in_again"
+ACTS = (CONNECT, SIGN_IN_AGAIN)
+"""The one act a ``hearth link`` takes, either of them."""
 
 
 class Linked(StrEnum):
@@ -83,6 +101,7 @@ class Linked(StrEnum):
     EXPIRED = "expired"
     NO_SLOT = "no_slot"
     NO_KEYS = "no_keys"
+    BUSY = "busy"
 
 
 CLAIM_LOCK_CODE = "HEARTH_CLAIM_LOCK"
@@ -177,7 +196,12 @@ class Linker:
                 if not self._signed_out(identity, kind, request):
                     return
             elif kind == "act" and request["act"] == CONNECT and not request.get("with"):
-                self._connect(identity)
+                self._connect(identity, None)
+                return
+            elif kind == "act" and request["act"] == SIGN_IN_AGAIN:
+                # Whatever it names: one act per process, so even a name that is nobody's ends
+                # it, told as missing.
+                self._connect(identity, request.get("with", {}))
                 return
             elif not self._refused(identity, kind):
                 return
@@ -217,16 +241,26 @@ class Linker:
                 self._send({"id": identity, "outcome": Acted.MISSING.value})
         return True
 
-    def _connect(self, identity: int) -> None:
+    def _connect(self, identity: int, again: object) -> None:
+        """Connect a bank, or, given `again`, what ``sign_in_again`` was given, sign the one of
+        the member's own connections it names in again."""
         conn = db.connect(self.settings.database)
         try:
             member = self._live(conn)
             if member is None:
                 self._send({"id": identity, "outcome": Acted.SIGNED_OUT.value})
                 return
-            connector = Disclosure.load(
+            view = Disclosure.load(
                 conn, member, Status(books=None, failure=None, recomputing=False)
-            ).connector(
+            )
+            item_id: str | None = None
+            if again is not None:
+                item_id = self._named(conn, view, member, again)
+                if item_id is None:
+                    # Before Plaid is asked anything, alike whoever's it is or whether it is.
+                    self._send({"id": identity, "outcome": Acted.MISSING.value})
+                    return
+            connector = view.connector(
                 conn,
                 database=self.settings.database,
                 feed_path=self.settings.feed_database,
@@ -242,7 +276,10 @@ class Linker:
                 return self._idle(seconds, conn, identity, lambda _chosen: False)
 
             try:
-                start = connector.start_hosted(wait=claimed)
+                start = connector.start_hosted(item_id=item_id, wait=claimed)
+            except Concealed:
+                self._send({"id": identity, "outcome": Acted.MISSING.value})
+                return
             except Refused as refused:
                 self._send(_refusal(identity, refused))
                 return
@@ -274,6 +311,22 @@ class Linker:
                 self._send(_final(identity, followed))
         finally:
             conn.close()
+
+    def _named(
+        self, conn: sqlite3.Connection, view: Disclosure, member: Member, given: object
+    ) -> str | None:
+        """The Item of the viewer's own connection `given` names, as ``{"bank": token}``, or
+        None. Resolved only against their own connections hearth holds, removed ones never
+        among them (``Disclosure.connections``), and never decoded."""
+        match given:
+            case {"bank": token} if isinstance(given, dict) and len(given) == 1:
+                own = [
+                    c.item_id
+                    for c in view.connections(RegisteredConnections(self.settings.database))
+                    if c.item_id is not None
+                ]
+                return bank_of(token, own, Viewer.of(conn, member.id))
+        return None
 
     def _idle(
         self,
@@ -312,7 +365,7 @@ class Linker:
                     self._send({"id": number, "outcome": CHOSEN})
                     return True
                 self._send({"id": number, "outcome": Acted.MISSING.value})
-            elif kind == "act" and request["act"] == CONNECT:
+            elif kind == "act" and request["act"] in ACTS:
                 self._send({"id": number, "outcome": Acted.NOT_ALLOWED.value})
             elif not self._refused(number, kind):
                 return False
@@ -354,6 +407,8 @@ def _refusal(identity: int, refused: Refused) -> Answer:
             return {"id": identity, "outcome": Linked.NO_KEYS.value}
         case Refusal.NO_SLOT:
             return {"id": identity, "outcome": Linked.NO_SLOT.value}
+        case Refusal.BUSY:
+            return {"id": identity, "outcome": Linked.BUSY.value}
         case Refusal.CLAIM_LOCK:
             # A code of hearth's own, as Plaid was never asked.
             return {

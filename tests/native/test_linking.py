@@ -15,14 +15,15 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from hearth import auth, books, db, members
-from hearth.disclosure import Disclosure
-from hearth.native.linking import END, Linked, Linker
+from hearth.disclosure import Concealed, Disclosure, may_learn, rulings_in
+from hearth.native.common import Viewer, bank
+from hearth.native.linking import END, Linked, Linker, stdin_lines
 from hearth.plaid.approval import Approval, Operation
 from hearth.plaid.connector import (
     CLAIM_POLL_SECONDS,
@@ -35,9 +36,11 @@ from hearth.plaid.connector import (
     claim_lock,
 )
 from hearth.plaid.feed import Feed
-from hearth.plaid.registry import Registry
+from hearth.plaid.registry import Item, ItemState, Registry
 from hearth.plaid.setup import PlaidSetup
+from hearth.refresh import Refresher
 from hearth.vault.secret import Secret
+from hearth.vault.tokens import TokenVault
 from tests.conftest import FakeClock, World, build_world, password_of, run_now
 from tests.plaid.linking import Relay
 
@@ -862,6 +865,7 @@ def test_the_outcomes_are_the_wires_words() -> None:
         "expired",
         "no_slot",
         "no_keys",
+        "busy",
     }
 
 
@@ -1171,7 +1175,7 @@ def test_a_claim_lost_before_sealing_never_hands_out_its_address(world: World) -
             finally:
                 conn.close()
             with connector(world, setup, "dana") as theirs:
-                taken = theirs._open_hosted()
+                taken = theirs._open_hosted(None)
             assert taken is not None
             holders.append(taken)
         return answer
@@ -1481,3 +1485,657 @@ def test_the_claim_locks_folder_is_kept_private_as_the_others_are(world: World) 
     assert datadir.keep_private(world.settings.data_dir) >= 1
 
     assert folder.stat().st_mode & 0o777 == 0o700
+
+
+# Signing a bank in again (Link's update mode).
+
+
+def needing_sign_in(world: World, setup: PlaidSetup, username: str, bank: str = "ins_casey") -> str:
+    """A bank `username` connected through ``hearth link``, which then wants its member to sign
+    in to it again, as a sync told of Plaid's ``ITEM_LOGIN_REQUIRED`` marks it."""
+    before = set(items_of(world, username))
+    connected = run(world, setup, sign_in(username), CONNECT, connects(world, bank), WAIT)
+    assert final(connected)["outcome"] == "connected"
+    (item_id,) = set(items_of(world, username)) - before
+    wants_sign_in(world, item_id)
+    return item_id
+
+
+def wants_sign_in(world: World, item_id: str) -> None:
+    world.plaid.require_login(item_id)
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(item_id, ItemState.LOGIN_REQUIRED, problem="ITEM_LOGIN_REQUIRED")
+    finally:
+        conn.close()
+
+
+def item(world: World, item_id: str) -> Item:
+    conn = world.connect()
+    try:
+        found = Registry(conn).item(item_id)
+    finally:
+        conn.close()
+    assert found is not None
+    return found
+
+
+def bank_as_told(world: World, username: str, item_id: str) -> str:
+    """The token `username` is told for the connection of `item_id`, as ``banks`` tells it."""
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        return bank(item_id, Viewer.of(conn, member.id))
+    finally:
+        conn.close()
+
+
+def again(token: object, number: int = 2) -> dict[str, object]:
+    return {"id": number, "act": "sign_in_again", "with": {"bank": token}}
+
+
+def signs_in(
+    world: World, *, public_token: bool = True
+) -> Callable[[list[dict[str, object]]], None]:
+    """The person signs in again at their bank in the browser, as Plaid then tells it."""
+    return lambda told: world.plaid.hosted_sign_in_again(token_of(told), public_token=public_token)
+
+
+@pytest.mark.parametrize("public_token", [True, False])
+def test_a_bank_wanting_a_sign_in_is_signed_in_again_and_nothing_is_made(
+    world: World, public_token: bool
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    before = books.standing(world.settings)
+    sent = len(relay.sent)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        WAIT,
+        signs_in(world, public_token=public_token),
+        WAIT,
+    )
+
+    assert script.told[0] == {"id": 1, "outcome": "signed_in"}
+    opening = script.told[1]
+    assert opening["outcome"] == "opening"
+    assert opening["resumed"] is False
+    assert str(opening["url"]).startswith("https://plaid.demo.invalid/hosted/link-demo-")
+    assert final(script) == {"id": 2, "outcome": "connected"}
+    assert len(script.told) == 3
+    signed = item(world, item_id)
+    assert signed.state is ItemState.WORKING
+    assert signed.problem is None
+    assert signed.signed_in_at == world.clock()
+    # No Item made, nothing exchanged, no connection used.
+    assert items_of(world, "dana") == [item_id]
+    paths = [path for path, _ in relay.sent[sent:]]
+    assert paths.count("/link/token/create") == 1
+    assert "/item/public_token/exchange" not in paths
+    assert "/transactions/sync" not in paths
+    (made,) = relay.link_requests()[-1:]
+    assert made["hosted_link"] == {}
+    assert str(made["access_token"]).startswith("access-")
+    assert "products" not in made
+    assert "redirect_uri" not in made
+    with connector(world, setup, "dana") as mine:
+        assert mine.overview().remaining == 9
+    # The serving bridge sees it through what the books are computed from.
+    assert books.standing(world.settings) != before
+    assert not waiting(world, "dana")
+    assert live_sessions(world, "dana") == 0
+
+
+def test_a_bridge_approved_to_read_syncs_the_bank_signed_in_again(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        signs_in(world),
+        WAIT,
+    )
+    syncs = Refresher(
+        world.settings,
+        replace(setup, approval=Approval.of([Operation.READ])),
+        world.bookkeeper,
+        world.clock,
+    )
+
+    assert syncs.take_up()
+    syncs.wait()
+
+    synced = item(world, item_id)
+    assert synced.state is ItemState.WORKING
+    assert synced.last_synced_at == world.clock()
+    # Synced since it was signed in again: nothing is left to take up.
+    assert synced.signed_in_at is None
+    assert not syncs.take_up()
+    with Feed.open(world.settings.feed_database) as feed:
+        assert len(feed.runs(item_id, now=world.clock())) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "events", "told"),
+    [
+        ("requires_credentials", None, (), "closed"),
+        ("requires_credentials", None, ("OPEN_OAUTH",), "left"),
+        ("requires_credentials", "INSTITUTION_DOWN", (), "failed"),
+    ],
+)
+def test_a_sign_in_that_ended_without_signing_in_is_told_how_and_changes_nothing(
+    world: World, status: str, code: str | None, events: tuple[str, ...], told: str
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+
+    def leaves(seen: list[dict[str, object]]) -> None:
+        world.plaid.hosted_exit(token_of(seen), status=status, error_code=code, events=events)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        WAIT,
+        leaves,
+        WAIT,
+    )
+
+    assert final(script)["outcome"] == told
+    if told != "closed":
+        assert final(script)["code"] == code
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert item(world, item_id).signed_in_at is None
+    assert not waiting(world, "dana")
+    assert live_sessions(world, "dana") == 0
+
+
+def test_a_sign_in_nobody_finished_expires(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    polls = (30 * 60) // int(HOSTED_POLL_SECONDS)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        *([WAIT] * (polls + 2)),
+    )
+
+    assert final(script) == {"id": 2, "outcome": "expired"}
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert not waiting(world, "dana")
+
+
+def test_plaid_refusing_to_open_a_sign_in_is_told_failed_and_keeps_nothing(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    world.plaid.fail_next("/link/token/create", "INTERNAL_SERVER_ERROR")
+
+    script = run(world, setup, sign_in("dana"), again(bank_as_told(world, "dana", item_id)))
+
+    assert [t["outcome"] for t in script.told] == ["signed_in", "failed"]
+    assert final(script)["code"] == "INTERNAL_SERVER_ERROR"
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert not waiting(world, "dana")
+    assert live_sessions(world, "dana") == 0
+
+
+def test_signing_in_again_unapproved_is_refused_before_any_plaid_call(world: World) -> None:
+    _, linking = production(world)
+    keyed(world, linking, "dana")
+    item_id = needing_sign_in(world, linking, "dana")
+    relay, setup = production(world, Approval.of([Operation.READ]))
+
+    script = run(world, setup, sign_in("dana"), again(bank_as_told(world, "dana", item_id)))
+
+    assert [t["outcome"] for t in script.told] == ["signed_in", "failed"]
+    assert relay.sent == []
+    assert not waiting(world, "dana")
+
+
+def test_only_the_holder_may_sign_a_bank_in_again_and_anything_else_is_missing(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Another member's connection, by the token told them or one made for the viewer, a
+    removed connection, a forged token and no name at all are told alike, before Plaid is
+    asked anything, and change nothing."""
+    caplog.set_level(logging.INFO)
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    keyed(world, setup, "erin")
+    danas = needing_sign_in(world, setup, "dana")
+    erins = needing_sign_in(world, setup, "erin", "ins_blake")
+    removed = needing_sign_in(world, setup, "dana", "ins_avery")
+    conn = world.connect()
+    try:
+        Registry(conn).remove(removed, at=world.clock())
+    finally:
+        conn.close()
+    sent = len(relay.sent)
+    standing = books.standing(world.settings)
+
+    named = [
+        again(bank_as_told(world, "erin", erins)),
+        again(bank_as_told(world, "dana", erins)),
+        again(bank_as_told(world, "dana", removed)),
+        again("A" * 16),
+        again("not a token"),
+        again(None),
+        again(7),
+        {"id": 2, "act": "sign_in_again"},
+        {"id": 2, "act": "sign_in_again", "with": {}},
+        {
+            "id": 2,
+            "act": "sign_in_again",
+            "with": {"bank": bank_as_told(world, "dana", danas), "x": 1},
+        },
+        {"id": 2, "act": "sign_in_again", "with": [bank_as_told(world, "dana", danas)]},
+        {"id": 2, "act": "sign_in_again", "with": {"item_id": erins}},
+    ]
+    for asked in named:
+        script = run(world, setup, sign_in("dana"), asked)
+        assert script.told == [
+            {"id": 1, "outcome": "signed_in"},
+            {"id": 2, "outcome": "missing"},
+        ], asked
+        assert live_sessions(world, "dana") == 0
+
+    assert len(relay.sent) == sent
+    assert books.standing(world.settings) == standing
+    assert item(world, erins).state is ItemState.LOGIN_REQUIRED
+    assert item(world, danas).state is ItemState.LOGIN_REQUIRED
+    assert not waiting(world, "dana")
+    assert not waiting(world, "erin")
+    # The holder alone, with the token told to them.
+    mine = run(
+        world,
+        setup,
+        sign_in("erin"),
+        again(bank_as_told(world, "erin", erins)),
+        signs_in(world),
+        WAIT,
+    )
+    assert final(mine) == {"id": 2, "outcome": "connected"}
+
+
+def test_the_connector_conceals_a_connection_that_is_not_the_viewers_own(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    keyed(world, setup, "erin")
+    erins = needing_sign_in(world, setup, "erin")
+
+    with connector(world, setup, "dana") as mine:
+        for named in (erins, "item-nowhere"):
+            with pytest.raises(Concealed):
+                mine.start_hosted(item_id=named)
+    assert not waiting(world, "dana")
+    assert not waiting(world, "erin")
+
+
+# One session at a time, never resumed as another.
+
+
+def left_open(world: World, setup: PlaidSetup, username: str, act: dict[str, object]) -> str:
+    """`username` starts `act` and quits while Link is still open: its address."""
+    script = run(world, setup, sign_in(username), act)
+    assert script.told[1]["outcome"] == "opening"
+    assert waiting(world, username)
+    return url_of(script.told)
+
+
+def test_a_sign_in_left_open_is_resumed_for_the_same_bank_alone(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    first = needing_sign_in(world, setup, "dana")
+    second = needing_sign_in(world, setup, "dana", "ins_blake")
+    url = left_open(world, setup, "dana", again(bank_as_told(world, "dana", first)))
+    sent = len(relay.sent)
+
+    # Neither a new connection nor another bank's sign-in crosses into it.
+    for crossing in (CONNECT, again(bank_as_told(world, "dana", second))):
+        script = run(world, setup, sign_in("dana"), crossing)
+        assert script.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "busy"}]
+    assert len(relay.sent) == sent
+    assert waiting(world, "dana")
+    with connector(world, setup, "dana") as mine:
+        assert mine.signing_in() == first
+        assert mine.overview().waiting is False
+
+    resumed = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", first)),
+        signs_in(world),
+        WAIT,
+    )
+
+    assert resumed.told[1]["resumed"] is True
+    assert url_of(resumed.told) == url
+    assert final(resumed) == {"id": 2, "outcome": "connected"}
+    assert "/link/token/create" not in [path for path, _ in relay.sent[sent:]]
+    assert item(world, first).state is ItemState.WORKING
+    assert item(world, second).state is ItemState.LOGIN_REQUIRED
+    assert len(items_of(world, "dana")) == 2
+
+
+def test_a_new_connection_left_open_is_never_resumed_as_a_sign_in(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    url = left_open(world, setup, "dana", CONNECT)
+    sent = len(relay.sent)
+
+    script = run(world, setup, sign_in("dana"), again(bank_as_told(world, "dana", item_id)))
+
+    assert script.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "busy"}]
+    assert len(relay.sent) == sent
+    with connector(world, setup, "dana") as mine:
+        assert mine.signing_in() is None
+        assert mine.overview().waiting is True
+    resumed = run(world, setup, sign_in("dana"), CONNECT, connects(world, "ins_blake"), WAIT)
+    assert url_of(resumed.told) == url
+    assert final(resumed) == {"id": 2, "outcome": "connected"}
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+
+
+def test_a_session_of_the_other_kind_that_can_no_longer_succeed_is_forgotten(
+    world: World,
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    left_open(world, setup, "dana", CONNECT)
+    world.clock.advance(timedelta(hours=1, seconds=1))
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        signs_in(world),
+        WAIT,
+    )
+
+    assert script.told[1]["resumed"] is False
+    assert final(script) == {"id": 2, "outcome": "connected"}
+    assert not waiting(world, "dana")
+
+
+def test_a_sign_in_waiting_on_a_removed_bank_is_forgotten_not_busy(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    left_open(world, setup, "dana", again(bank_as_told(world, "dana", item_id)))
+    conn = world.connect()
+    try:
+        Registry(conn).remove(item_id, at=world.clock())
+    finally:
+        conn.close()
+    with connector(world, setup, "dana") as mine:
+        assert mine.signing_in() is None
+
+    script = run(world, setup, sign_in("dana"), CONNECT, connects(world, "ins_blake"), WAIT)
+
+    assert script.told[1]["resumed"] is False
+    assert final(script) == {"id": 2, "outcome": "connected"}
+
+
+def test_a_sign_in_another_process_finished_meanwhile_is_told_connected(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    with connector(world, setup, "dana") as mine:
+        start = mine.start_hosted(item_id=item_id)
+    assert start is not None
+    assert start.item_id == item_id
+    world.plaid.hosted_sign_in_again(start.link_token.reveal())
+    with connector(world, setup, "dana") as mine:
+        assert mine.follow_hosted(start, wait=lambda _s: False).ended is Ended.CONNECTED
+    asked = len(relay.sent)
+
+    with connector(world, setup, "dana") as later:
+        followed = later.follow_hosted(start, wait=lambda _s: False)
+
+    assert followed.ended is Ended.CONNECTED
+    assert followed.item_id == item_id
+    assert len(relay.sent) == asked
+
+
+def test_while_a_sign_in_is_open_another_act_is_not_allowed(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    token = bank_as_told(world, "dana", item_id)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(token),
+        again(token, 3),
+        {"id": 4, "act": "connect"},
+        {"id": 5, "ask": "banks"},
+        signs_in(world),
+        WAIT,
+    )
+
+    assert script.told[2] == {"id": 3, "outcome": "not_allowed"}
+    assert script.told[3] == {"id": 4, "outcome": "not_allowed"}
+    assert script.told[4] == {"id": 5, "answer": {"state": "missing"}}
+    assert final(script) == {"id": 2, "outcome": "connected"}
+
+
+def test_the_items_token_is_never_told_logged_or_stored_plain(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    conn = world.connect()
+    try:
+        access = TokenVault(conn, setup.keys()).get(item(world, item_id).member, item_id).reveal()
+    finally:
+        conn.close()
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        signs_in(world),
+        WAIT,
+    )
+
+    assert access not in json.dumps(script.told)
+    assert item_id not in json.dumps(script.told)
+    for record in caplog.records:
+        assert access not in record.getMessage()
+        assert token_of(script.told) not in record.getMessage()
+    raw = world.settings.database.read_bytes()
+    assert access.encode() not in raw
+
+
+# On the stand-in.
+
+
+def test_on_the_stand_in_signing_in_again_offers_the_one_bank(world: World) -> None:
+    (casey,) = items_of(world, "casey")
+    wants_sign_in(world, casey)
+    found = item(world, casey)
+
+    script = run(
+        world,
+        world.setup,
+        sign_in("casey"),
+        again(bank_as_told(world, "casey", casey)),
+        {"id": 3, "choose": "ins_avery"},
+        {"id": 4, "choose": found.institution_id},
+        WAIT,
+    )
+
+    opening = script.told[1]
+    assert "url" not in opening
+    assert opening["banks"] == [{"name": found.institution, "id": found.institution_id}]
+    assert script.told[2] == {"id": 3, "outcome": "missing"}
+    assert script.told[3] == {"id": 4, "outcome": "chosen"}
+    assert final(script) == {"id": 2, "outcome": "connected"}
+    assert items_of(world, "casey") == [casey]
+    assert item(world, casey).state is ItemState.WORKING
+
+
+def test_on_the_stand_in_closing_a_sign_in_signs_in_nothing(world: World) -> None:
+    (casey,) = items_of(world, "casey")
+    wants_sign_in(world, casey)
+
+    script = run(
+        world,
+        world.setup,
+        sign_in("casey"),
+        again(bank_as_told(world, "casey", casey)),
+        {"id": 3, "choose": None},
+    )
+
+    assert final(script) == {"id": 2, "outcome": "closed"}
+    assert item(world, casey).state is ItemState.LOGIN_REQUIRED
+
+
+def test_the_demo_shows_a_bank_wanting_a_sign_in_that_hearth_link_signs_in_again(
+    tmp_path: Path,
+) -> None:
+    """``hearth demo --bridge --from-zero --connected --needs-sign-in --dir`` beside ``hearth
+    demo --link --dir``: each process its own stand-in, the bridge's syncing what the other
+    signed in again."""
+    from hearth import demo
+    from hearth.config import Settings
+
+    keys = demo.DemoKeys(tmp_path / demo.DEMO_KEYS)
+    settings = Settings.in_directory(tmp_path / demo.DEMO_HOUSEHOLD)
+    db.initialise(settings.database)
+    conn = db.connect(settings.database)
+    try:
+        auth.create_member(
+            conn,
+            actor=None,
+            username="founder",
+            display_name="Founder",
+            is_admin=True,
+            password=password_of("founder"),
+            now=datetime.now(UTC),
+        )
+    finally:
+        conn.close()
+    bridging = replace(
+        demo.plaid_from_zero(lambda: datetime.now(UTC).astimezone().date(), keys),
+        approval=Approval.of([Operation.READ]),
+    )
+    demo.connect_founder(settings, bridging, now=datetime.now(UTC), needs_sign_in=True)
+    conn = db.connect(settings.database)
+    try:
+        founder = members.find(conn, "founder")
+        assert founder is not None
+        lakeside, pinecone = Registry(conn).items_of(founder.id)
+        viewer = Viewer.of(conn, founder.id)
+    finally:
+        conn.close()
+    assert lakeside.state is ItemState.WORKING
+    assert pinecone.state is ItemState.LOGIN_REQUIRED
+    assert pinecone.institution_id == "ins_pinecone"
+
+    linking = demo.plaid_from_zero(lambda: datetime.now(UTC).astimezone().date(), keys)
+    told: list[dict[str, object]] = []
+    lines = [
+        json.dumps(
+            {"id": 1, "sign_in": {"username": "founder", "password": password_of("founder")}}
+        ),
+        json.dumps(again(bank(pinecone.item_id, viewer))),
+        json.dumps({"id": 3, "choose": "ins_pinecone"}),
+    ]
+    Linker(
+        settings,
+        linking,
+        lambda: datetime.now(UTC),
+        stdin_lines(lines),
+        lambda line: told.append(json.loads(line)),
+    ).run()
+
+    assert told[1]["banks"] == [{"name": pinecone.institution, "id": "ins_pinecone"}]
+    assert told[-1] == {"id": 2, "outcome": "connected"}
+    bookkeeper = books.Bookkeeper(
+        books.from_household(settings, rulings=rulings_in, learns=may_learn),
+        lambda: datetime.now(UTC),
+    )
+    syncs = Refresher(settings, bridging, bookkeeper, lambda: datetime.now(UTC))
+    assert syncs.take_up()
+    syncs.wait()
+    conn = db.connect(settings.database)
+    try:
+        synced = Registry(conn).item(pinecone.item_id)
+    finally:
+        conn.close()
+    assert synced is not None
+    assert synced.state is ItemState.WORKING
+    # Its sync finished, as only a finished sync clears it.
+    assert synced.signed_in_at is None
+
+
+def test_needs_sign_in_goes_with_connected_alone() -> None:
+    from hearth import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(["demo", "--bridge", "--from-zero", "--needs-sign-in"])
+
+
+def test_the_banks_screen_names_the_viewers_own_banks_and_the_sign_in_waiting(
+    world: World,
+) -> None:
+    from hearth.native.bridge import Bridge
+
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    keyed(world, setup, "erin")
+    first = needing_sign_in(world, setup, "dana")
+    second = needing_sign_in(world, setup, "dana", "ins_blake")
+    erins = needing_sign_in(world, setup, "erin", "ins_avery")
+    left_open(world, setup, "dana", again(bank_as_told(world, "dana", first)))
+
+    def banks_of(username: str) -> list[dict[str, object]]:
+        door = Bridge(world.settings, world.bookkeeper, world.clock, None, None, None, setup)
+        door.sign_in(username, password_of(username))
+        answer = door.answer("banks")
+        assert answer["state"] == "ready"
+        setup_answer = door.answer("setup")
+        # A sign-in waiting is no new connection waiting to be taken in.
+        assert setup_answer["link_waiting"] is False
+        found = answer["banks"]
+        assert isinstance(found, list)
+        return found
+
+    danas = banks_of("dana")
+    assert [(b["id"], b["needs_sign_in"], b["sign_in_waiting"]) for b in danas] == [
+        (bank_as_told(world, "dana", first), True, True),
+        (bank_as_told(world, "dana", second), True, False),
+    ]
+    (erin,) = banks_of("erin")
+    assert (erin["id"], erin["sign_in_waiting"]) == (bank_as_told(world, "erin", erins), False)
+    # Each member's token for a bank reads differently, and none is the Item's id.
+    shown = json.dumps([danas, erin])
+    for item_id in (first, second, erins):
+        assert item_id not in shown
+    assert bank_as_told(world, "erin", first) not in shown

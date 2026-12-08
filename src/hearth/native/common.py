@@ -7,7 +7,7 @@ or one out of range is `Malformed`, never guessed at, and answered as missing.
 
 import re
 import sqlite3
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -25,10 +25,31 @@ from hearth.refresh import Syncing
 from hearth.review.rulings import RulingStore
 from hearth.told import Numbered as Numbered
 from hearth.told import Viewer as Viewer
-from hearth.told import is_token
+from hearth.told import is_token, resolve_name, told_name
 from hearth.told import matches as matches
 from hearth.told import resolve as resolve
 from hearth.told import told as told
+
+BANK = "bank"
+"""The kind of name one of the viewer's own connections is told as (`bank`)."""
+
+
+def bank(item_id: str, viewer: Viewer) -> str:
+    """The token `viewer` is told for their own connection of Plaid Item `item_id`, which the
+    app is never told: the same while the connection is theirs, and different for anyone else
+    (``told.told_name``)."""
+    return told_name(BANK, item_id, viewer)
+
+
+def bank_of(token: object, item_ids: Iterable[str], viewer: Viewer) -> str | None:
+    """The one of `item_ids`, the viewer's own connections, that `token` tells `viewer`, or
+    None: a forged token, another member's, one of a removed connection, or anything that is no
+    token at all names nothing, alike."""
+    if not is_token(token):
+        return None
+    assert isinstance(token, str)  # noqa: S101 - `is_token` holds only a string
+    return resolve_name(token, BANK, item_ids, viewer)
+
 
 type Answer = dict[str, object]
 type Given = Mapping[str, object]

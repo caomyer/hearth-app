@@ -190,6 +190,9 @@ class LinkSession:
     link_session_id: str | None
     expires: datetime | None
     """When Plaid stops accepting the Link token: past it, a session not finished never will."""
+    exited: bool = False
+    """Whether the session that ended holds Link's exit (``exit``, or the older ``on_exit``):
+    one that finished holding neither, nor a public token, closed on no exit Plaid told."""
 
     @property
     def public_token(self) -> Secret | None:
@@ -418,15 +421,24 @@ class PlaidClient:
         payload = self._call("/link/token/create", fields, secrets)
         return LinkToken(token=_text(payload, "link_token"), expires=_expiration(payload))
 
-    def create_hosted_link(self, *, user: str, days_requested: int) -> HostedLink:
+    def create_hosted_link(
+        self, *, user: str, days_requested: int, access_token: Secret | None = None
+    ) -> HostedLink:
         """A Link token for a new Item, opened as Plaid's Hosted Link: Plaid hosts Link at the
         address it sends back, OAuth banks included, so no redirect URI is sent and no page of
         hearth's is needed. Plaid's default lifetime for the address is kept, 30 minutes, which
-        is the Link token's too. How the session ended is asked with `link_session`."""
+        is the Link token's too. How the session ended is asked with `link_session`.
+
+        With `access_token`, the session signs that existing Item in again (update mode), as
+        `create_link_token` does: no products and no history are asked for, nothing is made, and
+        what it returns is never exchanged."""
         self._approval.require(Operation.LINK, "creating a Hosted Link token")
-        fields = _link_fields(user, days_requested)
+        fields = _link_fields(user, days_requested if access_token is None else None)
         fields["hosted_link"] = {}
-        payload = self._call("/link/token/create", fields, {})
+        secrets: dict[str, Secret] = {}
+        if access_token is not None:
+            secrets["access_token"] = access_token
+        payload = self._call("/link/token/create", fields, secrets)
         return HostedLink(
             token=Secret(_text(payload, "link_token")),
             url=Secret(_text(payload, "hosted_link_url")),
@@ -660,6 +672,7 @@ def _session(sessions: list[_Payload], expires: datetime | None) -> LinkSession:
         request_id=runlog.identifier(error.get("request_id") or metadata.get("request_id")),
         link_session_id=runlog.identifier(session.get("link_session_id")),
         expires=expires,
+        exited=isinstance(session.get("exit"), dict) or isinstance(session.get("on_exit"), dict),
     )
 
 
