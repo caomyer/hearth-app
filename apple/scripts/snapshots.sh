@@ -159,6 +159,7 @@ states=(
     connect-waiting     "-firstRun books -startScreen accounts -connect waiting"
     connect-sample      "-startScreen accounts -connect sample"
     connect-settings    "-firstRun books -startScreen settings:banks -connect waiting"
+    connect-asking      "-firstRun books -startScreen settings:banks -connect asking"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
