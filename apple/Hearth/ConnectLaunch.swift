@@ -9,7 +9,7 @@ import HearthKit
 /// as the first run's Banks step or Settings does, so its accounts arrive), `waiting` (Link left open and cancelled, so "Finish connecting" is
 /// offered) and, on the seeded sample, `sample`. The states no stand-in reaches are drawn as
 /// they would be, starting nothing: `starting`, `browser` and `resumed` (Link open in the
-/// person's browser), `choosing`, `left`, `failed`, `expired`, `noSlot`, `noKeys`,
+/// person's browser), `choosing`, `left`, `failed`, `claimLock` (hearth's own lock, before Plaid), `expired`, `noSlot`, `noKeys`,
 /// `signedOut`, `notSignedIn` and `stopped`. A Release build reads none of it.
 enum ConnectLaunch {
     static var state: String? {
@@ -47,8 +47,19 @@ enum ConnectLaunch {
             case "signedOut": flow.drawn(.ended(.signedOut))
             case "notSignedIn": flow.drawn(.notSignedIn(.rejected))
             case "stopped": flow.drawn(.stopped)
+            case "claimLock":
+                flow.drawn(.ended(.failed(PlaidStop(code: ConnectWords.claimLock))))
             case "confirm", "sample":
                 await flow.begin()
+                // Drawn only once the confirmation, or the sample's sentence, is up, never as it
+                // starts.
+                _ = await until(30) {
+                    switch flow.phase {
+                    case .confirming: state == "confirm"
+                    case .sample: state == "sample"
+                    default: false
+                    }
+                }
             case "banks", "connected", "asking", "closed", "waiting":
                 guard await opened(flow) else { return }
                 guard case .opening(let opening) = flow.phase else { return }

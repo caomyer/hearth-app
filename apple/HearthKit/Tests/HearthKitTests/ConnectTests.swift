@@ -439,6 +439,20 @@ struct ConnectFlowTests {
         #expect(ConnectWords.ended(.connected, asks: false, firstRun: true).next == .done)
         let failed = ConnectWords.ended(.failed(PlaidStop(code: "INSTITUTION_DOWN", request: "a1b2c3")), asks: true)
         #expect(failed.sentence == "Plaid stopped with INSTITUTION_DOWN, so nothing was connected. Its request was a1b2c3.")
+        // Hearth's own lock, not Plaid's: said plainly, never as a code of Plaid's.
+        let line = #"{"id":2,"outcome":"failed","code":"HEARTH_CLAIM_LOCK","request":null}"#
+        guard case .ended(let lock)? = LinkWire.read(Data(line.utf8)) else {
+            Issue.record("the lock's failure was not read as an end")
+            return
+        }
+        #expect(lock == .failed(PlaidStop(code: "HEARTH_CLAIM_LOCK")))
+        let locked = ConnectWords.ended(lock, asks: true)
+        #expect(
+            locked.sentence
+                == "Hearth could not start a connection because of a file in its own data folder, so nothing reached Plaid or your bank."
+        )
+        #expect(!locked.sentence.contains("HEARTH_CLAIM_LOCK"))
+        #expect(locked.next == .again)
         #expect(ConnectWords.ended(.closed, asks: true).next == .again)
         #expect(ConnectWords.ended(.expired, asks: true).next == .again)
         #expect(ConnectWords.ended(.noKeys, asks: true).sentence.contains("its own Plaid account"))

@@ -151,6 +151,7 @@ states=(
     connect-left        "-firstRun books -startScreen accounts -connect left"
     connect-failed      "-firstRun books -startScreen accounts -connect failed"
     connect-expired     "-firstRun books -startScreen accounts -connect expired"
+    connect-claim-lock  "-firstRun books -startScreen accounts -connect claimLock"
     connect-no-slot     "-firstRun books -startScreen accounts -connect noSlot"
     connect-no-keys     "-firstRun books -startScreen accounts -connect noKeys"
     connect-signed-out  "-firstRun books -startScreen accounts -connect signedOut"
