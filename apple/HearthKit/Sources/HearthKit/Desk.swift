@@ -175,7 +175,7 @@ public final class Desk {
     /// After an act on the categories: every screen that reads a category's label, asked again
     /// at once, a display act starting no recompute.
     ///
-    /// A kind, a forget or an Undo of one changes the books, and the engine works them out
+    /// A kind, a forget, a merge or an Undo of one changes the books, and the engine works them out
     /// again: every screen on hand then asks again while it does, so what changed shows the
     /// moment the books are ready, and a screen says it is being worked out until then
     /// (`recomputing`), never showing the figures from before as current.

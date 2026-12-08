@@ -28,6 +28,8 @@ public struct Categories: Screen {
     public var kinds: [String: [KindChoice]]? = nil
     /// The rules of the viewer's own owner sets hearth was told to forget.
     public var forgotten: [Forgotten]? = nil
+    /// What a member is told before a merge, in the engine's words: what it declares.
+    public var mergeNotice: String? = nil
 
     /// How many full months the usual month is the mean of; under three, none is known.
     public struct Usual: Decodable, Sendable, Equatable {
@@ -102,8 +104,45 @@ public struct Categories: Screen {
         public let rules: [Rule]
         public let history: [Act]
         public let leads: [String: Lead]?
+        /// Whether it is the household's already, by an act on it.
+        public var declared: Bool? = nil
+        /// The category it was merged into, where that merge stands.
+        public var mergedInto: Named? = nil
+        /// What of its rows stay on it, as the one it was merged into cannot take them.
+        public var stays: Stays? = nil
+        /// Each category merged into it that the viewer is told of: their rows are its own.
+        public var mergedFrom: [Named]? = nil
+        /// Its own merge on record that the books set aside, changing nothing.
+        public var mergeAside: MergeAside? = nil
 
         public var id: String { name }
+    }
+
+    /// A category named beside its label.
+    public struct Named: Decodable, Sendable, Equatable {
+        public let name: String
+        public let label: String
+    }
+
+    /// What of a merged category's rows the one it went into cannot take, by that one's own
+    /// directives alone: rows before the day it opens, after the day it closes, and in any
+    /// currency but those it takes. Each nil where nothing stays for that reason.
+    public struct Stays: Decodable, Sendable, Equatable {
+        public let before: Day?
+        public let after: Day?
+        public let onlyIn: [String]?
+
+        public init(before: Day? = nil, after: Day? = nil, onlyIn: [String]? = nil) {
+            self.before = before
+            self.after = after
+            self.onlyIn = onlyIn
+        }
+    }
+
+    /// A merge on record the books set aside: where it would have gone, and why, in words.
+    public struct MergeAside: Decodable, Sendable, Equatable {
+        public let into: Named?
+        public let says: String
     }
 
     /// What hearth has learned to suggest as a category, in the engine's own words.
@@ -176,6 +215,26 @@ public struct Categories: Screen {
     public func kinds(for category: String) -> [KindChoice] {
         let root = String(category.split(separator: ":").first ?? "")
         return kinds?[root] ?? []
+    }
+
+    /// What `category` may be merged into, by section: every other category under its root,
+    /// those of its own section first, but one merged away already and one merged into it,
+    /// which would close a loop.
+    public func mergeTargets(for category: String) -> [(section: Section, categories: [Category])] {
+        let root = category.split(separator: ":").first
+        let into = self.category(category)?.mergedFrom?.map(\.name) ?? []
+        let own = place(of: category)?.section.key
+        let found = sections.map { section in
+            (
+                section: section,
+                categories: section.categories.filter {
+                    $0.name != category && $0.name.split(separator: ":").first == root && $0.mergedInto == nil
+                        && !into.contains($0.name)
+                }
+            )
+        }
+        .filter { !$0.categories.isEmpty }
+        return found.filter { $0.section.key == own } + found.filter { $0.section.key != own }
     }
 
     public func category(_ name: String) -> Category? {

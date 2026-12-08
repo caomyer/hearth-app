@@ -91,6 +91,9 @@ public enum CategoriesWords {
         case "taken": return "Another category, or group, already reads that way."
         case "other_section": return "A category goes only in a group of its own section."
         case "kind": return "A category of its kind of money cannot count that way."
+        case "merge_same": return "A category cannot be merged into itself, or into one merged into it."
+        case "merge_roots": return "Spending merges only into spending, and income only into income."
+        case "merge_not_held": return "The books cannot hold this merge now, so nothing was changed."
         default: return "That name was not saved."
         }
     }
@@ -111,6 +114,49 @@ public enum CategoriesWords {
         if let by = rule.by { said += " by \(by)" }
         if let at = rule.at { said += ", \(Figures.day(Day(at, in: calendar), asOf: asOf, locale: locale))" }
         return said
+    }
+
+    /// Over a category merged away: "Merged into Groceries".
+    public static func mergedInto(_ category: Categories.Category) -> String? {
+        category.mergedInto.map { "Merged into \($0.label)" }
+    }
+
+    /// What of a merged category's rows stay on it, each as the engine says why, one sentence
+    /// each: "Rows before Mar 1, 2026 stay here, as Groceries opens that day." Nil where
+    /// nothing stays.
+    public static func stays(_ category: Categories.Category, locale: Locale = .current) -> String? {
+        guard let into = category.mergedInto, let stays = category.stays else { return nil }
+        var said: [String] = []
+        if let before = stays.before {
+            said.append("Rows before \(Figures.date(before, locale: locale)) stay here, as \(into.label) opens that day.")
+        }
+        if let after = stays.after {
+            said.append("Rows after \(Figures.date(after, locale: locale)) stay here, as \(into.label) closes that day.")
+        }
+        if let only = stays.onlyIn {
+            let kept = only.formatted(.list(type: .and).locale(locale))
+            said.append(
+                only.isEmpty
+                    ? "Rows stay here, as \(into.label) is kept in no currency."
+                    : "Rows in any currency but \(kept) stay here, as \(into.label) is kept only in \(kept).")
+        }
+        return said.isEmpty ? nil : said.joined(separator: " ")
+    }
+
+    /// Over a category others were merged into: "Includes Deli and Snacks".
+    public static func includes(_ category: Categories.Category, locale: Locale = .current) -> String? {
+        guard let from = category.mergedFrom, !from.isEmpty else { return nil }
+        return "Includes " + from.map(\.label).formatted(.list(type: .and).locale(locale))
+    }
+
+    /// What a merge asks before it is made: "Merge Deli into Groceries?"
+    public static func mergeAsked(_ category: Categories.Category, into: Categories.Category) -> String {
+        "Merge \(category.label) into \(into.label)?"
+    }
+
+    /// What the "Merge into" pop-up reads: where it went, or that it is in none.
+    public static func mergeChoice(_ category: Categories.Category) -> String {
+        category.mergedInto?.label ?? "Not merged"
     }
 
     /// What a screen says while the books are worked out again with a change: its figures are

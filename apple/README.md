@@ -100,7 +100,9 @@ It shows Home, the journal (Transactions), Investments, Reports, the accounts an
 - Hidden categories are left out until Show Hidden lists them, drawn quiet.
 - Counts as sets what kind of money a category is, among the kinds its root takes as the answer lists them (`kinds`), or as its name says again; under it, quietly, whether a member set it.
   Hearth may forget a rule where the answer gives it a `forget`, said once on this Mac what that does before the first; what was forgotten is listed above the categories, with Undo on the member's own.
-  Both change the books: after either, or an Undo of either, every screen on hand asks again while the engine works the books out, the list is drawn faded with "Working out the books with the latest change", and each footnote says its figures are from before the change, until the books are in.
+  Merge into picks another category under the same root, its own section first; before Merge, the editor shows the answer's `merge_notice`, with Keep Them Apart, and once merged opens the category it went into, which says "Includes" each `merged_from` and carries the merge's Undo in its history.
+  A category merged away that still lists says where it went and, from `stays` alone, which rows stay; one whose merge the books set aside says so in the engine's words (`merge_aside`).
+  All three change the books: after any, or an Undo of one, every screen on hand asks again while the engine works the books out, the list is drawn faded with "Working out the books with the latest change", and each footnote says its figures are from before the change, until the books are in.
   A category's history draws exactly the acts the engine sends of it, its kinds among them only where the engine tells them.
 
 ## Investments
@@ -217,6 +219,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
 - `-categoriesState group:<Group>:<Category>,<Category>` has Categories, as it opens, make a group of spending and put those categories, by label, in it, each by the act a person makes, so a group can be looked at on the sample, which has none; underscores are spaces.
 - `-categoriesRename <Category>:<Name>[:undo]` has Categories, as it opens, rename that category, by label, and with `undo` take it back from its history.
 - `-categoriesKind <Category>:<kind>` has Categories, as it opens, say that category counts as that kind, and the books are worked out again.
+- `-categoriesMerge <Category>:<Into>[:ask]` has Categories, as it opens, merge that category into the other, both by label, and the books are worked out again; with `ask` it only opens the category's editor at what a merge does, before Merge.
 - `-signInProblem rejected|throttled|mustChangePassword|savedSignInFailed` has the sign-in screen say that refusal, whatever the engine said.
 - `-firstRun <step>` opens the first run at that step, pressed through as a person would with invented names and keys, on the sample's throwaway household (`hearth demo --bridge --from-zero`), never a folder of this Mac's, with what it remembers and the founder's sign-in kept for that run alone: `welcome`, `household`, `partner` (a partner added, seen from the household step again), `banks` or `saved` (keys saved); or a refusal of the engine's, `household:name`, `household:username`, `household:password`, `partner:taken` or `banks:malformed`.
 - `-windowSize <width>x<height>` draws the window at that size, such as `1000x560` for the smallest the window allows, and holds it there, as a screen too small for it to grow would; the size is that run's alone and is not saved.

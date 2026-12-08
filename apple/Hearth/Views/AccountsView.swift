@@ -180,7 +180,7 @@ private struct AccountList: View {
             if let row, shown.indices.contains(row) { chosen = shown[row].id }
             if let line = shown.first(where: { $0.id == chosen }) { self.open(line) }
         })
-        .background(Reveal(token: reveal, row: shown.firstIndex { $0.id == chosen }))
+        .background(Reveal(token: reveal, chosen: chosen, row: shown.firstIndex { $0.id == chosen }))
         .background(ScrollerShown(shown: $scrolls))
         .contextMenu(forSelectionType: String.self) { _ in
         } primaryAction: { keys in
@@ -414,20 +414,17 @@ private struct OutlineRows: TableRowContent {
 }
 
 /// Brings the outline's chosen row into view whenever `token` changes, as Back returns to the
-/// row it left from, far down a long tree.
+/// row it left from, far down a long tree, and keeps it in view while the outline is laid out
+/// (`Revealing`): each change of the outline's rows or of the room it has asks again, until the
+/// person scrolls or chooses another row.
 private struct Reveal: NSViewRepresentable {
     /// Asks once for each time it is new.
     let token: Int
+    /// The chosen row's key, which the reveal stands on.
+    let chosen: String?
     /// The chosen row's place among the rows the outline shows, worked out from the tree, not
     /// from the outline's own selection, which it may not have taken yet.
     let row: Int?
-
-    final class Coordinator {
-        /// The last `token` the row was brought into view for.
-        var done = 0
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
 
     /// Scrolls `table` so `row` is in the middle of what shows, or as near it as the rows
     /// allow: well inside the view, never cut at its edge, as Back returns a person to it.
@@ -445,20 +442,122 @@ private struct Reveal: NSViewRepresentable {
         table.enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> RevealView { RevealView() }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let asked = context.coordinator
-        guard token > asked.done, let row else { return }
-        // Once the outline has drawn its rows: until it holds the row, the next update, as it
-        // opens what the row is beneath, asks again.
-        DispatchQueue.main.async {
-            guard token > asked.done, let table = view.tableDrawnHere(), row < table.numberOfRows else {
-                return
-            }
-            Self.center(row, of: table)
-            asked.done = token
+    func updateNSView(_ view: RevealView, context: Context) {
+        view.ask(token: token, chosen: chosen, row: row)
+    }
+
+    static func dismantleNSView(_ view: RevealView, coordinator: ()) {
+        view.stopWatching()
+    }
+}
+
+/// What `Reveal` draws: nothing, behind the outline, watching it. It asks to bring the row
+/// into view whenever something that could make that possible, or undo it, happens: the ask
+/// itself, this view placed beside the outline, the outline's rows changing its height, the
+/// room it is shown in changing, or its being scrolled; never after a wait.
+final class RevealView: NSView {
+    private var revealing = Revealing()
+    private weak var table: NSTableView?
+    private var watching: [NSObjectProtocol] = []
+    /// Where this view last scrolled the outline to, how tall its rows were then and how much
+    /// of them showed: a scroll anywhere else, over the same rows in the same room, is the
+    /// person's own.
+    private var scrolled: (to: NSPoint, rowsHeight: CGFloat, shown: NSSize)?
+    /// True while this view scrolls the outline itself.
+    private var isScrolling = false
+
+    func ask(token: Int, chosen: String?, row: Int?) {
+        let asked = revealing.token
+        revealing.ask(token: token, chosen: chosen, row: row)
+        if revealing.token != asked { scrolled = nil }
+        bringIntoView()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopWatching() } else { bringIntoView() }
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        bringIntoView()
+    }
+
+    override func setFrameOrigin(_ origin: NSPoint) {
+        super.setFrameOrigin(origin)
+        bringIntoView()
+    }
+
+    func stopWatching() {
+        watching.forEach(NotificationCenter.default.removeObserver)
+        watching = []
+        table = nil
+    }
+
+    /// Finds the outline drawn here and watches its rows' height, the room it has, and where
+    /// it is scrolled to.
+    private func watch() {
+        guard window != nil, let found = tableDrawnHere(), found !== table,
+            let scroll = found.enclosingScrollView
+        else { return }
+        stopWatching()
+        table = found
+        let clip = scroll.contentView
+        found.postsFrameChangedNotifications = true
+        clip.postsFrameChangedNotifications = true
+        clip.postsBoundsChangedNotifications = true
+        let center = NotificationCenter.default
+        let laidOut: @Sendable (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated { self?.bringIntoView() }
         }
+        watching = [
+            center.addObserver(forName: NSView.frameDidChangeNotification, object: found, queue: .main, using: laidOut),
+            center.addObserver(forName: NSView.frameDidChangeNotification, object: clip, queue: .main, using: laidOut),
+            center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.moved() }
+            },
+            center.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.revealing.end() }
+            },
+        ]
+    }
+
+    /// The outline was scrolled: by this view, by the outline settling its rows or its room,
+    /// or by the person, whose scroll ends the reveal.
+    private func moved() {
+        guard !isScrolling, revealing.stands, let table, let clip = table.enclosingScrollView?.contentView else {
+            return
+        }
+        if let scrolled, clip.bounds.origin != scrolled.to, table.frame.height == scrolled.rowsHeight,
+            clip.bounds.size == scrolled.shown
+        {
+            revealing.end()
+            return
+        }
+        bringIntoView()
+    }
+
+    private func bringIntoView() {
+        guard revealing.stands, !isScrolling else { return }
+        watch()
+        guard let row = revealing.row, let table, row < table.numberOfRows,
+            let clip = table.enclosingScrollView?.contentView
+        else { return }
+        let rect = table.convert(table.rect(ofRow: row), to: clip)
+        let shown = clip.bounds
+        guard
+            revealing.centres(
+                rowTop: rect.minY, rowBottom: rect.maxY, shownTop: shown.minY + clip.contentInsets.top,
+                shownBottom: shown.maxY - clip.contentInsets.bottom)
+        else { return }
+        isScrolling = true
+        Reveal.center(row, of: table)
+        isScrolling = false
+        scrolled = (clip.bounds.origin, table.frame.height, clip.bounds.size)
     }
 }
 

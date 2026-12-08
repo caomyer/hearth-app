@@ -587,6 +587,21 @@ enum StartScreen {
         #endif
     }
 
+    /// `-categoriesMerge <Category>:<Into>`: Categories, as it opens, merges that category
+    /// into the other, both by label, as a person would, and the books are worked out again;
+    /// `<Category>:<Into>:ask` only asks, its editor showing what a merge does before Merge.
+    /// Underscores are spaces.
+    static var categoriesMerge: (category: String, into: String, ask: Bool)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesMerge") else { return nil }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: ":").map(String.init)
+            guard parts.count == 2 || (parts.count == 3 && parts[2] == "ask") else { return nil }
+            return (parts[0], parts[1], parts.count == 3)
+        #else
+            nil
+        #endif
+    }
+
     /// `-recordKeys YES`: what Review's keys and its Undo did is recorded (`KeyRecord`), and
     /// told to accessibility as `debug.keys`, for a UI test that waited in vain to say why.
     static var recordsKeys: Bool {

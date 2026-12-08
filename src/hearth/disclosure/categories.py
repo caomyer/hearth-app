@@ -159,6 +159,9 @@ class Category:
     banks: tuple[tuple[str, str], ...] = ()
     """Each of Plaid's categories the household's map sends to it, while it stands made, with
     it in words: the bank's rows of each are merged into it (``catalogue.Catalogue.laid``)."""
+    aside: tuple[str, merging.Why] | None = None
+    """Its own merge on record that the books set aside at the recompute, changing nothing:
+    the category it would go into, and why (``merging.standing``)."""
 
     @property
     def name(self) -> str:
@@ -319,6 +322,9 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
     banks: dict[str, list[str]] = {}
     for bank, into in catalogue.mapped.items():
         banks.setdefault(into, []).append(bank)
+    # Each merge on record by the category it merges, the last of each standing.
+    merges = dict(catalogue.merges)
+    aside = h.books.merged.aside
     by_section: dict[Sections, list[Category]] = {key: [] for key in Sections}
     for name in sorted(every):
         kind = h.books.kind(name)
@@ -342,6 +348,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
                 tuple((b, bank_words(b)) for b in sorted(banks.get(name, ())))
                 if name in catalogue.made
                 else (),
+                (merges[name], aside[name]) if name in aside and name in merges else None,
             )
         )
     sections = tuple(
@@ -492,19 +499,17 @@ MERGE_SAME = "merge_same"
 MERGE_ROOTS = "merge_roots"
 """A spending category merged into an income one, or the reverse."""
 
-MERGE_NOT_OPEN = "merge_not_open"
-"""What it would be merged into is not open on the day of a row it would take, or does not
-take its currency."""
-
-MERGE_CHECKED = "merge_checked"
-"""The household's ledger checks a balance the merge would change."""
+MERGE_NOT_HELD = "merge_not_held"
+"""The books cannot hold the merge now: the books open no category it goes into, or the
+household's ledger checks a balance it would change. One refusal for both, never told apart:
+whether the books open a category may rest on another member's private rows alone."""
 
 MERGE_REFUSALS: Mapping[merging.Why, str] = {
     merging.Why.SAME: MERGE_SAME,
     merging.Why.ROOTS: MERGE_ROOTS,
     merging.Why.NOT_CATEGORY: MERGE_ROOTS,
-    merging.Why.NOT_HELD: MERGE_NOT_OPEN,
-    merging.Why.CHECKED: MERGE_CHECKED,
+    merging.Why.NOT_HELD: MERGE_NOT_HELD,
+    merging.Why.CHECKED: MERGE_NOT_HELD,
 }
 """Each reason a merge could not hold, as the desk refuses it."""
 
