@@ -1151,7 +1151,7 @@ final class FirstLaunchTests: XCTestCase {
         // click it (a positive scroll is up, as the test runner's own scrolls into view show).
         let averyWords = app.descendants(matching: .any)["accounts.parent.Cash:Assets:Avery"].firstMatch
         tree.scroll(byDeltaX: 0, deltaY: 5000)
-        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: averyWords)], timeout: 20)
+        waitInView(averyWords, of: tree, in: app, "scrolling up did not bring Avery into view")
         averyWords.click()
         wait(for: [expectation(for: chosen, evaluatedWith: avery)], timeout: 20)
         app.typeKey(.rightArrow, modifierFlags: [])
@@ -1181,8 +1181,38 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(lot.waitForExistence(timeout: 30), "Back did not return to the account's row")
         wait(for: [expectation(for: chosen, evaluatedWith: lotRow)], timeout: 20)
         XCTAssertTrue(checking.exists, "Back lost what was open")
-        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: lot)], timeout: 20)
+        waitInView(lot, of: tree, in: app, "Back did not bring the account's row into view")
         app.terminate()
+    }
+
+    /// Waits for `row` of `outline` to be in view, where a click lands on it; if it never is,
+    /// says where it was against what showed, with the window's whole hierarchy, so a failure
+    /// explains itself.
+    @MainActor
+    private func waitInView(
+        _ row: XCUIElement, of outline: XCUIElement, in app: XCUIApplication, _ message: String,
+        timeout: TimeInterval = 20
+    ) {
+        let inView = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: row)
+        guard XCTWaiter().wait(for: [inView], timeout: timeout) != .completed else { return }
+        let scroll = app.scrollViews.containing(.any, identifier: outline.identifier).firstMatch
+        let place = """
+            row \(row.identifier): \(row.exists ? "\(row.frame)" : "not there")
+            outline: \(outline.frame)
+            what shows of it (its scroll view): \(scroll.exists ? "\(scroll.frame)" : "not found")
+            window: \(app.windows.firstMatch.frame)
+            """
+        let said = XCTAttachment(string: place)
+        said.name = "Where the row was"
+        said.lifetime = .keepAlways
+        add(said)
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "The window's hierarchy"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        // The log is where a failure on CI is read: the outline's own part of the hierarchy.
+        print("\(message)\n\(place)\n\(outline.debugDescription)")
+        XCTFail("\(message)\n\(place)")
     }
 
     /// The Banks popover's Update now, once the engine may ask the banks and is not asking
@@ -1407,6 +1437,86 @@ final class FirstLaunchTests: XCTestCase {
             print(app.debugDescription)
         }
         XCTAssertTrue(back.exists, "Undo did not take the rename back")
+    }
+
+    /// Coffee merged into Dining, after what a merge does is said: Dining opens, including
+    /// Coffee, whose row leaves the list once the books are worked out; Undo in Dining's
+    /// history gives Coffee back.
+    @MainActor
+    func testACategoryIsMergedIntoAnotherAndTakenBack() {
+        let app = sample(startingOn: "categories:Coffee")
+        let merge = app.descendants(matching: .any)["categories.inspector.merge"].firstMatch
+        XCTAssertTrue(merge.waitForExistence(timeout: 60), "Coffee has no Merge into")
+        reveal(merge, in: app)
+        merge.click()
+        let dining = app.menuItems["Dining"]
+        XCTAssertTrue(dining.waitForExistence(timeout: 10), "Merge into offers no Dining")
+        dining.click()
+        XCTAssertTrue(
+            app.staticTexts["categories.inspector.mergeNotice"].waitForExistence(timeout: 10),
+            "the merge was not explained before it was made")
+        let confirm = app.buttons["categories.inspector.mergeConfirm"]
+        reveal(confirm, in: app)
+        confirm.click()
+
+        let includes = app.staticTexts["categories.inspector.includes"]
+        let coffee = app.descendants(matching: .any)["categories.category.Coffee"].firstMatch
+        let deadline = Date().addingTimeInterval(90)
+        while !includes.exists || coffee.exists, Date() < deadline {
+            XCTAssertFalse(app.staticTexts["categories.inspector.mergeRefused"].exists, "the merge was refused")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(text(of: app.staticTexts["categories.inspector.title"]), "Dining")
+        XCTAssertEqual(text(of: includes), "Includes Coffee")
+        XCTAssertFalse(coffee.exists, "Coffee is still listed once merged")
+
+        let undo = app.buttons["categories.inspector.undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 20), "the merge has no Undo in Dining's history")
+        reveal(undo, in: app)
+        undo.click()
+        if !coffee.waitForExistence(timeout: 90) {
+            print(app.debugDescription)
+        }
+        XCTAssertTrue(coffee.exists, "Undo did not give Coffee back")
+    }
+
+    /// A category is made from the list's head by the name a member types after its section's
+    /// root: it is listed and opens beside the list, where, made in hearth with nothing booked
+    /// to it, it is removed, and over the list it says so.
+    @MainActor
+    func testACategoryIsMadeShownAndRemoved() {
+        let app = sample(startingOn: "categories")
+        let new = app.buttons["categories.newCategory"]
+        XCTAssertTrue(new.waitForExistence(timeout: 60), "Categories offers no New Category")
+        new.click()
+        let name = app.textFields["categories.newCategory.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "New Category asks for no name")
+        XCTAssertEqual(text(of: app.staticTexts["categories.newCategory.root"]), "Expenses:")
+        type("Hobbies", into: name, in: app)
+
+        let listed = app.descendants(matching: .any)["categories.category.Hobbies"].firstMatch
+        let title = app.staticTexts["categories.inspector.title"]
+        let deadline = Date().addingTimeInterval(90)
+        while !(listed.exists && title.exists && text(of: title) == "Hobbies"), Date() < deadline {
+            XCTAssertFalse(app.staticTexts["categories.newCategory.refused"].exists, "the category was refused")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertTrue(listed.exists, "the category made is not listed")
+        XCTAssertEqual(text(of: title), "Hobbies", "the category made did not open beside the list")
+
+        let remove = app.buttons["categories.inspector.remove"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10), "a category made in hearth offers no Remove")
+        reveal(remove, in: app)
+        remove.click()
+        let notice = app.staticTexts["categories.notice.text"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 30), "nothing said the category was removed")
+        XCTAssertEqual(text(of: notice), "Removed Hobbies")
+        XCTAssertFalse(app.staticTexts["categories.inspector.removeRefused"].exists, "the removal was refused")
+        let gone = Date().addingTimeInterval(90)
+        while listed.exists, Date() < gone {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertFalse(listed.exists, "the category removed is still listed")
     }
 
     /// Home's net worth opens what it is made of beside it, whose groups open the balance

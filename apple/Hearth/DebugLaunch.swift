@@ -511,6 +511,63 @@ enum StartScreen {
         #endif
     }
 
+    /// `-categoriesMerge <Category>:<Into>`: Categories, as it opens, merges that category
+    /// into the other, both by label, as a person would, and the books are worked out again;
+    /// `<Category>:<Into>:ask` only asks, its editor showing what a merge does before Merge.
+    /// Underscores are spaces.
+    static var categoriesMerge: (category: String, into: String, ask: Bool)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesMerge") else { return nil }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: ":").map(String.init)
+            guard parts.count == 2 || (parts.count == 3 && parts[2] == "ask") else { return nil }
+            return (parts[0], parts[1], parts.count == 3)
+        #else
+            nil
+        #endif
+    }
+
+    /// `-categoriesNew open` has Categories, as it opens, open its New Category form;
+    /// `-categoriesNew <section>|<name>[|<label>]` fills it in so, the name being what follows
+    /// the section's root, and makes it, as a person
+    /// would, the engine saying beside its field any refusal. Underscores are spaces.
+    static var categoriesNew: (section: String, name: String, label: String)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesNew") else { return nil }
+            if given == "open" { return ("spending", "", "") }
+            let parts = given.replacingOccurrences(of: "_", with: " ").split(separator: "|", omittingEmptySubsequences: false)
+                .map(String.init)
+            guard parts.count == 2 || parts.count == 3 else { return nil }
+            return (parts[0], parts[1], parts.count == 3 ? parts[2] : "")
+        #else
+            nil
+        #endif
+    }
+
+    /// `-categoriesRemove <Category>`: once that category, by label, opens beside the list, its
+    /// Remove is pressed, as a person would. Underscores are spaces.
+    static var categoriesRemove: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "categoriesRemove")?.replacingOccurrences(of: "_", with: " ")
+        #else
+            nil
+        #endif
+    }
+
+    /// `-categoriesStart open` has Categories, as it opens, open Start from a set;
+    /// `-categoriesStart <way>:ask` opens it on that way, and `-categoriesStart <way>` starts
+    /// from it, as a person would, whatever the engine says of it.
+    static var categoriesStart: (way: String?, ask: Bool)? {
+        #if DEBUG
+            guard let given = UserDefaults.standard.string(forKey: "categoriesStart") else { return nil }
+            if given == "open" { return (nil, true) }
+            let parts = given.split(separator: ":").map(String.init)
+            guard parts.count == 1 || (parts.count == 2 && parts[1] == "ask") else { return nil }
+            return (parts[0], parts.count == 2)
+        #else
+            nil
+        #endif
+    }
+
     /// `-recordKeys YES`: what Review's keys and its Undo did is recorded (`KeyRecord`), and
     /// told to accessibility as `debug.keys`, for a UI test that waited in vain to say why.
     static var recordsKeys: Bool {

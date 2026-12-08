@@ -15,6 +15,13 @@ struct CategoriesView: View {
     @State private var actedStart = false
     /// Whether categories hidden when unused are listed too.
     @State private var showsHidden = false
+    /// What was just done that the list no longer shows, with its Undo: a category removed, or
+    /// the household started from a set.
+    @State private var notice: CategoriesNotice?
+    /// Whether Start from a set is open over the list.
+    @State private var startingSet = false
+    /// A category to open beside the list once the list holds it: one just made, or given back.
+    @State private var opening: String?
 
     var body: some View {
         ScreenFrame {
@@ -39,6 +46,19 @@ struct CategoriesView: View {
                 .footnote(sentences: model.content.map { CategoriesWords.footnote($0) } ?? [])
         }
         .task { await model.watch() }
+        // Whether the household may still start from a set, asked again after every act.
+        .task { await navigator.desk.starters.refresh() }
+        .sheet(isPresented: $startingSet) {
+            StartFromSet(model: navigator.desk.starters, way: StartScreen.categoriesStart?.way) { started in
+                startingSet = false
+                if let started { notice = started }
+            }
+        }
+        // What was just done is said until the next act is saved, whatever it is: the line
+        // over the list speaks of the latest act only.
+        .onChange(of: navigator.desk.categoryDesk.saved) { _, saved in
+            if let shown = notice, saved > shown.at { notice = nil }
+        }
         .modifier(SettlesInspector(resting: $resting, shown: chosen != nil))
         .inspector(isPresented: inspecting) {
             Group {
@@ -48,7 +68,7 @@ struct CategoriesView: View {
                         if let category = categories.category(name), let place = categories.place(of: name) {
                             CategoryEditor(
                                 categories: categories, category: category, section: place.section, group: place.group,
-                                choose: choose
+                                choose: choose, removed: removed
                             ) { chosen = nil }
                             .id("\(categories.month):\(name)")
                         }
@@ -79,6 +99,13 @@ struct CategoriesView: View {
                 actedStart = true
                 Task { _ = await navigator.desk.categoryDesk.setKind(found.name, kind.kind) }
             }
+            if !actedStart, let merge = StartScreen.categoriesMerge, !merge.ask,
+                let found = categories.sections.flatMap(\.categories).first(where: { $0.label == merge.category }),
+                let into = categories.sections.flatMap(\.categories).first(where: { $0.label == merge.into })
+            {
+                actedStart = true
+                Task { _ = await navigator.desk.categoryDesk.merge(found.name, into: into.name) }
+            }
             if !actedStart, let rename = StartScreen.categoriesRename,
                 let found = categories.sections.flatMap(\.categories).first(where: { $0.label == rename.category })
             {
@@ -93,12 +120,22 @@ struct CategoriesView: View {
                 }
             }
             // A category Spending led here to opens once the categories are in; so does one a
-            // debug build was asked to open on, by its label.
+            // debug build was asked to open on, by its label, waiting for a set it was asked to
+            // start from to make it.
             if !openedStart, let label = StartScreen.categoriesCategory {
-                openedStart = true
-                if let found = categories.sections.flatMap(\.categories).first(where: { $0.label == label }) {
+                let found = categories.sections.flatMap(\.categories).first(where: { $0.label == label })
+                openedStart = found != nil || StartScreen.categoriesStart == nil
+                if let found {
                     openingInspector { chosen = .category(found.name) }
                 }
+            }
+            if let name = opening, categories.category(name) != nil {
+                opening = nil
+                choose(.category(name))
+            }
+            if !actedStart, StartScreen.categoriesStart != nil {
+                actedStart = true
+                startingSet = true
             }
             if let focus = navigator.categoriesFocus {
                 navigator.categoriesFocus = nil
@@ -121,6 +158,24 @@ struct CategoriesView: View {
                 _ = await desk.group(found.name, in: group)
             }
         }
+    }
+
+    /// Opens a category beside the list: now, if the list holds it already, else once it does.
+    private func open(_ name: String) {
+        if model.content?.category(name) != nil {
+            choose(.category(name))
+        } else {
+            opening = name
+        }
+    }
+
+    /// A category removed leaves the list, and its editor closes; over the list, it says so,
+    /// with Undo, which gives it back and opens it again.
+    private func removed(_ category: Categories.Category, act: String?) {
+        chosen = nil
+        notice = CategoriesNotice(
+            text: CategoriesWords.removed(category.label), act: act, reopen: category.name,
+            at: navigator.desk.categoryDesk.saved)
     }
 
     private func choose(_ next: Chosen?) {
@@ -149,9 +204,25 @@ struct CategoriesView: View {
         case .stopped:
             Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let categories):
-            CategoriesPage(categories: categories, chosen: chosen, showsHidden: $showsHidden, choose: choose)
+            CategoriesPage(
+                categories: categories, chosen: chosen, showsHidden: $showsHidden, notice: $notice,
+                starters: navigator.desk.starters.content, choose: choose, open: open
+            ) {
+                startingSet = true
+            }
         }
     }
+}
+
+/// What was just done that the list cannot show, as a line over it with Undo.
+struct CategoriesNotice: Equatable {
+    let text: String
+    /// The token Undo takes back, where the engine told one.
+    let act: String?
+    /// The category to open again once Undo gives it back.
+    let reopen: String?
+    /// The desk's count of saved acts when it was said: any act saved after it ends it.
+    let at: Int
 }
 
 /// What is beside the list.
@@ -181,11 +252,19 @@ private struct CategoriesPage: View {
     let categories: Categories
     let chosen: Chosen?
     @Binding var showsHidden: Bool
+    @Binding var notice: CategoriesNotice?
+    /// How the household started its categories, once asked.
+    let starters: Starters?
     let choose: (Chosen?) -> Void
+    /// Opens a category by its ledger name, once the list holds it.
+    let open: (String) -> Void
+    /// Opens Start from a set.
+    let startSet: () -> Void
     @Environment(Navigator.self) private var navigator
     /// The groups closed, by section and name.
     @State private var closed: Set<String> = []
     @State private var naming = false
+    @State private var making = false
     @State private var columns = CategoryColumns.wide
 
     private var hiddenCount: Int { categories.sections.flatMap(\.categories).filter(\.hidden).count }
@@ -194,6 +273,9 @@ private struct CategoriesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 head
+                if let notice {
+                    NoticeLine(notice: $notice, open: open)
+                }
                 // What hearth was told to forget, above the list, where it is seen.
                 if let forgotten = categories.forgotten, !forgotten.isEmpty {
                     ForgottenRules(rules: forgotten, asOf: categories.asOf)
@@ -224,56 +306,116 @@ private struct CategoriesPage: View {
             .padding(.bottom, 28)
         }
         .frame(minWidth: 0, maxWidth: .infinity)
+        // A sheet, centred over the window, so its fields are never cut at the window's edge.
+        .sheet(isPresented: $making) {
+            NewCategoryForm(categories: categories) { name in
+                making = false
+                if let name { open(name) }
+            }
+        }
+        .onAppear {
+            // A debug build asked to open New Category, and maybe make one, as it opens.
+            if StartScreen.categoriesNew != nil, !DebugActs.newCategory {
+                DebugActs.newCategory = true
+                making = true
+            }
+        }
     }
 
     /// The headline: what counts as spending this month, and how many categories do; beside
-    /// it, a new group, and the hidden categories shown or not.
+    /// it, the hidden categories shown or not, a start from a set while the household may still
+    /// make one, a new group and a new category. Narrower, the buttons go under the headline,
+    /// and narrower still, on two lines.
     private var head: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 0) {
-                Headline(label: CategoriesWords.headline(categories)) {
-                    HeadlineFigure(text: Figures.total(spendingTotal, currency: categories.currency))
-                        .accessibilityIdentifier("categories.total")
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                headline
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    quiet
+                    makes
                 }
-                Text(CategoriesWords.counted(categories))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.ink2)
-                    .padding(.top, 2)
-                if categories.recomputing {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text("Working out the books with the latest change")
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.warning)
-                    .padding(.top, 6)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("categories.recomputing")
+                .padding(.top, 18)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                headline
+                HStack(spacing: 8) {
+                    makes
+                    quiet
                 }
             }
-            .fixedSize()
-            Spacer(minLength: 0)
-            HStack(spacing: 8) {
-                if hiddenCount > 0 {
-                    Button(showsHidden ? "Leave Out Hidden" : "Show Hidden (\(hiddenCount.formatted()))") {
-                        showsHidden.toggle()
-                    }
-                    .buttonStyle(SmallButtonStyle())
-                    .accessibilityIdentifier("categories.showHidden")
-                }
-                Button {
-                    naming = true
-                } label: {
-                    Label("New Group", systemImage: "plus")
-                }
-                .buttonStyle(SmallButtonStyle())
-                .accessibilityIdentifier("categories.newGroup")
-                .popover(isPresented: $naming, arrowEdge: .bottom) {
-                    NewGroupForm(categories: categories, section: nil) { _ in naming = false }
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                headline
+                HStack(spacing: 8) { makes }
+                HStack(spacing: 8) { quiet }
             }
-            .padding(.top, 18)
         }
+    }
+
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Headline(label: CategoriesWords.headline(categories)) {
+                HeadlineFigure(text: Figures.total(spendingTotal, currency: categories.currency))
+                    .accessibilityIdentifier("categories.total")
+            }
+            Text(CategoriesWords.counted(categories))
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink2)
+                .padding(.top, 2)
+            if categories.recomputing {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Working out the books with the latest change")
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.warning)
+                .padding(.top, 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("categories.recomputing")
+            }
+        }
+        .fixedSize()
+    }
+
+    /// What only changes how the list is read, or is offered once: quietly.
+    @ViewBuilder
+    private var quiet: some View {
+        if starters?.offersAStart == true {
+            Button("Start from a Set") { startSet() }
+                .buttonStyle(QuietButtonStyle())
+                .font(.system(size: 12.5, weight: .medium))
+                .help("Start the household's categories from a set, or from its own ledger")
+                .accessibilityIdentifier("categories.startSet")
+        }
+        if hiddenCount > 0 {
+            Button(showsHidden ? "Leave Out Hidden" : "Show Hidden (\(hiddenCount.formatted()))") {
+                showsHidden.toggle()
+            }
+            .buttonStyle(SmallButtonStyle())
+            .accessibilityIdentifier("categories.showHidden")
+        }
+    }
+
+    /// A new group, and a new category, the head's one main action, as the mock draws them.
+    @ViewBuilder
+    private var makes: some View {
+        Button {
+            naming = true
+        } label: {
+            Label("New Group", systemImage: "plus")
+        }
+        .buttonStyle(SmallButtonStyle())
+        .accessibilityIdentifier("categories.newGroup")
+        .popover(isPresented: $naming, arrowEdge: .bottom) {
+            NewGroupForm(categories: categories, section: nil) { _ in naming = false }
+        }
+        Button {
+            making = true
+        } label: {
+            Label("New Category", systemImage: "plus")
+        }
+        .buttonStyle(SmallPrimaryButtonStyle())
+        .accessibilityIdentifier("categories.newCategory")
     }
 
     private var spendingTotal: Money {
@@ -376,7 +518,13 @@ private struct CategoriesPage: View {
                             .foregroundStyle(Palette.ink3)
                             .help("Hidden while unused")
                     }
-                    if category.kind == "tax" || category.kind == "not-spending" {
+                    if let merged = CategoriesWords.mergedInto(category) {
+                        Image(systemName: "arrow.triangle.merge")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Palette.ink3)
+                            .help(merged)
+                    }
+                    if category.kind == "tax" || category.kind == "not-spending", category.kindLabel != category.label {
                         Text(category.kindLabel)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Palette.ink3)
@@ -574,6 +722,333 @@ private struct NewGroupForm: View {
     }
 }
 
+/// What a debug build was asked to do as Categories opens, each done once.
+@MainActor
+private enum DebugActs {
+    static var newCategory = false
+    static var remove = false
+    static var start = false
+}
+
+/// A category made here: its name in the books, its section, and optionally a group made in
+/// that section and how it reads. Its name told to `done` once it is made, nil if not; each
+/// refusal is the engine's sentence beside the field it is about, never an alert.
+private struct NewCategoryForm: View {
+    let categories: Categories
+    let done: (String?) -> Void
+    @Environment(Navigator.self) private var navigator
+    @State private var section = "spending"
+    @State private var name = ""
+    @State private var group = ""
+    @State private var label = ""
+    @State private var said: (field: CategoriesWords.NewCategoryField, text: String)?
+    @FocusState private var naming: Bool
+
+    private var desk: CategoryDesk { navigator.desk.categoryDesk }
+    private var groups: [Categories.Group] {
+        categories.sections.first { $0.key == section }?.groups.filter(\.made) ?? []
+    }
+    /// The root the engine tells of the section chosen, which leads the name.
+    private var root: String? { categories.sections.first { $0.key == section }?.root }
+    /// The name the category is made with: the root, then what was typed.
+    private var named: String {
+        guard let root else { return name }
+        return CategoriesWords.newName(name, under: root)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New category")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 2)
+            field("Section") {
+                Picker("Section", selection: $section) {
+                    ForEach(categories.sections) { section in
+                        Text(section.label).tag(section.key)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .accessibilityIdentifier("categories.newCategory.section")
+            }
+            field("Name", refused: .name) {
+                HStack(spacing: 4) {
+                    if let root {
+                        // The section's root, which the name is under, fixed: a member types
+                        // only what follows it.
+                        Text("\(root):")
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize()
+                            .accessibilityIdentifier("categories.newCategory.root")
+                    }
+                    TextField(CategoriesWords.namePrompt(section: section), text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($naming)
+                        .onSubmit { Task { await make() } }
+                        .accessibilityIdentifier("categories.newCategory.name")
+                }
+            }
+            field("Group", refused: .group) {
+                Picker("Group", selection: $group) {
+                    Text("No Group").tag("")
+                    ForEach(groups) { made in
+                        Text(made.label ?? "").tag(made.name ?? "")
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .disabled(groups.isEmpty)
+                .accessibilityIdentifier("categories.newCategory.group")
+            }
+            field("Label", refused: .label) {
+                TextField("As its name reads", text: $label)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await make() } }
+                    .accessibilityIdentifier("categories.newCategory.label")
+            }
+            if let said, said.field == .form {
+                Refused(text: said.text, identifier: "categories.newCategory.refused")
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { done(nil) }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button("Make Category") { Task { await make() } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.isEmpty || desk.isActing)
+                    .accessibilityIdentifier("categories.newCategory.make")
+            }
+            .padding(.top, 8)
+        }
+        .font(.system(size: 13))
+        .padding(20)
+        .frame(width: 440, alignment: .leading)
+        .background(Palette.surface)
+        .onAppear {
+            naming = true
+            // A debug build asked to fill it in, and maybe make it.
+            if let asked = StartScreen.categoriesNew {
+                section = asked.section
+                name = asked.name
+                label = asked.label
+                if !asked.name.isEmpty { Task { await make() } }
+            }
+        }
+        .onChange(of: section) {
+            group = ""
+            said = nil
+        }
+        .onChange(of: name) { if said?.field == .name || said?.field == .form { said = nil } }
+        .onChange(of: group) { if said?.field == .group { said = nil } }
+        .onChange(of: label) { if said?.field == .label { said = nil } }
+    }
+
+    /// One field: its name over what sets it, and under it what the engine said of it.
+    private func field<Control: View>(
+        _ title: String, refused: CategoriesWords.NewCategoryField? = nil, @ViewBuilder control: () -> Control
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(title)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink2)
+                    .lineLimit(1)
+                    .frame(width: 128, alignment: .leading)
+                control()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let refused, let said, said.field == refused {
+                Refused(text: said.text, identifier: "categories.newCategory.refused")
+                    .padding(.leading, 138)
+            }
+        }
+    }
+
+    private func make() async {
+        guard !name.isEmpty, !desk.isActing else { return }
+        let made = named
+        switch await desk.newCategory(made, in: section, group: group, label: label) {
+        case .saved, .undone:
+            said = nil
+            done(made)
+        case .refused(let why, let words):
+            said = (CategoriesWords.field(of: why), CategoriesWords.refused(why, said: words))
+        case .missing: said = (.form, CategoriesWords.missing)
+        case .failed: said = (.form, CategoriesWords.failed)
+        }
+    }
+}
+
+/// A refusal in the engine's words, under what it is about.
+private struct Refused: View {
+    let text: String
+    let identifier: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.unfavourable)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Over the list, what was just done that the list no longer shows, with its Undo; any
+/// refusal of the Undo said beside it.
+private struct NoticeLine: View {
+    @Binding var notice: CategoriesNotice?
+    let open: (String) -> Void
+    @Environment(Navigator.self) private var navigator
+    @State private var said: String?
+
+    var body: some View {
+        if let shown = notice {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink3)
+                        .accessibilityHidden(true)
+                    Text(shown.text)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("categories.notice.text")
+                    if let token = shown.act {
+                        Button("Undo") { Task { await undo(token, shown) } }
+                            .buttonStyle(SmallButtonStyle())
+                            .disabled(navigator.desk.categoryDesk.isActing)
+                            .help("Take this back")
+                            .accessibilityIdentifier("categories.notice.undo")
+                    }
+                    Button {
+                        notice = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink3)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Close")
+                    .accessibilityLabel("Close")
+                }
+                if let said {
+                    Refused(text: said, identifier: "categories.notice.refused")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("categories.notice")
+        }
+    }
+
+    private func undo(_ token: String, _ shown: CategoriesNotice) async {
+        switch await navigator.desk.categoryDesk.undo(token) {
+        case .saved, .undone:
+            said = nil
+            notice = nil
+            if let name = shown.reopen { open(name) }
+        case .refused(let why, let words): said = CategoriesWords.refused(why, said: words)
+        case .missing: said = CategoriesWords.missing
+        case .failed: said = CategoriesWords.failed
+        }
+    }
+}
+
+/// Start from a set, over Categories: the chooser the first run draws too, and Start, which
+/// starts the household's categories from the way picked as one act, its Undo told back.
+private struct StartFromSet: View {
+    let model: ScreenModel<Starters>
+    /// The way a debug build asked to open on.
+    let way: String?
+    /// The notice of what started, with its Undo, or nil where nothing did.
+    let done: (CategoriesNotice?) -> Void
+    @Environment(Navigator.self) private var navigator
+    @State private var selection: String?
+    @State private var said: String?
+
+    private var desk: CategoryDesk { navigator.desk.categoryDesk }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Start from a set")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+            if let starters = model.content {
+                StarterChooser(starters: starters, selection: $selection)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Working out the books").foregroundStyle(Palette.ink2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 200)
+            }
+            if let said {
+                Refused(text: said, identifier: "starters.refused")
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { done(nil) }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button("Start") { Task { await start() } }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!startable || desk.isActing)
+                    .accessibilityIdentifier("starters.start")
+            }
+        }
+        .font(.system(size: 13))
+        .padding(20)
+        .frame(width: 660, alignment: .leading)
+        .background(Palette.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("starters.sheet")
+        .task {
+            if let way { selection = way }
+            await model.refresh()
+            // A debug build asked to start from a way, as a person would, whatever is offered.
+            if let way, StartScreen.categoriesStart?.ask == false, !DebugActs.start {
+                DebugActs.start = true
+                await start(way)
+            }
+        }
+        .onChange(of: selection) { said = nil }
+    }
+
+    /// Whether Start may be pressed: a way the engine offers is picked, while nobody has chosen.
+    private var startable: Bool {
+        guard let starters = model.content, let selection, let way = starters.way(selection) else { return false }
+        return starters.chosen == nil && way.offered
+    }
+
+    private func start(_ forced: String? = nil) async {
+        guard let key = forced ?? selection else { return }
+        switch await desk.start(from: key) {
+        case .saved(let act, _):
+            said = nil
+            let text = model.content?.way(key).map(CategoriesWords.started) ?? CategoriesWords.started(key)
+            done(CategoriesNotice(text: text, act: act, reopen: nil, at: desk.saved))
+        case .undone: done(nil)
+        case .refused(let why, let words): said = CategoriesWords.refused(why, said: words)
+        case .missing: said = CategoriesWords.missing
+        case .failed: said = CategoriesWords.failed
+        }
+    }
+}
+
 /// A heading inside an editor, and what it says beside it in grey.
 private struct EditorHead: View {
     let title: String
@@ -626,16 +1101,24 @@ private struct CategoryEditor: View {
     let section: Categories.Section
     let group: Categories.Group
     let choose: (Chosen?) -> Void
+    /// Told once it is removed, with the token its Undo takes.
+    let removed: (Categories.Category, String?) -> Void
     let close: () -> Void
     @Environment(Navigator.self) private var navigator
     @State private var naming = false
     @State private var said: String?
+    /// What the engine said of a removal it would not make.
+    @State private var removeSaid: String?
     /// What the engine said of a kind it would not set, under "Counts as".
     @State private var kindSaid: String?
     /// A rule asked to be forgotten, waiting on the one explanation before the first forget.
     @State private var forgetting: String?
     /// Whether this Mac has said what forgetting does, before the first forget.
     @AppStorage("categories.forgetExplained") private var forgetExplained = false
+    /// The category chosen to merge this one into, waiting on Merge or Keep Them Apart.
+    @State private var merging: String?
+    /// What the engine said of a merge it would not make.
+    @State private var mergeSaid: String?
 
     private var desk: CategoryDesk { navigator.desk.categoryDesk }
 
@@ -654,6 +1137,41 @@ private struct CategoryEditor: View {
                     .foregroundStyle(Palette.ink3)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
+            }
+            if let aside = category.mergeAside {
+                MergeNote(title: "Merge set aside", says: aside.says, warns: true)
+                    .accessibilityIdentifier("categories.inspector.mergeAside")
+            }
+            if let merged = CategoriesWords.mergedInto(category) {
+                MergeNote(title: merged, says: CategoriesWords.stays(category), warns: false)
+                    .accessibilityIdentifier("categories.inspector.mergedInto")
+            }
+            if let includes = CategoriesWords.includes(category) {
+                Text(includes)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+                    .accessibilityIdentifier("categories.inspector.includes")
+            }
+            // Which of the bank's own categories the household's map sends here, in the
+            // engine's words, as one list however many there are.
+            if let bank = CategoriesWords.bank(category) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(CategoriesWords.fromTheBank)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.ink2)
+                    Text(bank)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("categories.inspector.bank")
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+                .padding(.top, 12)
+                .accessibilityElement(children: .combine)
             }
             EditorHead(title: "Name")
             NameField(prompt: category.guessedLabel, current: category.label, identifier: "categories.inspector.name") { label in
@@ -684,6 +1202,42 @@ private struct CategoryEditor: View {
                     .padding(.leading, 122)
                     .padding(.top, 2)
                     .accessibilityIdentifier("categories.inspector.kindRefused")
+            }
+            EditorField(label: "Merge into") { mergeMenu }
+            // Before a merge, what it does, in the engine's words; then Merge or not.
+            if let name = merging, let into = categories.category(name) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(CategoriesWords.mergeAsked(category, into: into))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    if let notice = categories.mergeNotice {
+                        Text(notice)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("categories.inspector.mergeNotice")
+                    }
+                    HStack(spacing: 6) {
+                        Button("Merge") { merge(into: name) }
+                            .accessibilityIdentifier("categories.inspector.mergeConfirm")
+                        Button("Keep Them Apart") { merging = nil }
+                    }
+                    .buttonStyle(SmallButtonStyle())
+                    .disabled(desk.isActing)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+                .padding(.top, 4)
+            }
+            if let mergeSaid {
+                Text(mergeSaid)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.unfavourable)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 122)
+                    .padding(.top, 2)
+                    .accessibilityIdentifier("categories.inspector.mergeRefused")
             }
             EditorHead(title: "How it reads")
             EditorField(label: "Group") { groupMenu }
@@ -716,6 +1270,26 @@ private struct CategoryEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
                     .accessibilityIdentifier("categories.inspector.said")
+            }
+            // A category a member made may be removed while none of the viewer's rows book to
+            // it; the engine decides, and says why not.
+            if category.made == true {
+                EditorField(label: "Made in hearth") {
+                    Button("Remove") { remove() }
+                        .buttonStyle(SmallButtonStyle())
+                        .disabled(desk.isActing)
+                        .help("Take it out of the list; Undo gives it back.")
+                        .accessibilityIdentifier("categories.inspector.remove")
+                }
+                if let removeSaid {
+                    Text(removeSaid)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.unfavourable)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 122)
+                        .padding(.top, 2)
+                        .accessibilityIdentifier("categories.inspector.removeRefused")
+                }
             }
             // What was done to it, newest first, beside the fields it was done with, so the
             // Undo of an act is where the act was made.
@@ -800,6 +1374,32 @@ private struct CategoryEditor: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("categories.inspector")
+        .onAppear {
+            // A debug build asked to show what a merge asks before it is made.
+            if let merge = StartScreen.categoriesMerge, merge.ask, merge.category == category.label {
+                merging = categories.sections.flatMap(\.categories).first { $0.label == merge.into }?.name
+            }
+            // A debug build asked to remove it, as a person would.
+            if StartScreen.categoriesRemove == category.label, !DebugActs.remove {
+                DebugActs.remove = true
+                remove()
+            }
+        }
+    }
+
+    /// Removes it; once it is, the list no longer holds it and says so over the list, with Undo.
+    private func remove() {
+        Task {
+            switch await desk.remove(category.name) {
+            case .saved(let act, _):
+                removeSaid = nil
+                removed(category, act)
+            case .undone: removeSaid = nil
+            case .refused(let why, let words): removeSaid = CategoriesWords.refused(why, said: words)
+            case .missing: removeSaid = CategoriesWords.missing
+            case .failed: removeSaid = CategoriesWords.failed
+            }
+        }
     }
 
     private var rows: JournalFilter.StatementRows? {
@@ -860,6 +1460,56 @@ private struct CategoryEditor: View {
         .accessibilityLabel("Counts as")
         .accessibilityValue(category.kindLabel)
         .accessibilityIdentifier("categories.inspector.kind")
+    }
+
+    /// What it may be merged into: every other category under its root, its own section first.
+    private var mergeMenu: some View {
+        let targets = categories.mergeTargets(for: category.name)
+        return Menu {
+            ForEach(Array(targets.enumerated()), id: \.offset) { _, found in
+                Section(found.section.label) {
+                    ForEach(found.categories) { into in
+                        Button(into.label) {
+                            mergeSaid = nil
+                            merging = into.name
+                        }
+                    }
+                }
+            }
+        } label: {
+            PillLabel(text: chosenMerge)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(targets.isEmpty)
+        .help("Its transactions become the other category's, each one the other can take.")
+        .accessibilityLabel("Merge into")
+        .accessibilityValue(chosenMerge)
+        .accessibilityIdentifier("categories.inspector.merge")
+    }
+
+    /// What Merge into reads: the category chosen while Merge waits, else where it went.
+    private var chosenMerge: String {
+        if let name = merging, let into = categories.category(name) { return into.label }
+        return CategoriesWords.mergeChoice(category)
+    }
+
+    /// Merges it, then shows where it went: what it was merged into, with its Undo.
+    private func merge(into name: String) {
+        Task {
+            let acted = await desk.merge(category.name, into: name)
+            merging = nil
+            switch acted {
+            case .saved, .undone:
+                mergeSaid = nil
+                choose(.category(name))
+            case .refused(let why, let words): mergeSaid = CategoriesWords.refused(why, said: words)
+            case .missing: mergeSaid = CategoriesWords.missing
+            case .failed: mergeSaid = CategoriesWords.failed
+            }
+        }
     }
 
     private func setKind(_ kind: String?) {
@@ -959,6 +1609,39 @@ private struct ForgottenRules: View {
                     .foregroundStyle(Palette.unfavourable)
             }
         }
+    }
+}
+
+/// Over a category's editor, what a merge did to it: where it went and what of it stays, or
+/// that the books set its merge aside, and why.
+private struct MergeNote: View {
+    let title: String
+    let says: String?
+    let warns: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(warns ? Palette.unfavourable : Palette.ink)
+            } icon: {
+                Image(systemName: warns ? "exclamationmark.triangle" : "arrow.triangle.merge")
+                    .font(.system(size: 11))
+                    .foregroundStyle(warns ? Palette.unfavourable : Palette.ink3)
+            }
+            if let says {
+                Text(says)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
     }
 }
 

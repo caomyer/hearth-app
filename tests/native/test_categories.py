@@ -177,7 +177,20 @@ def test_the_fixtures_shape_is_what_the_categories_screen_answers(
     household with no rule to tell, and of one whose rules are the viewer's."""
     example = json.loads((FIXTURES / "categories.json").read_text())["answer"]
 
-    assert differences(ask(household(tmp_path, clock), "avery"), example) == []
+    told = ask(household(tmp_path, clock), "avery")
+    assert differences(told, example) == []
+    # Each section tells the root its every category is under, which a name made there starts.
+    assert {s["key"]: s["root"] for s in told["sections"]} == {
+        "spending": "Expenses",
+        "income": "Income",
+        "not_spending": "Expenses",
+    }
+    assert all(
+        c["name"].startswith(s["root"] + ":")
+        for s in told["sections"]
+        for g in s["groups"]
+        for c in g["categories"]
+    )
     from tests.native.test_click_through import bare
 
     # Its months there are too few for a usual month, which no figure then leads to.

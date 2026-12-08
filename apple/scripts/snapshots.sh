@@ -19,7 +19,8 @@
 # changed by both members, given as HEARTH_SNAPSHOT_HOUSEHOLD with its password as
 # HEARTH_SNAPSHOT_PASSWORD. One marked `-fixture` is drawn on the household
 # `tests.native.on_disk` writes, whose bank sent a transfer to an account nobody connected, given
-# as HEARTH_SNAPSHOT_FIXTURE with the same password. One marked `-unusual` is drawn on the
+# as HEARTH_SNAPSHOT_FIXTURE with the same password, a fresh copy of it for every launch, as a
+# state may change it, such as one that starts its categories from a set. One marked `-unusual` is drawn on the
 # household `tests.native.unusual` writes, whose Review holds the rows the sample has none of,
 # given as HEARTH_SNAPSHOT_UNUSUAL, signed in as Avery with the password that module names.
 # Without them those states are skipped, and said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
@@ -61,6 +62,18 @@ states=(
     categories-undone   "-startScreen categories:Groceries -categoriesRename Groceries:Food_shop:undo"
     categories-kind     "-startScreen categories:Groceries -categoriesKind Groceries:not-spending"
     categories-learned  "-unusual -startScreen categories:Home"
+    categories-merge    "-startScreen categories:Coffee -categoriesMerge Coffee:Dining:ask"
+    categories-merged   "-startScreen categories:Dining -categoriesMerge Coffee:Dining"
+    categories-new      "-startScreen categories -categoriesNew open"
+    categories-new-refused "-startScreen categories -categoriesNew spending|hobbies"
+    categories-made     "-startScreen categories -categoriesNew spending|Hobbies|Hobbies_and_crafts"
+    categories-removed  "-startScreen categories -categoriesNew spending|Hobbies -categoriesRemove Hobbies"    categories-start-set "-fixture -startScreen categories"
+    starters            "-fixture -startScreen categories -categoriesStart open"
+    starters-detailed   "-fixture -startScreen categories -categoriesStart detailed:ask"
+    starters-ledger     "-startScreen categories -categoriesStart open"
+    starters-refused    "-startScreen categories -categoriesStart simple"
+    categories-started  "-fixture -startScreen categories:Other_income -categoriesStart simple"
+    categories-in-use   "-fixture -startScreen categories:Other_income -categoriesStart simple -categoriesRemove Other_income"
     spending-edit       "-startScreen spending:Housing -clickThrough editCategory:Housing"
     settings            "-startScreen settings"
     settings-banks      "-startScreen settings:banks"
@@ -148,6 +161,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
     args=(${args//_/ })
     books=(-openBooks sample -askAboutLedger NO -sampleAsOf 2026-11-20)
     env=()
+    fresh=0
     refusing=${args[(Ie)-refused]}
     if (( refusing )); then
         kind=${args[refusing+1]}
@@ -182,6 +196,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         args=(${args:#-fixture})
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
         env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_FIXTURE HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+        fresh=1
     elif (( ${args[(Ie)-household]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_HOUSEHOLD:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_HOUSEHOLD and HEARTH_SNAPSHOT_PASSWORD are not set"
@@ -195,6 +210,12 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         for look in light dark; do
             file=$out/$name-$size-$look.png
             rm -f $file
+            copy=
+            if (( fresh )); then
+                copy=$(mktemp -d)
+                cp -R $HEARTH_SNAPSHOT_FIXTURE $copy/household
+                env=(HEARTH_DATA_DIR=$copy/household HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+            fi
             # Its own process, in the background (`env` becomes the executable, keeping its
             # pid); a state that fails to draw within its time is said and stopped, never
             # waited on.
@@ -219,6 +240,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
                 print -u2 "$name at $size, $look: did not finish"
             fi
             wait $pid 2>/dev/null || true
+            if [[ -n $copy ]]; then rm -rf -- "$copy"; fi
             if [[ -f $file ]]; then
                 # Drawn at exactly the size asked, at any whole scale: a window that grew, as
                 # one did when an inspector opened beside a screen, is no picture of that size.

@@ -362,6 +362,8 @@ def test_a_set_chosen_suggests_its_own_categories_folds_the_banks_and_undoes_who
     assert starts["chosen"] is None
     detailed = next(s for s in starts["ways"] if s["key"] == "detailed")
     assert detailed["offered"]
+    assert detailed["why_not"] is None
+    assert all(s["why_not"] is None for s in starts["ways"] if s["offered"])
     assert {(f["name"], f["into"]["name"]) for f in detailed["folds"]} >= {
         (PLAID_GROCERIES, "Expenses:Groceries"),
         (PLAID_RESTAURANT, "Expenses:Dining"),
@@ -392,6 +394,10 @@ def test_a_set_chosen_suggests_its_own_categories_folds_the_banks_and_undoes_who
     assert listed(fresh, "blake")["Expenses:Groceries"]["amount"] == "0.00"
     again = act(fresh, "start_categories", start="simple")
     assert again["refused"]["why"] == "chosen"
+    # A way not offered says why in the very sentence choosing it is refused with.
+    assert {s["why_not"] for s in door(fresh).answer("starters", {})["ways"]} == {
+        again["refused"]["said"]
+    }
     assert act(fresh, "start_categories", start="detailed", viewer="blake")["refused"]["why"] == (
         "chosen"
     )
@@ -438,14 +444,20 @@ def test_a_household_that_keeps_a_ledger_starts_from_it_and_declares_nothing(
         tmp_path / "kept", FakeClock(noon(date(2026, 6, 20))), TEXT, date(2026, 6, 20), (PURSE,)
     )
     told = {v: set(listed(kept, v)) for v in ("avery", "blake")}
-    assert act(kept, "start_categories", start="simple")["refused"]["why"] == "ledger"
+    refused = act(kept, "start_categories", start="simple")["refused"]
+    assert refused["why"] == "ledger"
+    ways = {w["key"]: w["why_not"] for w in door(kept).answer("starters", {})["ways"]}
+    assert ways == {"simple": refused["said"], "detailed": refused["said"], "ledger": None}
     done = act(kept, "start_categories", start="ledger")
     assert done["outcome"] == "amended", done
     recomputed(kept)
     assert {v: set(listed(kept, v)) for v in ("avery", "blake")} == told
     assert door(kept, "blake").answer("starters", {})["chosen"] == "ledger"
     fresh = household(tmp_path / "bank")
-    assert act(fresh, "start_categories", start="ledger")["refused"]["why"] == "no_ledger"
+    no_ledger = act(fresh, "start_categories", start="ledger")["refused"]
+    assert no_ledger["why"] == "no_ledger"
+    ledger = next(w for w in door(fresh).answer("starters", {})["ways"] if w["key"] == "ledger")
+    assert ledger["why_not"] == no_ledger["said"]
 
 
 @pytest.fixture(scope="module")
