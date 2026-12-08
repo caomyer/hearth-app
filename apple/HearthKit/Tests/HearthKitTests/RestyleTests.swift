@@ -125,7 +125,7 @@ import Testing
         #expect(ReviewWords.notHeldTitle(row) == "Lantern Noodle Bar")
         #expect(ReviewWords.notHeldWhere(row, asOf: Day("2026-10-15"), locale: unitedStates) == "Oct 8 \u{00B7} Rewards card")
         #expect(ReviewWords.notHeldAmount(row, books: "USD", locale: unitedStates) == "\u{2212}36.10")
-        #expect(row.why?.hasSuffix("not reviewed.") == true)
+        #expect(row.why?.hasSuffix("exactly as your ledger has it.") == true)
         // Each part may be missing, and is then unsaid.
         let bare = ReviewQueue.NotHeld()
         #expect(ReviewWords.notHeldTitle(bare) == "No words")
@@ -133,7 +133,10 @@ import Testing
         #expect(ReviewWords.notHeldAmount(bare, books: "USD") == nil)
         #expect(
             ReviewWords.notHeldSaid(1, listedBelow: false)
-                == "One row of your ledger is marked for review, but Review cannot hold it. It is in the books as written; it is listed under the queue.")
+                == "One transaction in your ledger is marked to check, but Review cannot ask about it. It still counts, exactly as your ledger has it, and is listed under the queue.")
+        #expect(
+            ReviewWords.notHeldSaid(2, listedBelow: true)
+                == "2 transactions in your ledger are marked to check, but Review cannot ask about them. They still count, exactly as your ledger has them, and are listed below.")
     }
 
     @Test func eachBankSaysTheAccountsItFeeds() throws {

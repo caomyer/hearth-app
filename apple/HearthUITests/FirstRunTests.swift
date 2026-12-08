@@ -94,7 +94,7 @@ final class FirstRunTests: XCTestCase {
 
     /// With the founder's invented banks connected: the banks step lists them; a ledger name the
     /// books cannot keep is refused in the engine's words under that account's field and nothing
-    /// is said; once put right, the accounts are said whose, one of them joint; the categories
+    /// is said; one another account was proposed is refused under both; once put right, the accounts are said whose, one of them joint; the categories
     /// start; the closing step counts what waits, and leads to Review.
     @MainActor
     func testWhoseEachAccountIsIsSaidAndTheBooksOpenOnReview() {
@@ -122,6 +122,21 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(refused.waitForExistence(timeout: 30), "the ledger name was not refused beside its field")
         XCTAssertTrue((refused.value as? String ?? refused.label).hasPrefix("Use names joined by colons"))
         XCTAssertEqual(rows.count, 3, "a refused claim said some account's owners")
+
+        // The first account's ledger name, given to this one too: refused under both, the one
+        // just typed among them.
+        let first = rows.element(boundBy: 0)
+        let firstAccount = String(first.identifier.dropFirst("firstRun.whose.ledger.".count))
+        ledger.click()
+        ledger.typeKey("a", modifierFlags: .command)
+        ledger.typeText(first.value as? String ?? "")
+        next.click()
+        let twice = "Another account on this page goes here too, or inside or above it. Each needs its own."
+        let alsoRefused = app.staticTexts["firstRun.refused.ledger.\(firstAccount)"]
+        XCTAssertTrue(alsoRefused.waitForExistence(timeout: 30), "the account whose name it took was not told so")
+        XCTAssertEqual(alsoRefused.value as? String ?? alsoRefused.label, twice)
+        XCTAssertTrue(refused.exists, "a ledger name given twice was not refused where it was typed")
+        XCTAssertEqual(refused.value as? String ?? refused.label, twice)
 
         ledger.click()
         ledger.typeKey("a", modifierFlags: .command)
