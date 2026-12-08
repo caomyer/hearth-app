@@ -2362,6 +2362,29 @@ def test_a_bank_that_wants_no_sign_in_is_told_not_needed_and_nothing_is_asked(
     assert refused.value.reason is Refusal.NOT_NEEDED
 
 
+def test_not_needed_is_told_before_any_session_waiting_is_looked_at(world: World) -> None:
+    """Asked before the member's session is: a bank that wants no sign-in is `not_needed`
+    even while a new connection waits, never `busy`, and the waiting session is left as it is."""
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    working = needing_sign_in(world, setup, "dana")
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(working, ItemState.WORKING)
+    finally:
+        conn.close()
+    url = left_open(world, setup, "dana", CONNECT)
+    sent = len(relay.sent)
+
+    script = run(world, setup, sign_in("dana"), again(bank_as_told(world, "dana", working)))
+
+    assert script.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "not_needed"}]
+    assert len(relay.sent) == sent
+    assert waiting(world, "dana")
+    resumed = run(world, setup, sign_in("dana"), CONNECT)
+    assert url_of(resumed.told) == url
+
+
 def test_a_bank_signed_in_another_way_while_a_click_waited_on_the_lock_is_not_needed(
     world: World,
 ) -> None:
