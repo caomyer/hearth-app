@@ -45,8 +45,8 @@ from typing import Protocol
 
 from hearth import db, runlog
 from hearth.db import storable
-from hearth.native.bridge import Acted, Outcome
-from hearth.native.common import Answer, Done, Given, Settled
+from hearth.native.common import Acted, Answer, Done, Given, Settled
+from hearth.native.signing import Outcome
 
 _log = logging.getLogger(__name__)
 
@@ -138,7 +138,7 @@ def serve_refused(
     for line in lines:
         if not line.strip():
             continue
-        found = _request(line)
+        found = read_request(line)
         if found is None:
             told: dict[str, object] = dict(BAD_REQUEST)
         elif found[1] == "ask":
@@ -148,9 +148,11 @@ def serve_refused(
         write(json.dumps(told, separators=(",", ":")) + "\n")
 
 
-def _request(line: str) -> tuple[int, str, dict[str, object]] | None:
-    """The line's number, its one kind and the request, or None for a line that is no
-    request."""
+def read_request(
+    line: str, kinds: tuple[str, ...] = _KINDS
+) -> tuple[int, str, dict[str, object]] | None:
+    """The line's number, its one kind of `kinds` and the request, or None for a line that is
+    no request."""
     try:
         request = json.loads(line, object_pairs_hook=_unique)
     except ValueError:
@@ -162,14 +164,14 @@ def _request(line: str) -> tuple[int, str, dict[str, object]] | None:
     # bool is an int in Python, and no request is numbered true.
     if not isinstance(identity, int) or isinstance(identity, bool):
         return None
-    kinds = [kind for kind in _KINDS if kind in request]
-    if len(kinds) != 1 or ("with" in request and kinds[0] not in {"ask", "act"}):
+    named = [kind for kind in kinds if kind in request]
+    if len(named) != 1 or ("with" in request and named[0] not in {"ask", "act"}):
         return None
-    return identity, kinds[0], request
+    return identity, named[0], request
 
 
 def reply(bridge: Front, line: str) -> dict[str, object]:
-    found = _request(line)
+    found = read_request(line)
     if found is None:
         return dict(BAD_REQUEST)
     identity, kind, request = found

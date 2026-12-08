@@ -38,6 +38,9 @@ from hearth.plaid.client import (
 LINK_TOKEN_HOURS = 4
 """How long a Link token is good for after it is made, at Plaid and here."""
 
+HOSTED_MINUTES = 30
+"""How long a Hosted Link address, and so its Link token, is good for, at Plaid and here."""
+
 PAYEES = (
     ("Larkspur Grocer", "FOOD_AND_DRINK_GROCERIES", Decimal("64.20")),
     ("Tinderbox Coffee", "FOOD_AND_DRINK_COFFEE", Decimal("5.75")),
@@ -174,6 +177,14 @@ class _Item:
     """Investments was added to the Item, which happens the first time its holdings are read."""
 
 
+@dataclass
+class _Hosted:
+    """A Hosted Link token's sessions, as ``/link/token/get`` tells them."""
+
+    expires: datetime
+    sessions: list[dict[str, Any]] = field(default_factory=list)
+
+
 class FakePlaid:
     """An in-process Plaid. Call it as a `Transport`: ``fake(url, body) -> (status, body)``."""
 
@@ -183,6 +194,7 @@ class FakePlaid:
         *,
         today: Callable[[], date] = date.today,
         accept_any_keys: bool = False,
+        now: Callable[[], datetime] | None = None,
     ) -> None:
         self.institutions = {i.id: i for i in institutions}
         self.clients: dict[str, str] = {}
@@ -195,6 +207,9 @@ class FakePlaid:
         self.slow_history = False
         """Never finish preparing history, as a slow institution can for hours."""
         self._today = today
+        self._now = now or (lambda: datetime.now(UTC))
+        """When a Hosted Link address expires is reckoned from this."""
+        self._hosted: dict[str, _Hosted] = {}
         self._link_tokens: dict[str, tuple[str, int, str | None]] = {}
         self._public_tokens: dict[str, tuple[str, str]] = {}
         self._updates: dict[str, str] = {}
@@ -322,6 +337,85 @@ class FakePlaid:
         self._items[item_id].login_required = False
         return True
 
+    def hosted_banks(self) -> tuple[tuple[str, str], ...]:
+        """The invented banks a member may choose in a Hosted Link session, by name and id."""
+        return tuple((i.name, i.id) for i in self.institutions.values())
+
+    def hosted_open(self, link_token: str) -> None:
+        """A member opened a Hosted Link address and has not finished yet."""
+        self._hosted_of(link_token).sessions.append(self._session(finished=False))
+
+    def hosted_connect(self, link_token: str, institution_id: str) -> None:
+        """A member signed in at `institution_id` in a Hosted Link session, as Plaid then tells
+        it: the session's results hold the public token to exchange."""
+        if institution_id not in self.institutions:
+            raise KeyError("no such institution")
+        hosted = self._hosted_of(link_token)
+        token = self.public_token(link_token, institution_id)
+        institution = self.institutions[institution_id]
+        session = self._session(finished=True)
+        session["results"] = {
+            "item_add_results": [
+                {
+                    "public_token": token,
+                    "accounts": [],
+                    "institution": {"name": institution.name, "institution_id": institution.id},
+                }
+            ]
+        }
+        hosted.sessions.append(session)
+
+    def hosted_exit(
+        self,
+        link_token: str,
+        *,
+        status: str | None = None,
+        error_code: str | None = None,
+        events: Sequence[str] = (),
+    ) -> None:
+        """A member's Hosted Link session ended without a bank: at the step `status`, on Plaid's
+        error `error_code` if one stopped it, after Link's `events`."""
+        hosted = self._hosted_of(link_token)
+        session = self._session(finished=True)
+        session["exit"] = {
+            "error": None
+            if error_code is None
+            else {
+                "error_type": _type_of(error_code),
+                "error_code": error_code,
+                "error_message": "an invented error message, free text that is never kept",
+                "display_message": None,
+                "request_id": f"demo{secrets.token_hex(6)}",
+            },
+            "metadata": {
+                "institution": None,
+                "status": status,
+                "link_session_id": session["link_session_id"],
+                "request_id": f"demo{secrets.token_hex(6)}",
+            },
+        }
+        session["events"] = [
+            {"event_name": name, "timestamp": session["started_at"]} for name in events
+        ]
+        hosted.sessions.append(session)
+
+    def _hosted_of(self, link_token: str) -> _Hosted:
+        hosted = self._hosted.get(link_token)
+        if hosted is None:
+            raise KeyError("no such Hosted Link token")
+        return hosted
+
+    def _session(self, *, finished: bool) -> dict[str, Any]:
+        at = self._now().isoformat().replace("+00:00", "Z")
+        return {
+            "link_session_id": f"demo-session-{secrets.token_hex(6)}",
+            "started_at": at,
+            "finished_at": at if finished else None,
+            "results": None,
+            "exit": None,
+            "events": [],
+        }
+
     def public_token(self, link_token: str, institution_id: str) -> str:
         """What Link would return after a member signs in at `institution_id`."""
         if link_token not in self._link_tokens or institution_id not in self.institutions:
@@ -356,6 +450,7 @@ class FakePlaid:
     def _handlers(self) -> dict[str, Callable[[dict[str, Any]], tuple[int, bytes]]]:
         return {
             "/link/token/create": self._link_token,
+            "/link/token/get": self._link_token_get,
             "/item/public_token/exchange": self._exchange,
             "/item/get": self._item_get,
             "/accounts/get": self._accounts_get,
@@ -375,9 +470,40 @@ class FakePlaid:
         days = int(request.get("transactions", {}).get("days_requested", 90))
         token = f"link-demo-{secrets.token_hex(8)}"
         self._link_tokens[token] = (request["client_id"], days, update)
+        if isinstance(request.get("hosted_link"), dict):
+            lifetime = request["hosted_link"].get("url_lifetime_seconds")
+            expires = self._now() + (
+                timedelta(seconds=int(lifetime))
+                if isinstance(lifetime, int)
+                else timedelta(minutes=HOSTED_MINUTES)
+            )
+            self._hosted[token] = _Hosted(expires)
+            return _ok(
+                {
+                    "link_token": token,
+                    "hosted_link_url": f"{DEMO_HOST}/hosted/{token}",
+                    "expiration": expires.isoformat().replace("+00:00", "Z"),
+                }
+            )
         # Four hours from when it is made, as Plaid's are.
         expires = datetime.now(UTC) + timedelta(hours=LINK_TOKEN_HOURS)
         return _ok({"link_token": token, "expiration": expires.isoformat().replace("+00:00", "Z")})
+
+    def _link_token_get(self, request: dict[str, Any]) -> tuple[int, bytes]:
+        token = request.get("link_token", "")
+        hosted = self._hosted.get(token)
+        known = self._link_tokens.get(token)
+        if hosted is None or known is None or known[0] != request["client_id"]:
+            return _error(400, "INVALID_INPUT", "INVALID_LINK_TOKEN")
+        return _ok(
+            {
+                "link_token": token,
+                "created_at": None,
+                "expiration": hosted.expires.isoformat().replace("+00:00", "Z"),
+                "link_sessions": hosted.sessions,
+                "metadata": {"initial_products": ["transactions"], "country_codes": ["US"]},
+            }
+        )
 
     def _exchange(self, request: dict[str, Any]) -> tuple[int, bytes]:
         found = self._public_tokens.pop(request.get("public_token", ""), None)
@@ -387,13 +513,29 @@ class FakePlaid:
         client_id, days, _ = self._link_tokens[link_token]
         if client_id != request["client_id"]:
             return _error(400, "INVALID_INPUT", "INVALID_PUBLIC_TOKEN")
+        item = self._new_item(
+            secrets.token_hex(6),
+            client_id,
+            institution_id,
+            min(days, self.institutions[institution_id].history_days),
+            self._today(),
+        )
+        return _ok({"item_id": item.item_id, "access_token": item.access_token})
+
+    def _new_item(
+        self, key: str, client_id: str, institution_id: str, days: int, linked: date
+    ) -> _Item:
+        """A new Item, its history arriving as Plaid sends it after linking. Its access token
+        says what it is, so another stand-in, in another process of the same demo, takes it up
+        when asked with it (`_by_token`): ``hearth link`` exchanges where the demo's bridge
+        syncs."""
         item = _Item(
-            item_id=f"item-demo-{secrets.token_hex(6)}",
+            item_id=f"item-demo-{key}",
             client_id=client_id,
             institution=self.institutions[institution_id],
-            access_token=f"access-demo-{secrets.token_hex(12)}",
-            days=min(days, self.institutions[institution_id].history_days),
-            linked=self._today(),
+            access_token=f"access-demo-{key}.{institution_id}.{days}.{linked.isoformat()}",
+            days=days,
+            linked=linked,
         )
         history = [("added", raw) for raw in self._history(item)]
         recent = (item.linked - timedelta(days=30)).isoformat()
@@ -402,10 +544,10 @@ class FakePlaid:
             [(k, raw) for k, raw in history if raw["date"] < recent],
         ]
         self._items[item.item_id] = item
-        return _ok({"item_id": item.item_id, "access_token": item.access_token})
+        return item
 
     def _usable(self, request: dict[str, Any]) -> _Item | tuple[int, bytes]:
-        item = self._by_token(request.get("access_token", ""))
+        item = self._by_token(request.get("access_token", ""), request["client_id"])
         if item is None or item.client_id != request["client_id"]:
             return _error(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN")
         if item.login_required:
@@ -668,12 +810,35 @@ class FakePlaid:
         item.access_token = ""
         return _ok({})
 
-    def _by_token(self, token: str) -> _Item | None:
+    def _by_token(self, token: str, client_id: str | None = None) -> _Item | None:
         if not token:
             return None
-        return next(
+        found = next(
             (i for i in self._items.values() if i.access_token == token and not i.removed), None
         )
+        if found is not None or client_id is None:
+            return found
+        return self._taken_up(token, client_id)
+
+    def _taken_up(self, token: str, client_id: str) -> _Item | None:
+        """An Item another stand-in of the same demo made, which this one has not seen: its
+        access token says its key, institution, days and the day it was linked (`_new_item`).
+        One this stand-in knows by its id, removed or not, is never made again."""
+        key, dot, rest = token.removeprefix("access-demo-").partition(".")
+        institution_id, _, rest = rest.partition(".")
+        days, _, linked = rest.partition(".")
+        if not (token.startswith("access-demo-") and dot and key.isalnum()):
+            return None
+        if f"item-demo-{key}" in self._items or institution_id not in self.institutions:
+            return None
+        try:
+            day = date.fromisoformat(linked)
+            count = int(days)
+        except ValueError:
+            return None
+        if token != f"access-demo-{key}.{institution_id}.{count}.{day.isoformat()}":
+            return None
+        return self._new_item(key, client_id, institution_id, count, day)
 
     def _account(self, item: _Item, account: FakeAccount) -> dict[str, Any]:
         return {

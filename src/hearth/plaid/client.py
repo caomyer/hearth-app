@@ -155,6 +155,46 @@ class LinkToken:
 
 
 @dataclass(frozen=True, slots=True)
+class HostedLink:
+    """A Link token made for Plaid's Hosted Link, and the address Plaid hosts Link at for it.
+
+    Unlike a page's `LinkToken`, both are kept as `Secret`: the token is what Plaid is asked
+    about the session with, and the address holds it, so neither may reach a log or a repr."""
+
+    token: Secret
+    url: Secret
+    expires: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkSession:
+    """How a Link token's session stands, as ``/link/token/get`` says it.
+
+    `public_token` is set once the member connected a bank; `finished` without it is a session
+    that ended without one, with what Plaid says of why. Every text but the public token is
+    checked against the shape Plaid gives it (``hearth.runlog``), so any of it may be logged."""
+
+    finished: bool
+    public_token: Secret | None
+    institution: Institution | None
+    error_type: str | None
+    error_code: str | None
+    status: str | None
+    """The step Link had reached when it closed, such as ``requires_credentials``."""
+    at_bank: bool
+    """Whether a bank's own sign-in had opened (``OPEN_OAUTH`` and the like), after which an
+    Item may already exist at Plaid."""
+    request_id: str | None
+    link_session_id: str | None
+    expires: datetime | None
+    """When Plaid stops accepting the Link token: past it, a session not finished never will."""
+
+
+AT_BANK = frozenset({"OPEN_OAUTH", "CLOSE_OAUTH", "FAIL_OAUTH"})
+"""Link's events once a bank's own sign-in has opened, where an Item may already be made."""
+
+
+@dataclass(frozen=True, slots=True)
 class Exchanged:
     item_id: str
     access_token: Secret
@@ -353,29 +393,43 @@ class PlaidClient:
         member back there, where Link carries on (``docs/connections.md``). Plaid refuses the
         call unless the address is one of the account's allowed redirect URIs, exactly."""
         self._approval.require(Operation.LINK, "creating a Link token")
-        fields: dict[str, object] = {
-            "client_name": CLIENT_NAME,
-            "language": "en",
-            "country_codes": ["US"],
-            "user": {"client_user_id": user},
-        }
+        fields = _link_fields(user, days_requested if access_token is None else None)
         if redirect_uri is not None:
             fields["redirect_uri"] = redirect_uri
         secrets: dict[str, Secret] = {}
-        if access_token is None:
-            fields["products"] = ["transactions"]
-            # Asked for now so a brokerage connected today can bring in its positions later
-            # without connecting again, which would use another of the account's few Items.
-            fields["optional_products"] = ["investments"]
-            fields["transactions"] = {"days_requested": days_requested}
-        else:
+        if access_token is not None:
             secrets["access_token"] = access_token
         payload = self._call("/link/token/create", fields, secrets)
-        expires = payload.get("expiration")
-        return LinkToken(
-            token=_text(payload, "link_token"),
-            expires=datetime.fromisoformat(expires) if isinstance(expires, str) else None,
+        return LinkToken(token=_text(payload, "link_token"), expires=_expiration(payload))
+
+    def create_hosted_link(self, *, user: str, days_requested: int) -> HostedLink:
+        """A Link token for a new Item, opened as Plaid's Hosted Link: Plaid hosts Link at the
+        address it sends back, OAuth banks included, so no redirect URI is sent and no page of
+        hearth's is needed. Plaid's default lifetime for the address is kept, 30 minutes, which
+        is the Link token's too. How the session ended is asked with `link_session`."""
+        self._approval.require(Operation.LINK, "creating a Hosted Link token")
+        fields = _link_fields(user, days_requested)
+        fields["hosted_link"] = {}
+        payload = self._call("/link/token/create", fields, {})
+        return HostedLink(
+            token=Secret(_text(payload, "link_token")),
+            url=Secret(_text(payload, "hosted_link_url")),
+            expires=_expiration(payload),
         )
+
+    def link_session(self, link_token: Secret) -> LinkSession:
+        """How the session of a Hosted Link token stands (``/link/token/get``), which Plaid keeps
+        for six hours after it ends. A session that connected a bank wins over one that did not,
+        and one that ended over one still open, so a member who closed Link and opened its
+        address again is told what the last of them did."""
+        self._approval.require(Operation.LINK, "asking how a Link session ended")
+        payload = self._call("/link/token/get", {}, {"link_token": link_token})
+        found = payload.get("link_sessions")
+        listed = found if isinstance(found, list) else []
+        sessions = [_Payload(session) for session in listed if isinstance(session, dict)]
+        # Each may hold a public token: none may stay behind as a plain local.
+        del found, listed
+        return _session(sessions, _expiration(payload))
 
     def exchange(self, public_token: Secret) -> Exchanged:
         """Turn what Link returned into the Item's long-lived access token."""
@@ -522,6 +576,111 @@ class PlaidClient:
             raise PlaidRejectedError(error_type, error_code, reply.status, request_id)
         _log.info("%s %s: ok request_id=%s", environment.value, path, request_id)
         return payload
+
+
+def _link_fields(user: str, days_requested: int | None) -> dict[str, object]:
+    """What every Link token is made with; with `days_requested`, for a new Item."""
+    fields: dict[str, object] = {
+        "client_name": CLIENT_NAME,
+        "language": "en",
+        "country_codes": ["US"],
+        "user": {"client_user_id": user},
+    }
+    if days_requested is not None:
+        fields["products"] = ["transactions"]
+        # Asked for now so a brokerage connected today can bring in its positions later
+        # without connecting again, which would use another of the account's few Items.
+        fields["optional_products"] = ["investments"]
+        fields["transactions"] = {"days_requested": days_requested}
+    return fields
+
+
+def _expiration(payload: Mapping[str, Any]) -> datetime | None:
+    expires = payload.get("expiration")
+    if not isinstance(expires, str):
+        return None
+    try:
+        return datetime.fromisoformat(expires)
+    except ValueError:
+        return None
+
+
+def _session(sessions: list[_Payload], expires: datetime | None) -> LinkSession:
+    """The one session of a Link token that says the most: one that connected a bank, else the
+    last that ended, else one still open, or none at all."""
+    for session in sessions:
+        token = _public_token(session)
+        if token is not None:
+            metadata = _object(_object(session, "on_success"), "metadata")
+            results = _object(session, "results")
+            added = results.get("item_add_results")
+            first = _Payload(added[0]) if isinstance(added, list) and added else _Payload()
+            institution = _object(first, "institution") or _object(metadata, "institution")
+            return LinkSession(
+                finished=True,
+                public_token=token,
+                institution=Institution(
+                    runlog.identifier(institution.get("institution_id")),
+                    runlog.name(institution.get("name")),
+                ),
+                error_type=None,
+                error_code=None,
+                status=None,
+                at_bank=True,
+                request_id=None,
+                link_session_id=runlog.identifier(session.get("link_session_id")),
+                expires=expires,
+            )
+    ended = [s for s in sessions if s.get("finished_at")]
+    if not ended:
+        return LinkSession(False, None, None, None, None, None, False, None, None, expires)
+    session = ended[-1]
+    exit_ = _object(session, "exit") or _object(session, "on_exit")
+    error, metadata = _object(exit_, "error"), _object(exit_, "metadata")
+    events = session.get("events")
+    listed = events if isinstance(events, list) else []
+    names = {event.get("event_name") for event in listed if isinstance(event, dict)}
+    institution = _object(metadata, "institution")
+    return LinkSession(
+        finished=True,
+        public_token=None,
+        institution=Institution(
+            runlog.identifier(institution.get("institution_id")),
+            runlog.name(institution.get("name")),
+        )
+        if institution
+        else None,
+        error_type=runlog.code(error.get("error_type")),
+        error_code=runlog.code(error.get("error_code")),
+        status=runlog.status(metadata.get("status")),
+        at_bank=bool(names & AT_BANK),
+        request_id=runlog.identifier(error.get("request_id") or metadata.get("request_id")),
+        link_session_id=runlog.identifier(session.get("link_session_id")),
+        expires=expires,
+    )
+
+
+def _public_token(session: Mapping[str, Any]) -> Secret | None:
+    """The public token a session connected a bank with: Plaid's `results`, or the older
+    `on_success` it still sends to some accounts. Never bound to a plain local, as a token is
+    not anywhere in the client."""
+    results = _object(session, "results").get("item_add_results")
+    for result in results if isinstance(results, list) else []:
+        if isinstance(result, dict) and _is_text(result.get("public_token")):
+            return Secret(result["public_token"])
+    if _is_text(_object(session, "on_success").get("public_token")):
+        return Secret(_object(session, "on_success")["public_token"])
+    return None
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _object(raw: Mapping[str, Any], name: str) -> _Payload:
+    """The object under `name`, or an empty one: Plaid sends null for what does not apply."""
+    value = raw.get(name)
+    return _Payload(value) if isinstance(value, dict) else _Payload()
 
 
 def _body(

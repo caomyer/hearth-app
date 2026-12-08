@@ -42,8 +42,10 @@ from hearth.plaid.client import (
     BankAccount,
     Environment,
     Institution,
+    LinkSession,
     PlaidError,
     PlaidRejectedError,
+    PlaidUnreachableError,
 )
 from hearth.plaid.credentials import Capacity, CredentialSet, CredentialStore
 from hearth.plaid.feed import Balance, Coverage, Feed, Outcome, Run
@@ -62,7 +64,7 @@ from hearth.plaid.registry import (
 from hearth.plaid.setup import DAYS_REQUESTED, PlaidSetup
 from hearth.plaid.sync import Failed, Skipped, SyncBusyError, Synced, check_waits, look, sync_item
 from hearth.review.rulings import RulingStore
-from hearth.vault.errors import VaultError
+from hearth.vault.errors import TokenNotFoundError, VaultError
 from hearth.vault.secret import Secret
 from hearth.vault.tokens import TokenVault
 
@@ -352,6 +354,9 @@ class ConnectView:
     items: tuple[ItemView, ...]
     days_requested: int
     today: date
+    waiting: bool = False
+    """A Hosted Link session the member started from the app may have connected a bank that
+    hearth has not taken in yet: another ``hearth link`` finishes it."""
 
     @property
     def remaining(self) -> int | None:
@@ -390,6 +395,63 @@ class LinkStart:
     """(institution name, public token) for each invented bank, on the stand-in only."""
     expires: datetime | None = None
     """When Plaid stops accepting the Link token, so a tab never carries on with a stale one."""
+
+
+@dataclass(frozen=True, slots=True)
+class HostedStart:
+    """A Hosted Link session for a new connection: the address Plaid hosts Link at, or, on the
+    stand-in, the invented banks to choose from instead of any address."""
+
+    link_token: Secret
+    url: Secret
+    environment: Environment
+    expires: datetime
+    resumed: bool
+    """A session started before, by another ``hearth link`` that ended before hearing how it
+    ended, rather than one started now."""
+    stand_in: tuple[tuple[str, str], ...]
+    """(institution name, institution id) for each invented bank, on the stand-in only."""
+
+
+class Ended(StrEnum):
+    """How a Hosted Link session ended, by the word the app is told it with."""
+
+    CONNECTED = "connected"
+    CLOSED = "closed"
+    """Link closed before the member signed in anywhere: nothing was made, nothing used."""
+    LEFT = "left"
+    """Link closed after a bank's own sign-in opened, or at a later step, so an Item may exist
+    at Plaid that hearth never received."""
+    FAILED = "failed"
+    """Link, or Plaid when asked, stopped on an error; an Item may exist at Plaid."""
+    EXPIRED = "expired"
+    """The address expired before any session of it ended."""
+    STOPPED = "stopped"
+    """Whoever asked went away before the session ended: it stays sealed, to be finished by
+    the next ``hearth link`` the member starts."""
+
+
+@dataclass(frozen=True, slots=True)
+class Followed:
+    """How following a Hosted Link session ended, with Plaid's code and request id when Plaid
+    gave them, and the Item it made when it connected one."""
+
+    ended: Ended
+    item_id: str | None = None
+    code: str | None = None
+    request_id: str | None = None
+
+
+HOSTED_POLL_SECONDS = 3.0
+"""How long `follow_hosted` waits between asking Plaid how a session stands."""
+
+_HOSTED_TOKEN = "hosted-link:token"  # noqa: S105 - the name it is sealed under, not a token
+_HOSTED_URL = "hosted-link:url"
+"""What a waiting Hosted Link session's token and address are sealed under in the vault, beside
+the member's Items, whose ids never hold a colon."""
+
+_EARLY = frozenset({"requires_credentials", "institution_not_found", "institution_not_supported"})
+"""Where Link can stop before the member has signed in anywhere, so before any Item exists."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -605,6 +667,7 @@ class Connector:
             items=items,
             days_requested=DAYS_REQUESTED,
             today=self._today(),
+            waiting=self._waiting_row() is not None,
         )
 
     def item(self, item_id: str) -> ItemView:
@@ -763,10 +826,23 @@ class Connector:
             token.token, credentials.environment, None, self._stand_in(token.token), token.expires
         )
 
-    def finish_link(self, public_token: Secret, institution_hint: str) -> str:
-        """Exchange what Link returned, record the new Item, and start its first sync."""
+    def finish_link(
+        self,
+        public_token: Secret,
+        institution_hint: str,
+        *,
+        first_sync: bool = True,
+        through: str | None = None,
+    ) -> str:
+        """Exchange what Link returned, record the new Item, and start its first sync.
+
+        Without `first_sync`, the Item is recorded and nothing more: ``hearth link``, which is
+        approved to link and never syncs, leaves it to the serving bridge, which sees it through
+        ``books.standing`` and syncs it through its own `Refresher`, when it is approved to read.
+        `through` names the Plaid account the Link token was made with, when that may no longer
+        be the one the member's next connection would use, as for a session resumed later."""
         store = self._store()
-        scope = self._usable_scope(store)
+        scope = self._usable_scope(store) if through is None else self._own_scope(store, through)
         credentials = store.credentials(scope)
         if not self._setup.allows(credentials.environment, Operation.LINK, Operation.READ):
             raise Refused(Refusal.NOT_APPROVED)
@@ -793,8 +869,234 @@ class Connector:
         _log.info(
             "member %s connected %s as item %s", self._viewer.id, runlog.name(named), item.item_id
         )
-        self._sync_later(item.item_id)
+        if first_sync:
+            self._sync_later(item.item_id)
         return item.item_id
+
+    def start_hosted(self) -> HostedStart:
+        """A Hosted Link session for a new connection, opened in the member's own browser.
+
+        Every check `start_link` makes is made first, before Plaid is asked anything: which
+        Plaid account (`NO_PLAID_ACCOUNT` while the member has none), that it has a connection
+        left (`NO_SLOT`), and that linking is approved. The Link token and the address are
+        sealed in the vault before the address is handed out, so a session whose end nobody
+        heard can still be finished (`follow_hosted`).
+
+        While a session the member started before waits, it is that one, `resumed`, and Plaid is
+        asked nothing here: never a second session, and so never a second connection spent,
+        while the first may hold one already."""
+        waiting = self._waiting()
+        if waiting is not None:
+            return waiting
+        store = self._store()
+        scope = self._usable_scope(store)
+        capacity = store.capacity(scope)
+        if capacity is None or capacity.remaining < 1:
+            raise Refused(Refusal.NO_SLOT)
+        credentials = store.credentials(scope)
+        if not self._setup.allows(credentials.environment, Operation.LINK, Operation.READ):
+            raise Refused(Refusal.NOT_APPROVED)
+        client = self._setup.client(credentials)
+        hosted = self._plaid(
+            lambda: client.create_hosted_link(
+                user=self._client_user(), days_requested=DAYS_REQUESTED
+            )
+        )
+        now = self._clock()
+        expires = hosted.expires or now + timedelta(minutes=30)
+        vault = self._vault()
+        vault.put(self._viewer.id, _HOSTED_TOKEN, hosted.token)
+        vault.put(self._viewer.id, _HOSTED_URL, hosted.url)
+        self._db.execute(
+            "INSERT OR REPLACE INTO hosted_links (member_id, credentials, started_at, expires_at)"
+            " VALUES (?, ?, ?, ?)",
+            (self._viewer.id, scope, now.isoformat(), expires.isoformat()),
+        )
+        _log.info("member %s opened Hosted Link for a new connection", self._viewer.id)
+        return HostedStart(
+            hosted.token,
+            hosted.url,
+            credentials.environment,
+            expires,
+            resumed=False,
+            stand_in=self._hosted_stand_in(credentials.environment),
+        )
+
+    def follow_hosted(
+        self,
+        start: HostedStart,
+        *,
+        wait: Callable[[float], bool],
+        unfinished: Callable[[], None] = lambda: None,
+    ) -> Followed:
+        """Ask Plaid how the session stands (``/link/token/get``) every `HOSTED_POLL_SECONDS`,
+        until it ends or its address expires, and take in the bank it connected through
+        `finish_link`, recording the Item without syncing it.
+
+        `wait` waits so many seconds and says whether to carry on: false when whoever asked has
+        gone, which ends this `STOPPED` with the session still sealed. `unfinished` is told the
+        first time Plaid says the session has not ended. A session that ended, or expired, is
+        forgotten; one Plaid could not be asked about is not, so it can be asked again."""
+        row = self._waiting_row()
+        if row is None:
+            raise Concealed
+        scope, _ = row
+        try:
+            credentials = self._store().credentials(scope)
+        except LookupError:
+            # Its Plaid account was forgotten: nothing can ask Plaid about it any more.
+            self._forget_hosted()
+            raise Refused(Refusal.NO_PLAID_ACCOUNT) from None
+        client = self._setup.client(credentials)
+        told = False
+        while True:
+            try:
+                session = client.link_session(start.link_token)
+            except PlaidUnreachableError:
+                session = None
+            except ApprovalRequired:
+                _log.warning("a Plaid call was not sent: this run is not approved for it")
+                return Followed(Ended.FAILED)
+            except PlaidRejectedError as error:
+                if error.error_code == "INVALID_LINK_TOKEN":
+                    self._forget_hosted()
+                    return self._ended(Ended.EXPIRED)
+                return self._ended(Ended.FAILED, error.error_code, error.request_id)
+            except PlaidError:
+                return self._ended(Ended.FAILED)
+            if session is not None and session.public_token is not None:
+                return self._connected(session, scope)
+            if session is not None and session.finished:
+                self._forget_hosted()
+                return self._exited(session)
+            if self._clock() >= (session.expires if session and session.expires else start.expires):
+                self._forget_hosted()
+                return self._ended(Ended.EXPIRED)
+            if session is not None and not told:
+                told = True
+                unfinished()
+            if not wait(HOSTED_POLL_SECONDS):
+                return self._ended(Ended.STOPPED)
+
+    def choose_stand_in(self, start: HostedStart, institution_id: str | None) -> bool:
+        """On the stand-in alone, what a member does in Hosted Link: sign in at one of the
+        invented banks it offers, or, given none, close Link before signing in anywhere. Says
+        whether it was done: never for a real Plaid account, nor a bank it does not offer."""
+        fake = self._setup.stand_in
+        if fake is None or start.environment is not Environment.DEMO:
+            return False
+        if institution_id is not None and institution_id not in {i for _, i in start.stand_in}:
+            return False
+        try:
+            if institution_id is None:
+                fake.hosted_exit(start.link_token.reveal(), status="institution_not_found")
+            else:
+                fake.hosted_connect(start.link_token.reveal(), institution_id)
+        except KeyError:
+            return False
+        return True
+
+    def _connected(self, session: LinkSession, scope: str) -> Followed:
+        assert session.public_token is not None  # noqa: S101 - checked by the caller
+        name = session.institution.name if session.institution else None
+        try:
+            item_id = self.finish_link(
+                session.public_token, name or "", first_sync=False, through=scope
+            )
+        except Refused as refused:
+            # Still sealed: Plaid keeps the session's public token for hours, so the next
+            # ``hearth link`` may exchange it yet.
+            return self._ended(Ended.FAILED, refused.plaid_code, refused.plaid_request)
+        self._forget_hosted()
+        return self._ended(Ended.CONNECTED, item_id=item_id, session=session)
+
+    def _exited(self, session: LinkSession) -> Followed:
+        if session.error_code is not None:
+            ended = Ended.FAILED
+        elif (session.status is None or session.status in _EARLY) and not session.at_bank:
+            ended = Ended.CLOSED
+        else:
+            ended = Ended.LEFT
+        return self._ended(ended, session.error_code, session.request_id, session=session)
+
+    def _ended(
+        self,
+        ended: Ended,
+        code: str | None = None,
+        request_id: str | None = None,
+        *,
+        item_id: str | None = None,
+        session: LinkSession | None = None,
+    ) -> Followed:
+        """How a session ended, noted in the runtime log by Plaid's codes and identifiers alone:
+        never the Link token, its address or anything Link said in words."""
+        _log.info(
+            "member %s: Hosted Link %s: error=%s/%s status=%s institution=%s request_id=%s"
+            " link_session_id=%s",
+            self._viewer.id,
+            ended.value,
+            session.error_type if session else None,
+            runlog.code(code),
+            session.status if session else None,
+            session.institution.id if session and session.institution else None,
+            runlog.identifier(request_id),
+            session.link_session_id if session else None,
+        )
+        return Followed(ended, item_id, runlog.code(code), runlog.identifier(request_id))
+
+    def _waiting_row(self) -> tuple[str, datetime] | None:
+        """The Plaid account and expiry of the session the member left waiting, if one is."""
+        row = self._db.execute(
+            "SELECT credentials, expires_at FROM hosted_links WHERE member_id = ?",
+            (self._viewer.id,),
+        ).fetchone()
+        return None if row is None else (row[0], datetime.fromisoformat(row[1]))
+
+    def _waiting(self) -> HostedStart | None:
+        row = self._waiting_row()
+        if row is None:
+            return None
+        scope, expires = row
+        store = self._store()
+        found = store.get(scope)
+        if found is None or not self._policy.may_use_credentials(found.owner):
+            # Its Plaid account is gone or no longer the member's to use: nothing can finish it.
+            self._forget_hosted()
+            return None
+        vault = self._vault()
+        try:
+            token = vault.get(self._viewer.id, _HOSTED_TOKEN)
+            url = vault.get(self._viewer.id, _HOSTED_URL)
+        except TokenNotFoundError:
+            self._forget_hosted()
+            return None
+        return HostedStart(
+            token,
+            url,
+            found.environment,
+            expires,
+            resumed=True,
+            stand_in=self._hosted_stand_in(found.environment),
+        )
+
+    def _forget_hosted(self) -> None:
+        vault = self._vault()
+        vault.delete(self._viewer.id, _HOSTED_TOKEN)
+        vault.delete(self._viewer.id, _HOSTED_URL)
+        self._db.execute("DELETE FROM hosted_links WHERE member_id = ?", (self._viewer.id,))
+
+    def _hosted_stand_in(self, environment: Environment) -> tuple[tuple[str, str], ...]:
+        fake = self._setup.stand_in
+        if fake is None or environment is not Environment.DEMO:
+            return ()
+        return fake.hosted_banks()
+
+    def _own_scope(self, store: CredentialStore, scope: str) -> str:
+        """`scope`, a Plaid account the member may connect through, or `NO_PLAID_ACCOUNT`."""
+        found = store.get(scope)
+        if found is None or not self._policy.may_use_credentials(found.owner):
+            raise Refused(Refusal.NO_PLAID_ACCOUNT)
+        return scope
 
     def start_reconnect(self, item_id: str, *, served_at: str) -> LinkStart:
         """Sign an expired connection in again. The Item stays the same, so no slot is used."""

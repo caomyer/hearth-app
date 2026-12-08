@@ -14,7 +14,10 @@ members and nothing else, no ledger and no connections, and invented banks to co
 whole way in can be tried from the first sign-in.
 """
 
+import base64
 import calendar
+import json
+import os
 import random
 import sqlite3
 from collections import Counter
@@ -281,11 +284,12 @@ def seed_from_zero(conn: sqlite3.Connection, *, now: datetime) -> dict[str, str]
     return chosen
 
 
-def plaid_from_zero(today: Callable[[], date]) -> PlaidSetup:
-    """The stand-in for Plaid with only the invented banks a member can try connecting."""
+def plaid_from_zero(today: Callable[[], date], keys: DemoKeys | None = None) -> PlaidSetup:
+    """The stand-in for Plaid with only the invented banks a member can try connecting, its
+    vault keys in `keys`, by default this process's alone."""
     stand_in = FakePlaid(DEMO_INSTITUTIONS, today=today, accept_any_keys=True)
-    keys = DemoKeys()
-    return PlaidSetup(stand_in=stand_in, keys=lambda: keys, wait=lambda _seconds: None)
+    held = keys if keys is not None else DemoKeys()
+    return PlaidSetup(stand_in=stand_in, keys=lambda: held, wait=lambda _seconds: None)
 
 
 FOUNDERS_BANKS = ("ins_lakeside", "ins_pinecone")
@@ -635,19 +639,58 @@ def _as_the_bank_sends(
 
 class DemoKeys:
     """The demo's vault keys, in memory: it holds no real secret, and a throwaway household
-    should leave nothing behind in the Keychain. Never used outside the demo."""
+    should leave nothing behind in the Keychain. Never used outside the demo.
 
-    def __init__(self) -> None:
+    Given a `file`, they are kept there too, its owner's alone, so another process of the same
+    demo opens the vault they seal: ``hearth demo --link --dir`` beside ``hearth demo --bridge
+    --from-zero --dir``. That file is what marks a directory as a demo's (`DEMO_KEYS`)."""
+
+    def __init__(self, file: Path | None = None) -> None:
+        self._file = file
         self._keys: dict[str, KeyMaterial] = {}
+        if file is not None and not file.exists():
+            self._keep()
 
     def get(self, name: str) -> KeyMaterial | None:
+        self._load()
         return self._keys.get(name)
 
     def put(self, name: str, key: KeyMaterial) -> None:
+        self._load()
         self._keys.setdefault(name, key)
+        self._keep()
 
     def delete(self, name: str) -> None:
+        self._load()
         self._keys.pop(name, None)
+        self._keep()
+
+    def _load(self) -> None:
+        """Take in what another process of the demo kept, beside what this one holds."""
+        if self._file is None or not self._file.exists():
+            return
+        kept = json.loads(self._file.read_text())
+        for name, key in kept.items():
+            self._keys.setdefault(name, KeyMaterial(base64.b64decode(key)))
+
+    def _keep(self) -> None:
+        if self._file is None:
+            return
+        kept = {name: base64.b64encode(key.reveal()).decode() for name, key in self._keys.items()}
+        written = self._file.with_suffix(".writing")
+        written.unlink(missing_ok=True)
+        fd = os.open(written, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(kept, out)
+        written.replace(self._file)
+
+
+DEMO_KEYS = "demo-keys.json"
+"""The file in a demo's directory its vault keys are kept in (`DemoKeys`), which marks it as a
+demo's: ``hearth demo --link --dir`` opens no directory without one."""
+
+DEMO_HOUSEHOLD = "household"
+"""The folder in a demo's directory its household is founded in."""
 
 
 def plaid(today: Callable[[], date], ledger: Path) -> PlaidSetup:
