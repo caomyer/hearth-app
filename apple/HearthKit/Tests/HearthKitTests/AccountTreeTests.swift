@@ -51,8 +51,9 @@ struct AccountTreeTests {
     func folds() throws {
         let tree = AccountTree(accounts: try accounts())
         let cash = try #require(tree.rows.first)
-        // Avery holds only Larkspur, which is no account: one row for the two.
-        #expect(cash.title == "Avery : Larkspur")
+        // Avery holds only Larkspur, which is no account: one row for the two, called by the
+        // bank every account beneath it is at, as the engine names it to Avery.
+        #expect(cash.title == "Larkspur Savings Bank")
         #expect(cash.depth == 0)
         #expect(cash.node.total?.value == nil)
         // The card is all Avery's credit holds: it stands at the group's top, by its own name.
@@ -173,6 +174,42 @@ struct AccountTreeTests {
         #expect(tree.rows.compactMap { $0.account?.id } == ["c", "d"])
     }
 
+    @Test("a place is called by its bank only where every account beneath it is at that one bank, as told")
+    func bankNames() throws {
+        let json = """
+            {"state": "ready", "computed_at": "2026-10-15T12:00:00Z", "as_of": "2026-10-15", "currency": "USD",
+             "recomputing": false, "groups": [{"name": "Cash", "yours": true, "total": null,
+             "accounts": [\(account("a", "Assets:AveryQuill:Lakeside:Checking", value: "10.00", closed: false, bank: "Lakeside Bank")),
+                          \(account("b", "Assets:AveryQuill:Lakeside:Savings", value: "20.00", closed: false, bank: "Lakeside Bank")),
+                          \(account("c", "Assets:AveryQuill:Juniper:Cash", value: "5.00", closed: false, bank: "Juniper Brokerage")),
+                          \(account("d", "Assets:AveryQuill:Juniper:Wallet", value: "1.00", closed: false))],
+             "tree": [{"name": "AveryQuill", "path": "Assets:AveryQuill", "account": null, "total": null, "children": [
+                 {"name": "Lakeside", "path": "Assets:AveryQuill:Lakeside", "account": null, "total": null, "children": [
+                     \(leaf("a", "Assets:AveryQuill:Lakeside:Checking")), \(leaf("b", "Assets:AveryQuill:Lakeside:Savings"))]},
+                 {"name": "Juniper", "path": "Assets:AveryQuill:Juniper", "account": null, "total": null, "children": [
+                     \(leaf("c", "Assets:AveryQuill:Juniper:Cash")), \(leaf("d", "Assets:AveryQuill:Juniper:Wallet"))]}]}]}]}
+            """
+        guard case .ready(let accounts) = try decode(json, as: Accounts.self) else {
+            Issue.record("a ready answer")
+            return
+        }
+        var tree = AccountTree(accounts: accounts)
+        // Above two banks, and above an account no bank is told of: the ledger's own names.
+        #expect(tree.rows.filter { $0.account == nil }.map(\.title) == ["AveryQuill", "Lakeside Bank", "Juniper"])
+        // Beneath the place called by its bank, an account does not say its bank again.
+        let checking = try #require(tree.rows.first { $0.account?.id == "a" })
+        #expect(checking.bank == "Lakeside Bank")
+        #expect(AccountsWords.aside(try #require(checking.account), under: checking.bank) == nil)
+        #expect(AccountsWords.aside(try #require(checking.account)) == "Lakeside Bank")
+        #expect(tree.rows.first { $0.account?.id == "c" }?.bank == nil)
+        // Narrowed to one bank's, the chain folds into the bank's name.
+        tree.filter = "Lakeside"
+        #expect(tree.rows.first?.title == "Lakeside Bank")
+        #expect(tree.rows.first?.depth == 0)
+        // An account goes by its own name, never its bank's.
+        #expect(tree.rows.dropFirst().map(\.title) == ["Checking", "Savings"])
+    }
+
     @Test("the Check column speaks only of a balance something checks, or one that differs")
     func standing() throws {
         let accounts = try accounts()
@@ -192,12 +229,13 @@ struct AccountTreeTests {
         #expect(kept.groups[0].accounts[0].hasStanding == false)
     }
 
-    private func account(_ id: String, _ path: String, value: String?, closed: Bool) -> String {
+    private func account(_ id: String, _ path: String, value: String?, closed: Bool, bank: String? = nil) -> String {
         let balance = value.map { #"{"value": "\#($0)", "is_known": true, "is_floor": false, "unpriced": []}"# } ?? "null"
+        let institution = bank.map { "\"\($0)\"" } ?? "null"
         return """
             {"id": "\(id)", "name": "\(path)", "owners": ["Avery"], "yours": true, "kind": "Cash", "balance": \(balance),
              "standing": "\(value == nil ? "withheld" : "unchecked")", "why": null, "checked": null, "failed": null,
-             "updated": null, "behind": false, "priced": null, "transactions": true, "institution": null, "mask": null,
+             "updated": null, "behind": false, "priced": null, "transactions": true, "institution": \(institution), "mask": null,
              "attention": false, "unseen_kind": null, "reconciling": false, "counting": false, "ledger": "\(path)",
              "closed": \(closed)}
             """

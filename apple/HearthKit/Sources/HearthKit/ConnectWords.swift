@@ -11,6 +11,8 @@ public enum ConnectWords {
         case again
         /// Settings, Banks, where hearth is allowed to ask the banks.
         case settings
+        /// Settings, Banks, with a Plaid account's keys being entered.
+        case keys
     }
 
     public struct Said: Equatable, Sendable {
@@ -77,8 +79,8 @@ public enum ConnectWords {
                 title: "No Plaid account yet",
                 sentence: firstRun
                     ? "Each household brings its own Plaid account. Enter its keys above, then connect a bank."
-                    : "Each household brings its own Plaid account. Enter its keys on the Connections page of hearth in the browser, then connect a bank.",
-                next: .done)
+                    : "Each household brings its own Plaid account. Enter its keys in Settings, then connect a bank.",
+                next: firstRun ? .done : .keys)
         case .noSlot:
             return Said(
                 title: "No connections left",

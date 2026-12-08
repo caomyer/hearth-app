@@ -83,6 +83,9 @@ final class Navigator {
     var byHand: ByHandAsk?
     /// Whether the toolbar's Banks popover is open: Home's Needs you list opens it too.
     var banksShown = false
+    /// Whether the sheet saying whose the member's connected accounts nobody has claimed yet
+    /// are is open over the books, as Accounts' line opens it.
+    var claimShown = false
     /// The category Spending opens beside its list, by its ledger name, as Home's top
     /// categories lead there; taken once Spending has it.
     var spendingFocus: String?
@@ -390,6 +393,11 @@ struct BooksView: View {
         .sheet(item: $navigator.byHand) { ask in
             ByHandSheetView(ask: ask, desk: navigator.desk) { navigator.byHand = nil }
                 .environment(navigator)
+        }
+        .sheet(isPresented: $navigator.claimShown) {
+            if let claiming = navigator.desk.claiming {
+                ClaimSheet(claiming: claiming) { navigator.claimShown = false }
+            }
         }
         .environment(navigator)
         .environment(navigator.desk.whose)

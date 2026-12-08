@@ -11,7 +11,8 @@ public struct AccountTree: Sendable, Equatable {
         /// is folded into one row, the last of them.
         public let node: Accounts.Node
         /// What the row is called: its place's name, or the folded chain's ("Avery : Banks :
-        /// Alder"); an account at the end of a chain goes by its own name alone.
+        /// Alder"); an account at the end of a chain goes by its own name alone, and a place every
+        /// account beneath which is at one bank the member is told of by that bank's name.
         public let title: String
         /// The account kept here; nil for a parent only.
         public let account: Account?
@@ -22,6 +23,9 @@ public struct AccountTree: Sendable, Equatable {
         /// Whether anything beneath it is shown when it is open.
         public let hasChildren: Bool
         public let isOpen: Bool
+        /// The bank the row's place, or a place it is beneath, is called by (`bank(beneath:)`),
+        /// so an account under it need not say its bank again.
+        public let bank: String?
 
         public var id: String { AccountTree.key(group: group, place: node.id) }
     }
@@ -84,7 +88,7 @@ public struct AccountTree: Sendable, Equatable {
         let byId = Dictionary(uniqueKeysWithValues: group.accounts.map { ($0.id, $0) })
         var out: [Row] = []
         for node in group.tree {
-            append(node, group: group.name, accounts: byId, depth: 0, parent: nil, matched: false, into: &out)
+            append(node, group: group.name, accounts: byId, depth: 0, parent: nil, bank: nil, matched: false, into: &out)
         }
         return out
     }
@@ -106,9 +110,29 @@ public struct AccountTree: Sendable, Equatable {
             || node.path?.localizedStandardContains(words) == true
     }
 
+    /// The bank every account beneath a parent is at, as the engine names it to the member
+    /// whose connection feeds them (`Account.institution`): what a person calls the place, where
+    /// the ledger's own name for it is a part of a path, such as the member and the bank's first
+    /// word a household set up from nothing keeps them under (`Assets:AveryQuill:Lakeside`).
+    /// Nil for an account itself, or where any account beneath it is at another bank or at
+    /// none the member is told of.
+    private static func bank(beneath node: Accounts.Node, accounts: [String: Account]) -> String? {
+        guard node.account == nil else { return nil }
+        var banks = Set<String>()
+        func gather(_ place: Accounts.Node) -> Bool {
+            if let id = place.account {
+                guard let bank = accounts[id]?.institution, !bank.isEmpty else { return false }
+                banks.insert(bank)
+            }
+            return place.children.allSatisfy(gather)
+        }
+        guard gather(node), banks.count == 1 else { return nil }
+        return banks.first
+    }
+
     private func append(
         _ top: Accounts.Node, group: String, accounts: [String: Account], depth: Int, parent: String?,
-        matched: Bool, into out: inout [Row]
+        bank above: String?, matched: Bool, into out: inout [Row]
     ) {
         guard shows(top, accounts: accounts, matched: matched) else { return }
         var node = top
@@ -123,17 +147,22 @@ public struct AccountTree: Sendable, Equatable {
             names.append(node.name)
             beneath = node.children.filter { shows($0, accounts: accounts, matched: matched) }
         }
-        let title = node.account != nil && beneath.isEmpty ? node.name : names.joined(separator: " : ")
+        let isAccount = node.account != nil && beneath.isEmpty
+        let named = isAccount ? nil : Self.bank(beneath: node, accounts: accounts)
+        let title = isAccount ? node.name : named ?? names.joined(separator: " : ")
+        let bank = named ?? above
         let key = Self.key(group: group, place: node.id)
         // Narrowed, every place on the way to what matches is open, whatever was closed.
         let isOpen = !words.isEmpty || !closed.contains(key)
         out.append(
             Row(
                 group: group, node: node, title: title, account: node.account.flatMap { accounts[$0] },
-                depth: depth, parent: parent, hasChildren: !beneath.isEmpty, isOpen: isOpen))
+                depth: depth, parent: parent, hasChildren: !beneath.isEmpty, isOpen: isOpen, bank: bank))
         guard isOpen else { return }
         for child in beneath {
-            append(child, group: group, accounts: accounts, depth: depth + 1, parent: key, matched: matched, into: &out)
+            append(
+                child, group: group, accounts: accounts, depth: depth + 1, parent: key, bank: bank, matched: matched,
+                into: &out)
         }
     }
 }
@@ -179,7 +208,7 @@ extension AccountTree {
         rows.filter { $0.parent == parent }.map { row in
             let shown = Row(
                 group: row.group, node: row.node, title: row.title, account: row.account, depth: row.depth,
-                parent: row.parent, hasChildren: row.hasChildren, isOpen: isOpen(row.id))
+                parent: row.parent, hasChildren: row.hasChildren, isOpen: isOpen(row.id), bank: row.bank)
             return Line(id: row.id, kind: .place(shown), children: nest(rows, under: row.id))
         }
     }

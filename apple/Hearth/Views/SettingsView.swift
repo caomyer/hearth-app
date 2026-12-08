@@ -47,6 +47,9 @@ enum SettingsPane: String, Hashable {
 final class SettingsRoute {
     static let shared = SettingsRoute()
     var pane = SettingsPane.household
+    /// Whether Banks shows the form a Plaid account's keys are entered in, as a connection
+    /// that found none leads there.
+    var entersKeys = false
 }
 
 /// The window's measures, from the mock: 720 points wide, its panes scrolling inside it.
@@ -311,6 +314,10 @@ private struct BanksPane: View {
             if let books = session.books {
                 PaneHeading(title: "Connections", first: true)
                 connections
+                if books == .own, let keys = session.desk?.keys {
+                    PaneHeading(title: "Plaid account")
+                    PlaidAccountRows(keys: keys)
+                }
                 PaneHeading(title: "What hearth may ask your banks")
                 switches
                 PaneNote(
@@ -386,6 +393,173 @@ private struct BanksPane: View {
                 consent[keyPath: key] = on
                 Task { await session.allow(consent) }
             })
+    }
+}
+
+/// The Plaid accounts the member may connect through, as the engine's `plaid` screen says them:
+/// each one's environment, the connections it has left and who entered it, and the way to
+/// enter keys, or replace them, through the very act the first run's Banks step enters them
+/// with (`HearthKit.KeyEntry`). Keys are secrets: the secret is typed into a secure field, held
+/// only until it is handed to the engine, cleared then whatever the engine says, and the
+/// client ID once they are saved; the engine never tells either back.
+private struct PlaidAccountRows: View {
+    let keys: KeyEntry
+    @Bindable private var route = SettingsRoute.shared
+    @State private var clientID = ""
+    @State private var secret = ""
+    @State private var environment: String?
+    @State private var forHousehold = false
+
+    init(keys: KeyEntry) {
+        self.keys = keys
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let plaid = keys.plaid {
+                if plaid.own == nil, plaid.household == nil {
+                    PaneRow(title: "No Plaid account yet", detail: KeyWords.none) {
+                        enter(household: false, replacing: false)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("settings.plaid.none")
+                }
+                if let own = plaid.own {
+                    PaneRow(title: KeyWords.title(household: false), detail: KeyWords.detail(own, using: plaid.using == "own")) {
+                        enter(household: false, replacing: true)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("settings.plaid.own")
+                }
+                if let household = plaid.household {
+                    PaneRow(
+                        title: KeyWords.title(household: true),
+                        detail: KeyWords.detail(household, using: plaid.using == "household")
+                    ) {
+                        if plaid.maySetHousehold { enter(household: true, replacing: true) }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("settings.plaid.household")
+                }
+                if route.entersKeys {
+                    form(plaid)
+                }
+            } else {
+                PaneNote(text: "What your Plaid account allows is not known yet.")
+            }
+        }
+        .task(id: ObjectIdentifier(keys)) { await keys.refresh() }
+    }
+
+    /// The button that opens the form, for the member's own account or the household's.
+    private func enter(household: Bool, replacing: Bool) -> some View {
+        Button(KeyWords.enter(replacing: replacing)) {
+            keys.forgetRefusal()
+            forHousehold = household
+            route.entersKeys = true
+        }
+        .buttonStyle(SmallButtonStyle())
+        .disabled(route.entersKeys)
+        .accessibilityIdentifier(household ? "settings.plaid.enterHousehold" : "settings.plaid.enter")
+    }
+
+    private func form(_ plaid: PlaidAccounts) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let said = keys.refusal {
+                SetupRefused(said: said, identifier: "settings.plaid.refused")
+            }
+            KeyRow(label: "Client ID") {
+                SetupField(text: $clientID, identifier: "settings.plaid.clientID", label: "Client ID", invalid: keys.refusal != nil)
+            }
+            KeyRow(label: "Secret") {
+                SetupField(
+                    text: $secret, identifier: "settings.plaid.secret", label: "Secret", secure: true,
+                    invalid: keys.refusal != nil)
+            }
+            if plaid.environments.count > 1 {
+                KeyRow(label: "Environment") {
+                    SetupChoice(
+                        options: FirstRunWords.environments(plaid), chosen: chosen(plaid),
+                        identifier: "settings.plaid.environment"
+                    ) { environment = $0 }
+                }
+            }
+            if plaid.maySetHousehold {
+                KeyRow(label: "Whose") {
+                    SetupChoice(
+                        options: [("own", "Mine"), ("household", "The household's")],
+                        chosen: forHousehold ? "household" : "own", identifier: "settings.plaid.scope"
+                    ) { forHousehold = $0 == "household" }
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") {
+                    clientID = ""
+                    secret = ""
+                    keys.forgetRefusal()
+                    route.entersKeys = false
+                }
+                .buttonStyle(SmallButtonStyle())
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("settings.plaid.cancel")
+                Button {
+                    Task { await save(plaid) }
+                } label: {
+                    HStack(spacing: 6) {
+                        if keys.isBusy { ProgressView().controlSize(.mini) }
+                        Text("Save Keys")
+                    }
+                }
+                .buttonStyle(SmallPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(keys.isBusy || clientID.trimmingCharacters(in: .whitespaces).isEmpty || secret.isEmpty)
+                .accessibilityIdentifier("settings.plaid.save")
+            }
+            .padding(.top, 4)
+            Text("Hearth seals the keys under this Mac's keychain and never shows them again.")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.plaid.form")
+    }
+
+    private func chosen(_ plaid: PlaidAccounts) -> String {
+        environment ?? plaid.environments.first ?? ""
+    }
+
+    /// Handed over once, and the secret let go here whatever the engine says.
+    private func save(_ plaid: PlaidAccounts) async {
+        let typed = (clientID, secret)
+        secret = ""
+        let saved = await keys.save(
+            clientID: typed.0, secret: typed.1, environment: chosen(plaid), household: forHousehold)
+        if saved {
+            clientID = ""
+            route.entersKeys = false
+        }
+    }
+}
+
+/// A label and its field, in the Plaid account's form.
+private struct KeyRow<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: () -> Control
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .foregroundStyle(Palette.ink2)
+                .frame(width: 112, alignment: .leading)
+                .accessibilityHidden(true)
+            control()
+                .frame(maxWidth: 320, alignment: .leading)
+            Spacer(minLength: 0)
+        }
     }
 }
 

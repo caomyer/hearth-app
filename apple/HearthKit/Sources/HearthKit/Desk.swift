@@ -50,6 +50,14 @@ public final class Desk {
     public let starters: ScreenModel<Starters>
     /// How the categories read: each act display alone, never a recompute.
     public private(set) var categoryDesk: CategoryDesk!
+    /// Saying whose the member's own connected accounts nobody has claimed yet are, as a bank
+    /// connected after the first run leaves them; nil over an engine that takes no act on the
+    /// household itself.
+    public let claiming: Claiming?
+    /// Entering or replacing a Plaid account's keys, as Settings' Banks does; nil as `claiming`.
+    public let keys: KeyEntry?
+    /// True while a bank just connected is asked for until the bridge has taken it up.
+    public private(set) var bringingIn = false
 
     /// The places of the Accounts tree the person closed (`AccountTree.key`), remembered for
     /// this household as they change.
@@ -114,6 +122,15 @@ public final class Desk {
         categories = ScreenModel(
             engine: engine, screen: "categories", whose: whose, pause: pause, signedOut: signedOut)
         starters = ScreenModel(engine: engine, screen: "starters", pause: pause, signedOut: signedOut)
+        if let keeping = engine as? any Keeping {
+            claiming = Claiming(
+                engine: keeping,
+                whose: ScreenModel(engine: engine, screen: "whose", pause: pause, signedOut: signedOut))
+            keys = KeyEntry(engine: keeping)
+        } else {
+            claiming = nil
+            keys = nil
+        }
         let transactions = transactions
         journals = [{ transactions }]
         categoryDesk = CategoryDesk(engine: engine, signedOut: signedOut) { [weak self] in await self?.relabelled(pause: pause) }
@@ -121,6 +138,8 @@ public final class Desk {
         // What the ledger's steps change is in the books too, once they are worked out again.
         ledger.whenChanged { [weak self] in await self?.decided(pause: pause) }
         whose.whenChanged { [weak self] in await self?.chosen() }
+        // Accounts said to be someone's are in the books once they are worked out again.
+        claiming?.whenClaimed { [weak self] in await self?.claimed(pause: pause) }
     }
 
     /// Home's figures: everything's, or under a choice of whose money, the narrowed ones once
@@ -260,10 +279,22 @@ public final class Desk {
     /// bridge takes it up and, where it may ask the banks, brings its accounts and history in.
     /// The banks are asked again every second until the new one is listed with its accounts
     /// and no sync runs, for a minute at most, then every screen as after a decision.
+    ///
+    /// A new bank's accounts feed nothing until whose they are is said, so the banks list
+    /// none for it: once the bridge may ask the banks, the member's connected accounts nobody
+    /// has claimed (`whose`) are asked for too, and the wait ends once more of them are listed,
+    /// so whose they are can be asked at once.
     public func newBank() async {
+        bringingIn = true
+        defer { bringingIn = false }
         let before = sync.banks?.banks.count ?? 0
+        let unsaid = claiming?.unsaid.count ?? 0
         for _ in 0..<60 {
             await sync.refresh()
+            if let banks = sync.banks, !banks.asking.isEmpty, let claiming {
+                await claiming.whose.refresh()
+                if claiming.unsaid.count > unsaid, !banks.running { break }
+            }
             if let banks = sync.banks, banks.banks.count > before, !banks.running,
                 banks.asking.isEmpty || banks.banks.allSatisfy({ !$0.accounts.isEmpty })
             {
@@ -276,6 +307,14 @@ public final class Desk {
             }
         }
         await accounts.refresh()
+        await decided(pause: pause)
+    }
+
+    /// Whose some connected accounts are was just said: the banks, which list the accounts
+    /// each feeds, at once, and every screen as after a decision, as the books are worked out
+    /// again with the accounts in them.
+    private func claimed(pause: @escaping @Sendable (Duration) async throws -> Void) async {
+        await sync.refresh()
         await decided(pause: pause)
     }
 
