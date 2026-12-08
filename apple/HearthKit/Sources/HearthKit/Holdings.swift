@@ -8,6 +8,8 @@ public struct Holdings: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     /// The day of the newest price behind what is shown.
     public let pricedOn: Day?
     public let accounts: [HeldAccount]

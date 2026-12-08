@@ -12,7 +12,7 @@ struct TransactionsView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar {
+            ScopeBar(whose: .narrows(model.told)) {
                 PeriodMenu(model: model)
             } extra: {
                 JournalFilters(model: model, accounts: accounts, text: $text)

@@ -111,7 +111,11 @@ public enum FrameWords {
             }
             add(line + ".", .caveat)
         }
-        if let tax = ReviewWords.tax(waiting, withTax: withTax, currency: currency, locale: locale) {
+        if waiting.ownMonth == false {
+            // Under a choice of whose money that does not hold the viewer's own month whole,
+            // its figures are not told: the engine's sentence says why, where they would be.
+            if let said = waiting.ownMonthSaid { add(said, .caveat) }
+        } else if let tax = ReviewWords.tax(waiting, withTax: withTax, currency: currency, locale: locale) {
             // What of it rests on review is a caveat; that tax is not spending only explains.
             add(tax, waiting.taxUnreviewed == nil ? .explains : .caveat)
         }

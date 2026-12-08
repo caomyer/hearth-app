@@ -8,6 +8,8 @@ public struct ReviewQueue: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let order: ReviewOrder
     /// Every row waiting on the viewer, whatever the filter.
     public let remaining: Tally

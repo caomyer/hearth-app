@@ -15,7 +15,7 @@ struct StatementsView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar(valuation: valuation, say: say) {
+            ScopeBar(whose: .narrows(told), valuation: valuation, say: say) {
                 ReportsPeriod(model: model)
             }
         } content: {
@@ -52,6 +52,22 @@ struct StatementsView: View {
             get: { model.valuation == .cost },
             set: { cost in Task { await model.choose(cost ? Valuation.cost : .market) } })
         return .live(atCost: atCost, identifier: "statements.valuation")
+    }
+
+    /// Whose money the tab in front is of, as its answer says, else any tab's.
+    private var told: WhoseTold? {
+        let tabs: [WhoseTold?] = [
+            model.summary.content?.whose, model.incomeStatement.content?.whose,
+            model.balanceSheet.content?.whose, model.years.content?.whose,
+        ]
+        let front: WhoseTold? =
+            switch model.tab {
+            case .summary: tabs[0]
+            case .incomeStatement: tabs[1]
+            case .balanceSheet: tabs[2]
+            case .years: tabs[3]
+            }
+        return front ?? tabs.compactMap { $0 }.first
     }
 
     /// The days the tab in front reads, as the engine answered them.

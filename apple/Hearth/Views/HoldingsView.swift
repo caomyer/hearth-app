@@ -25,6 +25,7 @@ struct HoldingsView: View {
     var body: some View {
         ScreenFrame {
             ScopeBar(
+                whose: .narrows(model.content?.whose),
                 valuation: .live(atCost: $atCost, identifier: "holdings.basis"),
                 say: model.content.map { "As of \(Figures.date($0.asOf))" }
             ) {

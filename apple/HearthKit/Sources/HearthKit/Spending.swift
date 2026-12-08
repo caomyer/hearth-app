@@ -11,6 +11,8 @@ public struct Spending: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     /// The month asked, `YYYY-MM`.
     public let month: String
     /// Its days: so far while it is not over, else the whole month.

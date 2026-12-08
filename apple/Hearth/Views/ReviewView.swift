@@ -16,7 +16,12 @@ struct ReviewView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar(say: "Only what you may decide: yours and joint") {
+            // What Review holds is said of everything the viewer may decide; under a choice of
+            // whose money, the menu says whose.
+            ScopeBar(
+                whose: .narrows(review.queue?.whose),
+                say: review.queue?.whose?.current?.isEverything == false ? nil : "Only what you may decide: yours and joint"
+            ) {
                 ScopeGreyed(symbol: "calendar", text: "Everything waiting")
                     .help("Review holds everything waiting, whatever its day.")
                     .accessibilityIdentifier("scope.period")

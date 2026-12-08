@@ -17,7 +17,10 @@ struct SpendingView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar(say: model.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }) {
+            ScopeBar(
+                whose: .narrows(model.content?.whose),
+                say: model.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }
+            ) {
                 if let spending = model.content {
                     MonthMenu(model: model, spending: spending)
                 } else {
@@ -182,7 +185,11 @@ private struct SpendingPage: View {
     private var side: some View {
         VStack(alignment: .leading, spacing: 28) {
             TwelveMonths(spending: spending)
-            NotCountedList(spending: spending)
+            // A heading over nothing says nothing: a month, or a choice of whose money, with no
+            // money out that is not spending has no such list.
+            if !NotCountedList.lines(spending).isEmpty {
+                NotCountedList(spending: spending)
+            }
         }
     }
 }
@@ -416,8 +423,7 @@ private struct NotCountedList: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHead(title: "Not counted as spending")
             VStack(spacing: 0) {
-                // A line with nothing in it this month says nothing.
-                ForEach(spending.notCounted.filter { $0.rows > 0 || $0.amount.amount != 0 }) { line in
+                ForEach(Self.lines(spending)) { line in
                     Button {
                         open(line)
                     } label: {
@@ -449,6 +455,11 @@ private struct NotCountedList: View {
                 }
             }
         }
+    }
+
+    /// The lines it lists: a line with nothing in it this month says nothing.
+    static func lines(_ spending: Spending) -> [Spending.NotCounted] {
+        spending.notCounted.filter { $0.rows > 0 || $0.amount.amount != 0 }
     }
 
     private func open(_ line: Spending.NotCounted) {
