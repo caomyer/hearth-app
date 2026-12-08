@@ -100,8 +100,11 @@ final class ConnectBankTests: XCTestCase {
     }
 
     /// Cancel while Link is open ends `hearth link`, and leaves its session to be finished: the
-    /// button then reads "Finish connecting", and finishing it offers the same session again,
-    /// asking nothing first, so no connection is spent twice.
+    /// button then reads "Finish connecting", and finishing it asks nothing first and sends the
+    /// one `connect`, which takes up that session rather than open another, so no connection is
+    /// spent twice. Each `hearth demo --link` is a stand-in for Plaid of its own, which cannot
+    /// finish a session another began, so the engine says it expired and forgets it, and the
+    /// button is plain again.
     @MainActor
     func testACancelledConnectionIsFinishedRatherThanBegunAgain() {
         let app = accounts()
@@ -117,10 +120,9 @@ final class ConnectBankTests: XCTestCase {
         let finish = expectation(for: NSPredicate(format: "label == 'Finish connecting'"), evaluatedWith: connect)
         wait(for: [finish], timeout: 30)
         connect.click()
-        XCTAssertTrue(juniper.waitForExistence(timeout: 60), "finishing did not offer the session again")
+        waitForTitle("Nothing was connected", in: app)
         XCTAssertFalse(app.buttons["Connect"].exists, "finishing asked what it spends")
-        juniper.click()
-        waitForTitle("Bank connected", in: app)
+        XCTAssertTrue(said(in: app).contains("expired"), "finishing said \(said(in: app))")
         app.buttons["connect.done"].click()
         let plain = expectation(for: NSPredicate(format: "label == 'Connect a bank'"), evaluatedWith: connect)
         wait(for: [plain], timeout: 30)
@@ -146,7 +148,7 @@ final class ConnectBankTests: XCTestCase {
 
         // A first run whose keys were skipped, through to its books.
         let unkeyed = XCUIApplication()
-        unkeyed.launchArguments += ["-firstRun", "banks", "-askAboutLedger", "NO"]
+        unkeyed.launchArguments += ["-firstRun", "banks", "-startScreen", "accounts", "-askAboutLedger", "NO"]
         unkeyed.launch()
         let next = unkeyed.buttons["firstRun.continue"]
         XCTAssertTrue(unkeyed.textFields["firstRun.clientID"].waitForExistence(timeout: 60))
@@ -163,7 +165,6 @@ final class ConnectBankTests: XCTestCase {
         let enabled = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: next)
         wait(for: [enabled], timeout: 60)
         next.click()
-        unkeyed.typeKey("6", modifierFlags: .command)
         let connectUnkeyed = unkeyed.buttons["accounts.connect"]
         XCTAssertTrue(connectUnkeyed.waitForExistence(timeout: 60), "Accounts offers no way to connect a bank")
         connectUnkeyed.click()

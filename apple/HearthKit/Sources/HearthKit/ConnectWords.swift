@@ -54,7 +54,7 @@ public enum ConnectWords {
         case .closed:
             return Said(
                 title: "Nothing was connected",
-                sentence: "Link was closed before you signed in to a bank, so no connection was used.", next: .again)
+                sentence: "Link closed without a bank being connected, so no connection was used.", next: .again)
         case .left(let stop):
             return Said(
                 title: "Nothing was connected",
