@@ -42,9 +42,13 @@ final class AfterConnectTests: XCTestCase {
         XCTAssertTrue(entered.firstMatch.exists, "the account does not say who entered it")
         XCTAssertFalse(app.secureTextFields["settings.plaid.secret"].exists, "the form stayed open with the keys in it")
 
-        // Asking the banks allowed: the engine starts again, approved for it.
+        // Asking the banks allowed, above the Plaid account, the pane scrolled back up to it:
+        // the engine starts again, approved for it.
         let transactions = app.descendants(matching: .any)["settings.transactions"].firstMatch
         XCTAssertTrue(transactions.waitForExistence(timeout: 10))
+        app.scrollViews.containing(.any, identifier: "settings.transactions").firstMatch.scroll(byDeltaX: 0, deltaY: 2000)
+        let hittable = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: transactions)
+        wait(for: [hittable], timeout: 10)
         transactions.click()
         let on = expectation(for: NSPredicate(format: "exists == true AND value == 1"), evaluatedWith: transactions)
         wait(for: [on], timeout: 90)

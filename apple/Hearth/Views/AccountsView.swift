@@ -82,7 +82,7 @@ private struct NoAccountsYet: View {
             .padding(.top, 12)
             if let claiming = navigator.desk.claiming {
                 UnclaimedLine(claiming: claiming, gap: (.top, 20))
-                    .frame(maxWidth: 520)
+                    .frame(maxWidth: 620)
             }
         }
         .multilineTextAlignment(.center)

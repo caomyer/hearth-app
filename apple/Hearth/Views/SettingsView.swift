@@ -314,10 +314,6 @@ private struct BanksPane: View {
             if let books = session.books {
                 PaneHeading(title: "Connections", first: true)
                 connections
-                if books == .own, let keys = session.desk?.keys {
-                    PaneHeading(title: "Plaid account")
-                    PlaidAccountRows(keys: keys)
-                }
                 PaneHeading(title: "What hearth may ask your banks")
                 switches
                 PaneNote(
@@ -334,6 +330,23 @@ private struct BanksPane: View {
                     }
                 }
                 .padding(.top, 12)
+                // Under what hearth may ask, which is what is changed most; brought into view
+                // when the form opens, as a connection that found no keys leads here.
+                if books == .own, let keys = session.desk?.keys {
+                    ScrollViewReader { scroller in
+                        VStack(alignment: .leading, spacing: 0) {
+                            PaneHeading(title: "Plaid account")
+                            PlaidAccountRows(keys: keys)
+                        }
+                        .id(PlaidAccountRows.place)
+                        .onChange(of: SettingsRoute.shared.entersKeys, initial: true) { _, entering in
+                            guard entering else { return }
+                            DispatchQueue.main.async {
+                                withAnimation { scroller.scrollTo(PlaidAccountRows.place, anchor: .bottom) }
+                            }
+                        }
+                    }
+                }
             } else {
                 PaneNote(text: "Open your books to choose what hearth may ask your banks.")
             }
@@ -403,6 +416,8 @@ private struct BanksPane: View {
 /// only until it is handed to the engine, cleared then whatever the engine says, and the
 /// client ID once they are saved; the engine never tells either back.
 private struct PlaidAccountRows: View {
+    /// Where the pane scrolls to when the form opens.
+    static let place = "settings.plaid"
     let keys: KeyEntry
     @Bindable private var route = SettingsRoute.shared
     @State private var clientID = ""

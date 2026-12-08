@@ -126,6 +126,8 @@ struct UnclaimedLine: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Palette.ink2)
                         .lineLimit(2)
+                        // Its own, wherever it is drawn, a centred empty screen's among them.
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("accounts.unclaimed.said")
                     Button(ClaimWords.sayWhose(unsaid)) { navigator.claimShown = true }
