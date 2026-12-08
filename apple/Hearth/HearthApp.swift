@@ -78,7 +78,14 @@ struct HearthApp: App {
         return Session(
             setup: setup, defaults: DebugLaunch.firstRunDefaults ?? .standard, credentials: credentials,
             which: { setup in
-                if throwaway { return .found }
+                // The throwaway household, once founded in its folder, is signed in to again,
+                // as when its engine starts again approved for more.
+                if throwaway {
+                    let founded = DebugLaunch.firstRunDirectory.map {
+                        Setup(dataDirectory: $0.appendingPathComponent("household")).isPresent
+                    }
+                    return founded == true ? .signIn : .found
+                }
                 guard let resources else { throw Engine.Failure.stopped }
                 return try await Engine.which(
                     .which(setup: setup, in: resources, home: home, temporary: NSTemporaryDirectory()))

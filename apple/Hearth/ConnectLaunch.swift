@@ -5,8 +5,8 @@ import HearthKit
 /// connecting a bank is pressed to a state, as a person would, so each can be looked at without
 /// a click. Through the stand-in for Plaid, as every UI test is: `confirm` (the first click's
 /// confirmation), `banks` (the stand-in's banks offered), `connected` and `closed` (one chosen,
-/// or Link closed in it), on the first run `asking` (one connected, then the Banks step's switch
-/// turned on, so its accounts arrive), `waiting` (Link left open and cancelled, so "Finish connecting" is
+/// or Link closed in it), `asking` (one connected, then asking for new transactions turned on,
+/// as the first run's Banks step or Settings does, so its accounts arrive), `waiting` (Link left open and cancelled, so "Finish connecting" is
 /// offered) and, on the seeded sample, `sample`. The states no stand-in reaches are drawn as
 /// they would be, starting nothing: `starting`, `browser` and `resumed` (Link open in the
 /// person's browser), `choosing`, `left`, `failed`, `expired`, `noSlot`, `noKeys`,
@@ -59,14 +59,21 @@ enum ConnectLaunch {
                         (session.firstRun?.banks?.banks ?? session.desk?.sync.banks?.banks ?? []).map(\.institution))
                     flow.choose((opening.banks.first { !known.contains($0.name) } ?? opening.banks.first)?.id)
                     _ = await until(60) { if case .ended = flow.phase { true } else { false } }
-                    guard state == "asking", let run = session.firstRun else { break }
-                    let before = run.whose.content?.accounts.count ?? 0
+                    guard state == "asking" else { break }
+                    let before = session.firstRun?.whose.content?.accounts.count ?? 0
                     flow.dismiss()
-                    // The switch on the Banks step turned on, as a person would.
+                    // The switch turned on, on the Banks step or in Settings, as a person would.
                     var consent = session.consent
                     consent.transactions = true
                     await session.allow(consent)
-                    _ = await until(60) { (session.firstRun?.whose.content?.accounts.count ?? 0) > before }
+                    if session.firstRun != nil {
+                        _ = await until(60) { (session.firstRun?.whose.content?.accounts.count ?? 0) > before }
+                    } else {
+                        _ = await until(60) {
+                            guard let banks = session.desk?.sync.banks?.banks, !banks.isEmpty else { return false }
+                            return banks.allSatisfy { $0.syncedAt != nil }
+                        }
+                    }
                 case "closed":
                     flow.choose(nil)
                     _ = await until(60) { if case .ended = flow.phase { true } else { false } }
