@@ -706,13 +706,23 @@ MIGRATIONS: tuple[str, ...] = (
     -- the Plaid account it was started with. A row is claimed, by one process and its random
     -- `claim`, before Plaid is asked for the session, so two at once never make two; it is
     -- sealed, `expires_at` set, once the Link token and the address it opens are sealed in
-    -- vault_token beside it, never here.
+    -- vault_token beside it under the claim, never here. Whether the process that claimed a
+    -- row not yet sealed is alive is told by a lock it holds, never by a clock.
     CREATE TABLE hosted_links (
         member_id INTEGER PRIMARY KEY REFERENCES members (id),
         claim TEXT NOT NULL,
         credentials TEXT NOT NULL,
         started_at TEXT NOT NULL,
         expires_at TEXT
+    ) STRICT;
+    -- Each Item a Hosted Link session took in, written in the very transaction that records
+    -- the Item, so whoever follows the session after it is forgotten knows whether it connected
+    -- a bank by this alone.
+    CREATE TABLE hosted_link_items (
+        claim TEXT NOT NULL,
+        member_id INTEGER NOT NULL REFERENCES members (id),
+        item_id TEXT NOT NULL,
+        PRIMARY KEY (claim, item_id)
     ) STRICT;
     """,
 )

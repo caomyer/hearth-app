@@ -747,6 +747,7 @@ def test_the_command_changes_nothing_of_the_households(
     away first, and must stay away."""
     conn = sqlite3.connect(household.settings.database)
     try:
+        conn.execute("DROP TABLE hosted_link_items")
         conn.execute("DROP TABLE hosted_links")
         conn.execute("ALTER TABLE review_ruling_rows DROP COLUMN bank")
         conn.execute("DROP TABLE carried_over")

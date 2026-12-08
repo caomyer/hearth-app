@@ -148,7 +148,10 @@ class Registry:
         fallback_name: str,
         days_requested: int,
         now: datetime,
+        hosted_claim: str | None = None,
     ) -> Item:
+        """Record a new Item; with `hosted_claim`, as one the Hosted Link session of that claim
+        took in, in the same transaction, so the one is never written without the other."""
         with transaction(self._db):
             self._db.execute(
                 "INSERT INTO plaid_items (item_id, member_id, credentials, institution_id,"
@@ -164,6 +167,11 @@ class Registry:
                     now.isoformat(),
                 ),
             )
+            if hosted_claim is not None:
+                self._db.execute(
+                    "INSERT INTO hosted_link_items (claim, member_id, item_id) VALUES (?, ?, ?)",
+                    (hosted_claim, member, item_id),
+                )
         found = self.item(item_id)
         assert found is not None  # noqa: S101 - inserted just above
         return found
@@ -172,6 +180,7 @@ class Registry:
         """Undo `add` and `record_accounts` for an Item nothing has synced or mapped yet."""
         with transaction(self._db):
             self._db.execute("DELETE FROM plaid_accounts WHERE item_id = ?", (item_id,))
+            self._db.execute("DELETE FROM hosted_link_items WHERE item_id = ?", (item_id,))
             self._db.execute("DELETE FROM plaid_items WHERE item_id = ?", (item_id,))
 
     def item(self, item_id: str) -> Item | None:
