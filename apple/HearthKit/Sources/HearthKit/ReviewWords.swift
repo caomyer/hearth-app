@@ -244,7 +244,7 @@ public enum ReviewWords {
     private static func destination(of decision: Decision) -> String {
         switch decision {
         case .accept(let row): row.suggested?.label ?? ""
-        case .acceptGroup(_, let rows): rows.first?.suggested?.label ?? ""
+        case .acceptGroup(_, let rows, _): rows.first?.suggested?.label ?? ""
         case .book(_, let to), .moveGroup(_, let to), .moveRow(_, let to): to.label
         case .exclude: ""
         }

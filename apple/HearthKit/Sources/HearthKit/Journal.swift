@@ -7,6 +7,8 @@ public struct Journal: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     /// The period the journal covers, as the engine settled it.
     public let from: Day
     public let to: Day

@@ -105,6 +105,9 @@ public final class ReviewModel {
     /// back through.
     public let sitting: Sitting
 
+    /// Whose money the queue holds: the rows of the chosen part's accounts alone.
+    public let whose: Whose?
+
     private let engine: any Asking
     private let pause: @Sendable (Duration) async throws -> Void
     private let signedOut: @MainActor () -> Void
@@ -122,6 +125,7 @@ public final class ReviewModel {
         decisions: Decisions,
         order: ReviewOrder = .size,
         remember: @escaping @MainActor (ReviewOrder) -> Void = { _ in },
+        whose: Whose? = nil,
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         signedOut: @escaping @MainActor () -> Void = {}
     ) {
@@ -130,6 +134,7 @@ public final class ReviewModel {
         self.pause = pause
         self.signedOut = signedOut
         self.remember = remember
+        self.whose = whose
         var query = ReviewQuery()
         query.order = order
         self.query = query
@@ -241,8 +246,15 @@ public final class ReviewModel {
         let mine = generation
         let before = flow.map(\.id)
         do {
-            let answer = try await engine.ask("review", with: query.given, as: ReviewQueue.self)
+            let (answer, under) =
+                if let whose {
+                    try await whose.ask(engine, "review", with: query.given, as: ReviewQueue.self)
+                } else {
+                    (try await engine.ask("review", with: query.given, as: ReviewQueue.self), nil)
+                }
             guard mine == generation else { return Self.whileReady }
+            // Worked out before another choice of whose money: asked under it at once.
+            guard under == whose?.chosen else { return await reload() }
             switch answer {
             case .ready(let found):
                 queue = found
@@ -382,9 +394,11 @@ public final class ReviewModel {
     }
 
     /// Accepts the rows the group shows, when it is one decision; no other group is offered it.
+    /// It is decided on the desk of the choice of whose money the queue was shown under, the
+    /// one its answer says, as a group may be one decision on one part's rows alone.
     public func accept(_ group: ReviewGroup) async {
         guard group.oneDecision else { return }
-        await decide(.acceptGroup(name: group.name, rows: rows(of: group)), on: nil)
+        await decide(.acceptGroup(name: group.name, rows: rows(of: group), whose: queue?.whose?.chosen), on: nil)
     }
 
     /// Answers every row a group of "Where did it go?" shows with one place.

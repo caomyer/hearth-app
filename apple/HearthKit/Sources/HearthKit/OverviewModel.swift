@@ -40,6 +40,12 @@ public final class ScreenModel<Content: Screen> {
     public let screen: String
     public private(set) var given: Given
 
+    /// Whose money it shows, for a screen that takes `whose`; nil asks as it is.
+    public let whose: Whose?
+    /// Told the choices of whose money an answer offers, of a screen asked of everything
+    /// whatever is chosen.
+    private let hears: Whose?
+
     private let engine: any Asking
     private let pause: @Sendable (Duration) async throws -> Void
     private let signedOut: @MainActor () -> Void
@@ -54,12 +60,16 @@ public final class ScreenModel<Content: Screen> {
         engine: any Asking,
         screen: String = "overview",
         given: Given = [:],
+        whose: Whose? = nil,
+        hears: Whose? = nil,
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         signedOut: @escaping @MainActor () -> Void = {}
     ) {
         self.engine = engine
         self.screen = screen
         self.given = given
+        self.whose = whose
+        self.hears = hears
         self.pause = pause
         self.signedOut = signedOut
     }
@@ -70,9 +80,21 @@ public final class ScreenModel<Content: Screen> {
     public func refresh() async -> Duration? {
         let asked = given
         do {
-            let answer = try await engine.ask(screen, with: asked, as: Content.self)
-            // An answer to what the screen was asked before it was narrowed again is not its.
+            let answer: Answer<Content>
+            let under: String?
+            if let whose {
+                (answer, under) = try await whose.ask(engine, screen, with: asked, as: Content.self)
+            } else {
+                (answer, under) = (try await engine.ask(screen, with: asked, as: Content.self), nil)
+                _ = hears?.told(by: answer)
+            }
+            // An answer to what the screen was asked before it was narrowed again is not its;
+            // the ask that narrowed it brings its own.
             guard asked == given else { return Self.whileLoading }
+            // Nor one worked out before another choice of whose money, which it is asked
+            // under at once, as a screen first asked as the choice was made has nobody else
+            // to ask it again.
+            guard under == whose?.chosen else { return await refresh() }
             switch answer {
             case .ready(let content):
                 state = .ready(content)

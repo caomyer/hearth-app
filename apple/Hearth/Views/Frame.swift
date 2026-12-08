@@ -135,11 +135,21 @@ enum ValuationSlot {
     case greyed
 }
 
+/// Whose money a screen shows (`docs/native.md`, "Whose money").
+enum WhoseSlot {
+    /// A screen whose answer takes `whose`: the menu its answer told, nil while it is asked.
+    case narrows(WhoseTold?)
+    /// A screen that is one thing already, which no choice narrows: greyed, saying whose money
+    /// it is of in the engine's words, or nothing where it has said none.
+    case fixed(String?)
+}
+
 /// The one scope bar, in the same place on every screen: the period, whose money, and where
 /// investments are valued, Market value or Cost; then anything the screen narrows by, and at
 /// the right what the screen covers. A slot a screen cannot honour yet is drawn in its place,
 /// greyed, never left out, so nothing moves from screen to screen.
 struct ScopeBar<Period: View, Extra: View>: View {
+    let whose: WhoseSlot
     var valuation: ValuationSlot?
     var say: String?
     @ViewBuilder let period: Period
@@ -148,9 +158,7 @@ struct ScopeBar<Period: View, Extra: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             period
-            ScopeGreyed(symbol: "person.2", text: "Everything I can see")
-                .help("Whose money: everything you may see. Choosing whose is coming.")
-                .accessibilityIdentifier("scope.whose")
+            WhoseControl(slot: whose)
             if let valuation {
                 Rectangle().fill(Palette.lineStrong).frame(width: 1, height: 18).padding(.horizontal, 4)
                 ValuationSwitch(slot: valuation)
@@ -188,8 +196,58 @@ struct ScopeBar<Period: View, Extra: View>: View {
 }
 
 extension ScopeBar where Extra == EmptyView {
-    init(valuation: ValuationSlot? = nil, say: String? = nil, @ViewBuilder period: () -> Period) {
-        self.init(valuation: valuation, say: say, period: period, extra: { EmptyView() })
+    init(
+        whose: WhoseSlot, valuation: ValuationSlot? = nil, say: String? = nil, @ViewBuilder period: () -> Period
+    ) {
+        self.init(whose: whose, valuation: valuation, say: say, period: period, extra: { EmptyView() })
+    }
+}
+
+/// Whose money, as the scope bar's second control: a menu of the choices the engine offers,
+/// in its order and its words, on every screen that narrows; greyed on one that does not.
+/// The choice is the app's one (`Whose`), so it stands from screen to screen and back.
+private struct WhoseControl: View {
+    let slot: WhoseSlot
+    @Environment(Whose.self) private var whose: Whose?
+
+    var body: some View {
+        switch slot {
+        case .narrows(let told):
+            // While the screen is asked, the choices as the engine last told them; before any
+            // answer has told them, nothing, as no label is the app's to make up.
+            if let whose, let shown = told ?? lastTold(whose), let current = shown.current {
+                ScopeMenu(symbol: "person.2", text: current.label, identifier: "scope.whose") {
+                    Picker("Whose money", selection: chosen(shown, whose)) {
+                        ForEach(shown.choices) { choice in
+                            Text(choice.label).tag(choice.key)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                .help("Whose money: \(current.label)")
+            }
+        case .fixed(let label):
+            if let label {
+                ScopeGreyed(symbol: "person.2", text: label)
+                    .help("Whose money: \(label). Nothing here narrows by whose.")
+                    .accessibilityIdentifier("scope.whose")
+            }
+        }
+    }
+
+    private func lastTold(_ whose: Whose) -> WhoseTold? {
+        guard let current = whose.current else { return nil }
+        return WhoseTold(chosen: current.key, choices: whose.choices)
+    }
+
+    private func chosen(_ shown: WhoseTold, _ whose: Whose) -> Binding<String> {
+        Binding(
+            get: { shown.chosen },
+            set: { key in
+                guard let choice = shown.choices.first(where: { $0.key == key }) else { return }
+                Task { await whose.choose(choice) }
+            })
     }
 }
 
@@ -811,7 +869,7 @@ struct ComingScreen: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar {
+            ScopeBar(whose: .fixed(nil)) {
                 ScopeGreyed(symbol: "calendar", text: "This month")
             }
         } content: {

@@ -36,7 +36,7 @@ struct OverviewView: View {
 
     private var frame: some View {
         ScreenFrame {
-            ScopeBar(say: model.content.map { FrameWords.monthSoFar($0.asOf) }) {
+            ScopeBar(whose: .narrows(model.content?.whose), say: model.content.map { FrameWords.monthSoFar($0.asOf) }) {
                 ScopeGreyed(symbol: "calendar", text: "This month")
                     .help("Home shows this month. Choosing another period is coming.")
                     .accessibilityIdentifier("scope.period")

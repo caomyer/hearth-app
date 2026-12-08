@@ -37,15 +37,26 @@ public final class StatementsModel {
     public let years: ScreenModel<YearByYear>
 
     public init(
-        engine: any Asking, tab: Tab = .summary,
+        engine: any Asking, tab: Tab = .summary, whose: Whose? = nil,
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         signedOut: @escaping @MainActor () -> Void = {}
     ) {
         self.tab = tab
-        summary = ScreenModel(engine: engine, screen: "statement_summary", pause: pause, signedOut: signedOut)
-        incomeStatement = ScreenModel(engine: engine, screen: "income_statement", pause: pause, signedOut: signedOut)
-        balanceSheet = ScreenModel(engine: engine, screen: "balance_sheet", pause: pause, signedOut: signedOut)
-        years = ScreenModel(engine: engine, screen: "year_by_year", pause: pause, signedOut: signedOut)
+        summary = ScreenModel(
+            engine: engine, screen: "statement_summary", whose: whose, pause: pause, signedOut: signedOut)
+        incomeStatement = ScreenModel(
+            engine: engine, screen: "income_statement", whose: whose, pause: pause, signedOut: signedOut)
+        balanceSheet = ScreenModel(
+            engine: engine, screen: "balance_sheet", whose: whose, pause: pause, signedOut: signedOut)
+        years = ScreenModel(engine: engine, screen: "year_by_year", whose: whose, pause: pause, signedOut: signedOut)
+    }
+
+    /// Every tab asked again, as another choice of whose money is: those asked already.
+    public func refresh() async {
+        if summary.state != .starting { await summary.refresh() }
+        if incomeStatement.state != .starting { await incomeStatement.refresh() }
+        if balanceSheet.state != .starting { await balanceSheet.refresh() }
+        if years.state != .starting { await years.refresh() }
     }
 
     /// Every tab over another period.

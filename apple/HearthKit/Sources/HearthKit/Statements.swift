@@ -133,6 +133,8 @@ public struct StatementSummary: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let period: StatementPeriod
     public let against: StatementPeriod
     public let valuation: String
@@ -256,6 +258,8 @@ public struct IncomeStatement: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let period: StatementPeriod
     public let columnsBy: String
     public let covered: Bool
@@ -365,6 +369,8 @@ public struct BalanceSheet: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let period: StatementPeriod
     public let valuation: String
     public let scope: StatementScope
@@ -417,6 +423,8 @@ public struct YearByYear: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let valuation: String
     public let scope: StatementScope
     /// What pay is called, as the engine decides it: "Pay before tax" or "Take-home pay".

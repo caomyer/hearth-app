@@ -10,7 +10,10 @@ struct AccountsView: View {
     var body: some View {
         ScreenFrame {
             // Balances are as of today, whatever period another screen is on.
-            ScopeBar(say: model.content.map { "Balances as of \(Figures.day($0.asOf))" }) {
+            ScopeBar(
+                whose: .narrows(model.content?.whose),
+                say: model.content.map { "Balances as of \(Figures.day($0.asOf))" }
+            ) {
                 ScopeGreyed(symbol: "calendar", text: "As of today")
                     .help("Every balance here is as of today.")
                     .accessibilityIdentifier("scope.period")
@@ -824,7 +827,9 @@ struct AccountView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar {
+            // One account already, which no choice of whose money narrows; the engine does
+            // not say which choice holds it, and no label is the app's to make up.
+            ScopeBar(whose: .fixed(nil)) {
                 // The period is its journal's, where its transactions are shown.
                 if transactions {
                     PeriodMenu(model: screen.journal)

@@ -390,6 +390,7 @@ struct BooksView: View {
                 .environment(navigator)
         }
         .environment(navigator)
+        .environment(navigator.desk.whose)
         .focusedSceneValue(\.navigator, navigator)
         .sheet(isPresented: ledgerShown) {
             LedgerSheet(flow: navigator.desk.ledger) { navigator.place = .overview }
@@ -408,6 +409,27 @@ struct BooksView: View {
         // Home's row of three and its top categories, the books' own month.
         .task { await navigator.desk.spending.watch() }
         .task { await navigator.desk.accounts.watch() }
+        // Home and Accounts under a choice of whose money, kept current while one is chosen.
+        .task(id: navigator.desk.whose.chosen) {
+            guard navigator.desk.whose.narrows else { return }
+            await navigator.desk.narrowedOverview.watch()
+        }
+        .task(id: navigator.desk.whose.chosen) {
+            guard navigator.desk.whose.narrows else { return }
+            await navigator.desk.narrowedAccounts.watch()
+        }
+        .task {
+            // A debug build asked to open under a choice of whose money chooses it, by its
+            // label, once an answer has offered it.
+            guard let label = StartScreen.whose else { return }
+            for _ in 0..<600 {
+                if let choice = navigator.desk.whose.choices.first(where: { $0.label == label }) {
+                    await navigator.desk.whose.choose(choice)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
         .task { await navigator.desk.sync.watch() }
         .task {
             // A debug build asked to open on Settings opens it over the books.
@@ -509,7 +531,7 @@ struct BooksView: View {
     private var detail: some View {
         switch navigator.place ?? .overview {
         case .overview:
-            OverviewView(model: navigator.desk.overview, isSample: isSample)
+            OverviewView(model: navigator.desk.home, isSample: isSample)
         case .spending:
             SpendingView(model: navigator.desk.spendingMonth)
         case .categories:
@@ -518,14 +540,14 @@ struct BooksView: View {
             ReviewView(desk: navigator.desk)
                 .id("review")
         case .transactions:
-            TransactionsView(model: navigator.desk.transactions, accounts: navigator.desk.accounts.content)
+            TransactionsView(model: navigator.desk.transactions, accounts: navigator.desk.accountsShown.content)
                 .id("transactions")
         case .holdings:
             HoldingsView(model: navigator.desk.holdings)
         case .statements:
             StatementsView(model: navigator.desk.statements)
         case .accounts:
-            AccountsView(model: navigator.desk.accounts)
+            AccountsView(model: navigator.desk.accountsShown)
         case .account(let id):
             let name = navigator.desk.accounts.content?.account(id)?.name ?? ""
             AccountView(screen: navigator.page(for: id, named: name))

@@ -10,6 +10,8 @@ public struct Overview: Decodable, Sendable, Equatable {
     public let currency: String
     /// Whether newer books are being computed right now.
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     /// Whether anyone in the household has an account in the books yet. Until someone does,
     /// there is no figure to show: a total over nothing is not a total of zero.
     public let connected: Bool
@@ -50,12 +52,21 @@ public struct Overview: Decodable, Sendable, Equatable {
         /// What this month was booked to expense categories that are not spending, such as a
         /// retirement contribution, which no spending figure counts.
         public let notSpending: Money?
+        /// Whether the figures above are of the viewer's own month: false under a choice of
+        /// whose money that does not hold it whole, where every one of them is null; nil from
+        /// an older engine.
+        public var ownMonth: Bool? = nil
+        /// Where they are not, why, in the engine's words, drawn where they would be.
+        public var ownMonthSaid: String? = nil
 
         public init(
             waiting: Int, spending: Money? = nil, unplacedSpending: Unplaced? = nil,
             unplacedIncome: Unplaced? = nil, notSpending: Money? = nil,
-            spendingWithTax: Money? = nil, tax: Money? = nil, taxUnreviewed: Money? = nil
+            spendingWithTax: Money? = nil, tax: Money? = nil, taxUnreviewed: Money? = nil,
+            ownMonth: Bool? = nil, ownMonthSaid: String? = nil
         ) {
+            self.ownMonth = ownMonth
+            self.ownMonthSaid = ownMonthSaid
             self.waiting = waiting
             self.spending = spending
             self.spendingWithTax = spendingWithTax

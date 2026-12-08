@@ -33,8 +33,9 @@ public enum Destination: Sendable, Hashable {
 public enum Decision: Sendable, Equatable {
     /// One row, as suggested.
     case accept(ReviewRow)
-    /// The rows of a group shown, each as suggested.
-    case acceptGroup(name: String, rows: [ReviewRow])
+    /// The rows of a group shown, each as suggested, under the choice of whose money the queue
+    /// showed them under (`WhoseTold.chosen`), nil from an engine that does not narrow.
+    case acceptGroup(name: String, rows: [ReviewRow], whose: String? = nil)
     /// One row against another category, or one of the viewer's own accounts.
     case book(ReviewRow, to: Destination)
     /// One row is not a transaction.
@@ -70,14 +71,15 @@ public enum Decision: Sendable, Equatable {
         switch self {
         case .accept(let row):
             ["row": .text(row.id), "shown": .text(row.suggested?.name ?? "")]
-        case .acceptGroup(let name, let rows):
-            [
-                "group": .text(name),
-                "rows": .table(
-                    Dictionary(
-                        rows.compactMap { row in row.suggested.map { (row.id, $0.name) } },
-                        uniquingKeysWith: { first, _ in first })),
-            ]
+        case .acceptGroup(let name, let rows, let whose):
+            Whose.given(
+                [
+                    "group": .text(name),
+                    "rows": .table(
+                        Dictionary(
+                            rows.compactMap { row in row.suggested.map { (row.id, $0.name) } },
+                            uniquingKeysWith: { first, _ in first })),
+                ], under: whose)
         case .book(let row, let destination), .moveRow(let row, let destination):
             ["row": .text(row.id), "says": .text(row.says)].merging(destination.given) { $1 }
         case .exclude(let row):
@@ -103,7 +105,7 @@ public enum Decision: Sendable, Equatable {
     var count: Int {
         switch self {
         case .accept, .book, .exclude, .moveRow: 1
-        case .acceptGroup(_, let rows): rows.count
+        case .acceptGroup(_, let rows, _): rows.count
         case .moveGroup(let group, _): group.rows.count
         }
     }
