@@ -684,11 +684,13 @@ private struct WhoseStep: View {
             if let whose = run.whose.content {
                 if whose.accounts.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "building.columns").accessibilityHidden(true)
+                        Image(systemName: "building.columns")
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
                         Text("No bank is connected yet, so no account waits to be said whose it is.")
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.system(size: 13))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(Palette.ink2)
                     .padding(.top, 22)
                     .accessibilityElement(children: .combine)
@@ -715,6 +717,7 @@ private struct WhoseStep: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: "lock")
                             .foregroundStyle(Palette.privacy)
+                            .frame(width: 16)
                             .accessibilityHidden(true)
                         Text("Once said, whose an account is cannot be changed.")
                             .fixedSize(horizontal: false, vertical: true)
