@@ -85,6 +85,10 @@ class Linked(StrEnum):
     NO_KEYS = "no_keys"
 
 
+CLAIM_LOCK_CODE = "HEARTH_CLAIM_LOCK"
+"""`failed`'s code when the member's claim lock cannot be used: something other than a plain
+file of this user's is where it is kept in the data directory (``Connector.start_hosted``)."""
+
 CHOSEN = "chosen"
 """What a stand-in's `choose` is told once the invented bank is chosen, or Link closed."""
 
@@ -350,6 +354,14 @@ def _refusal(identity: int, refused: Refused) -> Answer:
             return {"id": identity, "outcome": Linked.NO_KEYS.value}
         case Refusal.NO_SLOT:
             return {"id": identity, "outcome": Linked.NO_SLOT.value}
+        case Refusal.CLAIM_LOCK:
+            # A code of hearth's own, as Plaid was never asked.
+            return {
+                "id": identity,
+                "outcome": Linked.FAILED.value,
+                "code": CLAIM_LOCK_CODE,
+                "request": None,
+            }
         case _:
             _log.warning("hearth link was refused: %s", runlog.code(refused.reason.name))
             return {

@@ -41,8 +41,9 @@ KEPT = (
 """The files hearth keeps at the top of a data directory, besides its log and the files a
 rollover of it keeps (``hearth.log``, ``hearth.log.1``, ...)."""
 
-KEPT_FOLDERS = ("ledger-base", "statements")
-"""The folders hearth keeps in it: the ledger it imported, and statements members uploaded."""
+KEPT_FOLDERS = ("ledger-base", "statements", "hosted-links")
+"""The folders hearth keeps in it: the ledger it imported, statements members uploaded, and the
+locks of Hosted Link claims (``hearth.plaid.connector.claim_lock``)."""
 
 INTERRUPTED = frozenset(
     {DATABASE_FILE, f"{DATABASE_FILE}-wal", f"{DATABASE_FILE}-shm", f"{DATABASE_FILE}-journal"}

@@ -21,6 +21,10 @@ public enum ConnectWords {
         public let next: Next
     }
 
+    /// The one `failed` code that is hearth's own, not Plaid's: it could not use the member's
+    /// claim lock in its data folder, so Plaid was never asked (`docs/native.md`, "The wire").
+    public static let claimLock = "HEARTH_CLAIM_LOCK"
+
     /// The native confirmation before the first connection on a household: what it spends.
     public static func confirmation(_ account: PlaidAccounts.Account) -> String {
         "Connecting a bank uses one of your Plaid account's connections (\(account.remaining) of \(account.allowance) left)."
@@ -62,6 +66,12 @@ public enum ConnectWords {
                 title: "Nothing was connected",
                 sentence: "Link was closed after your bank's sign-in opened, so Plaid may count a connection hearth never received."
                     + plaid(stop),
+                next: .again)
+        case .failed(let stop) where stop.code == claimLock:
+            // Hearth's own code, before Plaid was asked anything: no Plaid code to name.
+            return Said(
+                title: "Nothing was connected",
+                sentence: "Hearth could not start a connection because of a file in its own data folder, so nothing reached Plaid or your bank.",
                 next: .again)
         case .failed(let stop):
             let said =

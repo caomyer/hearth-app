@@ -8,12 +8,14 @@ step of the script, which moves the test's clock; nothing here sleeps.
 
 import json
 import logging
+import subprocess
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,13 +26,13 @@ from hearth.native.linking import END, Linked, Linker
 from hearth.plaid.approval import Approval, Operation
 from hearth.plaid.connector import (
     CLAIM_POLL_SECONDS,
-    CLAIM_STALE,
     HOSTED_POLL_SECONDS,
     Connector,
     Ended,
     HostedStart,
     Refusal,
     Refused,
+    claim_lock,
 )
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import Registry
@@ -1006,8 +1008,9 @@ def test_an_exchange_failing_for_a_while_is_finished_by_the_next_click(world: Wo
 # Two clicks at once.
 
 
-def claimed(world: World, username: str, *, at: object) -> None:
-    """A claim on `username`'s session, as a process asking Plaid for one has made it."""
+def claimed(world: World, username: str, *, at: datetime) -> Path:
+    """A claim on `username`'s session, as a process asking Plaid for one has made it, started
+    `at` by its own clock; the lock its process would hold."""
     conn = world.connect()
     try:
         member = members.find(conn, username)
@@ -1015,10 +1018,23 @@ def claimed(world: World, username: str, *, at: object) -> None:
         conn.execute(
             "INSERT INTO hosted_links (member_id, claim, credentials, started_at)"
             " VALUES (?, 'another-process', 'whichever', ?)",
-            (member.id, at.isoformat()),  # type: ignore[attr-defined]
+            (member.id, at.isoformat()),
         )
     finally:
         conn.close()
+    lock = claim_lock(world.settings.data_dir, member.id)
+    lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return lock
+
+
+HOLDS = """
+import fcntl, os, signal, sys
+descriptor = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(descriptor, fcntl.LOCK_EX)
+print("held", flush=True)
+signal.pause()
+"""
+"""A process that holds a claim lock until it is killed."""
 
 
 def test_two_clicks_at_once_open_one_session_between_them(world: World) -> None:
@@ -1077,38 +1093,124 @@ def test_two_clicks_at_once_open_one_session_between_them(world: World) -> None:
     assert creates(relay) == 1
 
 
-def test_a_claim_not_yet_sealed_is_waited_on_and_plaid_asked_nothing(world: World) -> None:
+def test_a_claim_whose_process_lives_is_waited_on_however_long_and_taken_once_it_dies(
+    world: World,
+) -> None:
+    """Whether the process that claimed a session lives is what the system says of its lock: a
+    real process holds it, so the claim is waited on whatever the clock reads, and once that
+    process is killed, with no chance to let go of anything, the next click takes over."""
     relay, setup = production(world)
     keyed(world, setup, "dana")
-    claimed(world, "dana", at=world.clock())
-    sent = len(relay.sent)
-
-    script = run(world, setup, sign_in("dana"), CONNECT, WAIT, WAIT)
-
-    assert script.told == [{"id": 1, "outcome": "signed_in"}]
-    assert script.waited == [CLAIM_POLL_SECONDS, CLAIM_POLL_SECONDS]
-    assert len(relay.sent) == sent
-
-
-def test_a_claim_whose_process_died_before_sealing_is_taken_over(world: World) -> None:
-    relay, setup = production(world)
-    keyed(world, setup, "dana")
-    claimed(world, "dana", at=world.clock())
-
-    script = run(
-        world,
-        setup,
-        sign_in("dana"),
-        CONNECT,
-        WAIT,
-        lambda _told: world.clock.advance(CLAIM_STALE),
-        WAIT,
+    lock = claimed(world, "dana", at=world.clock())
+    holder = subprocess.Popen(  # noqa: S603 - this interpreter, running the script above
+        [sys.executable, "-c", HOLDS, str(lock)], stdout=subprocess.PIPE, text=True
     )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline() == "held\n"
+        sent = len(relay.sent)
+
+        script = run(
+            world,
+            setup,
+            sign_in("dana"),
+            CONNECT,
+            WAIT,
+            lambda _told: world.clock.advance(timedelta(hours=3)),
+            WAIT,
+        )
+
+        assert script.told == [{"id": 1, "outcome": "signed_in"}]
+        assert script.waited == [CLAIM_POLL_SECONDS, CLAIM_POLL_SECONDS]
+        assert len(relay.sent) == sent
+    finally:
+        holder.kill()
+        holder.communicate()
+
+    taken = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert taken.told[1]["outcome"] == "opening"
+    assert taken.told[1]["resumed"] is False
+    assert creates(relay) == 1
+    assert waiting(world, "dana")
+
+
+@pytest.mark.parametrize("by", [timedelta(0), timedelta(hours=1), -timedelta(days=1)])
+def test_a_claim_nobody_holds_is_taken_over_at_once_whatever_the_clock(
+    world: World, by: timedelta
+) -> None:
+    """A process killed between claiming and sealing: its claim is taken over by the next
+    click straight away, whether the clock reads the claim as just made, as made in the future
+    after the clock was set back, or as long ago."""
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    claimed(world, "dana", at=world.clock() + by)
+
+    script = run(world, setup, sign_in("dana"), CONNECT)
 
     assert script.told[1]["outcome"] == "opening"
     assert script.told[1]["resumed"] is False
     assert creates(relay) == 1
     assert waiting(world, "dana")
+
+
+def test_a_claim_lost_before_sealing_never_hands_out_its_address(world: World) -> None:
+    """If the row stops being a process's claim while it asks Plaid, its session is never
+    told: its seals are taken away and it follows the session the row now holds."""
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    holders: list[HostedStart] = []
+
+    def transport(url: str, body: bytes) -> tuple[int, bytes]:
+        answer = relay(url, body)
+        if url.endswith("/link/token/create") and not holders:
+            # Another process takes the row meanwhile, its own session sealed in it.
+            conn = world.connect()
+            try:
+                conn.execute("DELETE FROM hosted_links")
+            finally:
+                conn.close()
+            with connector(world, setup, "dana") as theirs:
+                taken = theirs._open_hosted()
+            assert taken is not None
+            holders.append(taken)
+        return answer
+
+    script = run(world, replace(setup, transport=transport), sign_in("dana"), CONNECT)
+
+    (theirs,) = holders
+    assert script.told[1] == {
+        "id": 2,
+        "outcome": "opening",
+        "url": theirs.url.reveal(),
+        "resumed": True,
+    }
+    assert len(script.told) == 2
+    assert creates(relay) == 2
+    assert waiting(world, "dana")
+
+
+def test_a_bank_connected_elsewhere_meanwhile_never_stands_for_one_the_session_lost(
+    world: World,
+) -> None:
+    """The person connects at the address, the public token expires unexchanged, and they
+    connect another bank through the pages meanwhile: the session is told `expired`, as it
+    took in nothing, whatever else the member connected."""
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT, WAIT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+    world.plaid.expire_public_tokens()
+    with connector(world, setup, "dana") as mine:
+        started = mine.start_link(served_at="https://localhost:8000")
+        public = world.plaid.public_token(started.link_token, "ins_blake")
+        mine.finish_link(Secret(public), "", first_sync=False)
+
+    resumed = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert resumed.told[1:] == [{"id": 2, "outcome": "expired"}]
+    assert institutions_of(world, "dana") == ["ins_blake"]
+    assert not waiting(world, "dana")
 
 
 # A wait is to a deadline.
@@ -1253,3 +1355,129 @@ def test_a_bank_beyond_the_connections_left_is_not_taken_and_said_by_code(
     assert institutions_of(world, "dana") == ["ins_casey"]
     assert any("NO_SLOT" in record.getMessage() for record in caplog.records)
     assert not waiting(world, "dana")
+
+
+# Nothing of a session outlives it, and the lock is a plain file of this user's or nothing.
+
+
+def seals_of(world: World, username: str) -> list[str]:
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT item_id FROM vault_token WHERE member_id = ?"
+                " AND item_id LIKE 'hosted-link:%' ORDER BY item_id",
+                (member.id,),
+            )
+        ]
+    finally:
+        conn.close()
+
+
+def test_a_process_killed_while_forgetting_leaves_no_seal_behind(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_exit(token_of(first.told), status="requires_credentials")
+
+    def killed(_self: Connector, _claim: str) -> bool:
+        raise SystemExit(0)  # as a SIGTERM lands, between the seals and the row
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Connector, "_unclaim", killed)
+        with pytest.raises(SystemExit):
+            run(world, setup, sign_in("dana"), CONNECT)
+    assert seals_of(world, "dana") == []
+
+    again = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert again.told[1]["outcome"] == "opening"
+    assert again.told[1]["resumed"] is False
+    assert len(seals_of(world, "dana")) == 2
+    assert waiting(world, "dana")
+
+
+def test_seals_no_row_names_are_swept_by_the_next_click(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    with connector(world, setup, "dana") as mine:
+        vault = mine._vault()
+        vault.put(mine._viewer.id, "hosted-link:orphan:token", Secret("link-demo-orphan"))
+        vault.put(mine._viewer.id, "hosted-link:orphan:url", Secret("https://orphan.invalid"))
+
+    script = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert script.told[1]["outcome"] == "opening"
+    sealed = seals_of(world, "dana")
+    assert len(sealed) == 2
+    assert not any("orphan" in name for name in sealed)
+
+
+def junk(world: World, what: str) -> None:
+    """Something other than a plain file of this user's where the claim lock is kept."""
+    conn = world.connect()
+    try:
+        member = members.find(conn, "dana")
+        assert member is not None
+    finally:
+        conn.close()
+    lock = claim_lock(world.settings.data_dir, member.id)
+    elsewhere = world.settings.data_dir.parent / f"elsewhere-{what}"
+    match what:
+        case "folder_at_lock":
+            lock.mkdir(parents=True)
+        case "file_at_folder":
+            lock.parent.write_text("")
+        case "link_at_lock":
+            lock.parent.mkdir(mode=0o700)
+            elsewhere.write_text("")
+            lock.symlink_to(elsewhere)
+        case "link_at_folder":
+            elsewhere.mkdir()
+            lock.parent.symlink_to(elsewhere)
+
+
+@pytest.mark.parametrize(
+    "what", ["folder_at_lock", "file_at_folder", "link_at_lock", "link_at_folder"]
+)
+def test_a_claim_lock_that_cannot_be_used_is_told_failed_by_hearths_own_code(
+    world: World, caplog: pytest.LogCaptureFixture, what: str
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    junk(world, what)
+    sent = len(relay.sent)
+
+    with caplog.at_level(logging.WARNING):
+        script = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert script.told[1:] == [
+        {"id": 2, "outcome": "failed", "code": "HEARTH_CLAIM_LOCK", "request": None}
+    ]
+    assert len(relay.sent) == sent
+    assert live_sessions(world, "dana") == 0
+    assert not waiting(world, "dana")
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "claim lock cannot be used" in logged
+    assert str(world.settings.data_dir) not in logged
+    assert "elsewhere" not in logged
+
+
+def test_the_claim_locks_folder_is_kept_private_as_the_others_are(world: World) -> None:
+    from hearth import datadir
+
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    run(world, setup, sign_in("dana"), CONNECT)
+    folder = world.settings.data_dir / "hosted-links"
+    assert folder.stat().st_mode & 0o777 == 0o700
+    folder.chmod(0o755)
+
+    assert datadir.keep_private(world.settings.data_dir) >= 1
+
+    assert folder.stat().st_mode & 0o777 == 0o700
