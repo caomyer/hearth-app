@@ -46,7 +46,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
 
@@ -231,10 +231,18 @@ class Linker:
                 clock=self.clock,
                 runner=_never,
             )
+
+            def claimed(seconds: float) -> bool:
+                # Another ``hearth link`` of the member's is asking Plaid for a session: wait
+                # for it to seal it, then follow that one.
+                return self._idle(seconds, conn, identity, lambda _chosen: False)
+
             try:
-                start = connector.start_hosted()
+                start = connector.start_hosted(wait=claimed)
             except Refused as refused:
                 self._send(_refusal(identity, refused))
+                return
+            if start is None:
                 return
             opened = False
 
@@ -271,10 +279,13 @@ class Linker:
         chose: Callable[[str | None], bool],
     ) -> bool:
         """Wait `seconds` for Plaid's next answer, answering what the app sends meanwhile;
-        whether to carry on following. A line never shortens the wait but a stand-in's choice,
-        so nothing the app sends asks Plaid more often."""
+        whether to carry on following. The wait runs to a deadline no line moves, ended early
+        only by a stand-in's choice: nothing the app sends asks Plaid more often or less often,
+        or puts off noticing that the member was signed out everywhere."""
+        deadline = self.clock() + timedelta(seconds=seconds)
         while True:
-            line = self.read(seconds)
+            left = (deadline - self.clock()).total_seconds()
+            line = self.read(left) if left > 0 else None
             if isinstance(line, _End):
                 _log.info("the app closed its end while Link was open: it stays sealed")
                 return False

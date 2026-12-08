@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from hearth.plaid.approval import Approval, Operation
-from hearth.plaid.client import Credentials, Environment, PlaidClient
+from hearth.plaid.client import Credentials, Environment, Institution, PlaidClient
 from hearth.plaid.fake import DEMO_INSTITUTIONS, FakePlaid
 from hearth.plaid.feed import Feed
 from hearth.plaid.registry import History, Registry
@@ -104,6 +104,52 @@ def test_the_older_on_success_still_gives_its_public_token() -> None:
     assert session.public_token == Secret("public-production-older")
     assert session.institution is not None
     assert session.institution.id == "ins_2"
+
+
+def test_every_bank_of_every_session_comes_with_its_own_institution() -> None:
+    def added(token: str, name: str, institution_id: str) -> dict[str, object]:
+        return {
+            "public_token": token,
+            "institution": {"name": name, "institution_id": institution_id},
+        }
+
+    transport = answered(
+        {
+            "link_session_id": "s1",
+            "finished_at": "2026-10-18T12:05:00Z",
+            "results": {
+                "item_add_results": [
+                    added("public-production-a", "Gryphon Mutual", "ins_1"),
+                    added("public-production-b", "Wyvern Savings", "ins_2"),
+                ]
+            },
+        },
+        {
+            "link_session_id": "s2",
+            "finished_at": "2026-10-18T12:09:00Z",
+            "results": None,
+            "on_success": {
+                "public_token": "public-production-c",
+                "metadata": {"institution": {"name": "Older", "institution_id": "ins_3"}},
+            },
+        },
+        {
+            "link_session_id": "s3",
+            "finished_at": "2026-10-18T12:10:00Z",
+            "results": {
+                "item_add_results": [added("public-production-a", "Gryphon Mutual", "ins_1")]
+            },
+        },
+    )
+
+    session = production(transport, LINK).link_session(TOKEN)
+
+    assert [(a.public_token.reveal(), a.institution) for a in session.added] == [
+        ("public-production-a", Institution("ins_1", "Gryphon Mutual")),
+        ("public-production-b", Institution("ins_2", "Wyvern Savings")),
+        ("public-production-c", Institution("ins_3", "Older")),
+    ]
+    assert "public-production" not in repr(session)
 
 
 def test_a_session_that_ended_without_a_bank_says_why_in_codes_alone() -> None:
