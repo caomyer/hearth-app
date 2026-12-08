@@ -1355,3 +1355,129 @@ def test_a_bank_beyond_the_connections_left_is_not_taken_and_said_by_code(
     assert institutions_of(world, "dana") == ["ins_casey"]
     assert any("NO_SLOT" in record.getMessage() for record in caplog.records)
     assert not waiting(world, "dana")
+
+
+# Nothing of a session outlives it, and the lock is a plain file of this user's or nothing.
+
+
+def seals_of(world: World, username: str) -> list[str]:
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT item_id FROM vault_token WHERE member_id = ?"
+                " AND item_id LIKE 'hosted-link:%' ORDER BY item_id",
+                (member.id,),
+            )
+        ]
+    finally:
+        conn.close()
+
+
+def test_a_process_killed_while_forgetting_leaves_no_seal_behind(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_exit(token_of(first.told), status="requires_credentials")
+
+    def killed(_self: Connector, _claim: str) -> bool:
+        raise SystemExit(0)  # as a SIGTERM lands, between the seals and the row
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Connector, "_unclaim", killed)
+        with pytest.raises(SystemExit):
+            run(world, setup, sign_in("dana"), CONNECT)
+    assert seals_of(world, "dana") == []
+
+    again = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert again.told[1]["outcome"] == "opening"
+    assert again.told[1]["resumed"] is False
+    assert len(seals_of(world, "dana")) == 2
+    assert waiting(world, "dana")
+
+
+def test_seals_no_row_names_are_swept_by_the_next_click(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    with connector(world, setup, "dana") as mine:
+        vault = mine._vault()
+        vault.put(mine._viewer.id, "hosted-link:orphan:token", Secret("link-demo-orphan"))
+        vault.put(mine._viewer.id, "hosted-link:orphan:url", Secret("https://orphan.invalid"))
+
+    script = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert script.told[1]["outcome"] == "opening"
+    sealed = seals_of(world, "dana")
+    assert len(sealed) == 2
+    assert not any("orphan" in name for name in sealed)
+
+
+def junk(world: World, what: str) -> None:
+    """Something other than a plain file of this user's where the claim lock is kept."""
+    conn = world.connect()
+    try:
+        member = members.find(conn, "dana")
+        assert member is not None
+    finally:
+        conn.close()
+    lock = claim_lock(world.settings.data_dir, member.id)
+    elsewhere = world.settings.data_dir.parent / f"elsewhere-{what}"
+    match what:
+        case "folder_at_lock":
+            lock.mkdir(parents=True)
+        case "file_at_folder":
+            lock.parent.write_text("")
+        case "link_at_lock":
+            lock.parent.mkdir(mode=0o700)
+            elsewhere.write_text("")
+            lock.symlink_to(elsewhere)
+        case "link_at_folder":
+            elsewhere.mkdir()
+            lock.parent.symlink_to(elsewhere)
+
+
+@pytest.mark.parametrize(
+    "what", ["folder_at_lock", "file_at_folder", "link_at_lock", "link_at_folder"]
+)
+def test_a_claim_lock_that_cannot_be_used_is_told_failed_by_hearths_own_code(
+    world: World, caplog: pytest.LogCaptureFixture, what: str
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    junk(world, what)
+    sent = len(relay.sent)
+
+    with caplog.at_level(logging.WARNING):
+        script = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert script.told[1:] == [
+        {"id": 2, "outcome": "failed", "code": "HEARTH_CLAIM_LOCK", "request": None}
+    ]
+    assert len(relay.sent) == sent
+    assert live_sessions(world, "dana") == 0
+    assert not waiting(world, "dana")
+    logged = " ".join(record.getMessage() for record in caplog.records)
+    assert "claim lock cannot be used" in logged
+    assert str(world.settings.data_dir) not in logged
+    assert "elsewhere" not in logged
+
+
+def test_the_claim_locks_folder_is_kept_private_as_the_others_are(world: World) -> None:
+    from hearth import datadir
+
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    run(world, setup, sign_in("dana"), CONNECT)
+    folder = world.settings.data_dir / "hosted-links"
+    assert folder.stat().st_mode & 0o777 == 0o700
+    folder.chmod(0o755)
+
+    assert datadir.keep_private(world.settings.data_dir) >= 1
+
+    assert folder.stat().st_mode & 0o777 == 0o700

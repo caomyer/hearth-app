@@ -12,6 +12,7 @@ what to do about it, before Plaid Link ever opens.
 """
 
 import contextlib
+import errno
 import fcntl
 import itertools
 import logging
@@ -19,6 +20,7 @@ import os
 import re
 import secrets
 import sqlite3
+import stat
 import threading
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -138,6 +140,9 @@ class Refusal(StrEnum):
     WRONG_ADDRESS = "wrong-address"
     """Opened from an address other than the one Plaid brings the member back to, where this
     browser holds no session and the tab holds no Link token."""
+    CLAIM_LOCK = "claim-lock"
+    """The member's Hosted Link claim lock could not be taken: something other than a plain
+    file of this user's is at its path (`claim_lock`)."""
 
 
 class Refused(Exception):  # noqa: N818 - it names an outcome, not a fault
@@ -480,7 +485,10 @@ def _sealed(claim: str) -> tuple[str, str]:
     """What the Link token and address of the session of `claim` are sealed under in the vault,
     beside the member's Items, whose ids never hold a colon: by claim, so two sessions' seals
     are never one another's."""
-    return f"hosted-link:{claim}:token", f"hosted-link:{claim}:url"
+    return f"{_SEALED_PREFIX}{claim}:token", f"{_SEALED_PREFIX}{claim}:url"
+
+
+_SEALED_PREFIX = "hosted-link:"
 
 
 _EARLY = frozenset({"requires_credentials", "institution_not_found", "institution_not_supported"})
@@ -939,6 +947,7 @@ class Connector:
             with self._claiming() as held:
                 if held:
                     row = self._hosted_row()
+                    self._sweep_seals(None if row is None else row[0])
                     if row is None or row[3] is None:
                         if row is not None:
                             # Claimed and never sealed by a process that has gone: its lock
@@ -956,8 +965,24 @@ class Connector:
         """Hold the member's claim lock while the block runs, if no other process holds it;
         whether it is held."""
         path = claim_lock(self._data_dir, self._viewer.id)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            folder = path.parent.lstat()
+            if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid():
+                raise NotADirectoryError(errno.ENOTDIR, "not a folder of this user's")
+            # Never through a link planted at its path, and never left open in a child.
+            descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                os.close(descriptor)
+                raise IsADirectoryError(errno.EISDIR, "not a plain file")
+        except OSError as error:
+            # By its error's name alone: the path names the member's folder.
+            _log.warning(
+                "member %s: the Hosted Link claim lock cannot be used: %s",
+                self._viewer.id,
+                errno.errorcode.get(error.errno or 0, "unknown"),
+            )
+            raise Refused(Refusal.CLAIM_LOCK) from None
         try:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1270,12 +1295,23 @@ class Connector:
         return gone.rowcount == 1
 
     def _abandon(self, claim: str) -> None:
-        """Forget the session of `claim`, its row if the row is still its own, and its seals,
-        which are its own alone."""
-        self._unclaim(claim)
+        """Forget the session of `claim`, its seals, which are its own alone, and then its row
+        if the row is still its own: a process killed between leaves a row naming no seal, which
+        the next to find it forgets, never seals no row names."""
         vault = self._vault()
         for name in _sealed(claim):
             vault.delete(self._viewer.id, name)
+        self._unclaim(claim)
+
+    def _sweep_seals(self, kept: str | None) -> None:
+        """Take away every Hosted Link seal of the member's but `kept`'s, the claim the row
+        names: what a process killed while forgetting a session left. Only while the claim lock
+        is held, so no claim is being sealed meanwhile."""
+        vault = self._vault()
+        keep = set(_sealed(kept)) if kept is not None else set()
+        for name in vault.item_ids(self._viewer.id):
+            if name.startswith(_SEALED_PREFIX) and name not in keep:
+                vault.delete(self._viewer.id, name)
 
     def _forget_hosted(self, start: HostedStart) -> None:
         """Forget `start`'s session, and only it: a session another process started since is

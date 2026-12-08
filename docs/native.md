@@ -946,6 +946,7 @@ It opens the household in `HEARTH_DATA_DIR`, as `hearth bridge` does.
    - `closed`: Link closed before the person signed in anywhere, so nothing was made and no connection used; or another `hearth link` of the member's finished the session meanwhile and recorded no bank of it.
    - `left`: Link closed after a bank's own sign-in opened, or at a later step, so Plaid may count a connection hearth never received; it carries `code` and `request`, Plaid's error code and request id, each null where Plaid gave none.
    - `failed`: Link, or Plaid when asked, stopped on an error, with `code` and `request` as `left` has them, for instance `{"id": 2, "outcome": "failed", "code": "INSTITUTION_DOWN", "request": "a1b2c3"}`.
+     One code is hearth's own, `HEARTH_CLAIM_LOCK`, before Plaid is asked anything: something other than a plain file of this user's is where the member's claim lock is kept, `hosted-links/` in the data directory, which hearth keeps private as it does its other folders.
    - `expired`: the address expired before any session of it ended, or a bank it connected can no longer be taken in, its public token expired or Plaid failing to exchange it until it did.
    - Before anything is opened instead: `no_keys`, the member has no Plaid account to connect through, or `no_slot`, it has no connection left.
    Then the process revokes its session and exits.
@@ -964,6 +965,8 @@ Quitting while Link is open is the one moment Plaid holds what hearth does not: 
 The row is claimed first, before Plaid is asked for a session: one row per member, taken by the table's own key while the claiming process holds the member's claim lock, an exclusive lock on a file in the data directory (`claim_lock`), from the claim until the session is sealed or given up, so two clicks at once make one session, never two.
 A `hearth link` that finds the row claimed and not yet sealed tries the lock without waiting for it: held, the claiming process lives, so it waits however long Plaid takes, which Plaid's own call timeouts bound, then follows that session as a resumed one, and Plaid is asked for no second token; free, the claiming process has ended, however it ended, as the system lets a lock go with its process, so the claim is taken over at once.
 No clock decides it, so neither a Mac asleep through a Plaid call nor a clock set back can make two sessions of one or keep a dead claim.
+The lock is opened never through a link and never left open in a child process.
+Forgetting a session takes away its seals before its row, and whoever holds the lock takes away any seal of the member's no row names, so a process killed while forgetting leaves nothing behind.
 Each session's Link token and address are sealed under its own claim, and the address is handed out only once the row is sealed as that claim's; a process that finds its claim gone before sealing takes its seals away, never tells its address, and follows the session the row holds instead.
 
 A session is forgotten no later than the moment it can no longer succeed:
