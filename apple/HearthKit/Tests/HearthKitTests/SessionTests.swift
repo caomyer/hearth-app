@@ -507,9 +507,21 @@ struct SessionTests {
         #expect(session.remembered == .own)
         #expect(FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).begun == .ledger)
 
+        // On through whose each account is, the categories and the closing step.
         await run.next()
+        #expect(run.step == .whose)
+        await run.next()
+        #expect(run.step == .categories)
+        await harness.foundings[0].expect(acts: [ActResult(outcome: .amended)])
+        await run.next()
+        #expect(run.step == .ready)
+        #expect(session.screen == .firstRun)
+        #expect(!FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).isFinished)
+
+        await run.finish(.review)
         #expect(session.screen == .open(.own))
         #expect(session.desk != nil)
+        #expect(session.desk?.landing == .review)
         #expect(session.firstRun == nil)
         #expect(FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).isFinished)
         // The engine that founded the household is its bridge from then on.
@@ -529,7 +541,7 @@ struct SessionTests {
         #expect(session.screen == .signIn(.throttled))
         #expect(await harness.credentials.kept.isEmpty)
 
-        // The household has no Plaid account yet, so the keys step is shown once they are in.
+        // The engine names the banks next, so the keys step is shown once they are in.
         harness.nextOwnFounding = ScriptedFounding(signIns: [.signedIn])
         try Data().write(to: harness.setup.dataDirectory.appendingPathComponent("hearth.sqlite3"))
         let later = harness.session()
@@ -540,19 +552,39 @@ struct SessionTests {
         #expect(later.firstRun?.isFounded == true)
     }
 
-    @Test("a first run finished, or with nothing left, is never shown again")
+    @Test("a first run quit halfway is taken up at the step the engine names, past every step it has")
+    func resumedWhereTheEngineSays() async throws {
+        for (next, step) in [("whose", FirstRunStep.whose), ("ready", .categories)] {
+            let harness = try Harness(present: true, saved: avery)
+            harness.defaults.set("own", forKey: "books \(harness.setup.key)")
+            FirstRunRecord(defaults: harness.defaults, household: harness.setup.key).begin(.banks)
+            harness.nextOwnFounding = ScriptedFounding(
+                setup: setupAnswer(keys: true, next: next), signIns: [.signedIn])
+            let session = harness.session()
+
+            await session.start()
+
+            #expect(session.screen == .firstRun)
+            #expect(session.firstRun?.step == step)
+        }
+    }
+
+    @Test("a first run finished, or at a step this app does not know, is never shown again")
     func resumedNoFurther() async throws {
-        let harness = try Harness(present: true, saved: avery)
-        harness.defaults.set("own", forKey: "books \(harness.setup.key)")
-        let record = FirstRunRecord(defaults: harness.defaults, household: harness.setup.key)
-        record.begin(.banks)
-        harness.nextOwnFounding = ScriptedFounding(setup: setupAnswer(keys: true), signIns: [.signedIn])
-        let session = harness.session()
+        for (finished, next) in [(true, "whose"), (false, "something_new")] {
+            let harness = try Harness(present: true, saved: avery)
+            harness.defaults.set("own", forKey: "books \(harness.setup.key)")
+            let record = FirstRunRecord(defaults: harness.defaults, household: harness.setup.key)
+            record.begin(.banks)
+            if finished { record.finish() }
+            harness.nextOwnFounding = ScriptedFounding(setup: setupAnswer(keys: true, next: next), signIns: [.signedIn])
+            let session = harness.session()
 
-        await session.start()
+            await session.start()
 
-        #expect(session.screen == .open(.own))
-        #expect(record.isFinished)
+            #expect(session.screen == .open(.own))
+            #expect(record.isFinished)
+        }
     }
 
     @Test("the sample chosen at the welcome opens, and the engine that would have founded stops")

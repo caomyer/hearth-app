@@ -80,7 +80,8 @@ struct HearthApp: App {
                 guard let resources else { throw Engine.Failure.stopped }
                 return try Engine.launch(
                     .founding(
-                        setup: setup, consent: consent, sample: throwaway, in: resources, home: home,
+                        setup: setup, consent: consent, sample: throwaway, connected: DebugLaunch.firstRunConnected,
+                        in: resources, home: home,
                         temporary: NSTemporaryDirectory()))
             }
         ) { books, consent in

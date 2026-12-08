@@ -10,7 +10,7 @@ public enum FirstRunWords {
     /// (`hearth.datadir.NOT_EMPTY_SAID`).
     public static let notEmpty = "This folder already holds hearth data but no household. Choose an empty folder."
 
-    /// Where the first run is: "Step 2 of 3", counting the steps this app has.
+    /// Where the first run is: "Step 2 of 6".
     public static func place(of step: FirstRunStep) -> String {
         "Step \(step.rawValue) of \(FirstRunStep.allCases.count)"
     }
@@ -37,6 +37,13 @@ public enum FirstRunWords {
     public static func plaid(_ account: PlaidAccounts.Account) -> String {
         let left = account.remaining == 1 ? "1 connection left" : "\(account.remaining) connections left"
         return "\(environment(account.environment)), \(left), entered by \(account.registeredBy)"
+    }
+
+    /// An account as its bank names it, with the last digits of its number where the bank tells
+    /// them: "Checking ...5521".
+    public static func found(_ account: WhoseAccounts.Account) -> String {
+        guard let mask = account.mask, !mask.isEmpty else { return account.name }
+        return "\(account.name) ...\(mask)"
     }
 
     /// What the Plaid account is to the person: their own, or the household's.

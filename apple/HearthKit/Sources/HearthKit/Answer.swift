@@ -77,10 +77,14 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public struct Refusal: Decodable, Sendable, Equatable {
         public let why: String
         public let said: String
+        /// Which of several accounts an act was given the refusal is about, by the id it was
+        /// given (`claim_accounts`), so its sentence is said beside that account's field.
+        public var account: String? = nil
 
-        public init(why: String, said: String) {
+        public init(why: String, said: String, account: String? = nil) {
             self.why = why
             self.said = said
+            self.account = account
         }
     }
 

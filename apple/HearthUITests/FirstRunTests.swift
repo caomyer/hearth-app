@@ -10,7 +10,8 @@ final class FirstRunTests: XCTestCase {
 
     /// The welcome leads to the household step; a password the engine refuses is said in its
     /// words beside the field, which is cleared; the household is founded with a partner, the
-    /// Plaid account's keys are saved, and the books open on the household founded.
+    /// Plaid account's keys are saved; with no bank connected, the whose step has nothing to ask,
+    /// the categories start from a set, and the closing step leads to Home.
     @MainActor
     func testAFirstRunFoundsAHouseholdSavesItsKeysAndOpensItsBooks() {
         let app = XCUIApplication()
@@ -58,11 +59,103 @@ final class FirstRunTests: XCTestCase {
         XCTAssertFalse(app.buttons["firstRun.back"].isEnabled, "Back leads past a household founded")
         next.click()
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
+        // No bank is connected from the app yet, which the step says plainly.
+        XCTAssertTrue(app.descendants(matching: .any)["firstRun.noBanks"].firstMatch.waitForExistence(timeout: 30))
+        next.click()
+
+        // Whose: nothing waits to be said, so it goes on.
+        let none = app.descendants(matching: .any)["firstRun.whose.none"].firstMatch
+        XCTAssertTrue(none.waitForExistence(timeout: 60), "the whose step did not follow the banks")
+        next.click()
+
+        // The categories start from the set picked, here the second.
+        let detailed = app.buttons["starters.way.detailed"]
+        XCTAssertTrue(detailed.waitForExistence(timeout: 60), "the categories step did not follow")
+        detailed.click()
+        next.click()
+
+        let ready = app.descendants(matching: .any)["firstRun.ready.said"].firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 60), "the closing step did not follow the categories")
+        XCTAssertEqual(next.label, "Go to Home")
+        // Back to the categories: started, and nothing may be picked again.
+        app.buttons["firstRun.back"].click()
+        XCTAssertTrue(detailed.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["starters.way.simple"].isEnabled, "a way may be picked after the categories started")
+        next.click()
+        XCTAssertTrue(ready.waitForExistence(timeout: 30))
         next.click()
 
         let sidebar = app.descendants(matching: .any)["sidebar.transactions"].firstMatch
         XCTAssertTrue(sidebar.waitForExistence(timeout: 60), "the books of the household founded did not open")
         XCTAssertFalse(app.descendants(matching: .any)["firstRun"].firstMatch.exists)
+    }
+
+    /// With the founder's invented banks connected: the banks step lists them; a ledger name the
+    /// books cannot keep is refused in the engine's words under that account's field and nothing
+    /// is said; once put right, the accounts are said whose, one of them joint; the categories
+    /// start; the closing step counts what waits, and leads to Review.
+    @MainActor
+    func testWhoseEachAccountIsIsSaidAndTheBooksOpenOnReview() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-firstRun", "connected", "-askAboutLedger", "NO"]
+        app.launch()
+
+        let bank = app.descendants(matching: .any)["firstRun.bank"].firstMatch
+        XCTAssertTrue(bank.waitForExistence(timeout: 60), "the banks connected are not listed")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "firstRun.bank").count, 2)
+        let next = app.buttons["firstRun.continue"]
+        next.click()
+
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'firstRun.whose.ledger.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60), "the whose step did not follow")
+        XCTAssertEqual(rows.count, 3)
+        let ledger = rows.element(boundBy: 1)
+        let account = String(ledger.identifier.dropFirst("firstRun.whose.ledger.".count))
+        ledger.click()
+        ledger.typeKey("a", modifierFlags: .command)
+        ledger.typeText("Assets:Lakeside savings")
+        next.click()
+
+        let refused = app.staticTexts["firstRun.refused.ledger.\(account)"]
+        XCTAssertTrue(refused.waitForExistence(timeout: 30), "the ledger name was not refused beside its field")
+        XCTAssertTrue((refused.value as? String ?? refused.label).hasPrefix("Use names joined by colons"))
+        XCTAssertEqual(rows.count, 3, "a refused claim said some account's owners")
+
+        ledger.click()
+        ledger.typeKey("a", modifierFlags: .command)
+        ledger.typeText("Assets:Joint:LakesideSavings")
+        app.buttons["firstRun.whose.owners.\(account).\(jointKey(app, account))"].click()
+        next.click()
+
+        let simple = app.buttons["starters.way.simple"]
+        XCTAssertTrue(simple.waitForExistence(timeout: 60), "the categories step did not follow the claim")
+        XCTAssertFalse(refused.exists)
+        // Back: the accounts are said, and whose each is shown as the engine words it.
+        app.buttons["firstRun.back"].click()
+        let owners = app.staticTexts["firstRun.whose.owners.\(account)"]
+        XCTAssertTrue(owners.waitForExistence(timeout: 30))
+        XCTAssertEqual(owners.value as? String ?? owners.label, "Joint with Blake Fenn")
+        next.click()
+        XCTAssertTrue(simple.waitForExistence(timeout: 30))
+        next.click()
+
+        let waiting = app.descendants(matching: .any)["firstRun.ready.total"].firstMatch
+        XCTAssertTrue(waiting.waitForExistence(timeout: 60), "the closing step counts nothing")
+        XCTAssertEqual(next.label, "Review them now")
+        XCTAssertTrue(app.buttons["firstRun.home"].exists, "Home is not offered beside Review")
+        next.click()
+
+        let payee = app.staticTexts["review.payee"]
+        XCTAssertTrue(payee.waitForExistence(timeout: 60), "the books did not open on Review")
+        XCTAssertFalse(app.descendants(matching: .any)["firstRun"].firstMatch.exists)
+    }
+
+    /// The key of the choice the whose step offers `account` that is not its first, the joint one.
+    @MainActor
+    private func jointKey(_ app: XCUIApplication, _ account: String) -> String {
+        let prefix = "firstRun.whose.owners.\(account)."
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+        return String(choices.element(boundBy: 1).identifier.dropFirst(prefix.count))
     }
 
     @MainActor

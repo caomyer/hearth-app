@@ -32,6 +32,7 @@ from hearth.config import Settings
 from hearth.connections import Connections, RegisteredConnections, plaid_source
 from hearth.disclosure import Disclosure
 from hearth.members import MemberId
+from hearth.plaid import feed
 from hearth.plaid.client import Environment
 from hearth.plaid.connector import Mapping
 from hearth.plaid.fake import (
@@ -285,6 +286,51 @@ def plaid_from_zero(today: Callable[[], date]) -> PlaidSetup:
     stand_in = FakePlaid(DEMO_INSTITUTIONS, today=today, accept_any_keys=True)
     keys = DemoKeys()
     return PlaidSetup(stand_in=stand_in, keys=lambda: keys, wait=lambda _seconds: None)
+
+
+FOUNDERS_BANKS = ("ins_lakeside", "ins_pinecone")
+"""The invented banks a founder's household is connected to when the sample's first run asks
+for banks already connected (``hearth demo --bridge --from-zero --connected``)."""
+
+
+def connect_founder(settings: Settings, setup: PlaidSetup, *, now: datetime) -> None:
+    """Connect the founder of a household founded a moment ago to `FOUNDERS_BANKS` through the
+    stand-in, by the same path a member takes: their own Plaid account's keys, sealed as
+    ``/connect/credentials`` seals them, then Link for each bank (``Connector.finish_link``),
+    whose first sync brings its history in. Whose each account is stays unsaid, for the first
+    run to say. The household holds its founder and nobody else, so it is never another's."""
+    assert setup.stand_in is not None  # noqa: S101 - the demo always has it
+    feed.initialise(settings.feed_database)
+    conn = db.connect(settings.database)
+    try:
+        (founder,) = members.all_members(conn)
+        status = Status(books=None, failure=None, recomputing=False)
+        # Each bank is linked a second after the last, so they are listed in the order linked.
+        linked: list[str] = []
+        connector = Disclosure.load(conn, founder, status).connector(
+            conn,
+            database=settings.database,
+            feed_path=settings.feed_database,
+            data_dir=settings.data_dir,
+            setup=setup,
+            clock=lambda: now + timedelta(seconds=len(linked)),
+            runner=lambda work: work(),
+        )
+        connector.save_credentials(
+            household=False,
+            client_id=Secret(f"demo-{founder.username}-own"),
+            secret=Secret("demo-secret"),
+            environment=Environment.DEMO.value,
+            item_limit="10",
+            used_elsewhere="0",
+        )
+        for bank in FOUNDERS_BANKS:
+            start = connector.start_link(served_at="http://localhost")
+            token = setup.stand_in.public_token(start.link_token, bank)
+            connector.finish_link(Secret(token), "")
+            linked.append(bank)
+    finally:
+        conn.close()
 
 
 def _prices(today: date, history: int) -> dict[str, dict[date, Decimal]]:
