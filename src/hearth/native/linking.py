@@ -23,9 +23,10 @@ It speaks the bridge's wire (``hearth.native.stdio``) on its own standard input 
   ``opening`` and then ``connected``, the connection working again, or ``closed``, ``left``,
   ``failed`` or ``expired`` as ``connect`` is; or, before anything is opened, ``no_keys``. It
   makes no Item, exchanges nothing and uses no connection: the connection's own access token
-  goes from the vault to Plaid to make the Link token, and nowhere else. A name that is no
-  connection of the member's own, another member's, a removed one or a forged one alike, is
-  told ``missing`` before Plaid is asked anything.
+  goes from the vault to Plaid to make the Link token, and nowhere else. Which act it is comes
+  from the act alone: a name that is no connection of the member's own, another member's, a
+  removed one, a forged one or none at all alike, is told ``missing`` before Plaid is asked
+  anything; one of their own that wants no sign-in, ``not_needed``.
 - The member has one session at a time, of either kind: while one waits of the other kind, or
   signing in another bank, the act is told ``busy`` before anything is opened, and never
   resumes it as itself.
