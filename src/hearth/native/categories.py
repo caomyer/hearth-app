@@ -39,6 +39,7 @@ from hearth.disclosure.categories import (
     OTHER_SECTION,
     SECTION,
     SECTION_OF,
+    SECTION_ROOT,
     SOURCES,
     Act,
     Action,
@@ -172,6 +173,9 @@ def _section(found: Categories, section: Section, asks: _Asks) -> Answer:
         **leads.told(figures),
         "key": section.key.value,
         "label": section.key.label,
+        # The root every category of the section is under, which a name made in it starts
+        # with: the app leads its name field with it, so a member types only the rest.
+        "root": SECTION_ROOT[section.key],
         "amount": money(amount),
         "usual": money(usual),
         "months": [money(n) for n in months],
@@ -786,6 +790,18 @@ def starters_screen(view: Disclosure, asked: object, around: Around) -> Answer:
 
 def _starters(found: Starters) -> Answer:
     free = found.chosen is None
+
+    def why_not(ledger: bool) -> str | None:
+        """Why a way is not offered, in the very sentence choosing it would be refused with;
+        null where it is offered. `ledger` says whether it is the household's own ledger."""
+        if not free:
+            return REFUSALS[CHOSEN]
+        if ledger and not found.ledger:
+            return REFUSALS[NO_LEDGER]
+        if not ledger and found.ledger:
+            return REFUSALS[KEEPS_LEDGER]
+        return None
+
     ways: list[Answer] = []
     for chosen in found.sets:
         sections: list[Answer] = []
@@ -820,6 +836,7 @@ def _starters(found: Starters) -> Answer:
                 "label": chosen.label,
                 "summary": chosen.summary,
                 "offered": free and not found.ledger,
+                "why_not": why_not(ledger=False),
                 "sections": sections,
                 # The categories the viewer is shown that the set's map folds into its own.
                 "folds": [
@@ -838,6 +855,7 @@ def _starters(found: Starters) -> Answer:
             "label": LEDGER_LABEL,
             "summary": LEDGER_SUMMARY,
             "offered": free and found.ledger,
+            "why_not": why_not(ledger=True),
             "sections": [],
             "folds": [],
         }

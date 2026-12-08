@@ -83,6 +83,7 @@ __all__ = [
     "NOT_A_KIND",
     "OTHER_SECTION",
     "SECTION_OF",
+    "SECTION_ROOT",
     "SOURCES",
     "Act",
     "Action",
