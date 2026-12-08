@@ -379,30 +379,51 @@ def test_an_account_said_to_be_somebody_elses_changes_nothing_another_member_is_
 # Cost.
 
 
-def test_the_owners_of_a_large_ledger_are_told_at_once(tmp_path: Path, clock: FakeClock) -> None:
-    """Three hundred accounts nobody owns and twenty thousand entries: the answer is the books'
-    opens, read in a few milliseconds, never a load of the ledger."""
+def _owners_work(
+    tmp_path: Path, clock: FakeClock, *, accounts: int, entries: int
+) -> tuple[int, int]:
+    """The work (``tests/work.py``) of telling an admin whose the accounts of a ledger of
+    `accounts` accounts and `entries` entries are, brought in and nobody's, and of saying all of
+    them are the admin's."""
     fresh = build(tmp_path, clock, imported=False, claims={})
     folder = tmp_path / "big"
     folder.mkdir()
-    text = ledgers.big_ledger(accounts=300, entries=20_000)
-    (folder / "main.beancount").write_text(text)
+    (folder / "main.beancount").write_text(ledgers.big_ledger(accounts=accounts, entries=entries))
     from hearth.ledger_import import import_ledger
+    from tests.work import work
 
     import_ledger(fresh.settings, folder / "main.beancount", now=NOW)
     door = bridge(fresh, clock, "avery")
-    started = time.perf_counter()
 
-    told = owners(door)
+    told, telling = work(lambda: owners(door))
 
-    took = time.perf_counter() - started
-    assert len(told["accounts"]) >= 300
-    assert took < 0.5, f"{took:.2f}s"
+    assert len(told["accounts"]) >= accounts
     chosen = {a["account"]: ["avery"] for a in told["accounts"]}
-    started = time.perf_counter()
-    assert assign(door, chosen) is Acted.ASSIGNED
-    took = time.perf_counter() - started
-    assert took < 0.5, f"{took:.2f}s"
+    done, saying = work(lambda: assign(door, chosen))
+    assert done is Acted.ASSIGNED
+    return telling, saying
+
+
+PER_ENTRY = 100
+"""The most work (``tests/work.py``) telling or saying whose may add for each entry of the
+ledger: reading the books' opens in memory adds a few tens, a load of the ledger thousands."""
+
+
+def test_the_owners_of_a_large_ledger_are_told_at_once(tmp_path: Path, clock: FakeClock) -> None:
+    """Three hundred accounts nobody owns and twenty thousand entries: the answer is the books'
+    opens, never a load of the ledger, so each of eighteen thousand entries more adds at most
+    `PER_ENTRY` to telling or saying whose, and twice the accounts is about twice the work,
+    never its square. Work counted, not timed (``tests/work.py``), so the machine and its load
+    decide nothing."""
+    few = _owners_work(tmp_path / "few", clock, accounts=300, entries=2_000)
+    many = _owners_work(tmp_path / "many", clock, accounts=300, entries=20_000)
+    half = _owners_work(tmp_path / "half", clock, accounts=150, entries=2_000)
+
+    for asked, small, large in zip(("told", "said"), few, many, strict=True):
+        per_entry = (large - small) / 18_000
+        assert per_entry <= PER_ENTRY, f"{asked}: {per_entry:.0f} more work an entry"
+    for asked, small, large in zip(("told", "said"), half, few, strict=True):
+        assert large <= 2.5 * small, f"{asked}: {large} for twice the accounts, {small} before"
 
 
 # What anyone but an admin is told, whatever the books are doing (the review of #15).

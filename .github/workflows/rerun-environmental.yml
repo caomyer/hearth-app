@@ -1,12 +1,13 @@
 name: Re-run what the runner broke
 
-# When CI's apple job failed because the runner's window server stopped answering, which its
-# UI tests' watcher says by keeping an `apple-environmental` artifact (apple/scripts/ui-tests.sh),
-# that job alone is run once more, on a fresh runner. Never anything else, never a second time,
-# and never an app hang, which keeps no such artifact.
+# When a shard of CI's UI tests failed because the runner's window server stopped answering,
+# which its watcher says by keeping an `apple-environmental-<shard>-<attempt>` artifact
+# (apple/scripts/ui-tests.sh), the failed jobs are run once more, each on a fresh runner: those
+# shards and `apple`, which waits on them. Only when every job that failed is one of those,
+# never a second time, and never an app hang or a failing test, which keep no such artifact.
 #
 # It runs with a token that may re-run jobs, so it checks out nothing, runs nothing of the
-# pull request's, and reads nothing of the artifact but whether one of that name exists.
+# pull request's, and reads nothing of the artifacts but their names.
 on:
   workflow_run:
     workflows: [CI]
@@ -20,22 +21,27 @@ jobs:
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-latest
     steps:
-      - name: Run the apple job again when the runner, not the app, stopped answering
+      - name: Run the shards again when the runner, not the app, stopped answering
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           REPO: ${{ github.repository }}
         run: |
-          said=$(gh api "repos/$REPO/actions/runs/$RUN/artifacts" \
-            --jq '[.artifacts[] | select(.name == "apple-environmental")] | length')
-          if [[ $said != 1 ]]; then
-            echo "The apple job left no word that its runner broke: nothing to run again."
+          broke=$(gh api "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" \
+            --jq '[.artifacts[].name | capture("^apple-environmental-(?<shard>[0-9]+)-[0-9]+$") | .shard] | unique | join(" ")')
+          if [[ -z $broke ]]; then
+            echo "No shard left word that its runner broke: nothing to run again."
             exit 0
           fi
-          job=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
-            --jq '[.jobs[] | select(.name == "apple" and .conclusion == "failure") | .id] | if length == 1 then .[0] else "" end')
-          if [[ ! $job =~ ^[0-9]+$ ]]; then
-            echo "No one failed apple job in that run: nothing to run again."
+          echo "The runner broke under shard(s) $broke."
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name')
+          while IFS= read -r name; do
+            [[ -z $name || $name == apple ]] && continue
+            if [[ $name =~ ^apple\ UI\ \(([0-9]+)\ of\ [0-9]+\)$ && " $broke " == *" ${BASH_REMATCH[1]} "* ]]; then
+              continue
+            fi
+            echo "\"$name\" failed for a reason of its own: nothing is run again."
             exit 0
-          fi
-          gh run rerun "$RUN" -R "$REPO" --job "$job"
+          done <<< "$failed"
+          gh run rerun "$RUN" -R "$REPO" --failed

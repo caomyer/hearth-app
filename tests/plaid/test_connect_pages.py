@@ -235,7 +235,8 @@ def test_a_co_owner_is_shown_a_shared_account_is_fed_without_naming_whose_or_whi
     ) in page
     blakes = next(p for p in household.PLAID if p.username == "blake")
     for detail in (blakes.institution, blakes.checking, blakes.checking_mask, blakes.card):
-        assert detail not in page
+        # As itself, never by chance inside the page's random form token (``appears``).
+        assert not household.appears(detail, page), detail
 
 
 def test_someone_not_owning_a_fed_account_learns_nothing_of_it(world: World) -> None:
