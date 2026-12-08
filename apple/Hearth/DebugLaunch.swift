@@ -205,6 +205,8 @@ enum DebugLaunch {
         case "ready": toWhose + [.primary, .primary]
         // Through the closing step into the books, on the household the first run founded.
         case "books": toWhose + [.primary, .primary, .primary]
+        // Its keys skipped, and so no bank: on through every step into the books.
+        case "books:unkeyed": toBanks + [.primary, .primary, .primary, .primary]
         case "whose:none": saved + [.primary]
         case "categories:none": saved + [.primary, .primary]
         case "ready:none": saved + [.primary, .primary, .primary]

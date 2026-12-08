@@ -160,6 +160,7 @@ states=(
     connect-sample      "-startScreen accounts -connect sample"
     connect-settings    "-firstRun books -startScreen settings:banks -connect waiting"
     connect-asking      "-firstRun books -startScreen settings:banks -connect asking"
+    accounts-none       "-firstRun books:unkeyed -startScreen accounts"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"

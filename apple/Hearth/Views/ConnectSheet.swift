@@ -93,7 +93,10 @@ struct ConnectSheet: View {
                 EmptyView()
             case .starting:
                 ConnectWorking(title: "Starting a connection", detail: "Asking Plaid for your bank's sign-in.")
-                ConnectFoot { cancel }
+                ConnectFoot {
+                    Spacer()
+                    cancel
+                }
             case .opening(let opening) where opening.isStandIn:
                 StandInBanks(flow: flow, opening: opening) { cancel }
             case .opening(let opening):
@@ -102,7 +105,10 @@ struct ConnectSheet: View {
                 ConnectWorking(
                     title: bank == nil ? "Closing Link" : "Connecting your bank",
                     detail: "Waiting for Plaid to say how it went.")
-                ConnectFoot { cancel }
+                ConnectFoot {
+                    Spacer()
+                    cancel
+                }
             case .ended(let outcome):
                 ended(ConnectWords.ended(outcome, asks: session.consent.transactions, firstRun: session.screen == .firstRun),
                       outcome: outcome)
