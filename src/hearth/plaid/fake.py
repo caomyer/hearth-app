@@ -172,6 +172,9 @@ class _Item:
     """History Plaid has not sent yet, in the order it arrives: the last month, then the rest.
     Each joins the log after a sync that has caught up with what came before."""
     login_required: bool = False
+    item_error: str | None = None
+    """An error the Item itself is in, which ``/item/get`` tells in its body, as Plaid does,
+    rather than refusing (`report_item_error`)."""
     removed: bool = False
     investments: bool = False
     """Investments was added to the Item, which happens the first time its holdings are read."""
@@ -230,6 +233,11 @@ class FakePlaid:
 
     def require_login(self, item_id: str) -> None:
         self._items[item_id].login_required = True
+
+    def report_item_error(self, item_id: str, code: str | None) -> None:
+        """Have ``/item/get`` answer for the Item, as Plaid's does, with the error it is in, by
+        its code, in its ``error``, or none; what every other call answers is unchanged."""
+        self._items[item_id].item_error = code
 
     def history_ready(self, item_id: str) -> None:
         """Have the Item's whole history ready at once, as it is hours after linking."""
@@ -404,6 +412,33 @@ class FakePlaid:
         ]
         hosted.sessions.append(session)
 
+    def hosted_sign_in_again(self, link_token: str, *, public_token: bool = True) -> None:
+        """A member signed in again at their bank in a Hosted Link session made in update mode:
+        the Item works from here on, and the session finished, as Plaid then tells it. With
+        `public_token`, its results hold one, as Link's success does in update mode, never to be
+        exchanged; without, it finished holding neither results nor an exit."""
+        known = self._link_tokens.get(link_token)
+        hosted = self._hosted_of(link_token)
+        if known is None or known[2] is None:
+            raise KeyError("no such update-mode Hosted Link token")
+        item = self._items[known[2]]
+        item.login_required = False
+        session = self._session(finished=True)
+        if public_token:
+            session["results"] = {
+                "item_add_results": [
+                    {
+                        "public_token": f"public-demo-{secrets.token_hex(8)}",
+                        "accounts": [],
+                        "institution": {
+                            "name": item.institution.name,
+                            "institution_id": item.institution.id,
+                        },
+                    }
+                ]
+            }
+        hosted.sessions.append(session)
+
     def _hosted_of(self, link_token: str) -> _Hosted:
         hosted = self._hosted.get(link_token)
         if hosted is None:
@@ -468,8 +503,11 @@ class FakePlaid:
     def _link_token(self, request: dict[str, Any]) -> tuple[int, bytes]:
         update = None
         if "access_token" in request:
-            item = self._by_token(request["access_token"])
-            if item is None:
+            # By the client asking, so another stand-in of the same demo takes up an Item it
+            # made (`_taken_up`), as a sync does: ``hearth link`` signs in again an Item the
+            # demo's bridge made.
+            item = self._by_token(request["access_token"], request["client_id"])
+            if item is None or item.client_id != request["client_id"]:
                 return _error(400, "INVALID_INPUT", "INVALID_ACCESS_TOKEN")
             update = item.item_id
         days = int(request.get("transactions", {}).get("days_requested", 90))
@@ -560,7 +598,9 @@ class FakePlaid:
         return item
 
     def _item_get(self, request: dict[str, Any]) -> tuple[int, bytes]:
-        item = self._usable(request)
+        found = self._by_token(request.get("access_token", ""), request["client_id"])
+        told = found is not None and found.client_id == request["client_id"]
+        item = found if told and found is not None and found.item_error else self._usable(request)
         if not isinstance(item, _Item):
             return item
         return _ok(
@@ -575,6 +615,13 @@ class FakePlaid:
                     "available_products": (
                         ["investments"] if _invests(item) and not item.investments else []
                     ),
+                    "error": None
+                    if item.item_error is None
+                    else {
+                        "error_type": _type_of(item.item_error),
+                        "error_code": item.item_error,
+                        "error_message": "an invented error message, free text that is never kept",
+                    },
                 }
             }
         )

@@ -11,9 +11,11 @@
     "stopped": null,
     "banks": [
       {
+        "id": "K7QW2M4XRT5PZB3N",
         "institution": "Larkspur Savings Bank",
         "synced_at": "2026-10-15T13:00:00Z",
         "needs_sign_in": false,
+        "sign_in_waiting": false,
         "added": 3,
         "trouble": null,
         "accounts": [
@@ -24,9 +26,11 @@
         ]
       },
       {
+        "id": "D2LH6VJ4QN7XCE5A",
         "institution": "Wrenfield Brokerage",
         "synced_at": "2026-10-14T13:00:00Z",
         "needs_sign_in": true,
+        "sign_in_waiting": false,
         "added": 0,
         "trouble": "sign_in",
         "accounts": [

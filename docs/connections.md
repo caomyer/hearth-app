@@ -68,6 +68,7 @@ To connect a bank again, remove the old Item first, then connect.
 That order never needs more connections than the account has.
 The one risk is the time in between, when the bank is not connected and an awkward sign-in can leave a member there for a while; the page says so.
 A connection that only needs its member to sign in again is fixed in place through Link's update mode, which keeps the Item and uses no new slot.
+The Mac app does the same through `hearth link`'s `sign_in_again`, under the same `link` and `read` approval, for one of the member's own connections at a time (`docs/native.md`, "Signing in to a bank again from the app").
 
 ## Banks that sign in on their own page
 

@@ -247,8 +247,9 @@ class Refresher:
         return stop
 
     def follow_new(self, every: float = books.WATCH_EVERY) -> threading.Event:
-        """Every `every` seconds, `take_up` what another process connected: ``hearth link``
-        records an Item and syncs nothing, so this process brings it in. Starts nothing unless
+        """Every `every` seconds, `take_up` what another process connected or signed in again:
+        ``hearth link`` records an Item, or that its member signed it in again, and syncs
+        nothing, so this process brings it in. Starts nothing unless
         reading was approved. Setting the event returned stops it."""
         stop = threading.Event()
         if Operation.READ not in self.asking:
@@ -266,9 +267,12 @@ class Refresher:
 
     def take_up(self) -> bool:
         """Sync now when a working connection linked in the last `CHECKING_FOR` still has
-        history arriving and is due: at once when this process first sees it, then after each
-        of `check_waits`, as a page's follower asks (``Connector.finish_link``). Every sync is
-        `start`, so through `sync_then_recompute`. Says whether one was started."""
+        history arriving, or one its member signed in again in the last `CHECKING_FOR` has not
+        finished a sync since, and is due: at once when this process first sees it, then after
+        each of `check_waits`, as a page's follower asks (``Connector.finish_link``). So a
+        connection ``hearth link`` connected or signed in again, which it records and never
+        syncs, is synced here. Every sync is `start`, so through `sync_then_recompute`. Says
+        whether one was started."""
         if Operation.READ not in self.asking:
             return False
         now = self._clock()
@@ -278,8 +282,10 @@ class Refresher:
                 item.item_id
                 for item in Registry(conn).all_items()
                 if item.state is ItemState.WORKING
-                and item.history is not History.COMPLETE
-                and now - item.linked_at < CHECKING_FOR
+                and (
+                    (item.history is not History.COMPLETE and now - item.linked_at < CHECKING_FOR)
+                    or (item.signed_in_at is not None and now - item.signed_in_at < CHECKING_FOR)
+                )
             }
         finally:
             conn.close()
