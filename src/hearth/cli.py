@@ -1186,16 +1186,21 @@ def _demo_founding(
     Given a `directory`, which must be empty, the household is founded there, with the demo's
     vault keys kept beside it (``demo.DemoKeys``), so ``hearth demo --link --dir`` can connect
     an invented bank to it from a process of its own, as ``hearth link`` does for a real
-    household; whoever made the directory removes it."""
+    household; whoever made the directory removes it. A directory such a demo was started in
+    before is opened again rather than founded anew, its household as it was left, so the app
+    can start its engine again, approved for what the person allowed since, as it does a
+    household's own; `connected` is then done to nothing, as nothing is founded."""
     with ExitStack() as kept:
         if directory is None:
             home = Path(kept.enter_context(tempfile.TemporaryDirectory(prefix="hearth-demo-")))
             keys = demo.DemoKeys()
         else:
             home = directory
-            if not home.is_dir() or any(home.iterdir()):
+            again = (home / demo.DEMO_KEYS).is_file()
+            if not home.is_dir() or (not again and any(home.iterdir())):
                 sys.exit(f"hearth: {home} is not an empty directory.")
             keys = demo.DemoKeys(home / demo.DEMO_KEYS)
+            connected = connected and not again
         data_dir = home / demo.DEMO_HOUSEHOLD
         setup = replace(
             demo.plaid_from_zero(lambda: system_clock().astimezone().date(), keys),

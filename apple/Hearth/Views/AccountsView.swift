@@ -70,7 +70,7 @@ struct AccountsView: View {
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
-    @Environment(\.openSettings) private var openSettings
+    @Environment(Session.self) private var session
     /// The row chosen, by its key (`AccountTree.key`), which Return opens.
     @State private var chosen: String?
     @State private var filter = ""
@@ -327,15 +327,7 @@ private struct AccountList: View {
                     .buttonStyle(SmallButtonStyle())
                     .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
                     .accessibilityIdentifier("accounts.name")
-                    Button {
-                        SettingsRoute.shared.pane = .banks
-                        openSettings()
-                    } label: {
-                        Label("Connect a bank", systemImage: "plus")
-                    }
-                    .buttonStyle(SmallPrimaryButtonStyle())
-                    .help("Connecting a bank is in Settings, Banks")
-                    .accessibilityIdentifier("accounts.connect")
+                    ConnectButton(session: session, style: SmallPrimaryButtonStyle(), identifier: "accounts.connect")
                 }
                 .padding(.top, 18)
             }

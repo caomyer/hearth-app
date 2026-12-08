@@ -553,7 +553,7 @@ private struct BanksStep: View {
                 .padding(.top, 18)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("firstRun.keysSaved")
-                ConnectedBanks(whose: run.whose.content)
+                ConnectedBanks(run: run)
                     .frame(maxWidth: 620, alignment: .leading)
                     .padding(.top, 14)
             } else {
@@ -608,12 +608,26 @@ private struct BanksStep: View {
 }
 
 /// The member's banks connected through the Plaid account, each with the accounts it reaches,
-/// as the engine's `whose` lists them; or, with none, that the app does not connect one yet.
+/// as the engine's `whose` lists them, and "Connect a bank" under them (`ConnectFlow`, as on
+/// Accounts); once one is connected, whether hearth may ask the banks for new transactions, the
+/// very switch of Settings, Banks, as a bank's accounts arrive only once it is on.
 private struct ConnectedBanks: View {
-    let whose: WhoseAccounts?
+    let run: FirstRun
+    @Environment(Session.self) private var session
+
+    /// Each bank connected, by its name, with its accounts' names, in the order `whose` lists
+    /// them, then any whose accounts have not arrived yet, as `banks` lists them.
+    private var banks: [(institution: String, accounts: [String])] {
+        var listed = (run.whose.content?.banks ?? []).map { (institution: $0.institution, accounts: $0.accounts.map(\.name)) }
+        for bank in run.banks?.banks ?? [] where !listed.contains(where: { $0.institution == bank.institution }) {
+            listed.append((institution: bank.institution, accounts: bank.accounts.map(\.name)))
+        }
+        return listed
+    }
 
     var body: some View {
-        if let banks = whose?.banks, !banks.isEmpty {
+        let flow = session.connect!
+        VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 0) {
                 ForEach(Array(banks.enumerated()), id: \.offset) { index, bank in
                     HStack(spacing: 12) {
@@ -625,10 +639,15 @@ private struct ConnectedBanks: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(bank.institution).fontWeight(.semibold).foregroundStyle(Palette.ink)
-                            Text(bank.accounts.map(\.name).formatted(.list(type: .and)))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.ink3)
-                                .lineLimit(1)
+                            Text(
+                                bank.accounts.isEmpty
+                                    ? (session.consent.transactions
+                                        ? "Its accounts are on their way" : "Its accounts arrive once hearth may ask it")
+                                    : bank.accounts.formatted(.list(type: .and))
+                            )
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink3)
+                            .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Label("Connected", systemImage: "checkmark")
@@ -643,22 +662,88 @@ private struct ConnectedBanks: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("firstRun.bank")
                 }
+                Button {
+                    Task { await flow.begin() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: flow.waiting ? "arrow.clockwise" : "plus")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Palette.accent)
+                            .frame(width: 32, height: 32)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.sunk))
+                            .accessibilityHidden(true)
+                        Text(flow.waiting ? "Finish connecting" : banks.isEmpty ? "Connect a bank" : "Add another bank")
+                            .fontWeight(.medium)
+                            .foregroundStyle(Palette.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 54)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(flow.isRunning || session.isRestarting)
+                .overlay(alignment: .top) {
+                    if !banks.isEmpty { Rectangle().fill(Palette.line).frame(height: 1) }
+                }
+                .help("Sign in to your bank in your browser, through Plaid, to connect it")
+                .accessibilityLabel(flow.waiting ? "Finish connecting" : banks.isEmpty ? "Connect a bank" : "Add another bank")
+                .accessibilityIdentifier("firstRun.connect")
             }
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
-        } else if whose != nil {
-            // Connecting a bank waits on its own change: until then, said plainly, and on.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "building.columns")
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
-                Text("Connecting a bank from this app comes later. Until then, connect one in Hearth in the browser; Continue sets up the rest here.")
-                    .fixedSize(horizontal: false, vertical: true)
+            .task { await flow.refresh() }
+            if !banks.isEmpty {
+                AskTheBanks()
             }
-            .font(.system(size: 12.5))
-            .foregroundStyle(Palette.ink2)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("firstRun.noBanks")
         }
+    }
+}
+
+/// Whether hearth may ask the banks for new transactions: the switch of Settings, Banks, in the
+/// same words and the same stored setting, as connected banks' accounts and history arrive only
+/// once it is on. Turning it on starts the engine again, approved for it, and the first run is
+/// taken up here.
+private struct AskTheBanks: View {
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Ask your banks for new transactions")
+                    .foregroundStyle(Palette.ink)
+                Text(
+                    session.consent.transactions
+                        ? "When hearth opens, every morning while it is open, and when you press Update now. Balances come with them."
+                        : "When hearth opens, every morning while it is open, and when you press Update now. Your banks' accounts and history arrive once this is on."
+                )
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if session.isRestarting {
+                ProgressView().controlSize(.small)
+                    .accessibilityIdentifier("firstRun.restarting")
+            } else {
+                Toggle(
+                    "Ask your banks for new transactions",
+                    isOn: Binding(
+                        get: { session.consent.transactions },
+                        set: { on in
+                            var consent = session.consent
+                            consent.transactions = on
+                            Task { await session.allow(consent) }
+                        })
+                )
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .controlSize(.small)
+                .accessibilityIdentifier("firstRun.transactions")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
     }
 }
 

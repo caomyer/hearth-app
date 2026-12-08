@@ -28,7 +28,10 @@
 # household's key was taken out; `-refused not_empty` on one holding hearth's database, unused,
 # with a file beside it hearth does not know, which `hearth bridge --which` itself refuses.
 # One marked `-firstRun` opens the first run at that step, on the sample's throwaway household
-# (`hearth demo --bridge --from-zero`), never a folder of this Mac's.
+# (`hearth demo --bridge --from-zero`), never a folder of this Mac's. One marked `-connect`
+# presses connecting a bank to that state (`ConnectLaunch`), most on that throwaway household
+# once the first run has opened its books (`-firstRun books`), through the stand-in for Plaid;
+# it is given longer, as the first run and the connection both take their time.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -133,6 +136,29 @@ states=(
     first-run-categories-none "-firstRun categories:none"
     first-run-ready     "-firstRun ready"
     first-run-ready-none "-firstRun ready:none"
+    first-run-connect   "-firstRun connected -connect banks"
+    first-run-connect-new "-firstRun connected -connect connected"
+    first-run-connect-asking "-firstRun connected -connect asking"
+    first-run-connect-waiting "-firstRun connected -connect waiting"
+    connect-confirm     "-firstRun books -startScreen accounts -connect confirm"
+    connect-starting    "-firstRun books -startScreen accounts -connect starting"
+    connect-browser     "-firstRun books -startScreen accounts -connect browser"
+    connect-resumed     "-firstRun books -startScreen accounts -connect resumed"
+    connect-banks       "-firstRun books -startScreen accounts -connect banks"
+    connect-choosing    "-firstRun books -startScreen accounts -connect choosing"
+    connect-connected   "-firstRun books -startScreen accounts -connect connected"
+    connect-closed      "-firstRun books -startScreen accounts -connect closed"
+    connect-left        "-firstRun books -startScreen accounts -connect left"
+    connect-failed      "-firstRun books -startScreen accounts -connect failed"
+    connect-expired     "-firstRun books -startScreen accounts -connect expired"
+    connect-no-slot     "-firstRun books -startScreen accounts -connect noSlot"
+    connect-no-keys     "-firstRun books -startScreen accounts -connect noKeys"
+    connect-signed-out  "-firstRun books -startScreen accounts -connect signedOut"
+    connect-not-signed-in "-firstRun books -startScreen accounts -connect notSignedIn"
+    connect-stopped     "-firstRun books -startScreen accounts -connect stopped"
+    connect-waiting     "-firstRun books -startScreen accounts -connect waiting"
+    connect-sample      "-startScreen accounts -connect sample"
+    connect-settings    "-firstRun books -startScreen settings:banks -connect waiting"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
@@ -260,8 +286,10 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # Its own process, in the background (`env` becomes the executable, keeping its
             # pid); a state that fails to draw within its time is said and stopped, never
             # waited on.
+            longest=12
+            if (( ${args[(Ie)-connect]} )); then longest=75; fi
             env "${env[@]}" $binary -ApplePersistenceIgnoreState YES "${books[@]}" \
-                -windowSize $size -appearance $look -snapshot $file -snapshotAfter 12 \
+                -windowSize $size -appearance $look -snapshot $file -snapshotAfter $longest \
                 "${args[@]}" >/dev/null 2>&1 &
             pid=$!
             # Past the fork, the process is the executable itself, not this shell.
@@ -272,7 +300,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
                 print -u2 "ran $ran, not $binary"
                 exit 1
             fi
-            for _ in {1..60}; do
+            for _ in {1..$(( longest * 2 + 36 ))}; do
                 kill -0 $pid 2>/dev/null || break
                 sleep 0.5
             done

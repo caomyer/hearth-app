@@ -59,8 +59,10 @@ final class FirstRunTests: XCTestCase {
         XCTAssertFalse(app.buttons["firstRun.back"].isEnabled, "Back leads past a household founded")
         next.click()
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
-        // No bank is connected from the app yet, which the step says plainly.
-        XCTAssertTrue(app.descendants(matching: .any)["firstRun.noBanks"].firstMatch.waitForExistence(timeout: 30))
+        // No bank is connected yet: the step offers to connect one, and goes on without.
+        let connect = app.buttons["firstRun.connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 30), "the banks step offers no way to connect a bank")
+        XCTAssertEqual(connect.label, "Connect a bank")
         next.click()
 
         // Whose: nothing waits to be said, so it goes on.

@@ -40,7 +40,7 @@ enum SettingsPane: String, Hashable {
 }
 
 /// Which pane Settings shows: whatever led there says which before opening it, so the Banks
-/// item and "Connect a bank" open Banks, and the sidebar's foot the household; Command-comma
+/// item and a connected bank's "Open Settings" open Banks, and the sidebar's foot the household; Command-comma
 /// opens it where it was last.
 @MainActor
 @Observable
@@ -315,15 +315,18 @@ private struct BanksPane: View {
                 switches
                 PaneNote(
                     text: (books == .sample ? "For the sample household. Its banks are invented, and nothing reaches Plaid. " : "")
-                        + "Connecting a bank, signing in to one again, and removing a connection are done in hearth in the browser.")
-                if let sync = session.desk?.sync, sync.mayAsk {
-                    Button("Update Now") { Task { await sync.syncNow() } }
-                        .buttonStyle(SmallButtonStyle())
-                        .disabled(!sync.canSyncNow)
-                        .help("Ask your banks for anything new")
-                        .padding(.top, 12)
-                        .accessibilityIdentifier("settings.updateNow")
+                        + "Signing in to a bank again is done in hearth in the browser, and removing a connection with hearth plaid remove in Terminal.")
+                HStack(spacing: 8) {
+                    ConnectButton(session: session, style: SmallButtonStyle(), identifier: "settings.connect")
+                    if let sync = session.desk?.sync, sync.mayAsk {
+                        Button("Update Now") { Task { await sync.syncNow() } }
+                            .buttonStyle(SmallButtonStyle())
+                            .disabled(!sync.canSyncNow)
+                            .help("Ask your banks for anything new")
+                            .accessibilityIdentifier("settings.updateNow")
+                    }
                 }
+                .padding(.top, 12)
             } else {
                 PaneNote(text: "Open your books to choose what hearth may ask your banks.")
             }

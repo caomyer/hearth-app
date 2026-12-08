@@ -78,6 +78,11 @@ public final class Session {
     public private(set) var isSigningIn = false
     /// What the person allowed the engine to ask the banks of the books open or opening.
     public private(set) var consent: Consent = .nothing
+    /// Connecting a bank, one click at a time, from Accounts, Settings or the first run.
+    public private(set) var connect: ConnectFlow!
+    /// True while the engine under a first run starts again, approved for what the person just
+    /// allowed, so the first run stays on screen and is taken up where it was.
+    public private(set) var isRestarting = false
     public let setup: Setup
 
     private let defaults: UserDefaults
@@ -95,13 +100,15 @@ public final class Session {
     /// Bumped whenever what the app is doing changes, so an answer to something it has since
     /// moved on from is let go.
     private var generation = 0
+    /// The step a first run is taken up at once its engine has started again.
+    private var resumeAt: FirstRunStep?
 
     /// Without `which`, the folder is taken to need a sign-in where hearth's database is and
     /// a founding where it is not, as a stand-in for the engine in tests; without `founder`,
     /// nothing is founded here.
     public init(
         setup: Setup, defaults: UserDefaults, credentials: any CredentialStore,
-        which: Which? = nil, founder: Founder? = nil, launch: @escaping Launch
+        which: Which? = nil, founder: Founder? = nil, link: LinkLauncher? = nil, launch: @escaping Launch
     ) {
         self.setup = setup
         self.defaults = defaults
@@ -110,13 +117,41 @@ public final class Session {
         self.which = which
         self.founder = founder
         self.launch = launch
+        let confirmedKey = "connect confirmed \(setup.key)"
+        connect = ConnectFlow(
+            launcher: link,
+            books: { [weak self] in self.flatMap { $0.books ?? $0.running } },
+            asking: { [weak self] in self?.engine },
+            credential: { [weak self] in
+                guard let self else { return nil }
+                return try? await self.credentials.read(for: self.setup.key)
+            },
+            confirmed: { defaults.bool(forKey: confirmedKey) },
+            rememberConfirmed: { defaults.set(true, forKey: confirmedKey) },
+            connected: { [weak self] in
+                await self?.desk?.newBank()
+                await self?.firstRun?.newBank()
+            })
     }
 
     /// Keeps what the person allowed for the books open, and starts their engine again, approved
     /// for it: the engine takes its approvals when it starts and never over the wire. A sync
     /// running when a switch changes ends with that engine; what it stored is kept, and the
     /// next one carries on from there.
+    ///
+    /// Under a first run, once the household is founded, the switch on its Banks step is the
+    /// same stored setting: its engine starts again, approved for it, and the first run is taken
+    /// up at the step it was on.
     public func allow(_ consent: Consent) async {
+        if screen == .firstRun, running == .own, let run = firstRun, consent != self.consent, !isRestarting {
+            consents.save(consent, for: .own)
+            self.consent = consent
+            resumeAt = run.step
+            isRestarting = true
+            await open(.own, known: true)
+            if screen != .firstRun { settleRestart() }
+            return
+        }
         guard let books, consent != self.consent else { return }
         consents.save(consent, for: books)
         self.consent = consent
@@ -210,6 +245,7 @@ public final class Session {
     /// Signs out of the engine and forgets the saved sign-in.
     public func signOut() async {
         guard isSignedIn, let engine else { return }
+        connect.cancel()
         generation += 1
         desk = nil
         screen = .signIn(nil)
@@ -219,6 +255,7 @@ public final class Session {
 
     /// Stops the engine, as the app quits.
     public func stop() async {
+        connect.cancel()
         generation += 1
         desk = nil
         firstRun = nil
@@ -267,7 +304,8 @@ public final class Session {
         generation += 1
         let mine = generation
         desk = nil
-        firstRun = nil
+        if !isRestarting { firstRun = nil }
+        if running != books { connect.cancel() }
         let consent = consents.consent(for: books)
         self.consent = consent
         if running != books || engine == nil || approved != consent {
@@ -307,11 +345,18 @@ public final class Session {
             show(.sample, on: engine)
         case .own:
             // Whoever was signed in before is not, until the engine has checked again.
-            screen = .opening(.own)
+            if !isRestarting { screen = .opening(.own) }
             try? await engine.signOut()
             guard mine == generation else { return }
             await presentSaved(to: engine, generation: mine)
         }
+    }
+
+    /// A first run's engine started again has either taken the first run up or not: either
+    /// way, nothing is starting again any more.
+    private func settleRestart() {
+        isRestarting = false
+        resumeAt = nil
     }
 
     /// Hands the engine the sign-in saved for this household, if there is one.
@@ -319,10 +364,11 @@ public final class Session {
         let saved = try? await credentials.read(for: setup.key)
         guard mine == generation else { return }
         guard let saved else {
+            settleRestart()
             screen = .signIn(nil)
             return
         }
-        screen = .opening(.own)
+        if !isRestarting { screen = .opening(.own) }
         do {
             let outcome = try await engine.signIn(username: saved.username, password: saved.password)
             guard mine == generation else { return }
@@ -430,16 +476,22 @@ public final class Session {
             await run.readHousehold()
             guard mine == generation else { return }
             if let household = run.household {
-                if let step = FirstRunStep.resuming(from: household) {
+                // Started again under it, the first run is taken up at the step it was on.
+                if let step = resumeAt ?? FirstRunStep.resuming(from: household) {
+                    let restarted = resumeAt != nil
                     await run.resume(at: step)
                     guard mine == generation else { return }
                     firstRun = run
                     screen = .firstRun
+                    settleRestart()
+                    // Approved for more, the bridge brings in what it may now ask for.
+                    if restarted { Task { await run.newBank() } }
                     return
                 }
                 record.finish()
             }
         }
+        settleRestart()
         show(.own, on: engine)
     }
 

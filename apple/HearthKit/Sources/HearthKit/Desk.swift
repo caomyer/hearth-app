@@ -67,6 +67,7 @@ public final class Desk {
     private let acting: any Acting
     @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void
     private let signedOut: @MainActor () -> Void
+    @ObservationIgnored private let pause: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private var journals: [() -> JournalModel?] = []
     @ObservationIgnored private var pages: [() -> ScreenModel<AccountPage>?] = []
 
@@ -85,6 +86,7 @@ public final class Desk {
         self.closedPlaces = Set(closedPlaces)
         self.rememberClosedPlaces = rememberClosedPlaces
         self.signedOut = signedOut
+        self.pause = pause
         let whose = Whose()
         self.whose = whose
         overview = OverviewModel(engine: engine, hears: whose, pause: pause, signedOut: signedOut)
@@ -252,6 +254,29 @@ public final class Desk {
     /// One row's detail, as Review and Transactions show it.
     public func reviewRow(_ id: String) -> ScreenModel<ReviewDetail> {
         ScreenModel(engine: engine, screen: "review_row", given: ["id": .text(id)], signedOut: signedOut)
+    }
+
+    /// A bank was just connected by `hearth link`, which records it and syncs nothing: the
+    /// bridge takes it up and, where it may ask the banks, brings its accounts and history in.
+    /// The banks are asked again every second until the new one is listed with its accounts
+    /// and no sync runs, for a minute at most, then every screen as after a decision.
+    public func newBank() async {
+        let before = sync.banks?.banks.count ?? 0
+        for _ in 0..<60 {
+            await sync.refresh()
+            if let banks = sync.banks, banks.banks.count > before, !banks.running,
+                banks.asking.isEmpty || banks.banks.allSatisfy({ !$0.accounts.isEmpty })
+            {
+                break
+            }
+            do {
+                try await pause(.seconds(1))
+            } catch {
+                return
+            }
+        }
+        await accounts.refresh()
+        await decided(pause: pause)
     }
 
     /// After a decision, beside the queue, which asks again itself: the rows seen from one side

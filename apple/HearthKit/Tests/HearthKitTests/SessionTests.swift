@@ -529,6 +529,33 @@ struct SessionTests {
         #expect(await !harness.foundings[0].stopped)
     }
 
+    @Test("asking allowed on the first run's Banks step starts its engine again, and takes the first run up there")
+    func allowedDuringTheFirstRun() async throws {
+        let harness = try Harness(present: false)
+        let session = harness.session()
+        await session.start()
+        let run = try #require(session.firstRun)
+        await run.begin()
+        await run.settleHousehold(name: "Avery Quill", username: "avery", password: avery.password, partner: nil)
+        #expect(run.step == .banks)
+        #expect(harness.approvals == [.nothing])
+
+        // The engine, started again, names Whose next; the first run stays on the Banks step.
+        harness.nextOwnFounding = ScriptedFounding(setup: setupAnswer(keys: true, next: "whose"), signIns: [.signedIn])
+        let allowed = Consent(transactions: true)
+        await session.allow(allowed)
+
+        #expect(harness.approvals == [.nothing, allowed])
+        #expect(await harness.foundings[0].stopped)
+        #expect(session.screen == .firstRun)
+        #expect(session.firstRun !== run)
+        #expect(session.firstRun?.step == .banks)
+        #expect(!session.isRestarting)
+        #expect(session.consent == allowed)
+        // The one stored setting Settings shows.
+        #expect(ConsentStore(defaults: harness.defaults, setup: harness.setup).consent(for: .own) == allowed)
+    }
+
     @Test("a founder the throttle kept out signs in, and their first run is taken up where it stands")
     func resumes() async throws {
         let harness = try Harness(present: false)

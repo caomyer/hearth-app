@@ -52,6 +52,9 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Connecting a bank, from Accounts, Settings or the first run, is drawn over the window.
+        .modifier(ConnectHost(session: session))
+        .environment(session)
         .background(Palette.background)
         .toolbarBackground(Palette.background, for: .windowToolbar)
         .navigationTitle("Hearth")
