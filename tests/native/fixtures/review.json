@@ -50,7 +50,7 @@
           "id": "eDUVDA9IScyfzS3o",
           "name": "Rewards card"
         },
-        "why": "It is marked for review with a review-id but no review-group, so Review cannot hold it. It is in the books as it is written, not reviewed."
+        "why": "Your ledger marks it to check, but not in a way Review can keep a decision on. It still counts in your figures, exactly as your ledger has it."
       }
     ],
     "accounts": [

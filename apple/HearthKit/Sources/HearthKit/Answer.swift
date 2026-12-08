@@ -77,14 +77,24 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public struct Refusal: Decodable, Sendable, Equatable {
         public let why: String
         public let said: String
-        /// Which of several accounts an act was given the refusal is about, by the id it was
-        /// given (`claim_accounts`), so its sentence is said beside that account's field.
-        public var account: String? = nil
+        /// Which of several accounts an act was given the refusal is about, by the ids they
+        /// were given (`claim_accounts`): every one it is true of, so its sentence is said
+        /// beside each, the one the person just changed among them.
+        public var accounts: [String] = []
 
-        public init(why: String, said: String, account: String? = nil) {
+        public init(why: String, said: String, accounts: [String] = []) {
             self.why = why
             self.said = said
-            self.account = account
+            self.accounts = accounts
+        }
+
+        private enum CodingKeys: String, CodingKey { case why, said, accounts }
+
+        public init(from decoder: any Decoder) throws {
+            let found = try decoder.container(keyedBy: CodingKeys.self)
+            why = try found.decode(String.self, forKey: .why)
+            said = try found.decode(String.self, forKey: .said)
+            accounts = try found.decodeIfPresent([String].self, forKey: .accounts) ?? []
         }
     }
 

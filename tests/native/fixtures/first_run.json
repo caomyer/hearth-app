@@ -45,7 +45,7 @@
     "replies": [
       {"id": 4, "outcome": "claimed"},
       {"id": 4, "outcome": "refused", "refused": {"why": "set", "said": "Whose that account is was said already. It stays as it is."}},
-      {"id": 4, "outcome": "refused", "refused": {"why": "in_use", "said": "That name is not available: the books already use it, or a name inside or above it. Choose another, or pick one of your accounts from the list.", "account": "invented-plaid-account-id"}}
+      {"id": 4, "outcome": "refused", "refused": {"why": "in_use", "said": "That name is not available: the books already use it, or a name inside or above it. Choose another, or pick one of your accounts from the list.", "accounts": ["invented-plaid-account-id"]}}
     ]
   },
   "steps": ["household", "banks", "whose"],

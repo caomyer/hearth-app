@@ -131,7 +131,11 @@ extension InvestmentsWords {
 
 extension ReviewWords {
     /// What heads the rows Review cannot hold, under the queue.
-    public static let notHeldTitle = "Review cannot hold these"
+    public static let notHeldTitle = "Review cannot ask about these"
+
+    /// What the heading says when the pointer rests on it.
+    public static let notHeldHelp =
+        "Your ledger marks these transactions to check, but Review cannot ask about them. Each still counts in your figures, exactly as your ledger has it."
 
     /// A row Review cannot hold, by its words; "No words" where it has none.
     public static func notHeldTitle(_ row: ReviewQueue.NotHeld) -> String {
@@ -155,13 +159,17 @@ extension ReviewWords {
     /// The end of Review when only rows it cannot hold are left: never that everything is done.
     public static let nothingToAsk = "Nothing Review can ask about"
 
-    /// What the end says of them: "One row of your ledger is marked for review, but Review
-    /// cannot hold it. It is listed under the queue."
+    /// What the end says of them: "One transaction in your ledger is marked to check, but
+    /// Review cannot ask about it. It still counts, exactly as your ledger has it, and is
+    /// listed below."
     public static func notHeldSaid(_ count: Int, listedBelow: Bool, locale: Locale = .current) -> String {
-        let rows = count == 1 ? "One row of your ledger is" : "\(count.formatted(.number.locale(locale))) rows of your ledger are"
+        let rows = count == 1
+            ? "One transaction in your ledger is"
+            : "\(count.formatted(.number.locale(locale))) transactions in your ledger are"
         let it = count == 1 ? "it" : "them"
-        let listed = count == 1 ? "It is" : "They are"
-        return "\(rows) marked for review, but Review cannot hold \(it). \(listed) in the books as written; \(listed.lowercased()) listed \(listedBelow ? "below" : "under the queue")."
+        let counts = count == 1 ? "It still counts" : "They still count"
+        let listed = count == 1 ? "is" : "are"
+        return "\(rows) marked to check, but Review cannot ask about \(it). \(counts), exactly as your ledger has \(it), and \(listed) listed \(listedBelow ? "below" : "under the queue")."
     }
 }
 

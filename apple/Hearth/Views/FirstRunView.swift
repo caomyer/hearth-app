@@ -33,6 +33,16 @@ struct FirstRunView: View {
                     .padding(.bottom, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // More than fits, as on a small window, scrolls and its scroller shows it does; a
+            // line cut by the foot fades out instead of sitting sliced on it. The fade is no
+            // taller than the room under the last line, so a step that fits is drawn as is.
+            .scrollIndicators(.visible)
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 24)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             Foot(
                 step: run.step, canGoBack: run.canGoBack, isBusy: run.isBusy, canGoOn: run.canGoOn,
                 primary: primaryTitle, secondary: secondaryTitle, back: run.back,
