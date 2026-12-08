@@ -243,6 +243,7 @@ HEARTH_DATA_DIR=$HEARTH_FIXTURE_DATA_DIR "$APP" -openBooks own -signInProblem th
   - `account:<name>`, that account's own page;
   - `settings`, Home with the Settings window open over it, and `settings:<pane>` on its `household`, `banks`, `data` (or, by its old name, `ledger`) or `appearance` pane.
 - `-showSync YES` opens the Banks item's account of how the banks stand, as a click on it does.
+- `-settingsScrolled YES` scrolls the Settings pane `-startScreen settings:<pane>` opens to its end, so what stops at the toolbar's foot can be looked at.
 - `-whose <label>` opens the books under that choice of whose money, by the label the engine gives it (`Mine`, `Joint`), chosen once an answer has offered it, as a person would choose it from the scope bar.
 - `-categoriesState group:<Group>:<Category>,<Category>` has Categories, as it opens, make a group of spending and put those categories, by label, in it, each by the act a person makes, so a group can be looked at on the sample, which has none; underscores are spaces.
 - `-categoriesRename <Category>:<Name>[:undo]` has Categories, as it opens, rename that category, by label, and with `undo` take it back from its history.

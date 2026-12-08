@@ -210,6 +210,30 @@ struct AccountTreeTests {
         #expect(tree.rows.dropFirst().map(\.title) == ["Checking", "Savings"])
     }
 
+    @Test("a place above more than one bank is called by the one member who owns all beneath it, as told")
+    func ownerNames() throws {
+        func tree(owners: (String, String)) throws -> AccountTree {
+            let json = """
+                {"state": "ready", "computed_at": "2026-10-15T12:00:00Z", "as_of": "2026-10-15", "currency": "USD",
+                 "recomputing": false, "groups": [{"name": "Cash", "yours": true, "total": null,
+                 "accounts": [\(account("a", "Assets:AveryQuill:Lakeside:Checking", value: "10.00", closed: false, bank: "Lakeside Bank", owners: owners.0)),
+                              \(account("c", "Assets:AveryQuill:Juniper:Cash", value: "5.00", closed: false, bank: "Juniper Brokerage", owners: owners.1))],
+                 "tree": [{"name": "AveryQuill", "path": "Assets:AveryQuill", "account": null, "total": null, "children": [
+                     {"name": "Lakeside", "path": "Assets:AveryQuill:Lakeside", "account": null, "total": null, "children": [
+                         \(leaf("a", "Assets:AveryQuill:Lakeside:Checking"))]},
+                     {"name": "Juniper", "path": "Assets:AveryQuill:Juniper", "account": null, "total": null, "children": [
+                         \(leaf("c", "Assets:AveryQuill:Juniper:Cash"))]}]}]}]}
+                """
+            guard case .ready(let accounts) = try decode(json, as: Accounts.self) else { throw Unexpected.answer }
+            return AccountTree(accounts: accounts)
+        }
+        // Two banks, one owner: the owner's name, each bank's one account folded beneath it.
+        #expect(try tree(owners: (#""Avery Quill""#, #""Avery Quill""#)).rows.map(\.title) == ["Avery Quill", "Checking", "Cash"])
+        // Joint, or two owners: the ledger's own name.
+        #expect(try tree(owners: (#""Avery Quill", "Blake Fenn""#, #""Avery Quill""#)).rows.first?.title == "AveryQuill")
+        #expect(try tree(owners: (#""Avery Quill""#, #""Blake Fenn""#)).rows.first?.title == "AveryQuill")
+    }
+
     @Test("the Check column speaks only of a balance something checks, or one that differs")
     func standing() throws {
         let accounts = try accounts()
@@ -229,11 +253,11 @@ struct AccountTreeTests {
         #expect(kept.groups[0].accounts[0].hasStanding == false)
     }
 
-    private func account(_ id: String, _ path: String, value: String?, closed: Bool, bank: String? = nil) -> String {
+    private func account(_ id: String, _ path: String, value: String?, closed: Bool, bank: String? = nil, owners: String = #""Avery""#) -> String {
         let balance = value.map { #"{"value": "\#($0)", "is_known": true, "is_floor": false, "unpriced": []}"# } ?? "null"
         let institution = bank.map { "\"\($0)\"" } ?? "null"
         return """
-            {"id": "\(id)", "name": "\(path)", "owners": ["Avery"], "yours": true, "kind": "Cash", "balance": \(balance),
+            {"id": "\(id)", "name": "\(path)", "owners": [\(owners)], "yours": true, "kind": "Cash", "balance": \(balance),
              "standing": "\(value == nil ? "withheld" : "unchecked")", "why": null, "checked": null, "failed": null,
              "updated": null, "behind": false, "priced": null, "transactions": true, "institution": \(institution), "mask": null,
              "attention": false, "unseen_kind": null, "reconciling": false, "counting": false, "ledger": "\(path)",

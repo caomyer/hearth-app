@@ -29,6 +29,10 @@ struct SettingsView: View {
                 .tag(SettingsPane.appearance)
         }
         .frame(width: SettingsMetrics.width, height: SettingsMetrics.height)
+        // The tabs sit on the window's own ground, and a pane scrolled under them stops at
+        // their foot: never drawn through the tabs and the title above them.
+        .toolbarBackground(Palette.surface, for: .windowToolbar)
+        .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         // As a click on its tab would, once the window is up.
         .onAppear { if let pane = StartScreen.settingsPane { route.pane = pane } }
     }
@@ -65,16 +69,34 @@ private struct PaneBody<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) { content }
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    content
+                    Color.clear.frame(height: 0).id(PaneBody.end)
+                }
                 .font(.system(size: 13))
                 .padding(.horizontal, 26)
                 .padding(.top, 18)
                 .padding(.bottom, 22)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // Under the toolbar's foot, never through it.
+            .clipped()
+            .task {
+                // A debug build asked to look at a pane scrolled to its end, as a person would.
+                guard DebugLaunch.settingsScrolled else { return }
+                Snapshot.waiting += 1
+                try? await Task.sleep(for: .seconds(3))
+                scroller.scrollTo(PaneBody.end, anchor: .bottom)
+                try? await Task.sleep(for: .seconds(1))
+                Snapshot.waiting -= 1
+            }
         }
         .background(Palette.surface)
     }
+
+    private static var end: String { "pane.end" }
 }
 
 /// A heading inside a pane, 13 points semibold, with room above it but for the first.

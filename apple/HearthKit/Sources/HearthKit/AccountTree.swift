@@ -130,6 +130,29 @@ public struct AccountTree: Sendable, Equatable {
         return banks.first
     }
 
+    /// The one member every account beneath a place above more than one bank is owned by, as
+    /// the engine names owners (`Account.owners`): what a person calls the place a household set
+    /// up from nothing keeps each member's banks under (`Assets:AveryQuill`). Nil where any
+    /// account beneath it is at no bank the member is told of, is joint, or is another
+    /// member's, or where all of them are at one bank, which `bank(beneath:)` names.
+    private static func owner(aboveBanks node: Accounts.Node, accounts: [String: Account]) -> String? {
+        guard node.account == nil else { return nil }
+        var banks = Set<String>()
+        var owners = Set<String>()
+        func gather(_ place: Accounts.Node) -> Bool {
+            if let id = place.account {
+                guard let account = accounts[id], let bank = account.institution, !bank.isEmpty,
+                    account.owners.count == 1
+                else { return false }
+                banks.insert(bank)
+                owners.insert(account.owners[0])
+            }
+            return place.children.allSatisfy(gather)
+        }
+        guard gather(node), banks.count > 1, owners.count == 1 else { return nil }
+        return owners.first
+    }
+
     private func append(
         _ top: Accounts.Node, group: String, accounts: [String: Account], depth: Int, parent: String?,
         bank above: String?, matched: Bool, into out: inout [Row]
@@ -149,7 +172,10 @@ public struct AccountTree: Sendable, Equatable {
         }
         let isAccount = node.account != nil && beneath.isEmpty
         let named = isAccount ? nil : Self.bank(beneath: node, accounts: accounts)
-        let title = isAccount ? node.name : named ?? names.joined(separator: " : ")
+        let title =
+            isAccount
+            ? node.name
+            : named ?? Self.owner(aboveBanks: node, accounts: accounts) ?? names.joined(separator: " : ")
         let bank = named ?? above
         let key = Self.key(group: group, place: node.id)
         // Narrowed, every place on the way to what matches is open, whatever was closed.
