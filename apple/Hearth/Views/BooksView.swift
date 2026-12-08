@@ -326,7 +326,9 @@ struct BooksView: View {
 
     init(desk: Desk, isSample: Bool) {
         self.isSample = isSample
-        _navigator = State(initialValue: Navigator(desk: desk, place: StartScreen.requested ?? .overview))
+        // The first run's closing step may ask for Review; anything else opens on Home.
+        let landing: Place = desk.landing == .review ? .review : .overview
+        _navigator = State(initialValue: Navigator(desk: desk, place: StartScreen.requested ?? landing))
     }
 
     var body: some View {

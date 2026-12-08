@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hearth import audit, auth, books, cli, datadir, db, members
+from hearth import audit, auth, books, cli, datadir, db, demo, members
 from hearth.app import create_app
 from hearth.audit import EventKind
 from hearth.config import (
@@ -39,6 +39,8 @@ from hearth.native import stdio
 from hearth.native.bridge import ACTIONS, SIGNED_OUT, Acted, Bridge, Outcome
 from hearth.native.common import HOUSEHOLD, Kept, Settled
 from hearth.native.founding import FOUND_REFUSALS, Founder
+from hearth.plaid.credentials import HOUSEHOLD as HOUSEHOLD_PLAID
+from hearth.plaid.registry import Registry
 from hearth.plaid.setup import PlaidSetup
 from tests.conftest import FakeClock, World, password_of
 
@@ -737,6 +739,80 @@ def test_the_sample_founds_a_household_of_its_own_and_runs_the_first_run_against
     assert told[8]["outcome"] == "saved"
     for secret in keys.values():
         assert secret not in out
+
+
+def test_the_sample_founded_connected_has_the_founders_banks_waiting_for_whose(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``hearth demo --bridge --from-zero --connected``: once founded, the founder's invented
+    banks are connected through the stand-in, by their own Plaid account and Link, so the first
+    run's later steps can be tried; whose each account is stays unsaid."""
+    found = {"name": NAME, "username": USERNAME, "password": PASSWORD}
+    monkeypatch.setattr(
+        "sys.stdin",
+        _wire(
+            {"id": 1, "ask": "setup"},
+            {"id": 2, "found": found},
+            {"id": 3, "ask": "setup"},
+            {"id": 4, "ask": "plaid"},
+        ),
+    )
+
+    cli.main(["demo", "--bridge", "--from-zero", "--connected"])
+
+    told = {r["id"]: r for r in map(json.loads, capsys.readouterr().out.splitlines())}
+    # Nothing is connected before a household is founded: there is nobody to connect.
+    assert told[1]["answer"] == SIGNED_OUT
+    assert told[2]["outcome"] == "signed_in"
+    setup = told[3]["answer"]
+    assert (setup["keys"], setup["connections"], setup["accounts"]) == (True, 2, 3)
+    assert setup["confirmed"] == 0
+    assert setup["steps"] == [
+        {"step": "household", "done": True},
+        {"step": "banks", "done": True},
+        {"step": "whose", "done": False},
+    ]
+    assert setup["next"]["step"] == "whose"
+    plaid = told[4]["answer"]
+    assert plaid["using"] == "own"
+    assert plaid["own"]["environment"] == "demo"
+    assert plaid["own"]["registered_by"] == NAME
+
+
+def test_the_founders_banks_are_connected_through_link_as_a_members_are(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """``demo.connect_founder`` takes the way in every Item takes, Link (``finish_link``),
+    through the founder's own Plaid account, and files no account."""
+    data = tmp_path / "data"
+    with founding(data, clock) as door:
+        door.found(NAME, USERNAME, PASSWORD)
+    settings = Settings.in_directory(data)
+    setup = demo.plaid_from_zero(lambda: clock().astimezone().date())
+
+    demo.connect_founder(settings, setup, now=clock())
+
+    conn = db.connect(settings.database)
+    try:
+        registry = Registry(conn)
+        (founder,) = members.all_members(conn)
+        items = registry.items_of(founder.id)
+        # Listed in the order linked, the same on every run.
+        assert [item.institution for item in items] == ["Lakeside Bank", "Pinecone Card"]
+        assert all(item.credentials != HOUSEHOLD_PLAID for item in items)
+        filed = [a for item in items for a in registry.accounts_of(item.item_id)]
+        assert len(filed) == 3
+        assert all(account.confirmed_at is None for account in filed)
+    finally:
+        conn.close()
+    assert recompute(data, clock).failure is None
+
+
+def test_connected_goes_only_with_the_sample_founding_bridge() -> None:
+    for argv in (["demo", "--connected"], ["demo", "--bridge", "--connected"]):
+        with pytest.raises(SystemExit) as refused:
+            cli.main(argv)
+        assert refused.value.code == 2
 
 
 def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:

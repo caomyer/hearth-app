@@ -3,14 +3,17 @@ import Testing
 
 @testable import HearthKit
 
-/// What the engine's `setup` screen says of a household founded a moment ago, by Avery, with
-/// nothing connected yet; `keys` and `others` as given.
-func setupAnswer(keys: Bool = false, others: [String] = []) -> String {
+/// What the engine's `setup` screen says of a household founded a moment ago, by Avery: `keys`
+/// and `others` as given, and `next` the step the engine names next, with its sentence.
+func setupAnswer(keys: Bool = false, others: [String] = [], next: String = "banks") -> String {
     let named = others.enumerated().map { #"{"name":"\#($1)","hue":\#($0 + 2)}"# }.joined(separator: ",")
+    let order = ["household", "banks", "whose"]
+    let done = order.map { #"{"step":"\#($0)","done":\#(order.firstIndex(of: $0)! < (order.firstIndex(of: next) ?? 3))}"# }
     return #"""
         {"state":"ready","you":{"username":"avery","name":"Avery Quill","hue":1,"admin":true},
-         "others":[\#(named)],"keys":\#(keys),"connections":0,"accounts":0,"confirmed":0,
-         "ledger":{"imported":false,"inherited":false}}
+         "others":[\#(named)],"keys":\#(keys),"connections":0,"accounts":0,"confirmed":0,"named":0,
+         "ledger":{"imported":false,"inherited":false,"unclaimed":null},
+         "steps":[\#(done.joined(separator: ","))],"next":{"step":"\#(next)","said":"What is next, in the engine's words."}}
         """#
 }
 
@@ -20,28 +23,76 @@ let noPlaid = #"""
      "may_set_household":true,"environments":["demo","production","sandbox"]}
     """#
 
+/// What the books' header says of every screen of the books, before what the screen holds.
+private let booksHeader = #""state":"ready","computed_at":"2026-10-15T19:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false"#
+
+/// The engine's `whose` screen listing `accounts`, each a JSON object.
+func whoseAnswer(_ accounts: [String]) -> String {
+    let waiting = accounts.filter { $0.contains(#""set":false"#) }.count
+    return #"{\#(booksHeader),"accounts":[\#(accounts.joined(separator: ","))],"waiting":\#(waiting)}"#
+}
+
+/// An account of Avery's not said yet, as `whose` lists it, which may be Avery's alone or
+/// joint with Blake.
+func unsaid(_ id: String, called: String, ledger: String) -> String {
+    #"""
+    {"id":"\#(id)","institution":"Lakeside Bank","name":"Checking","mask":"5521","kind":"Checking","set":false,
+     "called":"\#(called)","ledger":"\#(ledger)",
+     "choices":[{"key":"TOKENFORAVERYONE","label":"Just Avery Quill"},{"key":"TOKENFORTHETWOOF","label":"Joint with Blake Fenn"}]}
+    """#
+}
+
+/// The engine's `starters` screen: nobody has chosen, or `chosen` has.
+func startersAnswer(chosen: String? = nil) -> String {
+    let chose = chosen.map { #""\#($0)""# } ?? "null"
+    let ways = ["simple", "detailed"].map { key in
+        #"""
+        {"key":"\#(key)","label":"\#(key.capitalized)","summary":"A set","offered":\#(chosen == nil),
+         "why_not":\#(chosen == nil ? "null" : #""Categories were started already.""#),"sections":[],"folds":[]}
+        """#
+    }
+    return #"{\#(booksHeader),"chosen":\#(chose),"ledger":false,"ways":[\#(ways.joined(separator: ","))]}"#
+}
+
+/// The engine's `ready` screen with nothing waiting.
+let nothingReady = #"""
+    {"state":"ready","computed_at":"2026-10-15T19:00:00Z","as_of":"2026-10-15","currency":"USD","recomputing":false,
+     "rows":{"suggested":0,"unsuggested":0,"where":0,"reviewed":0,"total":0},"connections":0,"arriving":false,
+     "said":"Nothing waits for you yet."}
+    """#
+
 /// An engine a household is founded through, for tests: what founding and each act on the
-/// household say are scripted, `setup` and `plaid` answer what they are set to, and everything
-/// it was told is noted, passwords and secrets included, so a test can see they went only here.
+/// household say are scripted, `setup`, `plaid` and the first run's screens of the books answer
+/// what they are set to, and everything it was told is noted, passwords and secrets included,
+/// so a test can see they went only here.
 actor ScriptedFounding: Founding {
     private var founds: [Settled]
     private var keeps: [Settled]
+    private var acts: [ActResult]
     var setup: String
     var plaid: String
+    var screens: [String: String]
     private(set) var founded: [[String]] = []
     private(set) var kept: [(String, Given)] = []
+    private(set) var acted: [(String, Given)] = []
     private(set) var signIns: [Credential] = []
     private(set) var stopped = false
     private var signInOutcomes: [SignInOutcome]
 
     init(
-        founds: [Settled] = [Settled(outcome: .signedIn)], keeps: [Settled] = [],
-        setup: String = setupAnswer(), plaid: String = noPlaid, signIns: [SignInOutcome] = []
+        founds: [Settled] = [Settled(outcome: .signedIn)], keeps: [Settled] = [], acts: [ActResult] = [],
+        setup: String = setupAnswer(), plaid: String = noPlaid,
+        screens: [String: String] = [
+            "whose": whoseAnswer([]), "starters": startersAnswer(), "ready": nothingReady,
+        ],
+        signIns: [SignInOutcome] = []
     ) {
         self.founds = founds
         self.keeps = keeps
+        self.acts = acts
         self.setup = setup
         self.plaid = plaid
+        self.screens = screens
         self.signInOutcomes = signIns
     }
 
@@ -62,12 +113,16 @@ actor ScriptedFounding: Founding {
         switch screen {
         case "setup": return try decode(setup)
         case "plaid": return try decode(plaid)
-        default: return .signedOut
+        default:
+            guard let answer = screens[screen] else { return .signedOut }
+            return try decode(answer)
         }
     }
 
     func act(_ action: String, with given: Given) async throws -> ActResult {
-        ActResult(outcome: .missing)
+        guard !stopped else { throw Engine.Failure.stopped }
+        acted.append((action, given))
+        return acts.isEmpty ? ActResult(outcome: .missing) : acts.removeFirst()
     }
 
     func signIn(username: String, password: String) async throws -> SignInOutcome {
@@ -81,7 +136,9 @@ actor ScriptedFounding: Founding {
 
     func answerSetup(_ json: String) { setup = json }
     func answerPlaid(_ json: String) { plaid = json }
+    func answer(_ screen: String, _ json: String) { screens[screen] = json }
     func expect(keeps more: [Settled]) { keeps += more }
+    func expect(acts more: [ActResult]) { acts += more }
 }
 
 /// What the model told the session, in order.
@@ -96,7 +153,7 @@ private final class Told {
             throttled: { self.said.append("throttled") },
             stopped: { self.said.append("stopped") },
             sample: { self.said.append("sample") },
-            finished: { self.said.append("finished \($0.rawValue)") })
+            finished: { self.said.append("finished \($0.rawValue) \($1)") })
     }
 }
 
@@ -142,6 +199,13 @@ struct FirstRunAnswerTests {
         #expect(Array(sample.arguments.suffix(3)) == start["sample_founding"])
         // The throwaway household is the engine's own: it is told no folder of this Mac's.
         #expect(sample.environment["HEARTH_DATA_DIR"] == nil)
+        // Its banks connected as it is founded, for the steps after them; never a household's.
+        let connected = EngineCommand.founding(
+            setup: setup, sample: true, connected: true, in: resources, home: "/Users/someone", temporary: "/tmp/x")
+        #expect(Array(connected.arguments.suffix(4)) == start["sample_founding"]! + ["--connected"])
+        let household = EngineCommand.founding(
+            setup: setup, connected: true, in: resources, home: "/Users/someone", temporary: "/tmp/x")
+        #expect(!household.arguments.contains("--connected"))
         // Nothing typed is ever an argument or in the environment.
         for command in [which, founding, sample] {
             #expect(!command.arguments.contains { $0.contains("passphrase") })
@@ -180,7 +244,9 @@ struct FirstRunAnswerTests {
         #expect(household.you.admin)
         #expect(household.others.map(\.name) == ["Blake Fenn"])
         #expect(household.keys)
-        #expect(FirstRunStep.resuming(from: household) == nil)
+        #expect(FirstRunStep.resuming(from: household) == .whose)
+        #expect(household.steps.map(\.done) == [true, true, false])
+        #expect(household.next.said == "Say whose each of your 2 new accounts is.")
 
         let plaid = try replyDecoder().decode(Reply<PlaidAccounts>.self, from: fixture("plaid")).answer
         guard case .ready(let accounts) = plaid else {
@@ -192,6 +258,55 @@ struct FirstRunAnswerTests {
         #expect(accounts.household?.usedElsewhere == 3)
         #expect(accounts.maySetHousehold)
         #expect(accounts.environments == ["production", "sandbox"])
+    }
+
+    @Test("whose each account is, and what the books hold once set up, are read as the engine says them")
+    func laterScreens() throws {
+        let whose = try replyDecoder().decode(Reply<WhoseAccounts>.self, from: fixture("whose")).answer
+        guard case .ready(let found) = whose else {
+            Issue.record("the whose screen is ready")
+            return
+        }
+        #expect(found.waiting == 1)
+        let card = try #require(found.unsaid.first)
+        #expect(card.institution == "Gryphon Mutual")
+        #expect(card.ledger == "Liabilities:Avery:Gryphon:Card")
+        #expect(card.choices.map(\.label).first == "Just Avery")
+        let said = try #require(found.accounts.first { $0.isSet })
+        #expect(said.owners == "Joint with Blake")
+        #expect(said.choices.isEmpty)
+        #expect(found.banks.map(\.institution) == ["Gryphon Mutual"])
+        #expect(found.banks.first?.accounts.count == 2)
+
+        let ready = try replyDecoder().decode(Reply<ReadyBooks>.self, from: fixture("ready")).answer
+        guard case .ready(let books) = ready else {
+            Issue.record("the ready screen is ready")
+            return
+        }
+        #expect(books.rows.whereTo == 3)
+        #expect(books.rows.total == 439)
+        #expect(books.arriving)
+        #expect(books.waits)
+        #expect(books.said.hasPrefix("439 transactions wait for you"))
+    }
+
+    @Test("a claim's refusal about one account names it")
+    func claimReplies() throws {
+        let example = try JSONSerialization.jsonObject(with: fixture("first_run")) as! [String: Any]
+        let part = example["claim_accounts"] as! [String: Any]
+        for outcome in part["outcomes"] as! [String] {
+            #expect(KeptOutcome(rawValue: outcome) != nil, "claim_accounts may say \(outcome)")
+        }
+        let replies = try (part["replies"] as! [[String: Any]]).map {
+            try replyDecoder().decode(Settled.self, from: JSONSerialization.data(withJSONObject: $0))
+        }
+        #expect(replies.map(\.outcome) == [.claimed, .refused, .refused])
+        #expect(replies[1].refused?.account == nil)
+        #expect(FirstRunField.claim(replies[1].refused!) == .step)
+        #expect(replies[2].refused?.account == "invented-plaid-account-id")
+        #expect(FirstRunField.claim(replies[2].refused!) == .ledger("invented-plaid-account-id"))
+        let name = ActResult.Refusal(why: "name", said: "Too long.", account: "invented-plaid-account-id")
+        #expect(FirstRunField.claim(name) == .called("invented-plaid-account-id"))
     }
 
     @Test("the environments offered are the engine's alone: a household's never the sample's invented banks")
@@ -361,9 +476,10 @@ struct FirstRunTests {
             "scope": .text("household"),
         ])
 
-        // The last step this app has: nothing else is left, so the run is finished.
+        // On from the keys: whose each account is follows.
         await run.next()
-        #expect(told.said == ["founded", "finished ledger"])
+        #expect(run.step == .whose)
+        #expect(told.said == ["founded"])
     }
 
     @Test("an engine that stops, or answers what nothing can act on, is said as stopped")
@@ -386,19 +502,202 @@ struct FirstRunTests {
         #expect(told.credentials.isEmpty)
     }
 
-    @Test("a household founded already takes its first run up where it stands")
+    @Test("a household founded already takes its first run up at the step the engine names next")
     func resuming() throws {
-        let setup = { (keys: Bool) throws -> HouseholdSetup in
-            guard case .ready(let household) = try decode(setupAnswer(keys: keys), as: HouseholdSetup.self) else {
+        let setup = { (next: String) throws -> HouseholdSetup in
+            guard case .ready(let household) = try decode(setupAnswer(next: next), as: HouseholdSetup.self) else {
                 throw Engine.Failure.refused
             }
             return household
         }
-        #expect(FirstRunStep.resuming(from: try setup(false)) == .banks)
-        #expect(FirstRunStep.resuming(from: try setup(true)) == nil)
-        #expect(FirstRun.after(.welcome) == .household)
-        #expect(FirstRun.after(.banks) == nil)
+        // Whether the keys are in decides nothing here: the engine's next step does.
+        #expect(FirstRunStep.resuming(from: try setup("banks")) == .banks)
+        #expect(FirstRunStep.resuming(from: try setup("whose")) == .whose)
+        // Every step of the engine's done: the categories, then the closing step.
+        #expect(FirstRunStep.resuming(from: try setup("ready")) == .categories)
+        #expect(FirstRunStep.resuming(from: try setup("household")) == .household)
+        #expect(FirstRunStep.resuming(from: try setup("something_new")) == nil)
+        #expect(FirstRunStep.allCases.map(\.title) == ["Welcome", "Household", "Banks", "Whose", "Categories", "Ready"])
+        #expect(FirstRunWords.place(of: .whose) == "Step 4 of 6")
+        #expect(FirstRun.after(.banks) == .whose)
+        #expect(FirstRun.after(.categories) == .ready)
+        #expect(FirstRun.after(.ready) == nil)
     }
+
+    @Test("a run taken up again shows its step with what it reads already asked")
+    func resumes() async throws {
+        let engine = ScriptedFounding(
+            setup: setupAnswer(keys: true, next: "whose"),
+            screens: ["whose": whoseAnswer([unsaid("chk", called: "Lakeside Checking", ledger: "Assets:Avery:Lakeside")])])
+        let run = FirstRun(engine: engine, step: .banks, outcomes: Told().outcomes)
+        await run.readHousehold()
+        let household = try #require(run.household)
+        let step = try #require(FirstRunStep.resuming(from: household))
+        await run.resume(at: step)
+        #expect(run.step == .whose)
+        #expect(run.whose.content?.unsaid.map(\.id) == ["chk"])
+        #expect(run.canGoOn)
+    }
+
+    /// A run founded and on the whose step, its engine listing `accounts`.
+    private func onWhose(_ engine: ScriptedFounding, told: Told = Told()) async -> FirstRun {
+        let run = FirstRun(engine: engine, outcomes: told.outcomes)
+        await run.begin()
+        await run.settleHousehold(name: "Avery Quill", username: "avery", password: passphrase, partner: nil)
+        await run.next()
+        return run
+    }
+
+    @Test("whose each account is, as proposed, is said all at once, and the categories follow")
+    func claims() async throws {
+        let engine = ScriptedFounding(
+            keeps: [Settled(outcome: .claimed)],
+            screens: [
+                "whose": whoseAnswer([
+                    unsaid("chk", called: "Lakeside Checking", ledger: "Assets:Avery:Lakeside:Checking"),
+                    unsaid("sav", called: "Lakeside Savings", ledger: "Assets:Avery:Lakeside:Savings"),
+                ]),
+                "starters": startersAnswer(),
+            ])
+        let run = await onWhose(engine)
+        #expect(run.step == .whose)
+        let accounts = try #require(run.whose.content?.unsaid)
+        #expect(run.owner(of: accounts[0]) == "TOKENFORAVERYONE")
+        #expect(run.called(accounts[0]) == "Lakeside Checking")
+        #expect(run.ledger(of: accounts[1]) == "Assets:Avery:Lakeside:Savings")
+
+        // Joint, renamed, and kept elsewhere in the books; the other as proposed.
+        run.owners["chk"] = "TOKENFORTHETWOOF"
+        run.names["chk"] = " Our checking "
+        run.ledgers["chk"] = "Assets:Joint:Checking"
+        await run.next()
+
+        let (action, given) = try #require(await engine.kept.last)
+        #expect(action == "claim_accounts")
+        #expect(given == [
+            "accounts": .objects([
+                ["id": .text("chk"), "owners": .text("TOKENFORTHETWOOF"), "name": .text("Our checking"),
+                 "ledger": .text("Assets:Joint:Checking")],
+                // Proposed: the name empty, as the engine takes it, and no ledger name given.
+                ["id": .text("sav"), "owners": .text("TOKENFORAVERYONE"), "name": .text("")],
+            ])
+        ])
+        #expect(run.step == .categories)
+        #expect(run.starters.content?.offersAStart == true)
+        #expect(run.owners.isEmpty && run.names.isEmpty && run.ledgers.isEmpty)
+    }
+
+    @Test("a claim refused for one account says the engine's sentence beside that account's field, and nothing moves on")
+    func claimRefused() async throws {
+        let inUse = Settled(
+            outcome: .refused,
+            refused: .init(why: "in_use", said: "That name is not available.", account: "sav"))
+        let tooLong = Settled(
+            outcome: .refused, refused: .init(why: "name", said: "That name is too long.", account: "chk"))
+        let notReady = Settled(
+            outcome: .refused, refused: .init(why: "not_ready", said: "Your books are still being worked out."))
+        let engine = ScriptedFounding(
+            keeps: [inUse, tooLong, notReady, Settled(outcome: .claimed)],
+            screens: [
+                "whose": whoseAnswer([
+                    unsaid("chk", called: "Lakeside Checking", ledger: "Assets:Avery:Lakeside:Checking"),
+                    unsaid("sav", called: "Lakeside Savings", ledger: "Assets:Avery:Lakeside:Savings"),
+                ]),
+                "starters": startersAnswer(),
+            ])
+        let run = await onWhose(engine)
+
+        await run.next()
+        #expect(run.step == .whose)
+        #expect(run.refused(.ledger("sav")) == "That name is not available.")
+        #expect(run.refused(.ledger("chk")) == nil)
+        #expect(run.refused(.called("sav")) == nil)
+
+        await run.next()
+        #expect(run.refused(.called("chk")) == "That name is too long.")
+        #expect(run.refused(.ledger("sav")) == nil)
+
+        await run.next()
+        #expect(run.refused(.step) == "Your books are still being worked out.")
+        #expect(run.step == .whose)
+
+        await run.next()
+        #expect(run.refused(.step) == nil)
+        #expect(run.step == .categories)
+        #expect(await engine.kept.count == 4)
+    }
+
+    @Test("with no account waiting, the whose step says nothing to the engine and goes on")
+    func nothingWaits() async {
+        let engine = ScriptedFounding()
+        let run = await onWhose(engine)
+        #expect(run.whose.content?.accounts.isEmpty == true)
+        await run.next()
+        #expect(run.step == .categories)
+        #expect(await engine.kept.isEmpty)
+    }
+
+    @Test("the categories start from the way picked, refused in the engine's words, and the closing step follows")
+    func categories() async throws {
+        let refused = ActResult(
+            outcome: .refused, refused: .init(why: "chosen", said: "Categories were started already."))
+        let engine = ScriptedFounding(acts: [refused, ActResult(outcome: .amended)])
+        let run = await onWhose(engine)
+        await run.next()
+        #expect(run.step == .categories)
+        #expect(run.starterPicked == "simple")
+
+        run.starter = "detailed"
+        await run.next()
+        #expect(run.step == .categories)
+        #expect(run.refused(.step) == "Categories were started already.")
+
+        await run.next()
+        #expect(run.step == .ready)
+        let asked = await engine.acted.map(\.0)
+        #expect(asked == ["start_categories", "start_categories"])
+        #expect(await engine.acted.last?.1 == ["start": .text("detailed")])
+        #expect(run.ready.content?.said == "Nothing waits for you yet.")
+        #expect(run.ready.content?.waits == false)
+    }
+
+    @Test("categories started already are shown, and nothing is started again")
+    func categoriesChosen() async {
+        let engine = ScriptedFounding(screens: ["whose": whoseAnswer([]), "starters": startersAnswer(chosen: "simple"), "ready": nothingReady])
+        let run = await onWhose(engine)
+        await run.next()
+        #expect(run.starters.content?.offersAStart == false)
+        await run.next()
+        #expect(run.step == .ready)
+        #expect(await engine.acted.isEmpty)
+    }
+
+    @Test("the closing step opens the books on Home, or on Review; Back goes back a step at a time")
+    func closes() async {
+        let told = Told()
+        // Started twice, as the scripted engine still offers a start after the first.
+        let engine = ScriptedFounding(acts: [ActResult(outcome: .amended), ActResult(outcome: .amended)])
+        let run = await onWhose(engine, told: told)
+        await run.next()
+        await run.next()
+        #expect(run.step == .ready)
+
+        run.back()
+        #expect(run.step == .categories)
+        run.back()
+        #expect(run.step == .whose)
+        run.back()
+        #expect(run.step == .banks)
+        await run.next()
+        await run.next()
+        await run.next()
+        #expect(run.step == .ready)
+
+        await run.finish(.review)
+        await run.next()
+        #expect(told.said == ["founded", "finished banks review", "finished banks home"])
+    }
+
 
     @Test("what is kept of a first run is how it was begun and whether it was finished, per household")
     func record() {

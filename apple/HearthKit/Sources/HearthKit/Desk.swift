@@ -60,6 +60,9 @@ public final class Desk {
     /// The row of the Accounts tree last chosen, so Back returns to it, scrolled to.
     @ObservationIgnored public var accountsChosen: String?
 
+    /// Where the books open: Home, or Review where the first run's closing step asked for it.
+    @ObservationIgnored public var landing: FirstRunLanding = .home
+
     private let engine: any Asking
     private let acting: any Acting
     @ObservationIgnored private let rememberClosedPlaces: ([String]) -> Void

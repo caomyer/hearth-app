@@ -107,9 +107,13 @@ enum DebugLaunch {
     /// the sample's throwaway one (`hearth demo --bridge --from-zero`), whose banks are hearth's
     /// stand-in for Plaid, pressed through to the step as a person would with invented names and
     /// keys. `-firstRun welcome`, `household`, `partner` (a partner added, seen from the
-    /// household step again), `banks`, or `saved` (keys saved); or a refusal of the engine's:
-    /// `household:name`, `household:username`, `household:password`, `partner:taken` or
-    /// `banks:malformed`.
+    /// household step again), `banks`, or `saved` (keys saved); with the founder's invented banks
+    /// connected once founded (`--connected`), `connected` (the banks step listing them),
+    /// `whose`, `categories` and `ready`; with none, `whose:none`, `categories:none` and
+    /// `ready:none`; or a refusal of the engine's: `household:name`, `household:username`,
+    /// `household:password`, `partner:taken`, `banks:malformed`, `whose:name` (a name too long),
+    /// `whose:malformed` (a ledger name the books cannot keep) or `whose:twice` (two accounts kept
+    /// at one ledger name).
     static var firstRun: String? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "firstRun")
@@ -118,8 +122,18 @@ enum DebugLaunch {
         #endif
     }
 
+    /// Whether the first run's throwaway household has its founder's invented banks connected
+    /// once it is founded (`hearth demo --bridge --from-zero --connected`).
+    static var firstRunConnected: Bool {
+        guard let state = firstRun else { return false }
+        return ["connected", "whose", "categories", "ready"].contains(state)
+            || ["whose:name", "whose:malformed", "whose:twice"].contains(state)
+    }
+
     enum FirstRunPress {
         case primary, back
+        /// What the person typed on the whose step, as `firstRunFill` says it.
+        case fill
     }
 
     /// What a person typed on the way to the step: invented, and never a launch argument.
@@ -131,21 +145,35 @@ enum DebugLaunch {
         var partnerUsername: String?
         var clientID = ""
         var secret = ""
+        /// On the whose step, by the order the accounts are listed: what each is called, and
+        /// where the books keep it, as typed; the ledger names `whose` proposed are given.
+        var whose: (_ proposed: [String]) -> (names: [Int: String], ledgers: [Int: String]) = { _ in ([:], [:]) }
     }
 
     static var firstRunFill: FirstRunFill {
         // At the welcome nothing is typed yet, so a test types every field as a person would.
         guard let state = firstRun, state != "welcome" else { return FirstRunFill() }
         var fill = FirstRunFill(name: "Avery Quill", username: "avery", password: "an invented passphrase")
+        if firstRunConnected {
+            // A partner, so an account may be joint.
+            (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "blake")
+        }
         switch state {
         case "household:name": fill.name = " "
         case "household:username": fill.username = "A"
         case "household:password": fill.password = "short"
-        case "partner": (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "blake")
+        case "partner", "household:partner": (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "blake")
         // The founder's own username, which the household holds already.
         case "partner:taken": (fill.partnerName, fill.partnerUsername) = ("Blake Fenn", "avery")
-        case "saved": (fill.clientID, fill.secret) = ("demo-invented-id", "demo-invented-secret")
+        case "saved", "whose:none", "categories:none", "ready:none":
+            (fill.clientID, fill.secret) = ("demo-invented-id", "demo-invented-secret")
         case "banks:malformed": (fill.clientID, fill.secret) = ("not a client id", "not a secret")
+        case "whose:name":
+            fill.whose = { _ in ([0: String(repeating: "Everyday ", count: 10)], [:]) }
+        case "whose:malformed":
+            fill.whose = { _ in ([:], [1: "Assets:Lakeside savings"]) }
+        case "whose:twice":
+            fill.whose = { proposed in ([:], proposed.isEmpty ? [:] : [1: proposed[0]]) }
         default: break
         }
         return fill
@@ -153,11 +181,22 @@ enum DebugLaunch {
 
     /// The presses that reach the step asked for, from the welcome.
     static var firstRunPresses: [FirstRunPress] {
-        switch firstRun {
-        case "household": [.primary]
-        case "household:name", "household:username", "household:password", "partner:taken", "banks": [.primary, .primary]
+        let toBanks: [FirstRunPress] = [.primary, .primary]
+        let saved = toBanks + [.primary]
+        // With banks connected as founded, the keys are saved already: on from the banks.
+        let toWhose = toBanks + [.primary]
+        return switch firstRun {
+        case "household", "household:partner": [.primary]
+        case "household:name", "household:username", "household:password", "partner:taken", "banks", "connected": toBanks
         case "partner": [.primary, .primary, .back]
-        case "saved", "banks:malformed": [.primary, .primary, .primary]
+        case "saved", "banks:malformed": saved
+        case "whose": toWhose
+        case "whose:name", "whose:malformed", "whose:twice": toWhose + [.fill, .primary]
+        case "categories": toWhose + [.primary]
+        case "ready": toWhose + [.primary, .primary]
+        case "whose:none": saved + [.primary]
+        case "categories:none": saved + [.primary, .primary]
+        case "ready:none": saved + [.primary, .primary, .primary]
         default: []
         }
     }

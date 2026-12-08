@@ -328,15 +328,17 @@ extension EngineCommand {
     /// The engine an app carries, to found a household where `--which` said one may be:
     /// `hearth bridge --found` over `setup`'s data directory, or, with `sample`, a throwaway
     /// one whose banks are hearth's stand-in for Plaid (`hearth demo --bridge --from-zero`).
-    /// It writes nothing until a household is founded through it.
+    /// It writes nothing until a household is founded through it. The sample's, `connected`,
+    /// connects the founder's invented banks once it is founded (`--connected`).
     public static func founding(
-        setup: Setup, consent: Consent = .nothing, sample: Bool = false, in resources: URL, home: String,
-        temporary: String
+        setup: Setup, consent: Consent = .nothing, sample: Bool = false, connected: Bool = false,
+        in resources: URL, home: String, temporary: String
     ) -> EngineCommand {
         if sample {
             return bundled(
-                in: resources, hearth: ["demo", "--bridge", "--from-zero"] + consent.arguments, home: home,
-                temporary: temporary)
+                in: resources,
+                hearth: ["demo", "--bridge", "--from-zero"] + (connected ? ["--connected"] : []) + consent.arguments,
+                home: home, temporary: temporary)
         }
         return bundled(
             in: resources, hearth: ["bridge", "--found"] + consent.arguments, home: home, temporary: temporary,

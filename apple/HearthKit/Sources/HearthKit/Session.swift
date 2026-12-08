@@ -407,11 +407,11 @@ public final class Session {
                     guard let self, mine == self.generation else { return }
                     await self.choose(.sample)
                 },
-                finished: { [weak self] _ in
+                finished: { [weak self] _, landing in
                     guard let self, mine == self.generation, let engine = self.engine else { return }
                     self.record.finish()
                     self.firstRun = nil
-                    self.show(.own, on: engine)
+                    self.show(.own, on: engine, landing: landing)
                 }))
     }
 
@@ -431,7 +431,8 @@ public final class Session {
             guard mine == generation else { return }
             if let household = run.household {
                 if let step = FirstRunStep.resuming(from: household) {
-                    run.resume(at: step)
+                    await run.resume(at: step)
+                    guard mine == generation else { return }
                     firstRun = run
                     screen = .firstRun
                     return
@@ -442,7 +443,7 @@ public final class Session {
         show(.own, on: engine)
     }
 
-    private func show(_ books: Books, on engine: any Bridging) {
+    private func show(_ books: Books, on engine: any Bridging, landing: FirstRunLanding = .home) {
         let mine = generation
         let defaults = defaults
         let asked = "ledger asked \(setup.key)"
@@ -458,6 +459,7 @@ public final class Session {
             rememberClosedPlaces: { defaults.set($0, forKey: closed) },
             reviewOrder: defaults.string(forKey: Self.reviewOrderKey).flatMap(ReviewOrder.init(rawValue:)) ?? .size,
             rememberReviewOrder: { defaults.set($0.rawValue, forKey: Self.reviewOrderKey) })
+        desk?.landing = landing
         screen = .open(books)
     }
 

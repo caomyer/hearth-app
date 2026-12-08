@@ -57,6 +57,7 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, 
 - `hearth demo --bridge` is the same bridge over the invented household, already signed in as its first member with that member's password. The app's sample runs it.
   Every connection of that household is to hearth's stand-in for Plaid (`hearth.plaid.fake`), so nothing it syncs reaches Plaid or a bank.
 - `hearth demo --bridge --from-zero` is a founding bridge over a throwaway directory where no household is yet, with the stand-in's invented banks to connect and its own `demo` environment for a Plaid account: the app's whole first run, founding included, against invented data.
+  With `--connected`, once the household is founded and before its bridge opens, the founder's invented banks are connected through the stand-in as a member connects one (`demo.connect_founder`): their own Plaid account's keys sealed, then Link for each bank (`Connector.finish_link`), whose first sync brings its history in, whose each account is left unsaid; so the steps after the banks can be tried while the app connects no bank itself.
 - Both write what they ask of Plaid to `hearth.log` in their data directory, as `hearth serve` does (`docs/connections.md`).
 
 ## Signing in

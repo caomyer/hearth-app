@@ -34,8 +34,10 @@ struct FirstRunView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             Foot(
-                step: run.step, canGoBack: run.canGoBack, isBusy: run.isBusy, primary: primaryTitle,
-                back: run.back, primaryAction: { Task { await primary() } })
+                step: run.step, canGoBack: run.canGoBack, isBusy: run.isBusy, canGoOn: run.canGoOn,
+                primary: primaryTitle, secondary: secondaryTitle, back: run.back,
+                primaryAction: { Task { await primary() } },
+                secondaryAction: { Task { await run.finish(.home) } })
         }
         .frame(maxWidth: 820, maxHeight: 640)
         .background(RoundedRectangle(cornerRadius: 14).fill(Palette.surface))
@@ -57,7 +59,18 @@ struct FirstRunView: View {
                 switch press {
                 case .primary: await primary()
                 case .back: run.back()
+                case .fill: fillWhose()
                 }
+            }
+        }
+        .task(id: run.step) {
+            // What the step reads, kept current while it is shown: the books are worked out
+            // behind it, after a claim and after the categories start.
+            switch run.step {
+            case .banks, .whose: await run.whose.watch()
+            case .categories: await run.starters.watch()
+            case .ready: await run.ready.watch()
+            case .welcome, .household: break
             }
         }
     }
@@ -75,6 +88,9 @@ struct FirstRunView: View {
                 environment: Binding(
                     get: { environment ?? run.plaid?.environments.first ?? "" }, set: { environment = $0 }),
                 forHousehold: $forHousehold)
+        case .whose: WhoseStep(run: run)
+        case .categories: CategoriesStep(run: run)
+        case .ready: ReadyStep(run: run)
         }
     }
 
@@ -82,13 +98,21 @@ struct FirstRunView: View {
         !clientID.trimmingCharacters(in: .whitespaces).isEmpty || !secret.isEmpty
     }
 
+    /// Whether anything on the closing step waits for the person, so Review leads.
+    private var waits: Bool { run.ready.content?.waits == true }
+
     private var primaryTitle: String {
         switch run.step {
-        case .welcome: "Continue"
-        case .household: "Continue"
+        case .welcome, .household, .whose, .categories: "Continue"
         case .banks:
             if run.household?.keys == true { "Continue" } else if hasTypedKeys { "Save keys" } else { "Skip for now" }
+        case .ready: waits ? "Review them now" : "Go to Home"
         }
+    }
+
+    /// Beside the one thing to do on the closing step, where Review leads: Home.
+    private var secondaryTitle: String? {
+        run.step == .ready && waits ? "Go to Home" : nil
     }
 
     private func primary() async {
@@ -111,13 +135,29 @@ struct FirstRunView: View {
             } else {
                 await run.next()
             }
+        case .whose, .categories:
+            await run.next()
+        case .ready:
+            await run.finish(waits ? .review : .home)
+        }
+    }
+
+    /// Types what a debug build asked for on the whose step, by the order its accounts are listed.
+    private func fillWhose() {
+        guard let accounts = run.whose.content?.unsaid else { return }
+        let typed = DebugLaunch.firstRunFill.whose(accounts.compactMap(\.ledger))
+        for (index, name) in typed.names where accounts.indices.contains(index) {
+            run.names[accounts[index].id] = name
+        }
+        for (index, ledger) in typed.ledgers where accounts.indices.contains(index) {
+            run.ledgers[accounts[index].id] = ledger
         }
     }
 }
 
 // MARK: - The frame
 
-/// The steps of the first run this app has, each a bar and its name: the one shown, those done.
+/// The steps of the first run, each a bar and its name: the one shown, those done.
 private struct Steps: View {
     let current: FirstRunStep
 
@@ -145,14 +185,18 @@ private struct Steps: View {
     }
 }
 
-/// Where the first run is, Back, and the one thing to do next.
+/// Where the first run is, Back, and the one thing to do next, with, on the closing step, the
+/// other way into the books beside it.
 private struct Foot: View {
     let step: FirstRunStep
     let canGoBack: Bool
     let isBusy: Bool
+    let canGoOn: Bool
     let primary: String
+    let secondary: String?
     let back: () -> Void
     let primaryAction: () -> Void
+    let secondaryAction: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -166,6 +210,12 @@ private struct Foot: View {
                 .disabled(!canGoBack || isBusy)
                 .opacity(canGoBack ? 1 : 0.45)
                 .accessibilityIdentifier("firstRun.back")
+            if let secondary {
+                Button(secondary, action: secondaryAction)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("firstRun.home")
+            }
             Button(action: primaryAction) {
                 HStack(spacing: 8) {
                     if isBusy {
@@ -176,7 +226,7 @@ private struct Foot: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .keyboardShortcut(.defaultAction)
-            .disabled(isBusy)
+            .disabled(!canGoOn)
             .accessibilityIdentifier("firstRun.continue")
         }
         .padding(.leading, 40)
@@ -371,6 +421,15 @@ private struct HouseholdStep: View {
                                 text: $partnerUsername, identifier: "firstRun.partnerUsername", label: "Their username",
                                 invalid: run.refused(.partnerUsername) != nil)
                         }
+                        // Where the mock says the partner joins from their own Mac: they cannot
+                        // yet, so it says what they are until then.
+                        Row(label: "") {
+                            Text("They cannot sign in yet. Until they can, an account can be joint with them.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink3)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("firstRun.partner.cannotSignIn")
+                        }
                     }
                 }
             }
@@ -494,7 +553,9 @@ private struct BanksStep: View {
                 .padding(.top, 18)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("firstRun.keysSaved")
-                // Connecting each bank, and the accounts each reaches, follow here.
+                ConnectedBanks(whose: run.whose.content)
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(.top, 14)
             } else {
                 if let said = run.refused(.keys) {
                     Refused(said: said, identifier: "firstRun.refused.keys")
@@ -533,6 +594,7 @@ private struct BanksStep: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "checkmark.shield")
+                    .frame(width: 16)
                     .accessibilityHidden(true)
                 Text("hearth asks a bank only when you allow it: each morning, and when you press Update. You choose what it may ask for in Settings.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -542,6 +604,398 @@ private struct BanksStep: View {
             .frame(maxWidth: 620, alignment: .leading)
             .padding(.top, 16)
         }
+    }
+}
+
+/// The member's banks connected through the Plaid account, each with the accounts it reaches,
+/// as the engine's `whose` lists them; or, with none, that the app does not connect one yet.
+private struct ConnectedBanks: View {
+    let whose: WhoseAccounts?
+
+    var body: some View {
+        if let banks = whose?.banks, !banks.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(Array(banks.enumerated()), id: \.offset) { index, bank in
+                    HStack(spacing: 12) {
+                        Text(String(bank.institution.prefix(1)))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Palette.accent)
+                            .frame(width: 32, height: 32)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accentBackground))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(bank.institution).fontWeight(.semibold).foregroundStyle(Palette.ink)
+                            Text(bank.accounts.map(\.name).formatted(.list(type: .and)))
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.ink3)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Label("Connected", systemImage: "checkmark")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(Palette.favourable)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 54)
+                    .overlay(alignment: .top) {
+                        if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("firstRun.bank")
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+        } else if whose != nil {
+            // Connecting a bank waits on its own change: until then, said plainly, and on.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "building.columns")
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text("Connecting a bank from this app comes later. Until then, connect one in Hearth in the browser; Continue sets up the rest here.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12.5))
+            .foregroundStyle(Palette.ink2)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("firstRun.noBanks")
+        }
+    }
+}
+
+// MARK: - Whose
+
+/// Whose each connected account is, what the household calls it and where the books keep it
+/// (the mock's `#start/4`): each account found at the member's banks, the choices of owners the
+/// engine offers it, its name and its ledger name, as proposed until typed. One claim says all
+/// of them, or none; a refusal about one account is said under its field.
+private struct WhoseStep: View {
+    @Bindable var run: FirstRun
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Heading(
+                title: "Whose is each account",
+                lede: "This decides who sees it. A nickname is what hearth calls it everywhere; the ledger name is where the books keep it.")
+            if let said = run.refused(.step) {
+                Refused(said: said, identifier: "firstRun.refused.step")
+                    .frame(maxWidth: whoseWidth, alignment: .leading)
+                    .padding(.top, 14)
+            }
+            if let whose = run.whose.content {
+                if whose.accounts.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "building.columns")
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
+                        Text("No bank is connected yet, so no account waits to be said whose it is.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink2)
+                    .padding(.top, 22)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("firstRun.whose.none")
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        WhoseColumns {
+                            Text("Found at your banks")
+                        } owners: {
+                            Text("Whose")
+                        } names: {
+                            Text("Nickname and ledger name")
+                        }
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink3)
+                        .frame(minHeight: 26)
+                        ForEach(whose.accounts) { account in
+                            WhoseRow(run: run, account: account)
+                                .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+                        }
+                    }
+                    .frame(maxWidth: whoseWidth, alignment: .leading)
+                    .padding(.top, 18)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "lock")
+                            .foregroundStyle(Palette.privacy)
+                            .frame(width: 16)
+                            .accessibilityHidden(true)
+                        Text("Once said, whose an account is cannot be changed.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, 14)
+                }
+            } else {
+                Working().padding(.top, 22)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.whose")
+    }
+}
+
+/// The widest the whose step's columns are drawn, as the mock's.
+private let whoseWidth: CGFloat = 740
+
+/// The whose step's three columns: the account, whose it is, and its names.
+private struct WhoseColumns<Account: View, Owners: View, Names: View>: View {
+    @ViewBuilder let account: () -> Account
+    @ViewBuilder let owners: () -> Owners
+    @ViewBuilder let names: () -> Names
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            account().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            owners().frame(width: 262, alignment: .leading)
+            names().frame(width: 270, alignment: .leading)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// One account found at the member's banks: whose it may be and what it is called, or, said
+/// already, whose it is and what it is called.
+private struct WhoseRow: View {
+    @Bindable var run: FirstRun
+    let account: WhoseAccounts.Account
+
+    var body: some View {
+        WhoseColumns {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.institution)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Palette.ink)
+                Text(FirstRunWords.found(account))
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Palette.ink3)
+            }
+            .lineLimit(1)
+        } owners: {
+            if account.isSet {
+                Text(account.owners ?? "")
+                    .foregroundStyle(Palette.ink2)
+                    .accessibilityIdentifier("firstRun.whose.owners.\(account.id)")
+            } else {
+                OwnerChoice(
+                    choices: account.choices, chosen: run.owner(of: account) ?? "",
+                    identifier: "firstRun.whose.owners.\(account.id)"
+                ) { run.owners[account.id] = $0 }
+            }
+        } names: {
+            if account.isSet {
+                Text(account.called ?? "")
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("firstRun.whose.called.\(account.id)")
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    TypedField(
+                        text: Binding(get: { run.called(account) }, set: { run.names[account.id] = $0 }),
+                        identifier: "firstRun.whose.called.\(account.id)", label: "Nickname",
+                        invalid: run.refused(.called(account.id)) != nil)
+                    if let said = run.refused(.called(account.id)) {
+                        RefusedLine(said: said, identifier: "firstRun.refused.called.\(account.id)")
+                    }
+                    TypedField(
+                        text: Binding(get: { run.ledger(of: account) }, set: { run.ledgers[account.id] = $0 }),
+                        identifier: "firstRun.whose.ledger.\(account.id)", label: "Ledger name", mono: true,
+                        invalid: run.refused(.ledger(account.id)) != nil)
+                    if let said = run.refused(.ledger(account.id)) {
+                        RefusedLine(said: said, identifier: "firstRun.refused.ledger.\(account.id)")
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .frame(minHeight: 56)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.whose.\(account.id)")
+    }
+}
+
+/// Whose an account may be, among the engine's choices, in its words: side by side as the mock
+/// draws them where they fit, else as a menu.
+private struct OwnerChoice: View {
+    let choices: [WhoseAccounts.Account.Choice]
+    let chosen: String
+    let identifier: String
+    let choose: (String) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Segmented(options: choices.map { ($0.key, $0.label) }, chosen: chosen, identifier: identifier, choose: choose)
+            Menu {
+                ForEach(choices) { choice in
+                    Button(choice.label) { choose(choice.key) }
+                }
+            } label: {
+                Text(choices.first { $0.key == chosen }?.label ?? "")
+            }
+            .menuStyle(.button)
+            .fixedSize()
+            .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+// MARK: - Categories
+
+/// How the household thinks about spending (the mock's `#start/5`): the chooser Categories'
+/// Start from a Set draws, its pick started as the step goes on.
+private struct CategoriesStep: View {
+    @Bindable var run: FirstRun
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Heading(
+                title: "How you think about spending",
+                lede: "Pick a place to start. Rename, add or remove any of it later in Categories.")
+            if let said = run.refused(.step) {
+                Refused(said: said, identifier: "firstRun.refused.step")
+                    .padding(.top, 14)
+            }
+            if let starters = run.starters.content {
+                StarterChooser(
+                    starters: starters,
+                    selection: Binding(get: { run.starterPicked }, set: { run.starter = $0 })
+                )
+                .padding(.top, 16)
+            } else {
+                Working().padding(.top, 22)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.categories")
+    }
+}
+
+// MARK: - Ready
+
+/// What the books hold now (the mock's `#start/6`), all of it the engine's: what is next, or
+/// that the books are set up, in its words; then of the member's rows how many have a
+/// suggestion, how many none and how many wait to be told where their money went.
+private struct ReadyStep: View {
+    let run: FirstRun
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(Palette.favourable)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Palette.favourable.opacity(0.12)))
+                .padding(.bottom, 14)
+                .accessibilityHidden(true)
+            if let ready = run.ready.content, let household = run.household {
+                Text(household.isReady ? household.next.said : "That is all for now")
+                    .font(.system(size: 24, weight: .semibold))
+                    .tracking(-0.36)
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("firstRun.title")
+                VStack(spacing: 4) {
+                    Text(ready.said)
+                        .accessibilityIdentifier("firstRun.ready.said")
+                    if !household.isReady {
+                        Text(household.next.said)
+                    }
+                }
+                .font(.system(size: 13.5))
+                .foregroundStyle(Palette.ink2)
+                .lineSpacing(3)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 520)
+                .padding(.top, 8)
+                if ready.rows.total > 0 {
+                    Tiles(rows: ready.rows).padding(.top, 26)
+                }
+                if ready.arriving || ready.recomputing {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(ready.recomputing ? "Working out the books" : "More of your banks' history is still arriving")
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink3)
+                    .padding(.top, 16)
+                }
+            } else {
+                Working()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 30)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.ready")
+    }
+}
+
+/// The engine's counts of the member's rows, side by side: all of them, those with a
+/// suggestion, those with none, and those that wait to be told where their money went.
+private struct Tiles: View {
+    let rows: ReadyBooks.Rows
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tile(rows.total, "Transactions", identifier: "total")
+            tile(rows.suggested, "With a suggestion", identifier: "suggested")
+            if rows.unsuggested > 0 {
+                tile(rows.unsuggested, "No suggestion yet", identifier: "unsuggested")
+            }
+            if rows.whereTo > 0 {
+                tile(rows.whereTo, "To say where it went", identifier: "where", warn: true)
+            }
+        }
+        .fixedSize()
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+    }
+
+    private func tile(_ count: Int, _ label: String, identifier: String, warn: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(count.formatted())
+                .font(.system(size: 22, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(warn ? Palette.warning : Palette.ink)
+                .frame(height: 28, alignment: .leading)
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.ink3)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+        .overlay(alignment: .leading) {
+            if identifier != "total" { Rectangle().fill(Palette.line).frame(width: 1) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("firstRun.ready.\(identifier)")
+    }
+}
+
+/// What a step shows while the books it reads are worked out.
+private struct Working: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Working out the books").foregroundStyle(Palette.ink2)
+        }
+        .accessibilityIdentifier("firstRun.working")
+    }
+}
+
+/// The engine's sentence for a refusal about one field, under it.
+private struct RefusedLine: View {
+    let said: String
+    let identifier: String
+
+    var body: some View {
+        Text(said)
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.unfavourable)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(identifier)
     }
 }
 
@@ -580,6 +1034,8 @@ private struct TypedField: View {
     let identifier: String
     let label: String
     var secure = false
+    /// Drawn as the books write names, as a ledger name is.
+    var mono = false
     var invalid = false
     @FocusState private var focused: Bool
 
@@ -591,6 +1047,7 @@ private struct TypedField: View {
                 TextField("", text: $text).autocorrectionDisabled()
             }
         }
+        .font(mono ? .system(size: 11, design: .monospaced) : .system(size: 13))
         .focused($focused)
         .modifier(FieldStyle(focused: focused, invalid: invalid))
         .accessibilityLabel(label)

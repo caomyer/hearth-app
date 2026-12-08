@@ -277,6 +277,13 @@ def main(argv: list[str] | None = None) -> None:
         " --bridge, not even a member yet: the app founds it over the wire",
     )
     try_it.add_argument(
+        "--connected",
+        action="store_true",
+        help="with --bridge --from-zero, connect the founder's invented banks through the"
+        " stand-in once the household is founded, whose each account is not yet said, so the"
+        " first run's later steps can be tried",
+    )
+    try_it.add_argument(
         "--as-of",
         type=date.fromisoformat,
         metavar="YYYY-MM-DD",
@@ -432,8 +439,10 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
             if arguments.set_aside is not None and (arguments.first_review or arguments.from_zero):
                 parser.error("--set-aside goes with neither --first-review nor --from-zero")
             set_aside = demo.SET_ASIDE_DAYS if arguments.set_aside is None else arguments.set_aside
+            if arguments.connected and not (arguments.from_zero and arguments.bridge):
+                parser.error("--connected goes with --bridge --from-zero")
             if arguments.from_zero and arguments.bridge:
-                _demo_founding(Approval.of(arguments.approve_plaid))
+                _demo_founding(Approval.of(arguments.approve_plaid), connected=arguments.connected)
             elif arguments.from_zero:
                 _demo_from_zero(arguments.host, arguments.port)
             elif arguments.bridge:
@@ -1003,17 +1012,21 @@ def _found_and_answer(
     settings: Callable[[], Settings],
     plaid: PlaidSetup,
     clock: Clock = system_clock,
+    founded: Callable[[Settings], None] | None = None,
 ) -> None:
     """Answer the native app where no household is yet: as signed out, writing nothing, until
-    it founds one over the wire, and from then on as a bridge over it (``native.founding``)."""
+    it founds one over the wire, and from then on as a bridge over it (``native.founding``).
+    `founded`, the demo's alone, is done to the household once founded, before its bridge
+    opens."""
     _approved(plaid)
+
+    def open_bridge(household: Settings) -> Bridge:
+        if founded is not None:
+            founded(household)
+        return _open_bridge(household, _establish(household), plaid, clock, running)
+
     with ExitStack() as running:
-        founder = Founder(
-            data_dir,
-            settings,
-            lambda founded: _open_bridge(founded, _establish(founded), plaid, clock, running),
-            clock,
-        )
+        founder = Founder(data_dir, settings, open_bridge, clock)
         stdio.serve(founder, sys.stdin, _write_reply)
 
 
@@ -1079,13 +1092,24 @@ def _demo_from_zero(host: str, port: int) -> None:
         _run(settings, establish, host, port, setup)
 
 
-def _demo_founding(approval: Approval) -> None:
+def _demo_founding(approval: Approval, *, connected: bool = False) -> None:
     """A founding bridge over a throwaway directory where no household is yet, with hearth's
     stand-in for Plaid and only the invented banks to connect: the whole of a first run, from
-    founding on, against invented data and nobody's bank (``hearth.native.founding``)."""
+    founding on, against invented data and nobody's bank (``hearth.native.founding``). With
+    `connected`, the founder's invented banks are connected once it is founded, before its
+    bridge opens (``demo.connect_founder``)."""
     with tempfile.TemporaryDirectory(prefix="hearth-demo-") as directory:
         data_dir = Path(directory) / "household"
-        setup = demo.plaid_from_zero(lambda: system_clock().astimezone().date())
+        setup = replace(
+            demo.plaid_from_zero(lambda: system_clock().astimezone().date()), approval=approval
+        )
+
+        def connect(household: Settings) -> None:
+            demo.connect_founder(household, setup, now=system_clock())
+
         _found_and_answer(
-            data_dir, lambda: Settings.in_directory(data_dir), replace(setup, approval=approval)
+            data_dir,
+            lambda: Settings.in_directory(data_dir),
+            setup,
+            founded=connect if connected else None,
         )
