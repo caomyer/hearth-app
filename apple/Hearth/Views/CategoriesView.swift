@@ -273,7 +273,7 @@ private struct CategoriesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 head
-                if let notice {
+                if notice != nil {
                     NoticeLine(notice: $notice, open: open)
                 }
                 // What hearth was told to forget, above the list, where it is seen.

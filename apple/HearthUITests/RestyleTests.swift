@@ -127,6 +127,7 @@ final class RestyleTests: XCTestCase {
         return app
     }
 
+    @MainActor
     private func text(of element: XCUIElement) -> String {
         if let value = element.value as? String, !value.isEmpty { return value }
         return element.label

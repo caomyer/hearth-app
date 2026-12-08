@@ -525,14 +525,15 @@ struct FirstRunTests {
     }
 
     @Test("a run taken up again shows its step with what it reads already asked")
-    func resumes() async {
+    func resumes() async throws {
         let engine = ScriptedFounding(
             setup: setupAnswer(keys: true, next: "whose"),
             screens: ["whose": whoseAnswer([unsaid("chk", called: "Lakeside Checking", ledger: "Assets:Avery:Lakeside")])])
         let run = FirstRun(engine: engine, step: .banks, outcomes: Told().outcomes)
         await run.readHousehold()
-        let step = try? #require(run.household.flatMap(FirstRunStep.resuming(from:)))
-        await run.resume(at: step ?? .banks)
+        let household = try #require(run.household)
+        let step = try #require(FirstRunStep.resuming(from: household))
+        await run.resume(at: step)
         #expect(run.step == .whose)
         #expect(run.whose.content?.unsaid.map(\.id) == ["chk"])
         #expect(run.canGoOn)
