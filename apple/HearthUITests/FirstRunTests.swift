@@ -88,6 +88,8 @@ final class FirstRunTests: XCTestCase {
         let sidebar = app.descendants(matching: .any)["sidebar.transactions"].firstMatch
         XCTAssertTrue(sidebar.waitForExistence(timeout: 60), "the books of the household founded did not open")
         XCTAssertFalse(app.descendants(matching: .any)["firstRun"].firstMatch.exists)
+        // Quit, so the sample's engine, which ends with the app's input, goes with it.
+        app.terminate()
     }
 
     /// With the founder's invented banks connected: the banks step lists them; a ledger name the
@@ -148,6 +150,8 @@ final class FirstRunTests: XCTestCase {
         let payee = app.staticTexts["review.payee"]
         XCTAssertTrue(payee.waitForExistence(timeout: 60), "the books did not open on Review")
         XCTAssertFalse(app.descendants(matching: .any)["firstRun"].firstMatch.exists)
+        // Quit, so the sample's engine, which ends with the app's input, goes with it.
+        app.terminate()
     }
 
     /// The key of the choice the whose step offers `account` that is not its first, the joint one.

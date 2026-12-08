@@ -118,6 +118,8 @@ private struct WayPreview: View {
 
     private var spending: [Starters.Section] { way.sections.filter { $0.key == "spending" } }
     private var others: [Starters.Section] { way.sections.filter { $0.key != "spending" } }
+    /// How tall the fade over the list's foot is.
+    private let fade: CGFloat = 28
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -159,10 +161,22 @@ private struct WayPreview: View {
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(12)
+                    // Room under the last row, so at the end of the list it clears the fade.
+                    .padding(.bottom, fade - 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 // More than fits scrolls, and its scroller shows it does.
                 .scrollIndicators(.visible)
+                // A row cut by the panel's edge fades out instead of sitting sliced on it.
+                .overlay(alignment: .bottom) {
+                    LinearGradient(
+                        colors: [Palette.surface.opacity(0), Palette.surface],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: fade)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 // As tall in every way, so picking another never moves the sheet's foot.
                 .frame(height: 320)
             }
@@ -209,18 +223,23 @@ private struct WayPreview: View {
                 .foregroundStyle(Palette.ink3)
                 .padding(.bottom, 4)
             ForEach(way.folds) { fold in
-                HStack(spacing: 6) {
-                    Text(fold.label).foregroundStyle(Palette.ink2)
+                // A long name wraps onto further lines, never cut; what it folds into stays whole.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(fold.label)
+                        .foregroundStyle(Palette.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "arrow.right")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(Palette.ink3)
                         .accessibilityLabel("into")
-                    Text(fold.into.label).foregroundStyle(Palette.ink)
+                    Text(fold.into.label)
+                        .foregroundStyle(Palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                 }
                 .font(.system(size: 12.5))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(height: 22)
+                .padding(.vertical, 3)
+                .frame(minHeight: 22)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("starters.fold")
             }
