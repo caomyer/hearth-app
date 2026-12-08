@@ -7,6 +7,8 @@ public struct Accounts: Screen {
     public let asOf: Day
     public let currency: String
     public let recomputing: Bool
+    /// Whose money it shows, and the choices offered (`Whose`); nil from an older engine.
+    public var whose: WhoseTold? = nil
     public let groups: [Group]
     /// What the balances listed in the books' currency add up to, and what that changed by
     /// since the month began; nil from an engine that does not say.

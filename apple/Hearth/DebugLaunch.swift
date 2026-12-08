@@ -565,6 +565,16 @@ enum StartScreen {
     /// The account to open once the accounts are known, by its name.
     static var account: String? { named("account:") }
 
+    /// Whose money to open the books under, by the label the engine gives the choice, from
+    /// `-whose <label>`, chosen once an answer has offered it.
+    static var whose: String? {
+        #if DEBUG
+            UserDefaults.standard.string(forKey: "whose")
+        #else
+            nil
+        #endif
+    }
+
     /// What Review opens with over its row, so each state can be looked at without typing:
     /// `-reviewState` `search:<words>`, `accounts`, `sheet`, `split`, `note:<words>`, `history`,
     /// `help`, `list`, `entry`, `refusal:<category>` (that category chosen, as a person would),

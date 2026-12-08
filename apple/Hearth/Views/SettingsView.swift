@@ -199,6 +199,13 @@ private struct HouseholdPane: View {
                 PaneNote(text: "Open your books to see who is in the household.")
             }
         }
+        .task {
+            // Whose positions are withheld is told of everything the viewer may see, never of
+            // a choice of whose money, which withholds nothing.
+            if let desk = session.desk, desk.householdHoldings === desk.wholeHoldings {
+                await desk.wholeHoldings.refresh()
+            }
+        }
     }
 }
 
@@ -253,7 +260,7 @@ private struct HouseholdParts {
 
     @MainActor
     init(desk: Desk, accounts: Accounts) {
-        let withheld = (accounts.withheld ?? []) + (desk.holdings.content?.withheld ?? [])
+        let withheld = (accounts.withheld ?? []) + (desk.householdHoldings.content?.withheld ?? [])
         var members = desk.members
         for part in withheld where !part.joint && !members.contains(part.name) {
             members.append(part.name)

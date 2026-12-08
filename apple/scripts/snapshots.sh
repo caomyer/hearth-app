@@ -70,7 +70,8 @@ states=(
     categories-new      "-startScreen categories -categoriesNew open"
     categories-new-refused "-startScreen categories -categoriesNew spending|hobbies"
     categories-made     "-startScreen categories -categoriesNew spending|Hobbies|Hobbies_and_crafts"
-    categories-removed  "-startScreen categories -categoriesNew spending|Hobbies -categoriesRemove Hobbies"    categories-start-set "-fixture -startScreen categories"
+    categories-removed  "-startScreen categories -categoriesNew spending|Hobbies -categoriesRemove Hobbies"
+    categories-start-set "-fixture -startScreen categories"
     starters            "-fixture -startScreen categories -categoriesStart open"
     starters-detailed   "-fixture -startScreen categories -categoriesStart detailed:ask"
     starters-ledger     "-startScreen categories -categoriesStart open"
@@ -175,6 +176,15 @@ states=(
     account-brokerage   "-startScreen account:Individual_brokerage"
     account-joint       "-startScreen account:Joint_checking"
     account-joint-blake "-startScreen account:Joint_checking -sampleAs blake"
+    home-mine           "-startScreen home -whose Mine"
+    home-joint          "-startScreen home -whose Joint"
+    spending-mine       "-startScreen spending -whose Mine"
+    spending-joint      "-startScreen spending -whose Joint"
+    review-everything   "-startScreen review"
+    review-mine         "-startScreen review -whose Mine"
+    review-joint        "-startScreen review -whose Joint"
+    transactions-mine   "-startScreen transactions -whose Mine"
+    transactions-joint  "-startScreen transactions -whose Joint"
 )
 wanted=("$@")
 

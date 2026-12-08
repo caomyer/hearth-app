@@ -25,7 +25,10 @@ struct CategoriesView: View {
 
     var body: some View {
         ScreenFrame {
-            ScopeBar(say: model.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }) {
+            ScopeBar(
+                whose: .narrows(model.content?.whose),
+                say: model.content.map { Figures.span(from: $0.period.from, to: $0.period.to) }
+            ) {
                 if let categories = model.content {
                     ScopeMenu(
                         symbol: "calendar", text: SpendingWords.monthChoice(categories.period.from, asOf: categories.asOf),

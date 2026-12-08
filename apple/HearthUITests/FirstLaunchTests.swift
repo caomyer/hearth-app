@@ -541,6 +541,43 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertTrue(text(of: period).hasSuffix(" so far"), "\(text(of: period)) is not the period the Summary was on")
     }
 
+    /// Whose money is chosen once, in the scope bar, from the choices the engine offers in its
+    /// own words: Mine narrows Home's net worth, and stands on another screen and on Back.
+    @MainActor
+    func testWhoseMoneyIsChosenOnceForEveryScreen() {
+        let app = sample(startingOn: "overview")
+        let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
+        XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "the books did not open")
+        let whole = text(of: netWorth)
+        let whose = app.descendants(matching: .any)["scope.whose"].firstMatch
+        XCTAssertTrue(whose.waitForExistence(timeout: 30), "Home's scope bar offers no choice of whose money")
+        waitFor(whose, toSay: "Everything I can see")
+
+        whose.click()
+        for label in ["Everything I can see", "Mine", "Joint"] {
+            XCTAssertTrue(app.menuItems[label].waitForExistence(timeout: 10), "the menu does not offer \(label)")
+        }
+        app.menuItems["Mine"].click()
+        waitFor(whose, toSay: "Mine")
+        let deadline = Date().addingTimeInterval(30)
+        while text(of: netWorth) == whole, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        let mine = text(of: netWorth)
+        XCTAssertNotEqual(mine, whole, "Mine did not narrow Home's net worth")
+
+        // Another screen is of the same choice.
+        app.typeKey("3", modifierFlags: .command)
+        XCTAssertTrue(app.staticTexts["journal.summary"].waitForExistence(timeout: 30), "Command-3 did not open Transactions")
+        waitFor(whose, toSay: "Mine")
+
+        // Back: Home, still of Mine.
+        app.typeKey("[", modifierFlags: .command)
+        XCTAssertTrue(netWorth.waitForExistence(timeout: 30), "Back did not return to Home")
+        waitFor(whose, toSay: "Mine")
+        waitFor(netWorth, toSay: mine)
+    }
+
     /// An unreviewed row of the member's own, opened from Transactions, is decided beside the
     /// journal; what was done and its Undo stay there after the row is no longer unreviewed.
     @MainActor

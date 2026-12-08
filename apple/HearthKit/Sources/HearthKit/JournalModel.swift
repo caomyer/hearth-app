@@ -42,6 +42,8 @@ public final class JournalModel {
     public private(set) var counts = Journal.Counts.none
     /// The latest answer's own words on what it covers, and when its books were computed.
     public private(set) var header: Header?
+    /// Whose money the entries on screen are of, as the latest answer says.
+    public private(set) var told: WhoseTold?
     public private(set) var isLoadingMore = false
 
     public struct Header: Sendable, Equatable {
@@ -55,12 +57,18 @@ public final class JournalModel {
     /// The account every filter of this journal keeps, as an account's own page does.
     public let pinned: AccountRef?
     public let page: Int
+    /// Whose money it lists, for a journal of the books rather than of one account; nil asks
+    /// as it is.
+    public let whose: Whose?
 
     private let engine: any Asking
     private let pause: @Sendable (Duration) async throws -> Void
     private let signedOut: @MainActor () -> Void
     /// Bumped by every change of filter, so a page asked for under an earlier one is let go.
     private var generation = 0
+    /// Whether the last page asked for was worked out under a choice of whose money since
+    /// changed, so is let go.
+    @ObservationIgnored private var chosenSince = false
 
     public static let defaultPage = 100
     public static let whileLoading: Duration = .milliseconds(300)
@@ -71,12 +79,14 @@ public final class JournalModel {
         filter: JournalFilter = JournalFilter(),
         pinned: AccountRef? = nil,
         page: Int = JournalModel.defaultPage,
+        whose: Whose? = nil,
         pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         signedOut: @escaping @MainActor () -> Void = {}
     ) {
         self.engine = engine
         self.pinned = pinned
         self.page = page
+        self.whose = whose
         self.pause = pause
         self.signedOut = signedOut
         var filter = filter
@@ -142,6 +152,10 @@ public final class JournalModel {
         let mine = generation
         KeyRecord.shared.note("journal: reload \(mine) asked, \(filter.show.rawValue)")
         guard let journal = await take(offset: 0, generation: mine) else {
+            if mine == generation, chosenSince {
+                // Worked out before another choice of whose money: asked under it at once.
+                return await reload()
+            }
             KeyRecord.shared.note("journal: reload \(mine) took nothing (now \(generation), \(state))")
             switch state {
             case .loading: return Self.whileLoading
@@ -180,7 +194,7 @@ public final class JournalModel {
         guard state == .ready, let shown = header else { return await reload() }
         let mine = generation
         do {
-            switch try await engine.ask("transactions", with: filter.given(offset: 0, limit: 1), as: Journal.self) {
+            switch try await ask(filter.given(offset: 0, limit: 1)).answer {
             case .ready(let journal):
                 // Asked for again while this ask was out, by a reload that may have taken the
                 // books as they were before: whoever follows this up asks again soon, rather
@@ -229,9 +243,10 @@ public final class JournalModel {
 
     private func take(offset: Int, generation mine: Int) async -> Journal? {
         do {
-            let answer = try await engine.ask(
-                "transactions", with: filter.given(offset: offset, limit: page), as: Journal.self)
+            let (answer, under) = try await ask(filter.given(offset: offset, limit: page))
             guard mine == generation else { return nil }
+            chosenSince = whose != nil && under != whose?.chosen
+            guard !chosenSince else { return nil }
             switch answer {
             case .ready(let journal):
                 return journal
@@ -254,8 +269,17 @@ public final class JournalModel {
         return nil
     }
 
+    /// The journal, asked under the choice of whose money where it takes one. A figure's own
+    /// rows carry the choice they were worked out under (`Lead`), and are asked under the one
+    /// every screen shows now, so they always add up to the figure on screen.
+    private func ask(_ given: Given) async throws -> (answer: Answer<Journal>, under: String?) {
+        guard let whose else { return (try await engine.ask("transactions", with: given, as: Journal.self), nil) }
+        return try await whose.ask(engine, "transactions", with: given, as: Journal.self)
+    }
+
     private func settle(_ journal: Journal) {
         total = journal.total
+        told = journal.whose
         sum = journal.sum
         leftOut = journal.leftOut
         counts = journal.counts

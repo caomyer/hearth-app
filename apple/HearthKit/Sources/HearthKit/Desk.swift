@@ -7,8 +7,19 @@ import Observation
 @MainActor
 @Observable
 public final class Desk {
+    /// Whose money the screens of the books show, one choice for them all.
+    public let whose: Whose
+    /// The household's net worth and what waits, of everything the viewer may see whatever is
+    /// chosen: what the sidebar counts, whom the owner pill colours, and Home under everything.
     public let overview: OverviewModel
+    /// Home under a choice of whose money, asked only while one is chosen (`home`).
+    public let narrowedOverview: OverviewModel
+    /// Every account the viewer may see, whatever is chosen: the sidebar's, the toolbar's
+    /// title's and Settings'.
     public let accounts: ScreenModel<Accounts>
+    /// The Accounts screen under a choice of whose money, asked only while one is chosen
+    /// (`accountsShown`).
+    public let narrowedAccounts: ScreenModel<Accounts>
     public let transactions: JournalModel
     /// The sync control every screen shows in the toolbar.
     public let sync: SyncModel
@@ -17,8 +28,11 @@ public final class Desk {
     public let review: ReviewModel
     /// The rows whose other side hearth does not see, answered a group at a time.
     public let whereItWent: ScreenModel<WherePage>
-    /// What the investment accounts the viewer may see hold.
+    /// What the investment accounts the viewer may see hold, under the choice of whose money.
     public let holdings: ScreenModel<Holdings>
+    /// The same of everything the viewer may see, as Settings says whose positions are
+    /// withheld, asked only while a choice narrows `holdings`.
+    public let wholeHoldings: ScreenModel<Holdings>
     /// The books read the way a business reads its own: Summary, the income statement, the
     /// balance sheet and year by year.
     public let statements: StatementsModel
@@ -71,24 +85,32 @@ public final class Desk {
         self.closedPlaces = Set(closedPlaces)
         self.rememberClosedPlaces = rememberClosedPlaces
         self.signedOut = signedOut
-        overview = OverviewModel(engine: engine, pause: pause, signedOut: signedOut)
-        accounts = ScreenModel(engine: engine, screen: "accounts", pause: pause, signedOut: signedOut)
-        transactions = JournalModel(engine: engine, pause: pause, signedOut: signedOut)
+        let whose = Whose()
+        self.whose = whose
+        overview = OverviewModel(engine: engine, hears: whose, pause: pause, signedOut: signedOut)
+        narrowedOverview = OverviewModel(engine: engine, whose: whose, pause: pause, signedOut: signedOut)
+        accounts = ScreenModel(engine: engine, screen: "accounts", hears: whose, pause: pause, signedOut: signedOut)
+        narrowedAccounts = ScreenModel(
+            engine: engine, screen: "accounts", whose: whose, pause: pause, signedOut: signedOut)
+        transactions = JournalModel(engine: engine, whose: whose, pause: pause, signedOut: signedOut)
         sync = SyncModel(engine: engine, pause: pause, signedOut: signedOut)
         decisions = Decisions(engine: engine, signedOut: signedOut)
         review = ReviewModel(
-            engine: engine, decisions: decisions, order: reviewOrder, remember: rememberReviewOrder, pause: pause,
-            signedOut: signedOut)
+            engine: engine, decisions: decisions, order: reviewOrder, remember: rememberReviewOrder, whose: whose,
+            pause: pause, signedOut: signedOut)
         whereItWent = ScreenModel(engine: engine, screen: "where", pause: pause, signedOut: signedOut)
-        holdings = ScreenModel(engine: engine, screen: "holdings", pause: pause, signedOut: signedOut)
-        statements = StatementsModel(engine: engine, pause: pause, signedOut: signedOut)
+        holdings = ScreenModel(engine: engine, screen: "holdings", whose: whose, pause: pause, signedOut: signedOut)
+        wholeHoldings = ScreenModel(engine: engine, screen: "holdings", pause: pause, signedOut: signedOut)
+        statements = StatementsModel(engine: engine, whose: whose, pause: pause, signedOut: signedOut)
         ledger = LedgerFlow(
             engine: engine, asked: ledgerAsked, remember: rememberLedgerAsked, pause: pause,
             signedOut: signedOut)
         kept = ScreenModel(engine: engine, screen: "kept", pause: pause, signedOut: signedOut)
-        spending = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
-        spendingMonth = ScreenModel(engine: engine, screen: "spending", pause: pause, signedOut: signedOut)
-        categories = ScreenModel(engine: engine, screen: "categories", pause: pause, signedOut: signedOut)
+        spending = ScreenModel(engine: engine, screen: "spending", whose: whose, pause: pause, signedOut: signedOut)
+        spendingMonth = ScreenModel(
+            engine: engine, screen: "spending", whose: whose, pause: pause, signedOut: signedOut)
+        categories = ScreenModel(
+            engine: engine, screen: "categories", whose: whose, pause: pause, signedOut: signedOut)
         starters = ScreenModel(engine: engine, screen: "starters", pause: pause, signedOut: signedOut)
         let transactions = transactions
         journals = [{ transactions }]
@@ -96,6 +118,91 @@ public final class Desk {
         decisions.whenDecided { [weak self] in await self?.decided(pause: pause) }
         // What the ledger's steps change is in the books too, once they are worked out again.
         ledger.whenChanged { [weak self] in await self?.decided(pause: pause) }
+        whose.whenChanged { [weak self] in await self?.chosen() }
+    }
+
+    /// Home's figures: everything's, or under a choice of whose money, the narrowed ones once
+    /// they have answered under it. Until then what was on screen stays, as it does while a
+    /// screen asks for another period, and says whose money it is of.
+    public var home: OverviewModel {
+        narrowed(narrowedOverview, else: overview)
+    }
+
+    /// The Accounts screen's accounts, and those the journal may be narrowed to, as `home`.
+    public var accountsShown: ScreenModel<Accounts> {
+        narrowed(narrowedAccounts, else: accounts)
+    }
+
+    /// What Settings says whose positions are withheld from: everything the viewer may see.
+    public var householdHoldings: ScreenModel<Holdings> {
+        holdings.content?.whose?.current?.isEverything == false ? wholeHoldings : holdings
+    }
+
+    private func narrowed<Content: Screen & Narrowed>(
+        _ narrowed: ScreenModel<Content>, else whole: ScreenModel<Content>
+    ) -> ScreenModel<Content> {
+        guard let chosen = whose.chosen, narrowed.content?.whose?.chosen == chosen else { return whole }
+        return narrowed
+    }
+
+    /// After another choice of whose money: every screen that narrows asked again, all at
+    /// once, those not asked yet left to ask when they are shown. The journal and Review keep
+    /// an account they are narrowed to only where the choice holds it, as their account menus
+    /// then offer only those.
+    private func chosen() async {
+        if whose.narrows {
+            // First, as the journal's account is kept by what it lists.
+            await narrowedAccounts.refresh()
+        }
+        let held = { [whose, narrowedAccounts] (id: String) in
+            !whose.narrows || narrowedAccounts.content?.account(id) != nil
+        }
+        var filter = transactions.filter
+        if let account = filter.account, !held(account.id) {
+            filter.account = nil
+        }
+        var query = review.query
+        if let account = query.account, !held(account.value) {
+            query.account = nil
+        }
+        let others = journals.dropFirst().compactMap { $0() }.filter { $0.whose != nil && $0.state != .starting }
+        // Each asked as its own task on the main actor, so the screen in front never waits on
+        // the others' answers.
+        var asks: [Task<Void, Never>] = []
+        func ask(_ refresh: @escaping @MainActor () async -> Void) {
+            asks.append(Task { @MainActor in await refresh() })
+        }
+        if whose.narrows {
+            let overview = narrowedOverview
+            ask { await overview.refresh() }
+        }
+        for screen in [spending, spendingMonth] where screen.state != .starting {
+            ask { await screen.refresh() }
+        }
+        let categories = categories
+        if categories.state != .starting { ask { await categories.refresh() } }
+        let holdings = holdings
+        if holdings.state != .starting { ask { await holdings.refresh() } }
+        let statements = statements
+        ask { await statements.refresh() }
+        let review = review
+        if query != review.query {
+            ask { await review.apply(query) }
+        } else if review.state != .starting {
+            ask { await review.reload() }
+        }
+        let transactions = transactions
+        if filter != transactions.filter {
+            ask { await transactions.apply(filter) }
+        } else if transactions.state != .starting {
+            ask { await transactions.reload() }
+        }
+        for journal in others {
+            ask { await journal.reload() }
+        }
+        for asked in asks {
+            await asked.value
+        }
     }
 
     /// One account's own page: its balance and what it rests on.
@@ -125,7 +232,7 @@ public final class Desk {
     /// The journal narrowed to `filter`, on its own, as an inspector lists the rows a figure
     /// is made of.
     public func journal(narrowedTo filter: JournalFilter) -> JournalModel {
-        let journal = JournalModel(engine: engine, filter: filter, signedOut: signedOut)
+        let journal = JournalModel(engine: engine, filter: filter, whose: whose, signedOut: signedOut)
         journals.append { [weak journal] in journal }
         return journal
     }
@@ -155,16 +262,20 @@ public final class Desk {
             await whereItWent.refresh()
         }
         await overview.refresh()
+        if whose.narrows { await narrowedOverview.refresh() }
         if kept.state != .starting {
             await kept.refresh()
         }
-        let overview = overview
-        let accounts = accounts
+        // The whole and, while a choice narrows Home and Accounts, the narrowed.
+        let overviews = whose.narrows ? [overview, narrowedOverview] : [overview]
+        let accounts = whose.narrows ? [accounts, narrowedAccounts] : [accounts]
         let journals = journals.compactMap { $0() }
         let pages = pages.compactMap { $0() }
         Task {
-            await Self.follow(pause: pause) { await overview.refresh() }
-            if accounts.state != .starting {
+            for overview in overviews {
+                await Self.follow(pause: pause) { await overview.refresh() }
+            }
+            for accounts in accounts where accounts.state != .starting {
                 await Self.follow(pause: pause) { await accounts.refresh() }
             }
             for page in pages where page.state != .starting {
