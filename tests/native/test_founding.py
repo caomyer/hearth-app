@@ -742,6 +742,7 @@ def test_the_sample_founds_a_household_of_its_own_and_runs_the_first_run_against
 def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     """``first_run.json`` is what the app's tests will decode (``apple/HearthKit``)."""
     from hearth.native.household import (
+        ADDED,
         CLAIM_REFUSALS,
         KEYS_REFUSALS,
         LEDGER_REFUSALS,
@@ -773,6 +774,7 @@ def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     said = {r["refused"]["why"]: r["refused"]["said"] for r in example["plaid_keys"]["replies"][1:]}
     assert said == {"malformed": dict(KEYS_REFUSALS.values())["malformed"]}
     assert example["found"]["replies"][1] == {"id": 1, **HOUSEHOLD.wire()}
+    assert example["add_member"]["replies"][0] == {"id": 2, **ADDED.wire()}
 
 
 @pytest.mark.parametrize("why", ["username", "name", "password"])

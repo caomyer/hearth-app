@@ -237,13 +237,15 @@ class Kept(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Settled:
-    """What an act on the household did: its outcome, and why nothing was written if not."""
+    """What an act on the household did: its outcome, why nothing was written if not, and
+    what the person must know of what was done, in the app's words, where there is something."""
 
     outcome: Kept
     refused: tuple[str, str] | None = None
     about: str | None = None
     """The id of what the refusal is about, as the app was told it, where it is one of
     several the act was given: so the app puts the words beside the right field."""
+    said: str | None = None
 
     def wire(self) -> Answer:
         told: Answer = {"outcome": self.outcome.value}
@@ -252,6 +254,8 @@ class Settled:
             if self.about is not None:
                 refused["account"] = self.about
             told["refused"] = refused
+        if self.said is not None:
+            told["said"] = self.said
         return told
 
 

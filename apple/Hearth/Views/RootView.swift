@@ -10,8 +10,16 @@ struct RootView: View {
             switch session.screen {
             case .starting:
                 Color.clear
-            case .choosing(let offersSetup):
-                StartView(session: session, offersSetup: offersSetup)
+            case .choosing:
+                StartView(session: session)
+            case .firstRun:
+                if let run = session.firstRun {
+                    FirstRunView(run: run)
+                        // Taken up afresh, a first run is a new view, never the last one's kept on.
+                        .id(ObjectIdentifier(run))
+                } else {
+                    Color.clear
+                }
             case .opening:
                 Waiting(text: "Opening your books", identifier: "session.opening")
             case .signIn(let problem):
@@ -37,6 +45,10 @@ struct RootView: View {
                 RefusedHousehold(session: session, refusal: .notHousehold)
             case .unavailable(.noKey):
                 RefusedHousehold(session: session, refusal: .noKey)
+            case .unavailable(.notOurs):
+                RefusedHousehold(session: session, refusal: .notOurs)
+            case .unavailable(.notEmpty):
+                RefusedHousehold(session: session, refusal: .notEmpty)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -91,6 +103,8 @@ struct RefusedHousehold: View {
         case newer
         case notHousehold
         case noKey
+        case notOurs
+        case notEmpty
     }
 
     let session: Session
@@ -161,6 +175,8 @@ struct RefusedHousehold: View {
         case .newer: "arrow.down.app"
         case .notHousehold: "folder.badge.questionmark"
         case .noKey: "key"
+        case .notOurs: "person.crop.circle.badge.xmark"
+        case .notEmpty: "folder.badge.questionmark"
         }
     }
 
@@ -169,6 +185,8 @@ struct RefusedHousehold: View {
         case .newer: "A newer hearth opened this household"
         case .notHousehold: "This folder holds no household"
         case .noKey: "This household's key is missing"
+        case .notOurs: "This folder is another user's"
+        case .notEmpty: "This folder holds no household"
         }
     }
 
@@ -179,6 +197,8 @@ struct RefusedHousehold: View {
             case .newer: ReviewWords.newer
             case .notHousehold: ReviewWords.notHousehold
             case .noKey: ReviewWords.noKey
+            case .notOurs: FirstRunWords.notOurs
+            case .notEmpty: FirstRunWords.notEmpty
             }
         return "\(engine) Nothing in it was opened or changed."
     }
@@ -202,6 +222,18 @@ struct RefusedHousehold: View {
                 "Quit hearth.",
                 "Check the folder hearth is set to keep the household in, and move the file that is there now aside.",
                 "Open hearth again on the folder your household is kept in.",
+            ]
+        case .notOurs:
+            [
+                "Quit hearth.",
+                "Sign in to this Mac as the user the folder belongs to, or move the folder aside.",
+                "Open hearth again: an empty folder begins a new household.",
+            ]
+        case .notEmpty:
+            [
+                "Quit hearth.",
+                "Move what is in the folder hearth keeps its household in aside.",
+                "Open hearth again: an empty folder begins a new household.",
             ]
         }
     }

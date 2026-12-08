@@ -202,7 +202,7 @@ None asks anything of Plaid, so none needs the bridge approved for anything; `cl
 
 | Outcome | Meaning |
 |---|---|
-| `added` | The member is added; nobody can sign in as them yet. |
+| `added` | The member is added; nobody can sign in as them yet, which `said` tells the admin in the app's words, with the one way a password reaches them. |
 | `saved` | The keys are sealed; the `plaid` screen says what may be shown of the account. |
 | `claimed` | Whose each account named is, and what it is called, is said; the books are recomputed behind the app. |
 | `refused` | Nothing was written, for the reason in `refused`, `{"why", "said"}`. For `add_member`, `why` is `username`, `name` or `taken`; for `plaid_keys`, `incomplete` (a key of blanks), `malformed`, `not_understood` (an environment not offered, or an allowance outside 1 to 1,000) or `in_use` (the account has connections, so its client id and environment stay as they are); for `claim_accounts`, `not_ready` (the books are still being worked out), `set` (an account's owners were said already), `changed` (a choice names nobody, or what was offered changed since) or `name` (a name too long, or one the books cannot hold); or, for the ledger name of one account, the mapping page's own word for what is wrong with it, `in_use`, `malformed`, `under_assets`, `under_liabilities`, `missing`, `twice`, `unseen`, `mixed` or `reads_like`, in the page's words (`household.LEDGER_REFUSALS`). A refusal about one account of several, `name` or a ledger name's, says which, `account`, by the `id` `whose` gave it. |

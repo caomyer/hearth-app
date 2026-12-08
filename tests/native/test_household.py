@@ -18,6 +18,7 @@ from hearth import audit, auth, books, members, passwords
 from hearth.audit import EventKind
 from hearth.native.bridge import SIGNED_OUT, Acted, Bridge, Outcome
 from hearth.native.common import Kept, Settled
+from hearth.native.household import ADDED_SAID
 from hearth.plaid.client import Environment
 from hearth.plaid.credentials import HOUSEHOLD, CredentialStore, personal
 from hearth.vault.secret import Secret
@@ -75,7 +76,7 @@ def test_an_admin_adds_a_member_nobody_can_sign_in_as_yet(
 
     added = door.act("add_member", {"name": "Dana Moor", "username": "Dana"})
 
-    assert added == Settled(Kept.ADDED)
+    assert added == Settled(Kept.ADDED, said=ADDED_SAID)
     conn = world.connect()
     try:
         dana = members.find(conn, "dana")

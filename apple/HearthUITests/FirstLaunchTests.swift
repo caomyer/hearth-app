@@ -10,7 +10,9 @@ final class FirstLaunchTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// A Mac with no hearth on it is offered the sample, and the sample shows a net worth.
+    /// A Mac with no hearth on it begins its first run, whose welcome offers the sample, and the
+    /// sample shows a net worth. The engine says the folder needs founding (`--which`), and the
+    /// one started to found it writes nothing, as nothing was founded.
     @MainActor
     func testTheSampleShowsNetWorthFromTheEngineItCarries() {
         let app = XCUIApplication()
@@ -18,9 +20,10 @@ final class FirstLaunchTests: XCTestCase {
         app.launch()
 
         let sample = app.buttons["start.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 20), "the start sheet offered no sample")
+        XCTAssertTrue(sample.waitForExistence(timeout: 20), "the first run offered no sample")
         XCTAssertFalse(app.buttons["start.setup"].exists, "a setup was offered where there is none")
         sample.click()
+        app.buttons["firstRun.continue"].click()
 
         let netWorth = app.descendants(matching: .any)["overview.netWorth"].firstMatch
         XCTAssertTrue(netWorth.waitForExistence(timeout: 60), "no net worth appeared within a minute")
@@ -87,8 +90,9 @@ final class FirstLaunchTests: XCTestCase {
         app.launchEnvironment["HEARTH_DATA_DIR"] = "/var/empty/no-hearth-\(UUID().uuidString)"
         app.launch()
         let sample = app.buttons["start.sample"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 20), "the start sheet offered no sample")
+        XCTAssertTrue(sample.waitForExistence(timeout: 20), "the first run offered no sample")
         sample.click()
+        app.buttons["firstRun.continue"].click()
 
         let status = app.buttons["sync.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 60), "the toolbar has no sync control")
@@ -1735,7 +1739,7 @@ final class FirstLaunchTests: XCTestCase {
         wait(for: [said], timeout: timeout)
     }
 
-    /// The start screen is the window's own, so the app quits from it as from anywhere else.
+    /// The first run is the window's own, so the app quits from it as from anywhere else.
     @MainActor
     func testTheAppQuitsFromTheStartScreen() {
         let app = XCUIApplication()

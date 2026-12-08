@@ -18,8 +18,10 @@ public final class Session {
     public enum Screen: Equatable, Sendable {
         /// Nothing decided yet.
         case starting
-        /// Which books to open. A household set up on this Mac is offered only when there is one.
-        case choosing(offersSetup: Bool)
+        /// Which books to open: the household set up on this Mac, or the sample.
+        case choosing
+        /// No household is here yet: the first run founds one, or opens the sample (`firstRun`).
+        case firstRun
         /// The engine is starting, or being handed the saved sign-in.
         case opening(Books)
         /// The household's books are open, and a member is to sign in to them.
@@ -51,14 +53,25 @@ public final class Session {
         case notHousehold
         /// The household's key is missing.
         case noKey
+        /// Another user of the Mac owns the household's folder, so hearth cannot keep it private.
+        case notOurs
+        /// The folder holds hearth data but no household, so none is founded in it.
+        case notEmpty
     }
 
     /// Starts the engine for the books given, approved for what the consent allows.
     public typealias Launch = @MainActor (Books, Consent) throws -> any Bridging
+    /// Asks the engine which start the household's folder needs, starting none
+    /// (`hearth bridge --which`): nil when it said nothing it ever says.
+    public typealias Which = @MainActor (Setup) async throws -> StartFor?
+    /// Starts an engine a household is founded through, approved for what the consent allows.
+    public typealias Founder = @MainActor (Consent) throws -> any Founding
 
     public private(set) var screen: Screen = .starting
     /// The screens of the books, while they are open to someone.
     public private(set) var desk: Desk?
+    /// The first run, while it is on screen.
+    public private(set) var firstRun: FirstRun?
     /// The Overview screen, while the books are open to someone.
     public var overview: OverviewModel? { desk?.overview }
     /// True while a sign-in the person asked for is with the engine.
@@ -73,6 +86,8 @@ public final class Session {
     private let credentials: any CredentialStore
     private let consents: ConsentStore
     private let launch: Launch
+    private let which: Which?
+    private let founder: Founder?
     private var engine: (any Bridging)?
     private var running: Books?
     /// What the engine running now was started approved for.
@@ -81,14 +96,19 @@ public final class Session {
     /// moved on from is let go.
     private var generation = 0
 
+    /// Without `which`, the folder is taken to need a sign-in where hearth's database is and
+    /// a founding where it is not, as a stand-in for the engine in tests; without `founder`,
+    /// nothing is founded here.
     public init(
         setup: Setup, defaults: UserDefaults, credentials: any CredentialStore,
-        launch: @escaping Launch
+        which: Which? = nil, founder: Founder? = nil, launch: @escaping Launch
     ) {
         self.setup = setup
         self.defaults = defaults
         self.credentials = credentials
         self.consents = ConsentStore(defaults: defaults, setup: setup)
+        self.which = which
+        self.founder = founder
         self.launch = launch
     }
 
@@ -114,27 +134,45 @@ public final class Session {
         switch screen {
         case .opening(let books), .open(let books): books
         case .signIn: .own
-        case .starting, .choosing, .unavailable: nil
+        case .starting, .choosing, .firstRun, .unavailable: nil
         }
     }
 
     /// Whether a member is signed in, so there is something to sign out of.
     public var isSignedIn: Bool { screen == .open(.own) }
 
-    /// On launch: the books chosen last time, or the choice.
+    /// On launch: the sample if it was chosen last time; otherwise what the household's folder
+    /// needs, as the engine says it: the books chosen last time, or the choice, where a household
+    /// is; the first run where none is yet; or why neither.
     public func start() async {
         guard screen == .starting else { return }
-        if let books = remembered, books == .sample || setup.isPresent {
-            await open(books)
-        } else {
-            screen = .choosing(offersSetup: setup.isPresent)
+        if remembered == .sample {
+            await open(.sample)
+            return
+        }
+        generation += 1
+        let mine = generation
+        let start = await startFor()
+        guard mine == generation else { return }
+        switch start {
+        case .signIn:
+            if remembered == .own {
+                await open(.own, known: true)
+            } else {
+                screen = .choosing
+            }
+        case .found: await beginFirstRun()
+        case .refused(let why): screen = .unavailable(Self.trouble(why))
+        case .stopped: screen = .unavailable(.engineStopped)
+        case .missing: screen = .unavailable(.engineMissing)
         }
     }
 
-    /// Opens `books` and remembers the choice for the next launch.
+    /// Opens `books` and remembers the choice for the next launch. A household's books open
+    /// only once there is a household: where none is yet, the first run is shown instead.
     public func choose(_ books: Books) async {
         guard books == .sample || setup.isPresent else {
-            screen = .choosing(offersSetup: false)
+            await beginFirstRun()
             return
         }
         defaults.set(books.rawValue, forKey: rememberedKey)
@@ -155,7 +193,7 @@ public final class Session {
                 // Not being able to save it costs only being asked again next time.
                 try? await credentials.save(Credential(username: username, password: password), for: setup.key)
                 guard mine == generation else { return }
-                show(.own, on: engine)
+                await showOwn(on: engine, generation: mine)
             case .rejected, .signedOut: screen = .signIn(.rejected)
             case .throttled: screen = .signIn(.throttled)
             case .mustChangePassword: screen = .signIn(.mustChangePassword)
@@ -183,20 +221,77 @@ public final class Session {
     public func stop() async {
         generation += 1
         desk = nil
+        firstRun = nil
         await stopEngine()
     }
 
     private var rememberedKey: String { "books \(setup.key)" }
 
-    private func open(_ books: Books) async {
+    /// What `--which` said, or that it could not be asked.
+    private enum Asked: Equatable {
+        case found, signIn
+        case refused(StartFor.Refused)
+        /// It said nothing it ever says.
+        case stopped
+        /// The engine could not be started at all.
+        case missing
+    }
+
+    private func startFor() async -> Asked {
+        guard let which else { return setup.isPresent ? .signIn : .found }
+        do {
+            switch try await which(setup) {
+            case .found: return .found
+            case .signIn: return .signIn
+            case .refused(let why): return .refused(why)
+            case nil: return .stopped
+            }
+        } catch {
+            return .missing
+        }
+    }
+
+    private static func trouble(_ why: StartFor.Refused) -> Trouble {
+        switch why {
+        case .notOurs: .notOurs
+        case .notEmpty: .notEmpty
+        case .newer: .newer
+        case .notHousehold: .notHousehold
+        case .noKey: .noKey
+        }
+    }
+
+    /// Opens `books`. A household's engine is started only once `--which` says the folder
+    /// needs a sign-in, unless `known` says it was just asked.
+    private func open(_ books: Books, known: Bool = false) async {
         generation += 1
         let mine = generation
         desk = nil
+        firstRun = nil
         let consent = consents.consent(for: books)
         self.consent = consent
         if running != books || engine == nil || approved != consent {
             await stopEngine()
             guard mine == generation else { return }
+            if books == .own, !known {
+                let start = await startFor()
+                guard mine == generation else { return }
+                switch start {
+                case .signIn: break
+                case .found:
+                    await beginFirstRun()
+                    return
+                case .refused(let why):
+                    screen = .unavailable(Self.trouble(why))
+                    return
+                case .stopped:
+                    screen = .unavailable(.engineStopped)
+                    return
+                case .missing:
+                    screen = .unavailable(.engineMissing)
+                    return
+                }
+            }
             do {
                 engine = try launch(books, consent)
                 running = books
@@ -233,7 +328,7 @@ public final class Session {
             guard mine == generation else { return }
             switch outcome {
             case .signedIn:
-                show(.own, on: engine)
+                await showOwn(on: engine, generation: mine)
             case .throttled:
                 screen = .signIn(.throttled)
             case .newer:
@@ -252,6 +347,99 @@ public final class Session {
             guard mine == generation else { return }
             screen = .unavailable(.engineStopped)
         }
+    }
+
+    /// The first run, from its welcome, over an engine a household is founded through, which
+    /// writes nothing until it is.
+    private func beginFirstRun() async {
+        generation += 1
+        let mine = generation
+        desk = nil
+        firstRun = nil
+        await stopEngine()
+        guard mine == generation else { return }
+        guard let founder else {
+            screen = .unavailable(.engineMissing)
+            return
+        }
+        let consent = consents.consent(for: .own)
+        self.consent = consent
+        do {
+            let founding = try founder(consent)
+            engine = founding
+            // Over no household yet: it is the household's once one is founded through it.
+            running = nil
+            approved = consent
+            firstRun = makeFirstRun(on: founding, generation: mine)
+            screen = .firstRun
+        } catch {
+            screen = .unavailable(.engineMissing)
+        }
+    }
+
+    private var record: FirstRunRecord { FirstRunRecord(defaults: defaults, household: setup.key) }
+
+    private func makeFirstRun(
+        on engine: any Founding, step: FirstRunStep = .welcome, way: FirstRunWay = .banks, generation mine: Int
+    ) -> FirstRun {
+        FirstRun(
+            engine: engine, step: step, way: way,
+            outcomes: FirstRun.Outcomes(
+                founded: { [weak self] credential in
+                    guard let self, mine == self.generation else { return }
+                    self.founded(way: self.firstRun?.way ?? way)
+                    // Saved as a sign-in is, once it got in; not being able to costs only being
+                    // asked again next time.
+                    try? await self.credentials.save(credential, for: self.setup.key)
+                },
+                throttled: { [weak self] in
+                    guard let self, mine == self.generation else { return }
+                    self.founded(way: self.firstRun?.way ?? way)
+                    self.firstRun = nil
+                    self.screen = .signIn(.throttled)
+                },
+                stopped: { [weak self] in
+                    guard let self, mine == self.generation else { return }
+                    self.firstRun = nil
+                    self.screen = .unavailable(.engineStopped)
+                },
+                sample: { [weak self] in
+                    guard let self, mine == self.generation else { return }
+                    await self.choose(.sample)
+                },
+                finished: { [weak self] _ in
+                    guard let self, mine == self.generation, let engine = self.engine else { return }
+                    self.record.finish()
+                    self.firstRun = nil
+                    self.show(.own, on: engine)
+                }))
+    }
+
+    /// The household is founded: from now on it is the household's books, opened on launch.
+    private func founded(way: FirstRunWay) {
+        record.begin(way)
+        defaults.set(Books.own.rawValue, forKey: rememberedKey)
+        running = .own
+    }
+
+    /// A household's books, once a member is signed in: or, where a first run was begun here
+    /// and not finished, that first run, taken up where the household stands.
+    private func showOwn(on engine: any Bridging, generation mine: Int) async {
+        if record.isUnfinished, let founding = engine as? any Founding {
+            let run = makeFirstRun(on: founding, step: .banks, way: record.begun ?? .banks, generation: mine)
+            await run.readHousehold()
+            guard mine == generation else { return }
+            if let household = run.household {
+                if let step = FirstRunStep.resuming(from: household) {
+                    run.resume(at: step)
+                    firstRun = run
+                    screen = .firstRun
+                    return
+                }
+                record.finish()
+            }
+        }
+        show(.own, on: engine)
     }
 
     private func show(_ books: Books, on engine: any Bridging) {

@@ -116,7 +116,7 @@ public protocol Bridging: Acting {
 /// The engine is hearth's Python (`hearth bridge`). The app writes it one request a line and
 /// reads one reply a line (`hearth.native.stdio`). It opens no port, and it ends when the app
 /// closes its end of the pipe, which the system does for the app if the app dies.
-public actor Engine: Bridging {
+public actor Engine: Founding {
     public enum Failure: Error, Equatable {
         /// The engine is not running: it was stopped, it exited, or it never started.
         case stopped
@@ -187,6 +187,18 @@ public actor Engine: Bridging {
         }
         let line = try await send(request)
         return try replyDecoder().decode(ActResult.self, from: line)
+    }
+
+    /// The password is written to the engine's pipe and kept by neither side.
+    public func found(name: String, username: String, password: String) async throws -> Settled {
+        let line = try await send(["found": ["name": name, "username": username, "password": password]])
+        return try replyDecoder().decode(Settled.self, from: line)
+    }
+
+    /// A secret given is written to the engine's pipe and kept by neither side.
+    public func keep(_ action: String, with given: Given) async throws -> Settled {
+        let line = try await send(["act": action, "with": given.mapValues(\.json)])
+        return try replyDecoder().decode(Settled.self, from: line)
     }
 
     /// Closes the app's end, which is how the engine is told to finish.
@@ -303,5 +315,59 @@ extension EngineCommand {
                 in: resources, hearth: ["bridge"] + consent.arguments, home: home, temporary: temporary,
                 environment: ["HEARTH_DATA_DIR": setup.dataDirectory.path])
         }
+    }
+
+    /// The engine an app carries, asked which start `setup`'s data directory needs and
+    /// starting none (`hearth bridge --which`). It writes nothing at all.
+    public static func which(setup: Setup, in resources: URL, home: String, temporary: String) -> EngineCommand {
+        bundled(
+            in: resources, hearth: ["bridge", "--which"], home: home, temporary: temporary,
+            environment: ["HEARTH_DATA_DIR": setup.dataDirectory.path])
+    }
+
+    /// The engine an app carries, to found a household where `--which` said one may be:
+    /// `hearth bridge --found` over `setup`'s data directory, or, with `sample`, a throwaway
+    /// one whose banks are hearth's stand-in for Plaid (`hearth demo --bridge --from-zero`).
+    /// It writes nothing until a household is founded through it.
+    public static func founding(
+        setup: Setup, consent: Consent = .nothing, sample: Bool = false, in resources: URL, home: String,
+        temporary: String
+    ) -> EngineCommand {
+        if sample {
+            return bundled(
+                in: resources, hearth: ["demo", "--bridge", "--from-zero"] + consent.arguments, home: home,
+                temporary: temporary)
+        }
+        return bundled(
+            in: resources, hearth: ["bridge", "--found"] + consent.arguments, home: home, temporary: temporary,
+            environment: ["HEARTH_DATA_DIR": setup.dataDirectory.path])
+    }
+}
+
+extension Engine {
+    /// Runs `command`, which says which start a data directory needs on one line and exits
+    /// (`hearth bridge --which`), and reads what it said; nil when it said nothing it ever says.
+    public static func which(_ command: EngineCommand) async throws -> StartFor? {
+        let process = Process()
+        process.executableURL = command.executable
+        process.arguments = command.arguments
+        process.environment = command.environment
+        let said = Pipe()
+        process.standardOutput = said
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.standardError
+        // One short line, which the pipe holds whole until it is read once the engine ends.
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            process.terminationHandler = { _ in continuation.resume() }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+            }
+        }
+        let output = (try? said.fileHandleForReading.readToEnd()) ?? Data()
+        guard process.terminationStatus == 0, let line = String(data: output, encoding: .utf8) else { return nil }
+        return StartFor(line: line)
     }
 }

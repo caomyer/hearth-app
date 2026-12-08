@@ -25,7 +25,10 @@
 # given as HEARTH_SNAPSHOT_UNUSUAL, signed in as Avery with the password that module names.
 # Without them those states are skipped, and said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
 # whose database a newer hearth wrote, that is no database at all, or, `-refused no_key`, whose
-# household's key was taken out.
+# household's key was taken out; `-refused not_empty` on one holding hearth's database, unused,
+# with a file beside it hearth does not know, which `hearth bridge --which` itself refuses.
+# One marked `-firstRun` opens the first run at that step, on the sample's throwaway household
+# (`hearth demo --bridge --from-zero`), never a folder of this Mac's.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -107,6 +110,17 @@ states=(
     refused-newer       "-refused newer"
     refused-folder      "-refused not_household"
     refused-key         "-refused no_key"
+    refused-not-empty   "-refused not_empty"
+    first-run-welcome   "-firstRun welcome"
+    first-run-household "-firstRun household"
+    first-run-household-name "-firstRun household:name"
+    first-run-household-username "-firstRun household:username"
+    first-run-household-password "-firstRun household:password"
+    first-run-partner   "-firstRun partner"
+    first-run-partner-taken "-firstRun partner:taken"
+    first-run-banks     "-firstRun banks"
+    first-run-banks-malformed "-firstRun banks:malformed"
+    first-run-saved     "-firstRun saved"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
@@ -170,6 +184,10 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         if [[ $kind == newer ]]; then
             # A database one migration past any this hearth knows.
             sqlite3 $folder/hearth.sqlite3 "CREATE TABLE ahead (x); PRAGMA user_version = 999;"
+        elif [[ $kind == "not empty" ]]; then
+            # Nobody's household: an unused database, and a file beside it hearth does not know.
+            : > $folder/hearth.sqlite3
+            print "invented notes" > $folder/notes.txt
         elif [[ $kind == "no key" ]]; then
             # A household's database, as this hearth makes one, its key taken out of it.
             (cd $repo && uv run python -c "import sys; from pathlib import Path; from hearth import db; db.initialise(Path(sys.argv[1]))" $folder/hearth.sqlite3)
@@ -179,6 +197,8 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         fi
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
         env=(HEARTH_DATA_DIR=$folder HEARTH_SIGN_IN_PASSWORD=invented-passphrase)
+    elif (( ${args[(Ie)-firstRun]} )); then
+        books=(-askAboutLedger NO)
     elif (( ${args[(Ie)-unusual]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_UNUSUAL:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_UNUSUAL is not set"
