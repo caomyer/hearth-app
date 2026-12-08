@@ -88,7 +88,8 @@ final class ConnectBankTests: XCTestCase {
         // The engine starts again, approved, and the first run stays on the Banks step.
         let on = expectation(for: NSPredicate(format: "exists == true AND value == 1"), evaluatedWith: asking)
         wait(for: [on], timeout: 90)
-        XCTAssertEqual(app.descendants(matching: .any)["firstRun.place"].firstMatch.label, "Step 3 of 6")
+        let place = app.descendants(matching: .any)["firstRun.place"].firstMatch
+        XCTAssertEqual(place.value as? String ?? place.label, "Step 3 of 6")
 
         app.buttons["firstRun.continue"].click()
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'firstRun.whose.ledger.'"))
@@ -153,7 +154,7 @@ final class ConnectBankTests: XCTestCase {
         for step in ["Step 4 of 6", "Step 5 of 6", "Step 6 of 6"] {
             next.click()
             let place = unkeyed.descendants(matching: .any)["firstRun.place"].firstMatch
-            let reached = expectation(for: NSPredicate(format: "label == %@", step), evaluatedWith: place)
+            let reached = expectation(for: NSPredicate(format: "value == %@ OR label == %@", step, step), evaluatedWith: place)
             wait(for: [reached], timeout: 60)
             if step == "Step 5 of 6" {
                 XCTAssertTrue(unkeyed.buttons["starters.way.simple"].waitForExistence(timeout: 60))
