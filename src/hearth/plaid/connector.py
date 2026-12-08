@@ -411,6 +411,12 @@ class HostedStart:
     ended, rather than one started now."""
     stand_in: tuple[tuple[str, str], ...]
     """(institution name, institution id) for each invented bank, on the stand-in only."""
+    scope: str
+    """The Plaid account the Link token was made through."""
+    started: datetime
+    claim: str
+    """Which claim of the member's one `hosted_links` row is this session's, so a process
+    forgets only its own session, never one started after it."""
 
 
 class Ended(StrEnum):
@@ -444,6 +450,22 @@ class Followed:
 
 HOSTED_POLL_SECONDS = 3.0
 """How long `follow_hosted` waits between asking Plaid how a session stands."""
+
+PUBLIC_TOKEN_LIFE = timedelta(minutes=30)
+"""How long Plaid accepts a public token after Link made it: a session's last public token is
+made by the time its Link token expires, so past that and this, nothing of it can be taken in."""
+
+CLAIM_POLL_SECONDS = 0.5
+"""How long `start_hosted` waits between looks at a session another process has claimed and not
+yet sealed."""
+
+CLAIM_STALE = timedelta(seconds=150)
+"""How long a claim may go unsealed before its process is taken to have died: longer than the
+two tries a Plaid call may take (``hearth.plaid.client.TIMEOUT_SECONDS``)."""
+
+_SPENT = frozenset({"INVALID_PUBLIC_TOKEN"})
+"""Plaid's codes for a public token it will never exchange: expired, unknown, or already
+exchanged."""
 
 _HOSTED_TOKEN = "hosted-link:token"  # noqa: S105 - the name it is sealed under, not a token
 _HOSTED_URL = "hosted-link:url"
@@ -873,21 +895,45 @@ class Connector:
             self._sync_later(item.item_id)
         return item.item_id
 
-    def start_hosted(self) -> HostedStart:
+    def start_hosted(
+        self, *, wait: Callable[[float], bool] = lambda _seconds: False
+    ) -> HostedStart | None:
         """A Hosted Link session for a new connection, opened in the member's own browser.
 
         Every check `start_link` makes is made first, before Plaid is asked anything: which
         Plaid account (`NO_PLAID_ACCOUNT` while the member has none), that it has a connection
-        left (`NO_SLOT`), and that linking is approved. The Link token and the address are
-        sealed in the vault before the address is handed out, so a session whose end nobody
-        heard can still be finished (`follow_hosted`).
+        left (`NO_SLOT`), and that linking is approved. Then the member's one `hosted_links` row
+        is claimed, by the table's own key, before Plaid is asked for a session, and the Link
+        token and the address are sealed in the vault before the address is handed out, so a
+        session whose end nobody heard can still be finished (`follow_hosted`).
 
         While a session the member started before waits, it is that one, `resumed`, and Plaid is
         asked nothing here: never a second session, and so never a second connection spent,
-        while the first may hold one already."""
-        waiting = self._waiting()
-        if waiting is not None:
-            return waiting
+        while the first may hold one already. One another process has claimed and not sealed
+        yet is waited for, `wait` saying whether to carry on (None once it says not), and taken
+        over once its claim is `CLAIM_STALE`, its process taken to have died."""
+        while True:
+            row = self._hosted_row()
+            if row is None:
+                opened = self._open_hosted()
+                if opened is not None:
+                    return opened
+                continue  # another process claimed it first
+            claim, scope, started_at, expires = row
+            if expires is not None:
+                resumed = self._waiting(claim, scope, started_at, expires)
+                if resumed is not None:
+                    return resumed
+                continue
+            if self._clock() - started_at >= CLAIM_STALE:
+                self._unclaim(claim)
+                continue
+            if not wait(CLAIM_POLL_SECONDS):
+                return None
+
+    def _open_hosted(self) -> HostedStart | None:
+        """Claim the member's row, then ask Plaid for a session and seal it; None when another
+        process claimed it first."""
         store = self._store()
         scope = self._usable_scope(store)
         capacity = store.capacity(scope)
@@ -899,21 +945,33 @@ class Connector:
         ):
             # The stand-in's environment is reached only where the stand-in runs.
             raise Refused(Refusal.NOT_APPROVED)
-        client = self._setup.client(credentials)
-        hosted = self._plaid(
-            lambda: client.create_hosted_link(
-                user=self._client_user(), days_requested=DAYS_REQUESTED
-            )
-        )
+        claim = secrets.token_hex(16)
         now = self._clock()
-        expires = hosted.expires or now + timedelta(minutes=30)
-        vault = self._vault()
-        vault.put(self._viewer.id, _HOSTED_TOKEN, hosted.token)
-        vault.put(self._viewer.id, _HOSTED_URL, hosted.url)
+        try:
+            self._db.execute(
+                "INSERT INTO hosted_links (member_id, claim, credentials, started_at)"
+                " VALUES (?, ?, ?, ?)",
+                (self._viewer.id, claim, scope, now.isoformat()),
+            )
+        except sqlite3.IntegrityError:
+            return None
+        try:
+            client = self._setup.client(credentials)
+            hosted = self._plaid(
+                lambda: client.create_hosted_link(
+                    user=self._client_user(), days_requested=DAYS_REQUESTED
+                )
+            )
+            expires = hosted.expires or now + timedelta(minutes=30)
+            vault = self._vault()
+            vault.put(self._viewer.id, _HOSTED_TOKEN, hosted.token)
+            vault.put(self._viewer.id, _HOSTED_URL, hosted.url)
+        except BaseException:
+            self._unclaim(claim)
+            raise
         self._db.execute(
-            "INSERT OR REPLACE INTO hosted_links (member_id, credentials, started_at, expires_at)"
-            " VALUES (?, ?, ?, ?)",
-            (self._viewer.id, scope, now.isoformat(), expires.isoformat()),
+            "UPDATE hosted_links SET expires_at = ? WHERE member_id = ? AND claim = ?",
+            (expires.isoformat(), self._viewer.id, claim),
         )
         _log.info("member %s opened Hosted Link for a new connection", self._viewer.id)
         return HostedStart(
@@ -923,6 +981,9 @@ class Connector:
             expires,
             resumed=False,
             stand_in=self._hosted_stand_in(credentials.environment),
+            scope=scope,
+            started=now,
+            claim=claim,
         )
 
     def follow_hosted(
@@ -933,22 +994,29 @@ class Connector:
         unfinished: Callable[[], None] = lambda: None,
     ) -> Followed:
         """Ask Plaid how the session stands (``/link/token/get``) every `HOSTED_POLL_SECONDS`,
-        until it ends or its address expires, and take in the bank it connected through
-        `finish_link`, recording the Item without syncing it.
+        until it ends or its address expires, and take in every bank it connected through
+        `finish_link`, recording each Item without syncing it.
 
         `wait` waits so many seconds and says whether to carry on: false when whoever asked has
         gone, which ends this `STOPPED` with the session still sealed. `unfinished` is told the
-        first time Plaid says the session has not ended. A session that ended, or expired, is
-        forgotten; one Plaid could not be asked about is not, so it can be asked again."""
-        row = self._waiting_row()
-        if row is None:
-            raise Concealed
-        scope, _ = row
+        first time Plaid says the session has not ended. A session is forgotten no later than
+        the moment it can no longer succeed: when it ended, when its address expired unfinished,
+        when what it connected can never be exchanged, and, whatever else, once its address
+        and the public tokens made by then have expired (`PUBLIC_TOKEN_LIFE`). Until then one
+        Plaid could not be asked about, or whose exchange failed for a while, stays sealed to
+        be asked again. Every way it ends says how: a session another process finished
+        meanwhile is `CONNECTED` if a bank of it is recorded, else `CLOSED`."""
+        row = self._hosted_row()
+        if row is None or row[0] != start.claim:
+            return self._settled(start, Ended.CLOSED)
+        if self._clock() >= start.expires + PUBLIC_TOKEN_LIFE:
+            self._forget_hosted(start)
+            return self._settled(start, Ended.EXPIRED)
         try:
-            credentials = self._store().credentials(scope)
+            credentials = self._store().credentials(start.scope)
         except LookupError:
             # Its Plaid account was forgotten: nothing can ask Plaid about it any more.
-            self._forget_hosted()
+            self._forget_hosted(start)
             raise Refused(Refusal.NO_PLAID_ACCOUNT) from None
         if credentials.environment not in self._setup.environments:
             raise Refused(Refusal.NOT_APPROVED)
@@ -964,19 +1032,19 @@ class Connector:
                 return Followed(Ended.FAILED)
             except PlaidRejectedError as error:
                 if error.error_code == "INVALID_LINK_TOKEN":
-                    self._forget_hosted()
-                    return self._ended(Ended.EXPIRED)
+                    self._forget_hosted(start)
+                    return self._settled(start, Ended.EXPIRED)
                 return self._ended(Ended.FAILED, error.error_code, error.request_id)
             except PlaidError:
                 return self._ended(Ended.FAILED)
-            if session is not None and session.public_token is not None:
-                return self._connected(session, scope)
+            if session is not None and session.added:
+                return self._take_in(start, session)
             if session is not None and session.finished:
-                self._forget_hosted()
+                self._forget_hosted(start)
                 return self._exited(session)
             if self._clock() >= (session.expires if session and session.expires else start.expires):
-                self._forget_hosted()
-                return self._ended(Ended.EXPIRED)
+                self._forget_hosted(start)
+                return self._settled(start, Ended.EXPIRED)
             if session is not None and not told:
                 told = True
                 unfinished()
@@ -1001,19 +1069,67 @@ class Connector:
             return False
         return True
 
-    def _connected(self, session: LinkSession, scope: str) -> Followed:
-        assert session.public_token is not None  # noqa: S101 - checked by the caller
-        name = session.institution.name if session.institution else None
-        try:
-            item_id = self.finish_link(
-                session.public_token, name or "", first_sync=False, through=scope
-            )
-        except Refused as refused:
-            # Still sealed: Plaid keeps the session's public token for hours, so the next
-            # ``hearth link`` may exchange it yet.
-            return self._ended(Ended.FAILED, refused.plaid_code, refused.plaid_request)
-        self._forget_hosted()
-        return self._ended(Ended.CONNECTED, item_id=item_id, session=session)
+    def _take_in(self, start: HostedStart, session: LinkSession) -> Followed:
+        """Take in every bank the session connected, each through `finish_link`: the first
+        whatever it costs, as its slot was checked when the session opened and its Item exists
+        at Plaid regardless, each after it only while a connection is left. A public token
+        Plaid will never exchange is passed over; one it failed to for a while keeps the session
+        sealed to be tried again, until nothing of it can succeed."""
+        taken: list[str] = []
+        spent = False
+        held: Refused | None = None
+        for n, added in enumerate(session.added):
+            if n and not self._slot_left(start.scope):
+                _log.warning(
+                    "member %s: Hosted Link connected one more bank than is left: %s",
+                    self._viewer.id,
+                    runlog.code(Refusal.NO_SLOT.name),
+                )
+                continue
+            name = added.institution.name if added.institution else None
+            try:
+                taken.append(
+                    self.finish_link(
+                        added.public_token, name or "", first_sync=False, through=start.scope
+                    )
+                )
+            except Refused as refused:
+                if refused.plaid_code in _SPENT:
+                    spent = True
+                else:
+                    held = held or refused
+        if held is not None and self._clock() < start.expires + PUBLIC_TOKEN_LIFE:
+            # Still sealed: the next ``hearth link`` may exchange it yet.
+            if taken:
+                return self._ended(Ended.CONNECTED, item_id=taken[0], session=session)
+            return self._ended(Ended.FAILED, held.plaid_code, held.plaid_request)
+        self._forget_hosted(start)
+        if taken:
+            return self._ended(Ended.CONNECTED, item_id=taken[0], session=session)
+        if spent or held is not None:
+            # Already exchanged, by a process that ended before saying so, or never to be.
+            return self._settled(start, Ended.EXPIRED)
+        return self._settled(start, Ended.CLOSED)
+
+    def _settled(self, start: HostedStart, otherwise: Ended) -> Followed:
+        """How a session nothing more can be learned of ended: `CONNECTED` if a bank it
+        connected is recorded, the member's own through its Plaid account since it began, else
+        `otherwise`."""
+        found = [
+            item
+            for item in self._registry.all_items()
+            if item.member == self._viewer.id
+            and item.credentials == start.scope
+            and item.active
+            and item.linked_at >= start.started
+        ]
+        if found:
+            return self._ended(Ended.CONNECTED, item_id=found[0].item_id)
+        return self._ended(otherwise)
+
+    def _slot_left(self, scope: str) -> bool:
+        capacity = self._store().capacity(scope)
+        return capacity is not None and capacity.remaining >= 1
 
     def _exited(self, session: LinkSession) -> Followed:
         if session.error_code is not None:
@@ -1049,31 +1165,41 @@ class Connector:
         )
         return Followed(ended, item_id, runlog.code(code), runlog.identifier(request_id))
 
-    def _waiting_row(self) -> tuple[str, datetime] | None:
-        """The Plaid account and expiry of the session the member left waiting, if one is."""
+    def _hosted_row(self) -> tuple[str, str, datetime, datetime | None] | None:
+        """The claim, Plaid account, start and expiry of the member's Hosted Link row, if one
+        is: no expiry while the process that claimed it has not sealed it yet."""
         row = self._db.execute(
-            "SELECT credentials, expires_at FROM hosted_links WHERE member_id = ?",
+            "SELECT claim, credentials, started_at, expires_at FROM hosted_links"
+            " WHERE member_id = ?",
             (self._viewer.id,),
         ).fetchone()
-        return None if row is None else (row[0], datetime.fromisoformat(row[1]))
-
-    def _waiting(self) -> HostedStart | None:
-        row = self._waiting_row()
         if row is None:
             return None
-        scope, expires = row
-        store = self._store()
-        found = store.get(scope)
-        if found is None or not self._policy.may_use_credentials(found.owner):
-            # Its Plaid account is gone or no longer the member's to use: nothing can finish it.
-            self._forget_hosted()
+        expires = None if row[3] is None else datetime.fromisoformat(row[3])
+        return row[0], row[1], datetime.fromisoformat(row[2]), expires
+
+    def _waiting_row(self) -> tuple[str, datetime] | None:
+        """The Plaid account and expiry of the session the member left waiting, if one is."""
+        row = self._hosted_row()
+        if row is None or row[3] is None:
             return None
+        return row[1], row[3]
+
+    def _waiting(
+        self, claim: str, scope: str, started: datetime, expires: datetime
+    ) -> HostedStart | None:
+        found = self._store().get(scope)
         vault = self._vault()
         try:
+            if found is None or not self._policy.may_use_credentials(found.owner):
+                # Its Plaid account is gone or no longer the member's: nothing can finish it.
+                raise TokenNotFoundError
             token = vault.get(self._viewer.id, _HOSTED_TOKEN)
             url = vault.get(self._viewer.id, _HOSTED_URL)
         except TokenNotFoundError:
-            self._forget_hosted()
+            if self._unclaim(claim):
+                vault.delete(self._viewer.id, _HOSTED_TOKEN)
+                vault.delete(self._viewer.id, _HOSTED_URL)
             return None
         return HostedStart(
             token,
@@ -1082,13 +1208,26 @@ class Connector:
             expires,
             resumed=True,
             stand_in=self._hosted_stand_in(found.environment),
+            scope=scope,
+            started=started,
+            claim=claim,
         )
 
-    def _forget_hosted(self) -> None:
-        vault = self._vault()
-        vault.delete(self._viewer.id, _HOSTED_TOKEN)
-        vault.delete(self._viewer.id, _HOSTED_URL)
-        self._db.execute("DELETE FROM hosted_links WHERE member_id = ?", (self._viewer.id,))
+    def _unclaim(self, claim: str) -> bool:
+        """Delete the member's row if it is still `claim`'s; whether it was."""
+        gone = self._db.execute(
+            "DELETE FROM hosted_links WHERE member_id = ? AND claim = ?",
+            (self._viewer.id, claim),
+        )
+        return gone.rowcount == 1
+
+    def _forget_hosted(self, start: HostedStart) -> None:
+        """Forget `start`'s session, and only it: a session another process started since is
+        left as it is, its seal with it."""
+        if self._unclaim(start.claim):
+            vault = self._vault()
+            vault.delete(self._viewer.id, _HOSTED_TOKEN)
+            vault.delete(self._viewer.id, _HOSTED_URL)
 
     def _hosted_stand_in(self, environment: Environment) -> tuple[tuple[str, str], ...]:
         fake = self._setup.stand_in

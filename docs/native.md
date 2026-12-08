@@ -942,24 +942,38 @@ It opens the household in `HEARTH_DATA_DIR`, as `hearth bridge` does.
    Before it, an ask is told `{"state": "signed_out"}` and an act `signed_out`.
 2. `{"id": 2, "act": "connect"}`, exactly once, taking nothing.
    It is told `{"id": 2, "outcome": "opening", "url": "https://hosted.plaid.com/...", "resumed": false}` once Hosted Link is ready at that address, and then, under the same number, one final outcome:
-   - `{"id": 2, "outcome": "connected"}`: the bank is connected and recorded.
-   - `closed`: Link closed before the person signed in anywhere, so nothing was made and no connection used.
+   - `{"id": 2, "outcome": "connected"}`: the bank is connected and recorded, every bank the address connected taken in.
+   - `closed`: Link closed before the person signed in anywhere, so nothing was made and no connection used; or another `hearth link` of the member's finished the session meanwhile and recorded no bank of it.
    - `left`: Link closed after a bank's own sign-in opened, or at a later step, so Plaid may count a connection hearth never received; it carries `code` and `request`, Plaid's error code and request id, each null where Plaid gave none.
    - `failed`: Link, or Plaid when asked, stopped on an error, with `code` and `request` as `left` has them, for instance `{"id": 2, "outcome": "failed", "code": "INSTITUTION_DOWN", "request": "a1b2c3"}`.
-   - `expired`: the address expired before any session of it ended.
+   - `expired`: the address expired before any session of it ended, or a bank it connected can no longer be taken in, its public token expired or Plaid failing to exchange it until it did.
    - Before anything is opened instead: `no_keys`, the member has no Plaid account to connect through, or `no_slot`, it has no connection left.
    Then the process revokes its session and exits.
 3. While Link is open, another `connect` or a second `sign_in` is told `not_allowed`, an ask `{"state": "missing"}`, any other act `missing`, and a `sign_out` ends it, told `signed_out`.
-   A line never brings the next ask of Plaid sooner, so nothing the app sends asks Plaid more often.
+   Plaid is asked every three seconds, and whether the member is still signed in checked as often, each to a deadline no line moves, so nothing the app sends asks Plaid more often or less, or puts off noticing a sign-out.
+   While another `hearth link` of the same member's is asking Plaid for a session, `connect` is told nothing until that one is sealed, and then `opening` with its address and `"resumed": true`.
    If standard input closes, or the member is signed out everywhere meanwhile, it stops at once, revokes its session and exits, the session left sealed.
 
 None of these answers carries a figure, a name or anything of the household.
 
 #### Finishing a connection later
 
-Quitting while Link is open is the one moment Plaid holds what hearth does not: once a person allows access at their bank, the Item exists at Plaid and holds a connection, exchanged or not.
+Quitting while Link is open is the one moment Plaid holds what hearth does not: once a person allows access at their bank, the Item may exist at Plaid, and may be counted against the Plaid account, before hearth exchanges its public token.
 `/link/token/get` keeps a session's result for six hours after it ends, so `Connector.start_hosted` seals the Link token and the address in the vault, beside a row of `hosted_links` naming the Plaid account and when the address expires, before the address is handed out.
-They are forgotten once the session is known to have ended, connected or not, or once the address has expired; a session Plaid could not be asked about, or whose exchange failed, stays sealed to be asked again.
+
+The row is claimed first, before Plaid is asked for a session: one row per member, taken by the table's own key, so two clicks at once make one session, never two.
+A `hearth link` that finds the row claimed and not yet sealed waits for it, then follows that session as a resumed one, and Plaid is asked for no second token; a claim left unsealed for `CLAIM_STALE`, longer than two tries of a Plaid call take, is taken to be a process that died, and taken over.
+
+A session is forgotten no later than the moment it can no longer succeed:
+
+- once it is known to have ended without a bank, or with every bank it connected taken in;
+- once its address has expired with no session of it ended;
+- once Plaid refuses every public token it holds as one it will never exchange, `INVALID_PUBLIC_TOKEN`, expired, unknown or already exchanged, told `connected` if a bank of it is recorded, by a `hearth link` killed before it could forget it, else `expired`;
+- and whatever else, once its address and then a public token's thirty minutes have passed (`PUBLIC_TOKEN_LIFE`), as Plaid's last public token of it is made by the time its address expires.
+
+Until then, a session Plaid could not be asked about, or whose exchange Plaid failed for a while, stays sealed to be asked again, told `failed` meanwhile.
+A bank whose public token expired before hearth exchanged it is one hearth can never reach: if Plaid made and counts its Item, only Plaid's dashboard can remove it.
+Every session of the address is read, and every bank any of them connected is taken in, each through `finish_link`: the first whatever it costs, as its connection was checked when the address was made, and each after it only while a connection is left; one there is no connection left for is not exchanged, and the runtime log says so by its code alone, `NO_SLOT`.
 While one waits, the `setup` screen says `"link_waiting": true`, and "Finish connecting" starts `hearth link` again, which signs in and sends the same one `connect`.
 `connect` finishes the waiting session rather than opening another (`Connector.start_hosted`), so a connection is never spent twice, whatever the app shows, and every process still takes exactly one act:
 
@@ -968,6 +982,7 @@ While one waits, the `setup` screen says `"link_waiting": true`, and "Finish con
 - one still open is told `opening` again with the same address and `"resumed": true`, and followed as before;
 - one whose address expired is told `expired`, and forgotten.
 
+A process that follows a session another finished meanwhile is told how it ended all the same: `connected` if a bank of it is recorded, else `closed`.
 A member's waiting session is theirs alone: another member's `connect` starts their own, and nothing of another's is told.
 This path is the one exception to "hearth keeps no Link token" (`docs/connections.md`).
 
@@ -992,7 +1007,7 @@ Without `--dir`, the demo's bridge stays in a directory of its own, and nothing 
 
 ### Proving it
 
-- `tests/native/test_linking.py` speaks the wire line by line for every outcome, against the stand-in posing as Plaid's API and as itself: a bank connected, recorded and not synced; closed, left and failed by status, event and code; expired; `no_slot` and `no_keys` before Plaid is asked; unapproved linking refused before any call; one sign-in and one act, a second of either refused; the session revoked however the process ends, standard input closing mid-poll among them; a session finished by a second run after the first was killed; a member connecting for themselves alone; the Link token in no answer but `opening`'s address, in no log line and nowhere plain in the database; and two households alike but for what other members hold told exactly the same.
+- `tests/native/test_linking.py` speaks the wire line by line for every outcome, against the stand-in posing as Plaid's API and as itself: a bank connected, recorded and not synced; closed, left and failed by status, event and code; expired; `no_slot` and `no_keys` before Plaid is asked; unapproved linking refused before any call; one sign-in and one act, a second of either refused; the session revoked however the process ends, standard input closing mid-poll among them; a session finished by a second run after the first was killed; a session forgotten once it can no longer succeed, a public token expired, already exchanged, or failing until past its life; two runs at once on threads of their own sharing one session, a stale claim taken over; waits to a deadline whatever lines arrive; a session finished by another run meanwhile told how it ended; every bank of every session taken in while connections are left; a member connecting for themselves alone; the Link token in no answer but `opening`'s address, in no log line and nowhere plain in the database; and two households alike but for what other members hold told exactly the same.
 - `tests/plaid/test_hosted.py` holds the client's reading of `/link/token/get`, the stand-in's Hosted Link, another stand-in taking up an Item, and the bridge's `Refresher.take_up`.
 - `tests/test_architecture.py` holds that only `hearth.native.linking` and `hearth.web.routes.connect` call `start_link`, `start_hosted`, `follow_hosted` or `finish_link`, beside the connector's own `follow_hosted` and the demo's seeding through the stand-in, that only `hearth.native.linking` calls `start_hosted` and `follow_hosted`, and that only `hearth.cli` imports it.
 
@@ -1006,6 +1021,8 @@ Each step is a live call that needs its own approval, and each spends at most on
 4. Production, one OAuth bank of the kind that takes over the page: whether Hosted Link needs no redirect address in a desktop browser; if it fails, the fallback above.
 5. Production, closing Link after allowing access at the bank, then checking the Plaid dashboard: that the resume path exchanges the Item rather than leaking a connection.
 6. Production, quitting the app while Link is open, opening it again within six hours, and "Finish connecting".
+7. Production, connecting a bank, quitting before hearth exchanges it, and coming back after its public token expired: whether Plaid made and counts an Item hearth can never reach, and whether the dashboard removes it.
+8. Sandbox: whether Plaid allows two sessions under one Hosted Link token, a bank connected in each of two tabs, and whether `/link/token/get` then lists both.
 
 ## The boundary
 

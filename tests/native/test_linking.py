@@ -8,6 +8,7 @@ step of the script, which moves the test's clock; nothing here sleeps.
 
 import json
 import logging
+import threading
 from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -18,13 +19,16 @@ from pathlib import Path
 import pytest
 
 from hearth import auth, books, db, members
-from hearth.disclosure import Concealed, Disclosure
+from hearth.disclosure import Disclosure
 from hearth.native.linking import END, Linked, Linker
 from hearth.plaid.approval import Approval, Operation
 from hearth.plaid.connector import (
+    CLAIM_POLL_SECONDS,
+    CLAIM_STALE,
     HOSTED_POLL_SECONDS,
     Connector,
     Ended,
+    HostedStart,
     Refusal,
     Refused,
 )
@@ -707,14 +711,25 @@ def test_a_member_connects_for_themselves_alone(world: World) -> None:
     assert len(items_of(world, "erin")) == 1
 
 
-def test_following_a_session_nobody_started_answers_as_missing(world: World) -> None:
-    _, setup = production(world)
+def test_following_another_members_session_asks_plaid_nothing_and_leaves_it(
+    world: World,
+) -> None:
+    relay, setup = production(world)
     keyed(world, setup, "dana")
     keyed(world, setup, "erin")
     with connector(world, setup, "dana") as mine:
         start = mine.start_hosted()
-    with connector(world, setup, "erin") as theirs, pytest.raises(Concealed):
-        theirs.follow_hosted(start, wait=lambda _seconds: False)
+    assert start is not None
+    world.plaid.hosted_connect(start.link_token.reveal(), "ins_casey")
+    asked = len(relay.sent)
+
+    with connector(world, setup, "erin") as theirs:
+        followed = theirs.follow_hosted(start, wait=lambda _seconds: False)
+
+    assert followed.ended is Ended.CLOSED
+    assert len(relay.sent) == asked
+    assert items_of(world, "erin") == []
+    assert waiting(world, "dana")
 
 
 def test_what_hearth_link_says_tells_nothing_of_the_household(
@@ -878,3 +893,363 @@ def test_a_demo_is_founded_only_in_an_empty_directory(tmp_path: Path) -> None:
 
     assert "is not an empty directory" in str(refused.value.code)
     assert [p.name for p in tmp_path.iterdir()] == ["kept.txt"]
+
+
+# A session is forgotten no later than the moment it can no longer succeed.
+
+
+def creates(relay: Relay) -> int:
+    return len(relay.link_requests())
+
+
+def test_a_bank_whose_public_token_expired_unexchanged_is_told_expired_and_forgotten(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT, WAIT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+    world.clock.advance(timedelta(minutes=45))
+    world.plaid.expire_public_tokens()
+
+    second = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert second.told[1:] == [{"id": 2, "outcome": "expired"}]
+    assert not waiting(world, "dana")
+    assert items_of(world, "dana") == []
+    third = run(world, setup, sign_in("dana"), CONNECT)
+    assert third.told[1]["outcome"] == "opening"
+    assert third.told[1]["resumed"] is False
+    assert creates(relay) == 2
+
+
+def test_a_bank_exchanged_by_a_process_killed_before_forgetting_is_told_connected(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    with monkeypatch.context() as killed:
+        # Killed between recording the Item and forgetting the session.
+        killed.setattr(Connector, "_forget_hosted", lambda _self, _start: None)
+        first = run(
+            world, setup, sign_in("dana"), CONNECT, WAIT, connects(world, "ins_casey"), WAIT
+        )
+    assert final(first)["outcome"] == "connected"
+    assert waiting(world, "dana")
+
+    second = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert second.told[1:] == [{"id": 2, "outcome": "connected"}]
+    assert len(items_of(world, "dana")) == 1
+    assert not waiting(world, "dana")
+
+
+def failing_exchange(relay: Relay) -> Callable[[str, bytes], tuple[int, bytes]]:
+    """Plaid, failing for a while to exchange any public token."""
+
+    def transport(url: str, body: bytes) -> tuple[int, bytes]:
+        if url.endswith("/item/public_token/exchange"):
+            return 500, json.dumps(
+                {
+                    "error_type": "API_ERROR",
+                    "error_code": "INTERNAL_SERVER_ERROR",
+                    "error_message": "invented",
+                    "request_id": "req-invented",
+                }
+            ).encode()
+        return relay(url, body)
+
+    return transport
+
+
+def test_an_exchange_failing_for_a_while_keeps_the_session_only_while_it_can_succeed(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    failing = replace(setup, transport=failing_exchange(relay))
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+
+    second = run(world, failing, sign_in("dana"), CONNECT)
+    assert final(second)["outcome"] == "failed"
+    assert final(second)["code"] == "INTERNAL_SERVER_ERROR"
+    assert waiting(world, "dana")
+    # Past the address's half hour and the public token's after it, nothing of it can succeed.
+    world.clock.advance(timedelta(minutes=60))
+
+    third = run(world, failing, sign_in("dana"), CONNECT)
+
+    assert third.told[1:] == [{"id": 2, "outcome": "expired"}]
+    assert not waiting(world, "dana")
+    fourth = run(world, setup, sign_in("dana"), CONNECT)
+    assert fourth.told[1]["resumed"] is False
+    assert creates(relay) == 2
+
+
+def test_an_exchange_failing_for_a_while_is_finished_by_the_next_click(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+    failed = run(world, replace(setup, transport=failing_exchange(relay)), sign_in("dana"), CONNECT)
+    assert final(failed)["outcome"] == "failed"
+
+    world.clock.advance(timedelta(minutes=20))
+    second = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert second.told[1:] == [{"id": 2, "outcome": "connected"}]
+    assert len(items_of(world, "dana")) == 1
+    assert not waiting(world, "dana")
+
+
+# Two clicks at once.
+
+
+def claimed(world: World, username: str, *, at: object) -> None:
+    """A claim on `username`'s session, as a process asking Plaid for one has made it."""
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        conn.execute(
+            "INSERT INTO hosted_links (member_id, claim, credentials, started_at)"
+            " VALUES (?, 'another-process', 'whichever', ?)",
+            (member.id, at.isoformat()),  # type: ignore[attr-defined]
+        )
+    finally:
+        conn.close()
+
+
+def test_two_clicks_at_once_open_one_session_between_them(world: World) -> None:
+    """Two ``hearth link`` for one member, on threads of their own: whichever claims first
+    asks Plaid, and the other waits on its claim, then follows the very same session."""
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    other_waits = threading.Event()
+    opened = threading.Event()
+
+    def transport(url: str, body: bytes) -> tuple[int, bytes]:
+        if url.endswith("/link/token/create"):
+            # The Plaid round trip is held open until the other click is waiting on the claim.
+            assert other_waits.wait(30), "the other click never met the claim"
+        return relay(url, body)
+
+    racing = replace(setup, transport=transport)
+    told: list[list[dict[str, object]]] = []
+
+    def click() -> None:
+        answers: list[dict[str, object]] = []
+        steps = deque([json.dumps(sign_in("dana")), json.dumps(CONNECT)])
+
+        def read(timeout: float | None) -> object:
+            if steps:
+                return steps.popleft()
+            if timeout is not None and timeout <= CLAIM_POLL_SECONDS and not opened.is_set():
+                other_waits.set()
+                assert opened.wait(30)
+                return None
+            return END
+
+        def write(line: str) -> None:
+            answers.append(json.loads(line))
+            if answers[-1].get("outcome") == "opening":
+                opened.set()
+
+        Linker(world.settings, racing, world.clock, read, write).run()  # type: ignore[arg-type]
+        told.append(answers)
+
+    threads = [threading.Thread(target=click) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    assert not any(thread.is_alive() for thread in threads)
+
+    assert creates(relay) == 1
+    openings = sorted((a[1] for a in told), key=lambda o: bool(o["resumed"]))
+    assert [o["resumed"] for o in openings] == [False, True]
+    assert openings[0]["url"] == openings[1]["url"]
+    world.plaid.hosted_connect(str(openings[0]["url"]).rsplit("/", 1)[1], "ins_casey")
+    finished = run(world, setup, sign_in("dana"), CONNECT)
+    assert final(finished)["outcome"] == "connected"
+    assert len(items_of(world, "dana")) == 1
+    assert creates(relay) == 1
+
+
+def test_a_claim_not_yet_sealed_is_waited_on_and_plaid_asked_nothing(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    claimed(world, "dana", at=world.clock())
+    sent = len(relay.sent)
+
+    script = run(world, setup, sign_in("dana"), CONNECT, WAIT, WAIT)
+
+    assert script.told == [{"id": 1, "outcome": "signed_in"}]
+    assert script.waited == [CLAIM_POLL_SECONDS, CLAIM_POLL_SECONDS]
+    assert len(relay.sent) == sent
+
+
+def test_a_claim_whose_process_died_before_sealing_is_taken_over(world: World) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    claimed(world, "dana", at=world.clock())
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        CONNECT,
+        WAIT,
+        lambda _told: world.clock.advance(CLAIM_STALE),
+        WAIT,
+    )
+
+    assert script.told[1]["outcome"] == "opening"
+    assert script.told[1]["resumed"] is False
+    assert creates(relay) == 1
+    assert waiting(world, "dana")
+
+
+# A wait is to a deadline.
+
+
+def test_lines_from_the_app_never_put_off_asking_plaid_or_noticing_a_sign_out(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    told: list[dict[str, object]] = []
+    steps = deque([json.dumps(sign_in("dana")), json.dumps(CONNECT)])
+    lines = 0
+
+    def read(timeout: float | None) -> object:
+        nonlocal lines
+        if steps:
+            return steps.popleft()
+        lines += 1
+        if lines > 100:
+            return END
+        world.clock.advance(timedelta(seconds=1))
+        if lines == 10:
+            signed_out_everywhere(world, "dana")
+        return json.dumps({"id": 10 + lines, "ask": "overview"})
+
+    Linker(world.settings, setup, world.clock, read, lambda s: told.append(json.loads(s))).run()  # type: ignore[arg-type]
+
+    polls = [p for p, _ in relay.sent if p == "/link/token/get"]
+    # Asked at the start and every three seconds after, whatever came meanwhile.
+    assert len(polls) == 4
+    assert told[-1] == {"id": 2, "outcome": "signed_out"}
+    assert lines <= 12
+
+
+def signed_out_everywhere(world: World, username: str) -> None:
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        conn.execute(
+            "UPDATE sessions SET revoked_at = ? WHERE member_id = ?",
+            (world.clock().isoformat(), member.id),
+        )
+    finally:
+        conn.close()
+
+
+# Every way it ends says how.
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_a_session_another_process_finished_meanwhile_is_told_how_it_ended(
+    world: World, monkeypatch: pytest.MonkeyPatch, connected: bool
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    real = Connector.start_hosted
+
+    def finished_meanwhile(self: Connector, **given: object) -> HostedStart | None:
+        start = real(self, **given)  # type: ignore[arg-type]
+        assert start is not None
+        if connected:
+            world.plaid.hosted_connect(start.link_token.reveal(), "ins_casey")
+            self.follow_hosted(start, wait=lambda _seconds: False)
+        else:
+            self._forget_hosted(start)
+        return start
+
+    monkeypatch.setattr(Connector, "start_hosted", finished_meanwhile)
+
+    script = run(world, setup, sign_in("dana"), CONNECT, WAIT)
+
+    assert final(script) == {"id": 2, "outcome": "connected" if connected else "closed"}
+    assert len(items_of(world, "dana")) == (1 if connected else 0)
+
+
+def test_a_bank_another_follower_exchanged_first_is_told_connected(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    run(world, setup, sign_in("dana"), CONNECT)
+    with connector(world, setup, "dana") as one, connector(world, setup, "dana") as other:
+        mine, theirs = one.start_hosted(), other.start_hosted()
+        assert mine is not None
+        assert theirs is not None
+        firsts: list[Ended] = []
+
+        def meanwhile(_seconds: float) -> bool:
+            # The person connects, and the other follower takes it in first.
+            world.plaid.hosted_connect(mine.link_token.reveal(), "ins_casey")
+            firsts.append(other.follow_hosted(theirs, wait=lambda _s: False).ended)
+            return True
+
+        followed = one.follow_hosted(mine, wait=meanwhile)
+
+    assert firsts == [Ended.CONNECTED]
+    assert followed.ended is Ended.CONNECTED
+    assert len(items_of(world, "dana")) == 1
+    assert not waiting(world, "dana")
+
+
+# Every bank of every session.
+
+
+def institutions_of(world: World, username: str) -> list[str | None]:
+    conn = world.connect()
+    try:
+        member = members.find(conn, username)
+        assert member is not None
+        return sorted((item.institution_id for item in Registry(conn).items_of(member.id)), key=str)
+    finally:
+        conn.close()
+
+
+def test_every_bank_connected_under_one_address_is_taken_in(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+    world.plaid.hosted_connect(token_of(first.told), "ins_blake")
+
+    second = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert second.told[1:] == [{"id": 2, "outcome": "connected"}]
+    assert institutions_of(world, "dana") == ["ins_blake", "ins_casey"]
+    assert not waiting(world, "dana")
+
+
+def test_a_bank_beyond_the_connections_left_is_not_taken_and_said_by_code(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana", limit="1")
+    first = run(world, setup, sign_in("dana"), CONNECT)
+    world.plaid.hosted_connect(token_of(first.told), "ins_casey")
+    world.plaid.hosted_connect(token_of(first.told), "ins_blake")
+
+    with caplog.at_level(logging.WARNING, logger="hearth.plaid.connector"):
+        second = run(world, setup, sign_in("dana"), CONNECT)
+
+    assert second.told[1:] == [{"id": 2, "outcome": "connected"}]
+    assert institutions_of(world, "dana") == ["ins_casey"]
+    assert any("NO_SLOT" in record.getMessage() for record in caplog.records)
+    assert not waiting(world, "dana")

@@ -345,6 +345,11 @@ class FakePlaid:
         """A member opened a Hosted Link address and has not finished yet."""
         self._hosted_of(link_token).sessions.append(self._session(finished=False))
 
+    def expire_public_tokens(self) -> None:
+        """Every public token not yet exchanged expires, as Plaid's do 30 minutes after Link
+        makes them."""
+        self._public_tokens.clear()
+
     def hosted_connect(self, link_token: str, institution_id: str) -> None:
         """A member signed in at `institution_id` in a Hosted Link session, as Plaid then tells
         it: the session's results hold the public token to exchange."""

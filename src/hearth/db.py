@@ -703,13 +703,16 @@ MIGRATIONS: tuple[str, ...] = (
     """
     -- A Hosted Link session a member started from the Mac app and hearth has not heard the end
     -- of yet (docs/native.md, "Connecting a bank from the app"): at most one per member, through
-    -- the Plaid account it was started with, until the Link token expires. The Link token and
-    -- the address it opens are sealed in vault_token beside it, never here.
+    -- the Plaid account it was started with. A row is claimed, by one process and its random
+    -- `claim`, before Plaid is asked for the session, so two at once never make two; it is
+    -- sealed, `expires_at` set, once the Link token and the address it opens are sealed in
+    -- vault_token beside it, never here.
     CREATE TABLE hosted_links (
         member_id INTEGER PRIMARY KEY REFERENCES members (id),
+        claim TEXT NOT NULL,
         credentials TEXT NOT NULL,
         started_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL
+        expires_at TEXT
     ) STRICT;
     """,
 )

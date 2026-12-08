@@ -86,7 +86,7 @@ The two link pages, `/connect/link` and `/connect/oauth`, therefore send `same-o
 This needs three things, and hearth has all three when served over HTTPS.
 The Link token carries a `redirect_uri`, hearth's `/connect/oauth`; that route is where Plaid brings the member back; and Link is opened again there with `receivedRedirectUri` set to the full address the browser arrived at, with the same Link token it began with.
 The pages keep no Link token: the link page puts it in that tab's session storage until Link finishes either way or Plaid stops accepting it, and the page Plaid comes back to reads it from there.
-The one Link token hearth keeps is the app's: `hearth link` seals a Hosted Link session's token and address in the vault until it learns how the session ended, so a connection made while nothing was listening is still taken in (`docs/native.md`, "Finishing a connection later").
+The one Link token hearth keeps is the app's: `hearth link` seals a Hosted Link session's token and address in the vault until it learns how the session ended, or until nothing of it can succeed any more, so a connection made while nothing was listening is still taken in (`docs/native.md`, "Finishing a connection later").
 A token is good for one attempt only; another attempt, in that tab or any other, gets a new one.
 Coming back to a tab that no longer holds its token is said plainly, never shown as a member closing Plaid.
 Neither page needs more of the content security policy than the window of its own does: the bank's page replaces hearth's at the top of the tab, which no frame or script rule governs.

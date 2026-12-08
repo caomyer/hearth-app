@@ -170,12 +170,14 @@ class HostedLink:
 class LinkSession:
     """How a Link token's session stands, as ``/link/token/get`` says it.
 
-    `public_token` is set once the member connected a bank; `finished` without it is a session
-    that ended without one, with what Plaid says of why. Every text but the public token is
-    checked against the shape Plaid gives it (``hearth.runlog``), so any of it may be logged."""
+    `added` holds every bank the member connected under the token, in any of its sessions,
+    each public token with the institution Plaid named beside it; `finished` without any is a
+    session that ended without one, with what Plaid says of why. Every text but a public token
+    is checked against the shape Plaid gives it (``hearth.runlog``), so any of it may be
+    logged."""
 
     finished: bool
-    public_token: Secret | None
+    added: tuple[Added, ...]
     institution: Institution | None
     error_type: str | None
     error_code: str | None
@@ -188,6 +190,20 @@ class LinkSession:
     link_session_id: str | None
     expires: datetime | None
     """When Plaid stops accepting the Link token: past it, a session not finished never will."""
+
+    @property
+    def public_token(self) -> Secret | None:
+        """The first bank's public token, if the member connected one."""
+        return self.added[0].public_token if self.added else None
+
+
+@dataclass(frozen=True, slots=True)
+class Added:
+    """One bank a Link session connected: its public token, and the institution Plaid named in
+    the very entry that holds it."""
+
+    public_token: Secret
+    institution: Institution | None
 
 
 AT_BANK = frozenset({"OPEN_OAUTH", "CLOSE_OAUTH", "FAIL_OAUTH"})
@@ -606,34 +622,26 @@ def _expiration(payload: Mapping[str, Any]) -> datetime | None:
 
 
 def _session(sessions: list[_Payload], expires: datetime | None) -> LinkSession:
-    """The one session of a Link token that says the most: one that connected a bank, else the
-    last that ended, else one still open, or none at all."""
-    for session in sessions:
-        token = _public_token(session)
-        if token is not None:
-            metadata = _object(_object(session, "on_success"), "metadata")
-            results = _object(session, "results")
-            added = results.get("item_add_results")
-            first = _Payload(added[0]) if isinstance(added, list) and added else _Payload()
-            institution = _object(first, "institution") or _object(metadata, "institution")
-            return LinkSession(
-                finished=True,
-                public_token=token,
-                institution=Institution(
-                    runlog.identifier(institution.get("institution_id")),
-                    runlog.name(institution.get("name")),
-                ),
-                error_type=None,
-                error_code=None,
-                status=None,
-                at_bank=True,
-                request_id=None,
-                link_session_id=runlog.identifier(session.get("link_session_id")),
-                expires=expires,
-            )
+    """How a Link token's sessions stand: every bank any of them connected, else the last that
+    ended, else one still open, or none at all."""
+    added = _added(sessions)
+    if added:
+        session = next(s for s in sessions if _added([s]))
+        return LinkSession(
+            finished=True,
+            added=added,
+            institution=added[0].institution,
+            error_type=None,
+            error_code=None,
+            status=None,
+            at_bank=True,
+            request_id=None,
+            link_session_id=runlog.identifier(session.get("link_session_id")),
+            expires=expires,
+        )
     ended = [s for s in sessions if s.get("finished_at")]
     if not ended:
-        return LinkSession(False, None, None, None, None, None, False, None, None, expires)
+        return LinkSession(False, (), None, None, None, None, False, None, None, expires)
     session = ended[-1]
     exit_ = _object(session, "exit") or _object(session, "on_exit")
     error, metadata = _object(exit_, "error"), _object(exit_, "metadata")
@@ -643,13 +651,8 @@ def _session(sessions: list[_Payload], expires: datetime | None) -> LinkSession:
     institution = _object(metadata, "institution")
     return LinkSession(
         finished=True,
-        public_token=None,
-        institution=Institution(
-            runlog.identifier(institution.get("institution_id")),
-            runlog.name(institution.get("name")),
-        )
-        if institution
-        else None,
+        added=(),
+        institution=_institution(institution) if institution else None,
         error_type=runlog.code(error.get("error_type")),
         error_code=runlog.code(error.get("error_code")),
         status=runlog.status(metadata.get("status")),
@@ -660,17 +663,41 @@ def _session(sessions: list[_Payload], expires: datetime | None) -> LinkSession:
     )
 
 
-def _public_token(session: Mapping[str, Any]) -> Secret | None:
-    """The public token a session connected a bank with: Plaid's `results`, or the older
-    `on_success` it still sends to some accounts. Never bound to a plain local, as a token is
-    not anywhere in the client."""
-    results = _object(session, "results").get("item_add_results")
-    for result in results if isinstance(results, list) else []:
-        if isinstance(result, dict) and _is_text(result.get("public_token")):
-            return Secret(result["public_token"])
-    if _is_text(_object(session, "on_success").get("public_token")):
-        return Secret(_object(session, "on_success")["public_token"])
-    return None
+def _added(sessions: list[_Payload]) -> tuple[Added, ...]:
+    """Every bank the sessions connected, each public token paired with the institution of its
+    own entry: Plaid's `results`, or, for a session without them, the older `on_success` it
+    still sends to some accounts. A token is taken once however often it is listed. Never
+    bound to a plain local, as a token is not anywhere in the client."""
+    found: list[Added] = []
+    for session in sessions:
+        results = _object(session, "results").get("item_add_results")
+        entries = [
+            _Payload(r)
+            for r in (results if isinstance(results, list) else [])
+            if isinstance(r, dict) and _is_text(r.get("public_token"))
+        ]
+        if not entries and _is_text(_object(session, "on_success").get("public_token")):
+            success = _object(session, "on_success")
+            entries = [
+                _Payload(
+                    public_token=success["public_token"],
+                    institution=_object(_object(success, "metadata"), "institution"),
+                )
+            ]
+        for entry in entries:
+            if all(a.public_token != Secret(entry["public_token"]) for a in found):
+                institution = _object(entry, "institution")
+                found.append(
+                    Added(
+                        Secret(entry["public_token"]),
+                        _institution(institution) if institution else None,
+                    )
+                )
+    return tuple(found)
+
+
+def _institution(raw: Mapping[str, Any]) -> Institution:
+    return Institution(runlog.identifier(raw.get("institution_id")), runlog.name(raw.get("name")))
 
 
 def _is_text(value: object) -> bool:
