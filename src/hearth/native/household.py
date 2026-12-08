@@ -282,17 +282,22 @@ def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
 
 
 def _held_refused(asked: list[str], rows: Sequence[ToMap]) -> Settled:
-    """The first account, in the order the app gave them, whose ledger name or household name
-    cannot be kept, refused for that account; any other hold is something that changed."""
+    """Why the first account, in the order the app gave them, whose ledger name or household
+    name cannot be kept, is refused, said of every account given that is refused for the same
+    reason: two given one ledger name are both `twice`, and the sentence sits under each, the
+    one the person just typed among them. Only ids the app gave are named. Any other hold is
+    something that changed."""
     by_id = {row.account.account_id: row for row in rows if row.confirmed}
-    for account in asked:
-        row = by_id.get(account)
-        if row is None or row.problem is None:
+    held = [(account, by_id[account]) for account in asked if account in by_id]
+    for _, row in held:
+        if row.problem is None:
             continue
         if row.path_problem is not None:
             why = row.path_problem.value.replace("-", "_")
-            return Settled(Kept.REFUSED, (why, LEDGER_REFUSALS[why]), about=account)
-        return Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"]), about=account)
+            alike = tuple(a for a, other in held if other.path_problem is row.path_problem)
+            return Settled(Kept.REFUSED, (why, LEDGER_REFUSALS[why]), about=alike)
+        alike = tuple(a for a, other in held if other.name_problem is not None)
+        return Settled(Kept.REFUSED, ("name", CLAIM_REFUSALS["name"]), about=alike)
     return _claim_refused("changed")
 
 

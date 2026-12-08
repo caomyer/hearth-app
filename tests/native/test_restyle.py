@@ -17,7 +17,9 @@ from typing import Any
 
 import pytest
 
+from hearth.disclosure import AS_WRITTEN, UNHELD_RULED, UNHELD_SAID
 from hearth.native.doorway import Doorway
+from hearth.review.pile import Cause
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock, World
 from tests.firstday import FirstDay
@@ -396,9 +398,8 @@ def test_a_row_review_cannot_hold_never_stops_the_books_and_its_owner_is_told_wh
         "-41.25",
         "Checking",
     )
-    assert "no review-group" in grocer["why"]
-    assert "moves no money" in found["Zq Move"]["why"]
-    assert all(n["why"].endswith("as it is written, not reviewed.") for n in found.values())
+    assert grocer["why"] == f"{UNHELD_SAID[Cause.NO_GROUP]} {AS_WRITTEN}"
+    assert found["Zq Move"]["why"] == f"{UNHELD_SAID[Cause.NO_MONEY]} {AS_WRITTEN}"
     assert told(door_of(fresh, "blake"), "review")["not_held"] == []
     journal = told(door, "transactions", {**JUNE_DAYS, "show": "unreviewed"})
     assert [(e["payee"], e["review"]) for e in journal["entries"]] == [("Zq Grocer", None)]
@@ -506,8 +507,8 @@ def test_a_ruling_on_a_row_changed_so_review_cannot_hold_it_says_so(
     door = door_of(fresh, "avery")
     review = told(door, "review")
     (row,) = review["not_held"]
-    assert "Your earlier decision on it is no longer applied" in row["why"]
-    assert "this one has 3" in row["why"]
+    said = UNHELD_SAID[Cause.POSTINGS].format(sides=3)
+    assert row["why"] == f"{said} {UNHELD_RULED} {AS_WRITTEN}"
     assert review["total"] == 0
     assert spending_line(fresh) == "1040.00"
     journal = told(door, "transactions", {**JUNE_DAYS, "show": "unreviewed"})
@@ -593,7 +594,7 @@ def test_a_review_id_another_member_also_uses_is_told_by_cause_only_where_seen(
 
     (row,) = told(door_of(fresh, "avery"), "review")["not_held"]
 
-    assert row["why"].startswith("Its review-id is another entry's too")
+    assert row["why"] == f"{UNHELD_SAID[Cause.TWICE]} {AS_WRITTEN}"
 
 
 # The asks every figure of the income statement names keep their places.
@@ -645,5 +646,5 @@ def test_the_review_page_says_what_review_cannot_hold_as_the_app_does(
     assert "All caught up" not in page
     assert "Nothing Review can ask about" in page
     assert "Zq Grocer" in page
-    assert "no review-group" in page
+    assert UNHELD_SAID[Cause.NO_GROUP] in page
     assert "Zq Grocer" not in fresh.signed_in("blake").get("/review").text

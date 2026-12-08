@@ -301,12 +301,14 @@ struct FirstRunAnswerTests {
             try replyDecoder().decode(Settled.self, from: JSONSerialization.data(withJSONObject: $0))
         }
         #expect(replies.map(\.outcome) == [.claimed, .refused, .refused])
-        #expect(replies[1].refused?.account == nil)
-        #expect(FirstRunField.claim(replies[1].refused!) == .step)
-        #expect(replies[2].refused?.account == "invented-plaid-account-id")
-        #expect(FirstRunField.claim(replies[2].refused!) == .ledger("invented-plaid-account-id"))
-        let name = ActResult.Refusal(why: "name", said: "Too long.", account: "invented-plaid-account-id")
-        #expect(FirstRunField.claim(name) == .called("invented-plaid-account-id"))
+        #expect(replies[1].refused?.accounts == [])
+        #expect(FirstRunField.claim(replies[1].refused!) == [.step])
+        #expect(replies[2].refused?.accounts == ["invented-plaid-account-id"])
+        #expect(FirstRunField.claim(replies[2].refused!) == [.ledger("invented-plaid-account-id")])
+        let name = ActResult.Refusal(why: "name", said: "Too long.", accounts: ["invented-plaid-account-id"])
+        #expect(FirstRunField.claim(name) == [.called("invented-plaid-account-id")])
+        let twice = ActResult.Refusal(why: "twice", said: "Each needs its own.", accounts: ["chk", "sav"])
+        #expect(FirstRunField.claim(twice) == [.ledger("chk"), .ledger("sav")])
     }
 
     @Test("the environments offered are the engine's alone: a household's never the sample's invented banks")
@@ -591,13 +593,16 @@ struct FirstRunTests {
     func claimRefused() async throws {
         let inUse = Settled(
             outcome: .refused,
-            refused: .init(why: "in_use", said: "That name is not available.", account: "sav"))
+            refused: .init(why: "in_use", said: "That name is not available.", accounts: ["sav"]))
         let tooLong = Settled(
-            outcome: .refused, refused: .init(why: "name", said: "That name is too long.", account: "chk"))
+            outcome: .refused, refused: .init(why: "name", said: "That name is too long.", accounts: ["chk"]))
+        let twice = Settled(
+            outcome: .refused,
+            refused: .init(why: "twice", said: "Each needs its own.", accounts: ["chk", "sav"]))
         let notReady = Settled(
             outcome: .refused, refused: .init(why: "not_ready", said: "Your books are still being worked out."))
         let engine = ScriptedFounding(
-            keeps: [inUse, tooLong, notReady, Settled(outcome: .claimed)],
+            keeps: [inUse, tooLong, twice, notReady, Settled(outcome: .claimed)],
             screens: [
                 "whose": whoseAnswer([
                     unsaid("chk", called: "Lakeside Checking", ledger: "Assets:Avery:Lakeside:Checking"),
@@ -617,6 +622,12 @@ struct FirstRunTests {
         #expect(run.refused(.called("chk")) == "That name is too long.")
         #expect(run.refused(.ledger("sav")) == nil)
 
+        // Two given one ledger name: said under both, the one just typed among them.
+        await run.next()
+        #expect(run.refused(.ledger("chk")) == "Each needs its own.")
+        #expect(run.refused(.ledger("sav")) == "Each needs its own.")
+        #expect(run.refused(.step) == nil)
+
         await run.next()
         #expect(run.refused(.step) == "Your books are still being worked out.")
         #expect(run.step == .whose)
@@ -624,7 +635,7 @@ struct FirstRunTests {
         await run.next()
         #expect(run.refused(.step) == nil)
         #expect(run.step == .categories)
-        #expect(await engine.kept.count == 4)
+        #expect(await engine.kept.count == 5)
     }
 
     @Test("with no account waiting, the whose step says nothing to the engine and goes on")

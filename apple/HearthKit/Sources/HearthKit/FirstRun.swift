@@ -351,11 +351,12 @@ public enum FirstRunField: Hashable, Sendable {
     /// None field alone: the step as a whole.
     case step
 
-    /// The field a claim's refusal is about (`first_run.json`, `claim_accounts`): an account's
-    /// name, its ledger name, or the step as a whole where no account is named.
-    static func claim(_ refused: ActResult.Refusal) -> FirstRunField {
-        guard let account = refused.account else { return .step }
-        return refused.why == "name" ? .called(account) : .ledger(account)
+    /// The fields a claim's refusal is about (`first_run.json`, `claim_accounts`): the name or
+    /// the ledger name of every account it names, so two given one ledger name both say so,
+    /// or the step as a whole where no account is named.
+    static func claim(_ refused: ActResult.Refusal) -> Set<FirstRunField> {
+        guard !refused.accounts.isEmpty else { return [.step] }
+        return Set(refused.accounts.map { refused.why == "name" ? .called($0) : .ledger($0) })
     }
 
     /// The field a founding's refusal is about (`first_run.json`, `found`).
@@ -397,8 +398,8 @@ public final class FirstRun {
     /// The member's own connections, once founded, so a bank whose accounts have not arrived yet
     /// is listed too (the engine's `banks`).
     public private(set) var banks: Banks?
-    /// The engine's sentence for the last thing refused, and the field it is about.
-    public private(set) var refusal: (field: FirstRunField, said: String)?
+    /// The engine's sentence for the last thing refused, and the fields it is about.
+    public private(set) var refusal: (fields: Set<FirstRunField>, said: String)?
     /// What the engine said of the partner just added: that nobody can sign in as them yet,
     /// and how a password reaches them. Told once, on adding, so a run taken up again has none.
     public private(set) var partnerSaid: String?
@@ -501,7 +502,7 @@ public final class FirstRun {
 
     /// The refusal said beside `field`, if it is about it.
     public func refused(_ field: FirstRunField) -> String? {
-        refusal?.field == field ? refusal?.said : nil
+        refusal?.fields.contains(field) == true ? refusal?.said : nil
     }
 
     /// Takes a founded household's first run up at `step`, as `FirstRunStep.resuming` says.
@@ -563,7 +564,7 @@ public final class FirstRun {
             case .saved:
                 await readHousehold()
             case .refused:
-                refusal = (.keys, settled.refused?.said ?? "")
+                refusal = ([.keys], settled.refused?.said ?? "")
             default:
                 await outcomes.stopped()
             }
@@ -683,7 +684,7 @@ public final class FirstRun {
                 await starters.refresh()
                 await go(to: .ready)
             case .refused:
-                refusal = (.step, acted.refused?.said ?? "")
+                refusal = ([.step], acted.refused?.said ?? "")
                 await starters.refresh()
             default:
                 await outcomes.stopped()
@@ -761,7 +762,7 @@ public final class FirstRun {
                 await outcomes.throttled()
             case .refused:
                 let why = settled.refused?.why ?? ""
-                refusal = (FirstRunField.founding(why), settled.refused?.said ?? "")
+                refusal = ([FirstRunField.founding(why)], settled.refused?.said ?? "")
             default:
                 await outcomes.stopped()
             }
@@ -782,7 +783,7 @@ public final class FirstRun {
                 return true
             case .refused:
                 let why = settled.refused?.why ?? ""
-                refusal = (FirstRunField.member(why), settled.refused?.said ?? "")
+                refusal = ([FirstRunField.member(why)], settled.refused?.said ?? "")
             default:
                 await outcomes.stopped()
             }

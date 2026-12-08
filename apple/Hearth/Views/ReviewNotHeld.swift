@@ -38,7 +38,7 @@ struct NotHeldHeading: View {
         .padding(.horizontal, 8)
         .padding(.top, 14)
         .padding(.bottom, 3)
-        .help("Rows of your ledger marked for review that Review cannot hold. Each is in the books as written; change it in your ledger to bring it here.")
+        .help(ReviewWords.notHeldHelp)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("review.notHeld.heading")
     }
@@ -112,7 +112,7 @@ extension DebugLaunch {
                     file: "main.beancount", date: Day("2026-11-08"), payee: "Lantern Noodle Bar",
                     amount: Money(Decimal(string: "-36.10")!), currency: "USD",
                     account: AccountRef(id: "debug-not-held", name: "Rewards card"),
-                    why: "It is marked for review with a review-id but no review-group, so Review cannot hold it. It is in the books as it is written, not reviewed.")
+                    why: "Your ledger marks it to check, but not in a way Review can keep a decision on. It still counts in your figures, exactly as your ledger has it.")
             ]
         #else
             return []

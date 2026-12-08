@@ -57,6 +57,7 @@ enum Snapshot {
                     guard quiet || now.timeIntervalSince(started) >= longest else { return }
                     ticker?.invalidate()
                     write(to: URL(fileURLWithPath: path))
+                    if UserDefaults.standard.bool(forKey: "snapshotMenus") { writeMenus(beside: URL(fileURLWithPath: path)) }
                     // AppKit does not quit while a window has a sheet up, and a sheet with a
                     // text field the keyboard is in leaves the text input system's own windows
                     // behind, which hold the quit back too. Drawn, every sheet is ended and the
@@ -89,6 +90,30 @@ enum Snapshot {
             let other = url.deletingLastPathComponent().appendingPathComponent("\(stem)-\(name).png")
             save(composite(window, over: []), to: other)
         }
+    }
+
+    /// With `-snapshotMenus YES`, the menu bar as it stands, every menu's items as titled, one
+    /// a line and indented under its menu, written beside the picture as `<path>-menus.txt`:
+    /// so what AppKit and SwiftUI add to the menus of their own can be read without the screen.
+    @MainActor
+    private static func writeMenus(beside url: URL) {
+        guard let bar = NSApplication.shared.mainMenu else { return }
+        var lines: [String] = []
+        func walk(_ menu: NSMenu, depth: Int) {
+            // As opening it would: AppKit and SwiftUI fill some menus only then.
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.delegate?.menuWillOpen?(menu)
+            menu.update()
+            for item in menu.items {
+                let title = item.isSeparatorItem ? "---" : item.title
+                lines.append(String(repeating: "  ", count: depth) + title + (item.isHidden ? " (hidden)" : ""))
+                if let sub = item.submenu { walk(sub, depth: depth + 1) }
+            }
+        }
+        walk(bar, depth: 0)
+        let stem = url.deletingPathExtension().lastPathComponent
+        let file = url.deletingLastPathComponent().appendingPathComponent("\(stem)-menus.txt")
+        try? lines.joined(separator: "\n").appending("\n").write(to: file, atomically: true, encoding: .utf8)
     }
 
     /// A popover, a sheet or a panel hanging off the window, rather than a window of its own.
