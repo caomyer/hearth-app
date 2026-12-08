@@ -200,37 +200,38 @@ class NotHeld:
     why: str
 
 
-AS_WRITTEN = "It is in the books as it is written, not reviewed."
+AS_WRITTEN = "It still counts in your figures, exactly as your ledger has it."
+"""What is true of every row Review does not hold, said last."""
+
+UNHELD_SAID: Mapping[Cause, str] = {
+    Cause.NO_GROUP: "Your ledger marks it to check, but not in a way Review can keep a decision"
+    " on.",
+    Cause.POSTINGS: "Review asks only about a transaction with two sides, the account and"
+    " where the money went; this one has {sides}.",
+    Cause.NO_AMOUNT: "Your ledger does not say how much it moved in or out of the account.",
+    Cause.NO_MONEY: "It moves an investment at what it cost rather than money, so no list"
+    " shows it as a transaction and Review does not ask about it.",
+    Cause.TWICE: "Another transaction in your ledger is marked to check with the same label, so"
+    " Review asks only about that one.",
+}
+"""Why Review does not hold a row, by its cause, in words for a person who has never seen a
+ledger's insides: one place to change them. `TWICE` only where the viewer may see the other
+entry; otherwise `UNHELD_UNUSABLE`."""
+
+UNHELD_UNUSABLE = "Your ledger marks it to check, but with a label Review cannot use."
+UNHELD_RULED = "Your earlier decision on it no longer applies."
 
 
 def _unheld_why(found: Unheld, twin_seen: bool) -> str:
     """Why Review does not hold a row, in words that tell nothing of an entry the viewer may
     not see: of a review id two entries share, the cause only where the viewer may see the
     other."""
-    match found.cause:
-        case Cause.NO_GROUP:
-            why = (
-                "It is marked for review with a review-id but no review-group, so Review"
-                " cannot hold it."
-            )
-        case Cause.POSTINGS:
-            why = (
-                "A row for review has exactly two postings, the bank's and where it went; this"
-                f" one has {found.postings}."
-            )
-        case Cause.NO_AMOUNT:
-            why = "Its bank's posting has no amount."
-        case Cause.NO_MONEY:
-            why = (
-                "It moves no money a row can say, as a security moved at its cost does, so no"
-                " screen shows it and Review does not ask about it."
-            )
-        case Cause.TWICE if twin_seen:
-            why = "Its review-id is another entry's too, so Review holds only that one."
-        case _:
-            why = "Its review-id cannot be used; give it another."
+    if found.cause is Cause.TWICE and not twin_seen:
+        why = UNHELD_UNUSABLE
+    else:
+        why = UNHELD_SAID[found.cause].format(sides=found.postings)
     if found.ruled:
-        why += " Your earlier decision on it is no longer applied, as Review cannot hold it."
+        why += f" {UNHELD_RULED}"
     return f"{why} {AS_WRITTEN}"
 
 

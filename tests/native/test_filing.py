@@ -368,7 +368,7 @@ def test_a_claim_from_the_app_onto_a_name_the_inherited_ledger_holds_is_refused_
 ) -> None:
     """The inherited ledger already opens the names hearth proposes for Avery's accounts, and
     nobody owns them. The app is told each proposal, and a claim on it is refused as in use, in
-    the page's words, for the first account it is about, and nothing is written. Named anew by
+    the page's words, under every account it is about, and nothing is written. Named anew by
     her, they are claimed, the ledger's own stay unclaimed and as they are, and the books are
     worked out again without failing."""
     world = build_world(tmp_path, clock, extra=INHERITED)
@@ -382,7 +382,11 @@ def test_a_claim_from_the_app_onto_a_name_the_inherited_ledger_holds_is_refused_
 
     assert done == {
         "outcome": "refused",
-        "refused": {"why": "in_use", "said": LEDGER_REFUSALS["in_use"], "account": rows[0]["id"]},
+        "refused": {
+            "why": "in_use",
+            "said": LEDGER_REFUSALS["in_use"],
+            "accounts": [r["id"] for r in rows],
+        },
     }
     assert _serialised(world) == before
 

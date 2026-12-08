@@ -7,6 +7,9 @@ struct HearthApp: App {
     @State private var session = HearthApp.session()
 
     init() {
+        // One window on one set of books: no tabs, so the View menu offers no Show Tab Bar
+        // or Show All Tabs, and Window no Merge All Windows.
+        NSWindow.allowsAutomaticWindowTabbing = false
         // The theme the person chose, unless a debug build is asked to draw one way.
         Theme.applySaved()
         DebugLaunch.applyAppearance()
@@ -41,7 +44,9 @@ struct HearthApp: App {
             GoMenu()
             UndoCommands()
             ReviewMenu()
-            CommandGroup(after: .help) {
+            // Hearth has no help book, so the Help menu's own "Hearth Help" would only say help
+            // is not available: it lists every key instead.
+            CommandGroup(replacing: .help) {
                 KeysCommand()
             }
         }
@@ -51,6 +56,8 @@ struct HearthApp: App {
             KeysWindow()
         }
         .windowResizability(.contentSize)
+        // Opened from Help alone, not listed again in the Window menu.
+        .commandsRemoved()
 
         Settings {
             SettingsView(session: session)

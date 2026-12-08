@@ -82,11 +82,40 @@ final class RestyleTests: XCTestCase {
         XCTAssertEqual(text(of: title), "Nothing Review can ask about")
         let heading = app.descendants(matching: .any)["review.notHeld.heading"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 10), "nothing says what Review cannot hold")
+        XCTAssertTrue(
+            app.staticTexts["Review cannot ask about these"].exists, "the heading is not in plain words")
         let show = app.buttons["review.notHeld.show"].firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 10), "the row does not lead to Transactions")
         show.click()
         let there = expectation(for: NSPredicate(format: "title == %@", "Transactions"), evaluatedWith: app.windows.firstMatch)
         wait(for: [there], timeout: 30)
+    }
+
+    /// One window on one set of books: the menus offer no tabs, which AppKit adds to View and
+    /// Window for an app that leaves window tabbing on; Help offers the keys, not a help book
+    /// Hearth does not have, and Window does not list the keys' window again.
+    @MainActor
+    func testTheMenusOfferNoLeftovers() {
+        let app = sample(startingOn: "home")
+        XCTAssertTrue(app.descendants(matching: .any)["sidebar.transactions"].firstMatch.waitForExistence(timeout: 60))
+        for (menu, items) in [
+            ("View", ["Show Tab Bar", "Show All Tabs"]),
+            ("Window", ["Merge All Windows", "Show Previous Tab", "Show Next Tab", "Move Tab to New Window", "Keyboard Shortcuts"]),
+            ("Help", ["Hearth Help"]),
+        ] {
+            app.menuBarItems[menu].click()
+            for item in items {
+                XCTAssertFalse(app.menuBarItems[menu].menuItems[item].exists, "\(menu) offers \(item)")
+            }
+            app.typeKey(.escape, modifierFlags: [])
+        }
+        // View is not left empty: AppKit's own Enter Full Screen stays.
+        app.menuBarItems["View"].click()
+        XCTAssertTrue(app.menuBarItems["View"].menuItems["Enter Full Screen"].exists, "View is empty")
+        app.typeKey(.escape, modifierFlags: [])
+        app.menuBarItems["Help"].click()
+        XCTAssertTrue(app.menuBarItems["Help"].menuItems["Keyboard Shortcuts"].exists, "Help does not list the keys")
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     /// Settings has the mock's four panes: the household, the banks with the switches the

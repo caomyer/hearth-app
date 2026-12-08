@@ -84,6 +84,15 @@ struct ReviewFocusPane: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 56)
                     .padding(.horizontal, 32)
+                    // Room under the last line to scroll it clear of the notice over the legend.
+                    .padding(.bottom, 64)
+            }
+            // A line cut by the foot, as on a small window, fades out instead of sitting sliced.
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 24)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             .frame(maxHeight: .infinity)
         }

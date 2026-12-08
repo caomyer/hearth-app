@@ -17,6 +17,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -808,6 +809,49 @@ def test_the_founders_banks_are_connected_through_link_as_a_members_are(
     assert recompute(data, clock).failure is None
 
 
+def test_two_accounts_given_one_ledger_name_are_both_refused_where_the_person_looks(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    """The founder gives the savings account the ledger name proposed for the checking account
+    above it: the refusal is said of both, the one just typed among them, naming only ids the
+    app gave, in the order it gave them, and nothing is claimed."""
+    from hearth.native.household import LEDGER_REFUSALS
+
+    data = tmp_path / "data"
+    with founding(data, clock) as founder:
+        founder.found(NAME, USERNAME, PASSWORD)
+    settings = Settings.in_directory(data)
+    setup = demo.plaid_from_zero(lambda: clock().astimezone().date())
+    demo.connect_founder(settings, setup, now=clock())
+    keeper = books.Bookkeeper(
+        books.from_household(settings, rulings=rulings_in, learns=may_learn), clock
+    )
+    keeper.recompute(wait=True)
+    door = Bridge(settings, keeper, clock, plaid=setup)
+    assert door.sign_in(USERNAME, PASSWORD) is Outcome.SIGNED_IN
+    whose: Any = door.answer("whose")
+    checking, savings, card = whose["accounts"]
+    given = [
+        {"id": row["id"], "owners": row["choices"][0]["key"], "name": ""}
+        for row in (checking, savings, card)
+    ]
+    given[1]["ledger"] = checking["ledger"]
+
+    done = door.act("claim_accounts", {"accounts": given})
+
+    assert not isinstance(done, Acted)
+    assert done.wire() == {
+        "outcome": "refused",
+        "refused": {
+            "why": "twice",
+            "said": LEDGER_REFUSALS["twice"],
+            "accounts": [checking["id"], savings["id"]],
+        },
+    }
+    after: Any = door.answer("whose")
+    assert not any(row["set"] for row in after["accounts"])
+
+
 def test_connected_goes_only_with_the_sample_founding_bridge() -> None:
     for argv in (["demo", "--connected"], ["demo", "--bridge", "--connected"]):
         with pytest.raises(SystemExit) as refused:
@@ -845,7 +889,7 @@ def test_the_first_runs_outcomes_are_the_ones_the_app_is_given() -> None:
     assert in_use["refused"] == {
         "why": "in_use",
         "said": LEDGER_REFUSALS["in_use"],
-        "account": "invented-plaid-account-id",
+        "accounts": ["invented-plaid-account-id"],
     }
     said = {r["refused"]["why"]: r["refused"]["said"] for r in example["plaid_keys"]["replies"][1:]}
     assert said == {"malformed": dict(KEYS_REFUSALS.values())["malformed"]}
