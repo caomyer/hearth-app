@@ -725,6 +725,16 @@ MIGRATIONS: tuple[str, ...] = (
         PRIMARY KEY (claim, item_id)
     ) STRICT;
     """,
+    """
+    -- A Hosted Link session may sign one of the member's own Items in again (Link's update
+    -- mode) rather than connect a new bank: `item_id` names that Item, NULL for a new one
+    -- (docs/native.md, "Signing in to a bank again from the app"). Still one row per member,
+    -- so one live session of either kind.
+    ALTER TABLE hosted_links ADD COLUMN item_id TEXT REFERENCES plaid_items (item_id);
+    -- When its member signed the Item in again, so a process that syncs takes it up
+    -- (``Refresher.take_up``); cleared by the next sync that finishes (``Registry.synced``).
+    ALTER TABLE plaid_items ADD COLUMN signed_in_at TEXT;
+    """,
 )
 
 

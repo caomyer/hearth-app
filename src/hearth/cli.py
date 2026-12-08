@@ -286,6 +286,12 @@ def main(argv: list[str] | None = None) -> None:
         " first run's later steps can be tried",
     )
     try_it.add_argument(
+        "--needs-sign-in",
+        action="store_true",
+        help="with --connected, the last of the founder's invented banks then wants its member"
+        " to sign in again, so the app's Sign in again can be tried through --link",
+    )
+    try_it.add_argument(
         "--as-of",
         type=date.fromisoformat,
         metavar="YYYY-MM-DD",
@@ -359,9 +365,10 @@ def main(argv: list[str] | None = None) -> None:
 
     link = commands.add_parser(
         "link",
-        help="connect one bank for the member the native app signs in as, through Plaid's"
-        " Hosted Link in their own browser, then exit; started by the app for one click on"
-        " Connect a bank, approved for exactly that: --approve-plaid link --approve-plaid read",
+        help="connect one bank, or sign one of their connections in again, for the member the"
+        " native app signs in as, through Plaid's Hosted Link in their own browser, then exit;"
+        " started by the app for one click on Connect a bank or Sign in again, approved for"
+        " exactly that: --approve-plaid link --approve-plaid read",
     )
     link.add_argument(
         "--approve-plaid",
@@ -486,10 +493,13 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
             set_aside = demo.SET_ASIDE_DAYS if arguments.set_aside is None else arguments.set_aside
             if arguments.connected and not (arguments.from_zero and arguments.bridge):
                 parser.error("--connected goes with --bridge --from-zero")
+            if arguments.needs_sign_in and not arguments.connected:
+                parser.error("--needs-sign-in goes with --bridge --from-zero --connected")
             if arguments.from_zero and arguments.bridge:
                 _demo_founding(
                     Approval.of(arguments.approve_plaid),
                     connected=arguments.connected,
+                    needs_sign_in=arguments.needs_sign_in,
                     directory=arguments.dir,
                 )
             elif arguments.from_zero:
@@ -536,6 +546,7 @@ def _other_demo_options(arguments: argparse.Namespace, *allowed: str) -> bool:
         "first_review": arguments.first_review,
         "many_accounts": arguments.many_accounts,
         "connected": arguments.connected,
+        "needs_sign_in": arguments.needs_sign_in,
         "as_of": arguments.as_of is not None,
         "set_aside": arguments.set_aside is not None,
         "viewer": arguments.viewer is not None,
@@ -1175,13 +1186,18 @@ def _demo_from_zero(host: str, port: int) -> None:
 
 
 def _demo_founding(
-    approval: Approval, *, connected: bool = False, directory: Path | None = None
+    approval: Approval,
+    *,
+    connected: bool = False,
+    needs_sign_in: bool = False,
+    directory: Path | None = None,
 ) -> None:
     """A founding bridge over a throwaway directory where no household is yet, with hearth's
     stand-in for Plaid and only the invented banks to connect: the whole of a first run, from
     founding on, against invented data and nobody's bank (``hearth.native.founding``). With
     `connected`, the founder's invented banks are connected once it is founded, before its
-    bridge opens (``demo.connect_founder``).
+    bridge opens (``demo.connect_founder``), the last of them wanting its member to sign in
+    again with `needs_sign_in`.
 
     Given a `directory`, which must be empty, the household is founded there, with the demo's
     vault keys kept beside it (``demo.DemoKeys``), so ``hearth demo --link --dir`` can connect
@@ -1208,7 +1224,7 @@ def _demo_founding(
         )
 
         def connect(household: Settings) -> None:
-            demo.connect_founder(household, setup, now=system_clock())
+            demo.connect_founder(household, setup, now=system_clock(), needs_sign_in=needs_sign_in)
 
         _found_and_answer(
             data_dir,

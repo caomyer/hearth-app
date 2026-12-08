@@ -297,12 +297,20 @@ FOUNDERS_BANKS = ("ins_lakeside", "ins_pinecone")
 for banks already connected (``hearth demo --bridge --from-zero --connected``)."""
 
 
-def connect_founder(settings: Settings, setup: PlaidSetup, *, now: datetime) -> None:
+def connect_founder(
+    settings: Settings, setup: PlaidSetup, *, now: datetime, needs_sign_in: bool = False
+) -> None:
     """Connect the founder of a household founded a moment ago to `FOUNDERS_BANKS` through the
     stand-in, by the same path a member takes: their own Plaid account's keys, sealed as
     ``/connect/credentials`` seals them, then Link for each bank (``Connector.finish_link``),
     whose first sync brings its history in. Whose each account is stays unsaid, for the first
-    run to say. The household holds its founder and nobody else, so it is never another's."""
+    run to say. The household holds its founder and nobody else, so it is never another's.
+
+    With `needs_sign_in`, the last of them then wants its member to sign in again, as a sync
+    told of Plaid's ``ITEM_LOGIN_REQUIRED`` marks it, so the app's "Sign in again" can be tried
+    through ``hearth demo --link --dir``. Only hearth's record says so: nothing syncs a
+    connection that wants a sign-in, and the stand-in of the ``hearth link`` that signs it in
+    again is another process's, so no stand-in is told."""
     assert setup.stand_in is not None  # noqa: S101 - the demo always has it
     feed.initialise(settings.feed_database)
     conn = db.connect(settings.database)
@@ -333,6 +341,11 @@ def connect_founder(settings: Settings, setup: PlaidSetup, *, now: datetime) -> 
             token = setup.stand_in.public_token(start.link_token, bank)
             connector.finish_link(Secret(token), "")
             linked.append(bank)
+        if needs_sign_in:
+            last = Registry(conn).items_of(founder.id)[-1]
+            Registry(conn).set_state(
+                last.item_id, ItemState.LOGIN_REQUIRED, problem="ITEM_LOGIN_REQUIRED"
+            )
     finally:
         conn.close()
 

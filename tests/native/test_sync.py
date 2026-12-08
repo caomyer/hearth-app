@@ -21,6 +21,7 @@ from hearth.plaid.approval import Approval, Operation
 from hearth.plaid.client import PlaidClient
 from hearth.plaid.fake import FakePlaid, FakeTransaction
 from hearth.refresh import Begun, Refresher
+from hearth.told import is_token
 from tests import household
 from tests.conftest import World, password_of
 from tests.native.test_doorway import FIXTURES, differences
@@ -138,10 +139,14 @@ def test_an_approved_sync_brings_the_viewers_new_transactions_into_the_books(
     assert answer["running"] is False
     assert answer["finished_at"] == an_hour_on
     assert answer["stopped"] is None
-    assert own(answer) == {
+    told = own(answer)
+    assert is_token(told["id"])
+    assert told == {
+        "id": told["id"],
         "institution": institution("avery"),
         "synced_at": an_hour_on,
         "needs_sign_in": False,
+        "sign_in_waiting": False,
         "added": 3,
         "trouble": None,
         # The household's own books keep none of the accounts the bank feeds.

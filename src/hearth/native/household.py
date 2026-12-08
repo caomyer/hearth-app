@@ -58,7 +58,7 @@ __all__ = [
 ]
 
 
-def _connector(view: Disclosure, around: Around) -> Connector:
+def connector_for(view: Disclosure, around: Around) -> Connector:
     settings = around.settings
     return view.connector(
         around.conn,
@@ -81,7 +81,7 @@ def setup_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     waiting to be taken in (`link_waiting`), which another ``hearth link`` finishes; then which
     of the first run's steps are done and what is next, in the engine's words (`STEPS`).
     Nothing of another member's connections, keys or standing."""
-    mine = _connector(view, around).overview()
+    mine = connector_for(view, around).overview()
     ledger = view.ledger_desk(around.settings, around.clock).standing()
     you, *others = view.members()
     named = view.named_by_hand()
@@ -151,7 +151,7 @@ def whose_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     member. The name the household will call it is proposed, and so is where the books will keep
     it (`ledger`), as ``/connect/map`` proposes it from the accounts the viewer may see alone, so
     it tells nothing. Nothing of another member's connections."""
-    found = _connector(view, around).mapping()
+    found = connector_for(view, around).mapping()
     return {
         "accounts": [_whose(row, around) for row in found.rows],
         "waiting": sum(1 for row in found.rows if not row.confirmed),
@@ -245,7 +245,7 @@ def claim_accounts(view: Disclosure, given: Given, around: Around) -> Settled:
     cannot keep, a name in use among them, is refused for that account in the page's words,
     and nothing is written."""
     chosen = _claimed(given)
-    connector = _connector(view, around)
+    connector = connector_for(view, around)
     rows = {row.account.account_id: row for row in connector.mapping().rows}
     if any(account not in rows for account, *_ in chosen):
         raise Concealed
@@ -316,7 +316,7 @@ def ready_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     unsuggested = sum(1 for i in items if i.actionable and i.item.proposed is None)
     where = sum(1 for i in items if i.one_sided)
     reviewed = sum(1 for i in items if not i.unreviewed)
-    arriving = _connector(view, around).import_view()
+    arriving = connector_for(view, around).import_view()
     return {
         "rows": {
             "suggested": suggested,
@@ -354,7 +354,7 @@ def plaid_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     own, and the household's, which every member may choose; which one their next connection
     would use; whether they may enter the household's; and the environments a Plaid account
     may be in. Never a key, and never whose connections use the household's."""
-    found = _connector(view, around).overview()
+    found = connector_for(view, around).overview()
     return {
         "own": _plaid_account(found.own),
         "household": _plaid_account(found.household),
@@ -493,7 +493,7 @@ def plaid_keys(view: Disclosure, given: Given, around: Around) -> Settled:
     used = count_in(given, "used_elsewhere", 0, 1_000_000, default=0)
     client_id, secret = _secret(given, "client_id"), _secret(given, "secret")
     try:
-        _connector(view, around).save_credentials(
+        connector_for(view, around).save_credentials(
             household=SCOPES[str(scope)],
             client_id=client_id,
             secret=secret,

@@ -178,11 +178,14 @@ class Bank:
     synced_at: datetime | None
     """When its bank was last asked and answered in full."""
     needs_sign_in: bool
-    """Its bank wants its member to sign in again, which only Link in the pages can do."""
+    """Its bank wants its member to sign in again, which Link's update mode does: in the
+    pages, or from the app through ``hearth link``."""
     answered: Answered | None
     """How it answered the last time this hearth asked it; None when it has not asked it."""
     accounts: tuple[BankAccount, ...] = ()
     """The accounts it feeds that the viewer may see, as Accounts lists them."""
+    item_id: str | None = None
+    """The Plaid Item it is, which the doorway tells the viewer only as a token of their own."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -918,6 +921,7 @@ class Disclosure:
                     for a in sorted(self._accounts, key=lambda a: (a.name, a.id))
                     if a.ledger_account in c.ledger_accounts and self._sees(a)
                 ),
+                item_id=c.item_id,
             )
             for c in self.connections(known)
         )

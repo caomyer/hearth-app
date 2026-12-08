@@ -220,12 +220,17 @@ def first_day(
 
 def rewound(conn: sqlite3.Connection, index: int) -> None:
     """Mark the database as at the schema before the migration at `index`, unmaking every
-    table that migration or a later one makes, so bringing it up to date makes them again
-    rather than failing on one that is already there. The caller lays the tables that
-    migration changes as they were before it."""
-    for migration in db.MIGRATIONS[index:]:
-        for name in re.findall(r"CREATE TABLE (\w+)", migration):
-            conn.execute(f"DROP TABLE IF EXISTS {name}")
+    table that migration or a later one makes, and every column one adds to a table made
+    before them, so bringing it up to date makes them again rather than failing on one that is
+    already there. The caller lays the tables that migration changes as they were before it."""
+    later = db.MIGRATIONS[index:]
+    made = [name for m in later for name in re.findall(r"CREATE TABLE (\w+)", m)]
+    for migration in later:
+        for table, column in re.findall(r"ALTER TABLE (\w+) ADD COLUMN (\w+)", migration):
+            if table not in made:
+                conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+    for name in made:
+        conn.execute(f"DROP TABLE IF EXISTS {name}")
     conn.execute(f"PRAGMA user_version = {index}")
 
 

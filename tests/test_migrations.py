@@ -75,6 +75,29 @@ def test_each_migration_takes_a_database_from_the_one_before_it(tmp_path: Path) 
         assert _schema(path) == expected, f"from migration {upto}"
 
 
+@pytest.mark.parametrize("back", [1, 2])
+def test_the_tests_rewind_takes_a_database_back_to_a_schema_it_comes_up_from(
+    tmp_path: Path, back: int
+) -> None:
+    """``tests.firstday.rewound``, which the upgrade tests build an older household with,
+    unmakes what the later migrations made, tables and the columns they add alike, so the
+    household comes up to the very schema a new one has."""
+    from tests import firstday
+
+    whole = tmp_path / "whole.sqlite3"
+    db.initialise(whole)
+    expected = _schema(whole)
+    path = tmp_path / "rewound.sqlite3"
+    db.initialise(path)
+    conn = db.connect(path)
+    try:
+        firstday.rewound(conn, len(db.MIGRATIONS) - back)
+        db.migrate(conn)
+    finally:
+        conn.close()
+    assert _schema(path) == expected
+
+
 def test_rulings_keep_what_the_bank_said_in_a_database_one_migration_behind(
     tmp_path: Path,
 ) -> None:

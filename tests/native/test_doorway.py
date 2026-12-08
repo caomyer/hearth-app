@@ -631,6 +631,34 @@ def plaid_accounts(world: World) -> dict[str, list[str]]:
         conn.close()
 
 
+def bank_tokens(world: World, viewer: str) -> tuple[list[str], list[str]]:
+    """The tokens `viewer` is told for their own connections, and every other token any
+    connection in the household is told to any member as: theirs for another's connection, and
+    another's for any."""
+    from hearth.members import find
+    from hearth.native.common import bank
+    from hearth.plaid.registry import Registry
+    from hearth.told import Viewer
+
+    conn = world.connect()
+    try:
+        tellers = {}
+        for username in USERNAMES:
+            member = find(conn, username)
+            assert member is not None
+            tellers[username] = (member.id, Viewer.of(conn, member.id))
+        own: list[str] = []
+        others: list[str] = []
+        for item in Registry(conn).all_items():
+            for username, (member_id, teller) in tellers.items():
+                token = bank(item.item_id, teller)
+                mine = username == viewer and item.member == member_id and item.active
+                (own if mine else others).append(token)
+        return own, others
+    finally:
+        conn.close()
+
+
 CRAWLED_KEYS = {"client_id": "crawled-client-id", "secret": "crawled-secret"}
 """Keys the crawl enters, which no answer may ever tell back."""
 
@@ -836,6 +864,13 @@ def test_no_answer_holds_what_its_viewer_may_not_see(
     ]
     assert not leaked, f"{viewer} could see private data: {leaked}"
     assert not [key for key in CRAWLED_KEYS.values() if key in seen], "keys were told back"
+    # A connection is told only to its own member, by a token of theirs (``common.bank``): no
+    # other member's Plaid Item id is told, nor any other token of any member's connection.
+    own_banks, other_banks = bank_tokens(world, viewer)
+    told_items = [i for u, i in world.item_ids.items() if u != viewer and i in seen]
+    assert not told_items, f"{viewer} was told another member's Item id"
+    assert not [t for t in other_banks if t in seen], f"{viewer} was told another bank's token"
+    assert all(t in seen for t in own_banks), "the viewer's own banks are named"
     # A leave's note is its author's and those it was left for, whatever anyone shares.
     assert (LEAVE_NOTE in seen) == (viewer in REVIEWERS), viewer
 

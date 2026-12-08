@@ -88,13 +88,20 @@ from hearth.native.common import (
     count_in,
     text_in,
 )
+from hearth.native.common import bank as bank_token
 from hearth.native.common import day as _day
 from hearth.native.common import moment as _moment
 from hearth.native.common import money as _money
 from hearth.native.common import quantity as _quantity
 from hearth.native.common import row_amount as _row
 from hearth.native.household import ACTS as SETTLING
-from hearth.native.household import plaid_screen, ready_screen, setup_screen, whose_screen
+from hearth.native.household import (
+    connector_for,
+    plaid_screen,
+    ready_screen,
+    setup_screen,
+    whose_screen,
+)
 from hearth.native.importer import Importer
 from hearth.native.worker import Worker
 from hearth.plaid.setup import PlaidSetup
@@ -1145,12 +1152,17 @@ def banks(view: Disclosure, _asked: object, around: Around) -> Answer:
     it may ask, whether it is asking now, and how its last sync went for each of them."""
     syncing = around.syncing
     stopped = syncing.last.stopped if syncing.last is not None else None
+    # The viewer's own connection a sign-in started from the app is waiting on, if any.
+    signing = connector_for(view, around).signing_in()
     return {
         "asking": sorted(operation.value for operation in syncing.asking),
         "running": syncing.running,
         "finished_at": _moment(syncing.finished_at) if syncing.finished_at else None,
         "stopped": stopped.value if stopped is not None else None,
-        "banks": [_bank(bank) for bank in view.banks(around.connections, syncing.answered)],
+        "banks": [
+            _bank(bank, around.teller, signing)
+            for bank in view.banks(around.connections, syncing.answered)
+        ],
     }
 
 
@@ -1567,12 +1579,17 @@ def _totals(totals: Totals, made: Sequence[tuple[tuple[str | int, ...], Answer]]
     }
 
 
-def _bank(bank: Bank) -> Answer:
+def _bank(bank: Bank, teller: Viewer, signing: str | None) -> Answer:
     answered = bank.answered
     return {
+        # The viewer's own token for it, which ``hearth link``'s `sign_in_again` takes; null for
+        # a connection hearth holds no Plaid Item of, which nothing can sign in again.
+        "id": bank_token(bank.item_id, teller) if bank.item_id is not None else None,
         "institution": bank.institution,
         "synced_at": _moment(bank.synced_at) if bank.synced_at else None,
         "needs_sign_in": bank.needs_sign_in,
+        # A sign-in started from the app waits to be finished: `sign_in_again` resumes it.
+        "sign_in_waiting": bank.item_id is not None and bank.item_id == signing,
         "added": answered.added if answered is not None else None,
         "trouble": answered.trouble.value if answered and answered.trouble else None,
         # The accounts it feeds that the viewer may see, by name, as Accounts lists them.
