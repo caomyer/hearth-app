@@ -86,6 +86,8 @@ from hearth.disclosure.people import (
     person,
     person_of,
 )
+from hearth.disclosure.whose import EVERY, Choice
+from hearth.disclosure.whose import choices as whose_choices
 from hearth.disclosure.worth import NetWorthView, PrivateHoldings, net_worth
 from hearth.figures import COMPARE_FROM_DAY, Pace, covers, lines
 from hearth.members import Member, MemberId
@@ -363,6 +365,9 @@ class Disclosure:
         self._gate = Gate(viewer, choices)
         self.status = status
         self._catalogue: Catalogue | None = None
+        self._chosen: Choice = EVERY
+        """Whose money this view shows (`narrowed`): everything the viewer may see, unless
+        narrowed to one part they read in full."""
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, viewer: Member, status: Status) -> Disclosure:
@@ -378,19 +383,66 @@ class Disclosure:
     def books(self) -> Books | None:
         return self.status.books
 
+    def choices(self) -> tuple[Choice, ...]:
+        """Whose money the viewer may choose to be shown: everything they may see, and each
+        part their statements read in full (``hearth.disclosure.whose``), whatever this view is
+        narrowed to."""
+        return whose_choices(self._whole_household())
+
+    @property
+    def chosen(self) -> Choice:
+        """Whose money this view shows."""
+        return self._chosen
+
+    def narrowed(self, choice: Choice) -> Disclosure:
+        """This view narrowed to `choice`, one of `choices`: the one place a narrowing is made.
+        Its household's parts are cut to the part chosen before any figure is worked out, and
+        every figure of it is of that part's accounts alone; every member and account stays
+        known to it for naming, as the whole view knows them. A choice not among the viewer's
+        is not there."""
+        if choice not in self.choices():
+            raise Concealed
+        return self._under(choice)
+
+    def _whole(self) -> Disclosure:
+        """This view, whole: narrowed to nothing."""
+        return self if not self._chosen.narrows else self._under(EVERY)
+
+    def _under(self, choice: Choice) -> Disclosure:
+        found = Disclosure(
+            self._viewer,
+            household=self._members,
+            accounts=self._accounts,
+            choices=self._choices,
+            status=self.status,
+        )
+        found._catalogue = self._catalogue
+        found._chosen = choice
+        return found
+
+    @property
+    def _read(self) -> list[Account]:
+        """The accounts this view's figures are of: every account, or the chosen part's."""
+        owners = self._chosen.owners
+        if owners is None:
+            return self._accounts
+        return [a for a in self._accounts if a.owners == owners]
+
     def household(self) -> HouseholdView:
         return household(self._household())
 
     def you(self) -> PersonView:
-        return person_of(self._household(), self._viewer)
+        """The viewer's own page, of the accounts they alone own, whatever this view is
+        narrowed to."""
+        return person_of(self._whole_household(), self._viewer)
 
     def own_month(self) -> OwnMonth:
         """The viewer's own month so far, and the categories their own accounts' rows book to
         of each kind their page counts, so its figures lead to their rows."""
-        return own_month(self._household())
+        return own_month(self._whole_household())
 
     def person(self, username: str) -> PersonView:
-        return person(self._household(), username)
+        return person(self._whole_household(), username)
 
     def net_worth(self) -> NetWorthView:
         return net_worth(self._household())
@@ -403,14 +455,14 @@ class Disclosure:
     def price_history(self, symbol: str) -> PriceHistory:
         """Where the price of a security comes from and every price hearth holds of it, for one
         the viewer may see a holding of; any other is concealed, whoever holds it."""
-        return price_history(self._household(), symbol)
+        return price_history(self._whole_household(), symbol)
 
     def account(
         self, account_id: str, month: Month, rulings: RulingStore | None = None
     ) -> AccountView:
         """One account, as the viewer may see it. With `rulings`, the page can say which rows of
         an account hearth does not see the viewer moved there, and when."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not (
             self._gate.may(Facet.ACCOUNT_BALANCES, account.owners)
@@ -473,7 +525,7 @@ class Disclosure:
     def accounts(self, known: Connections) -> tuple[AccountGroup, ...]:
         """Every account the viewer may see, grouped, and what each balance rests on: theirs by
         kind, then those hearth does not see, then others' they may see into, by whose."""
-        return standings(self._household(), self._accounts, self.connections(known), self._failed())
+        return standings(self._household(), self._read, self.connections(known), self._failed())
 
     def accounts_withheld(self) -> tuple[PrivateHoldings, ...]:
         """Each part of the household with accounts, none of which the viewer may see at all
@@ -489,7 +541,7 @@ class Disclosure:
     def standing(self, account_id: str, known: Connections) -> AccountStanding:
         """One account the viewer may see, and what its balance rests on, as its own page tells
         it: in its own currency (``books.kept_in``)."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
@@ -499,7 +551,7 @@ class Disclosure:
         """What one account the viewer may see held over time, what it holds now when that is
         securities, and what of its balance rests on unreviewed rows: each only as far as the
         viewer may see it (`balances.history`)."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
@@ -509,7 +561,7 @@ class Disclosure:
         """What one account the viewer may see held before the first entry its running balance
         runs through (`journal.opening`), as its page says it: None wherever its running
         balance is not told. The same as `history`'s, without its balances over time."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
@@ -518,7 +570,7 @@ class Disclosure:
     def exchanged(self, account_id: str) -> Exchanged:
         """What changing other money for its own moved one account the viewer may see by that
         no row holds (`journal.exchanged`), told with its opening: empty wherever that is."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
@@ -529,7 +581,7 @@ class Disclosure:
         it (`journal.held_by_rows`): what it opened with, which no row is, and what its rows
         moved, money at itself and a lot at what it cost. None to a viewer who may not see the
         account's transactions, to whom how its cost came to be is not theirs to know."""
-        h = self._household()
+        h = self._whole_household()
         account = next((a for a in self._accounts if a.id == account_id), None)
         if account is None or not _visible(h, account):
             raise Concealed
@@ -553,7 +605,7 @@ class Disclosure:
         h = self._household()
         account = None
         if narrowed.account is not None:
-            account = next((a for a in self._accounts if a.id == narrowed.account), None)
+            account = next((a for a in self._read if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
         within = self._within(h, narrowed.within)
@@ -568,7 +620,7 @@ class Disclosure:
             changes = frozenset(mine)
         return journal(
             h,
-            self._accounts,
+            self._read,
             narrowed,
             offset=offset,
             limit=limit,
@@ -588,7 +640,7 @@ class Disclosure:
                 return statements.within(h)
             case Within.YOURS:
                 me = frozenset({self._viewer.id})
-                return frozenset(a.ledger_account for a in self._accounts if a.owners == me)
+                return frozenset(a.ledger_account for a in self._read if a.owners == me)
 
     def newest(self, narrowed: Filter) -> Iterator[Entry]:
         """The journal's transactions `narrowed` leaves, newest first, read lazily, on the same
@@ -597,12 +649,12 @@ class Disclosure:
         h = self._household()
         account = None
         if narrowed.account is not None:
-            account = next((a for a in self._accounts if a.id == narrowed.account), None)
+            account = next((a for a in self._read if a.id == narrowed.account), None)
             if account is None or not self._gate.may(Facet.TRANSACTIONS, account.owners):
                 raise Concealed
         if narrowed.within is not None:
             raise ValueError("some accounts' rows alone are read through `journal`")
-        return newest(h, self._accounts, narrowed, account=account)
+        return newest(h, self._read, narrowed, account=account)
 
     def statement_summary(
         self, start: date | None, end: date | None, *, market: bool
@@ -683,7 +735,12 @@ class Disclosure:
         told, and what the viewer has taught hearth to suggest as it
         (``hearth.disclosure.categories``)."""
         catalogue = self.catalogue(conn) if conn is not None else None
-        return categories_view.categories(self._household(), self.spending(month), catalogue)
+        found = self.spending(month)
+        # Narrowed, the same categories as the whole view lists, hidden as unused by the same
+        # rule, each with the narrowed figures (``docs/native.md``, "Whose money").
+        whole = found if not self._chosen.narrows else self._whole().spending(month)
+        used = frozenset(c.name for c in whole.every)
+        return categories_view.categories(self._whole_household(), found, catalogue, used=used)
 
     def catalogue(self, conn: sqlite3.Connection) -> Catalogue:
         """Every act on how the household's categories read, read once for this view, which is
@@ -698,7 +755,7 @@ class Disclosure:
         (``categories.told_of``), and each account of theirs, or one they may move a row to.
         A name a member gives is held to the rule for a new one unless it is among these
         (``names.check_named``), so no refusal tells them of any other."""
-        categories = categories_view.told_of(self._household(), self.catalogue(conn))
+        categories = categories_view.told_of(self._whole_household(), self.catalogue(conn))
         accounts = {
             a.ledger_account
             for a in self._accounts
@@ -709,7 +766,7 @@ class Disclosure:
     def hidden_categories(self, conn: sqlite3.Connection) -> frozenset[str]:
         """Every category hidden from the viewer's pickers and lists, as unused by them
         (``categories.hidden``)."""
-        return categories_view.hidden(self._household(), self.catalogue(conn))
+        return categories_view.hidden(self._whole_household(), self.catalogue(conn))
 
     def labels(self, conn: sqlite3.Connection) -> Labels:
         """The label members gave each category that has one, by its ledger name, and each
@@ -730,14 +787,14 @@ class Disclosure:
         if not labelled:
             # Nothing to tell of any branch: no need to ask which the viewer is shown.
             return Labels(categories)
-        shown = categories_view.shown_branches(self._household(), found)
+        shown = categories_view.shown_branches(self._whole_household(), found)
         return Labels(categories, {b: label for b, label in labelled.items() if b in shown})
 
     def category_desk(self, conn: sqlite3.Connection, clock: Clock) -> categories_view.CategoryDesk:
         """Where the viewer changes how the household's categories read, which changes no
         figure and starts no recompute (``hearth.catalogue``)."""
         return categories_view.CategoryDesk(
-            self._household(),
+            self._whole_household(),
             CatalogueStore(conn),
             clock,
             told=lambda: self.told_accounts(conn),
@@ -747,7 +804,7 @@ class Disclosure:
         """How the household started its categories, and what each way to start would make,
         the categories the viewer is shown that a set would fold among it
         (``categories.starters``)."""
-        return categories_view.starters(self._household(), self.catalogue(conn))
+        return categories_view.starters(self._whole_household(), self.catalogue(conn))
 
     def made_categories(self, conn: sqlite3.Connection) -> frozenset[str]:
         """Every category members made that stands, the household's, which Review's chooser
@@ -881,7 +938,7 @@ class Disclosure:
         books = self.books
         if books is None:
             return ()
-        reviews = {a.ledger_account for a in self._accounts if self._gate.may_review(a.owners)}
+        reviews = {a.ledger_account for a in self._read if self._gate.may_review(a.owners)}
         sees = {a.ledger_account for a in self._accounts if self._sees(a)}
         by_ledger = {a.ledger_account: a for a in self._accounts}
         return tuple(
@@ -912,7 +969,9 @@ class Disclosure:
             current = chosen.get(item.review_id)
             if current is None or (current.account not in reviews and item.account in reviews):
                 chosen[item.review_id] = item
-        pile = tuple(i for i in books.pile if chosen[i.review_id] is i)
+        # Narrowed, only the rows of the chosen part's accounts (`narrowed`).
+        read = {a.ledger_account for a in self._read}
+        pile = tuple(i for i in books.pile if chosen[i.review_id] is i and i.account in read)
         decided = {
             i.review_id: d
             for i in pile
@@ -1232,6 +1291,15 @@ class Disclosure:
         )
 
     def _household(self) -> Household:
+        """The household this view's figures are of: the whole of it as the viewer may see it,
+        or, narrowed, with its parts cut to the one chosen (`narrowed`)."""
+        whole = self._whole_household()
+        owners = self._chosen.owners
+        if owners is None:
+            return whole
+        return replace(whole, parts=tuple(p for p in whole.parts if p.owners == owners))
+
+    def _whole_household(self) -> Household:
         return Household.of(self._gate, self._members, self._accounts, self._require_books())
 
     def _require_books(self) -> Books:

@@ -33,6 +33,7 @@ from tests.native.test_spending import (
     household,
     kept_as,
 )
+from tests.native.untold import untold
 
 FIXTURES = Path(__file__).parent / "fixtures"
 D = Decimal
@@ -252,7 +253,7 @@ ASKED: list[dict[str, object]] = [{}] + [{"month": f"2026-{m:02d}"} for m in MON
 
 def every_month(fresh: FirstDay, viewer: str) -> list[dict[str, Any]]:
     return [
-        {k: v for k, v in ask(fresh, viewer, **given).items() if k != "computed_at"}
+        {k: v for k, v in untold(ask(fresh, viewer, **given)).items() if k != "computed_at"}
         for given in ASKED
     ]
 
@@ -430,7 +431,7 @@ def test_what_a_member_teaches_on_their_own_accounts_changes_nothing_another_is_
     def told(fresh: Learned, viewer: str) -> list[Any]:
         door = Doorway(fresh.fresh.settings, fresh.fresh.bookkeeper, viewer)
         found = [door.answer("categories", g) for g in ({}, {"month": "2026-09"})]
-        return [unnamed({k: v for k, v in a.items() if k != "computed_at"}) for a in found]
+        return [unnamed({k: v for k, v in untold(a).items() if k != "computed_at"}) for a in found]
 
     for viewer in ("avery", "casey"):
         assert told(once, viewer) == told(twice, viewer), viewer

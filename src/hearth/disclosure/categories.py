@@ -298,12 +298,20 @@ def merged_told(h: Household, catalogue: Catalogue) -> frozenset[str]:
     return frozenset(found)
 
 
-def categories(h: Household, found: Spending, catalogue: Catalogue | None = None) -> Categories:
+def categories(
+    h: Household,
+    found: Spending,
+    catalogue: Catalogue | None = None,
+    *,
+    used: frozenset[str] | None = None,
+) -> Categories:
     """Every category the viewer is told of (`told_of`), in its section and its group, as a
     member placed it or as guessed, labelled and ordered as members said, with `found`'s
-    figures of it, and what the viewer has taught hearth of it."""
+    figures of it, and what the viewer has taught hearth of it. `found` may be narrowed to one
+    part (``docs/native.md``, "Whose money"); the list, and `used`, the categories the whole of
+    the viewer's statements book to, by which one is hidden when unused, are of `h`, whole."""
     catalogue = catalogue or Catalogue()
-    s = found.scope
+    s = scope(h)
     # One definition of what the viewer is told of, the desk's (`told_of`): the screen lists
     # exactly those, with the figures `found` holds of each, and nothing else.
     listing = listed(h, catalogue)
@@ -316,7 +324,7 @@ def categories(h: Household, found: Spending, catalogue: Catalogue | None = None
         parent = name.rsplit(":", 1)[0]
         every[name] = Booked(name, category_label(name), parent, zero, 0, zero, 0, months)
     rules = _rules(h, every)
-    used = {c.name for c in found.every}
+    used = used if used is not None else frozenset(c.name for c in found.every)
     merged = merged_told(h, catalogue)
     opens = merging.opens_of(h.books.entries)
     ends = h.books.merged.into

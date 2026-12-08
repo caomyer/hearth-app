@@ -31,6 +31,7 @@ from tests.conftest import FakeClock, World
 from tests.native.test_click_through import bare
 from tests.native.test_doorway import differences
 from tests.native.test_screens import kept  # noqa: F401 - a fixture
+from tests.native.untold import untold
 from tests.test_by_hand import wallet  # noqa: F401 - a fixture
 from tests.test_positions import connected
 
@@ -733,9 +734,9 @@ def test_a_brokerage_first_valued_in_the_period_tells_nobody_its_statements_leav
             told = [
                 {
                     k: v
-                    for k, v in Doorway(h.settings, h.bookkeeper, viewer)
-                    .answer(screen, given)
-                    .items()
+                    for k, v in untold(
+                        Doorway(h.settings, h.bookkeeper, viewer).answer(screen, given)
+                    ).items()
                     if k != "computed_at"
                 }
                 for h in (connected_, alone)
@@ -917,7 +918,9 @@ def test_what_was_spent_before_an_account_was_first_valued_tells_nobody_else(
         told = [
             {
                 k: v
-                for k, v in Doorway(h.settings, h.bookkeeper, "blake").answer(screen, given).items()
+                for k, v in untold(
+                    Doorway(h.settings, h.bookkeeper, "blake").answer(screen, given)
+                ).items()
                 if k != "computed_at"
             }
             for h in (counted, alone)

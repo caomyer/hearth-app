@@ -26,6 +26,7 @@ from hearth.disclosure.journal import Entry as JournalEntry
 from hearth.disclosure.journal import Filter as JournalFilter
 from hearth.disclosure.journal import Kind, Origin, Show, Waiting
 from hearth.disclosure.people import OwnMonth
+from hearth.disclosure.whose import Kind as Whose
 from hearth.merchants import merchant
 from hearth.names import SAID, NewName, is_category, told_label
 from hearth.native import leads
@@ -94,6 +95,15 @@ def _desk(view: Disclosure, around: Around) -> ReviewDesk:
     return view.review_desk(around.rulings, around.clock)
 
 
+OWN_MONTH = frozenset({Whose.ALL, Whose.YOURS})
+"""The choices of whose money a view of which holds the viewer's own month whole."""
+
+NOT_OWN_MONTH = (
+    "What rests on review this month is on Spending for these accounts. Mine shows it for your own."
+)
+"""Why a narrowed Home tells none of the viewer's own month's figures."""
+
+
 def waiting(view: Disclosure, around: Around, asks: leads.Asks) -> Answer:
     """What waits for the viewer in Review, for the Overview to say: how many of their rows
     nobody has checked, those waiting to be told where their money went among them, as the
@@ -104,9 +114,12 @@ def waiting(view: Disclosure, around: Around, asks: leads.Asks) -> Answer:
     it is unreviewed. All of it as their own page says it (``disclosure.common.Unreviewed``),
     each figure with the rows that make it up in `asks` (`_Waiting`)."""
     desk = _desk(view, around)
+    # The month figures are of the viewer's own accounts: told only of a view that holds them
+    # whole, everything or Mine, never on a screen of another choice's accounts.
+    own = view.chosen.kind in OWN_MONTH
     totals = view.you().totals
-    spent = totals.spent_unreviewed if totals.covered else None
-    earned = totals.earned_unreviewed if totals.covered else None
+    spent = totals.spent_unreviewed if totals.covered and own else None
+    earned = totals.earned_unreviewed if totals.covered and own else None
     out = spent if isinstance(spent, Unreviewed) else None
     with_tax = abs(out.amount + out.tax_unreviewed) if out is not None else None
     waits = [item for item in desk.items() if item.unreviewed]
@@ -123,6 +136,10 @@ def waiting(view: Disclosure, around: Around, asks: leads.Asks) -> Answer:
         "unplaced_spending": _unplaced(spent, figures, Show.UNPLACED_SPENDING),
         "unplaced_income": _unplaced(earned, figures, Show.UNPLACED_INCOME),
         "not_spending": money(abs(out.kept)) if out is not None and out.kept else None,
+        # Whether the figures above are of the viewer's own month, and if not, why not, in
+        # words, so the app draws a sentence where they would be, never a hole.
+        "own_month": own,
+        "own_month_said": None if own else NOT_OWN_MONTH,
     }
     return {**leads.told(figures.figures(found, out)), **found}
 
@@ -935,6 +952,14 @@ def _undo_leave(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
         raise Concealed
     desk.undo_leave(leave)
     return Decided(Acted.UNDONE)
+
+
+NARROWING = frozenset({"accept_group"})
+"""The decisions that take `whose`, the choice of whose money the queue they were offered on
+showed (``docs/native.md``, "Whose money"): a group's accept is one decision over the group's
+rows on the desk, and narrowed, that desk holds the chosen part's rows alone, as its queue did.
+What is learned is learned per exact owners, so a group can be one decision on one part's rows
+and not on the whole of it."""
 
 
 DECISIONS: Mapping[str, Decision] = {

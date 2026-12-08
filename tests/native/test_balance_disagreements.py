@@ -27,6 +27,7 @@ from hearth.native.doorway import _TRANSACTIONS, WITHIN, Doorway
 from hearth.sharing import DEFAULT_SHARED, Facet
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
+from tests.native.untold import untold
 
 WAYS: dict[str, frozenset[Facet]] = {
     "defaults": DEFAULT_SHARED,
@@ -294,7 +295,7 @@ def answers(door: Doorway) -> Iterator[tuple[str, dict[str, Any], Any]]:
         return f"<{names[value]}>" if isinstance(value, str) and value in names else value
 
     for screen, given in asks:
-        yield screen, named(given), named(ask(door, screen, given))
+        yield screen, named(given), named(untold(ask(door, screen, given)))
 
 
 def differences(x: Any, y: Any, at: str = "") -> Iterator[str]:

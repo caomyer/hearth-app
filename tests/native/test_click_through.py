@@ -40,7 +40,7 @@ from hearth.accounts import claim
 from hearth.books import Books, kept_in
 from hearth.disclosure import Disclosure, Filter, statements
 from hearth.disclosure.journal import Entry, Opening, Show, Within
-from hearth.native.doorway import Doorway
+from hearth.native.doorway import SCREENS, Doorway
 from hearth.reports.common import is_balance_sheet
 from hearth.review.ids import says
 from hearth.review.rulings import Action, Part, RulingStore, Scope
@@ -49,6 +49,7 @@ from tests import household
 from tests.conftest import FakeClock, World
 from tests.firstday import FirstDay, first_day
 from tests.native.test_doorway import STATEMENT_PERIODS
+from tests.native.untold import untold
 from tests.test_base_entries import Desk
 from tests.test_by_hand import DAY, count, enter, wallet  # noqa: F401
 from tests.test_privacy_boundary import SCENARIOS
@@ -814,9 +815,15 @@ class Crawl:
         try:
             member = members.find(conn, door.viewer)
             assert member is not None
-            return Disclosure.load(conn, member, door.bookkeeper.status)
+            view = Disclosure.load(conn, member, door.bookkeeper.status)
         finally:
             conn.close()
+        # Under a choice of whose money, the view the doorway narrows to it.
+        label = getattr(self.door, "label", None)
+        if label is None:
+            return view
+        (chosen,) = [c for c in view.choices() if c.label == label]
+        return view.narrowed(chosen)
 
     def _openings(self) -> dict[tuple[str, str], Decimal]:
         """What each holding the viewer is told of opened with at cost, exactly."""
@@ -2325,7 +2332,11 @@ def test_a_difference_with_the_bank_is_told_only_with_the_balance(
         if isinstance(found, list):
             return [without_ids(f) for f in found]
         if isinstance(found, dict):
-            return {k: without_ids(v) for k, v in found.items() if k not in {"id", "computed_at"}}
+            return {
+                k: without_ids(v)
+                for k, v in untold(found).items()
+                if k not in {"id", "computed_at"}
+            }
         return found
 
     for given in JOURNALS:
@@ -3541,3 +3552,80 @@ def told(
             )
             assert moved == 0, (given, entry, currency)
     assert dict(counted) == {item["currency"]: item["rows"] for item in left_out}, (given, left_out)
+
+
+class Under:
+    """A doorway asked as the app asks it under one choice of whose money: every screen that
+    narrows is asked with its token, and every answer is held to it: it says the choice is the
+    one chosen, and every lead it gives, to rows or to a sheet, asks the same narrowing."""
+
+    def __init__(self, door: Doorway, choice: dict[str, Any]) -> None:
+        self.door = door
+        self.whose: str = choice["key"]
+        self.label: str = choice["label"]
+        self.narrowing = {name for name, screen in SCREENS.items() if screen.narrows}
+
+    def answer(self, ask: str, given: dict[str, Any] | None = None) -> dict[str, Any]:
+        given = dict(given or {})
+        if ask in self.narrowing:
+            assert given.setdefault("whose", self.whose) == self.whose, (ask, given)
+        found: dict[str, Any] = self.door.answer(ask, given)
+        if ask in self.narrowing and found["state"] == "ready":
+            assert found["whose"]["chosen"] == self.whose, (ask, given)
+            for asked in found.get("asks", []):
+                assert asked.get("whose") == self.whose, (ask, asked)
+            for sheet in sheets(found):
+                assert sheet.get("whose") == self.whose, (ask, sheet)
+        return found
+
+
+def sheets(answer: Any) -> Iterator[dict[str, Any]]:
+    """Every balance sheet a lead of `answer` asks for."""
+    if isinstance(answer, list):
+        for item in answer:
+            yield from sheets(item)
+    elif isinstance(answer, dict):
+        if isinstance(answer.get("sheet"), dict):
+            yield answer["sheet"]
+        for value in answer.values():
+            yield from sheets(value)
+
+
+WHOSE_SCENARIOS = (
+    "defaults",
+    "everyone shares everything",
+    "blake shares detail but no totals",
+    "everyone shares transactions but not balances",
+)
+"""Sharing under which each viewer is offered a different set of choices to crawl."""
+
+
+@pytest.mark.parametrize("scenario", WHOSE_SCENARIOS)
+@pytest.mark.parametrize("viewer", household.USERNAMES)
+def test_under_every_choice_every_figure_leads_to_exactly_what_makes_it_up(
+    world: World, scenario: str, viewer: str
+) -> None:
+    """Narrowed to any part a viewer may choose, every figure still leads to exactly what
+    makes it up, every lead asks the same narrowing, and the journal it leads to adds up to
+    the figure clicked (``docs/native.md``, "Whose money")."""
+    choices = dict.fromkeys(household.USERNAMES, DEFAULT_SHARED)
+    choices.update(SCENARIOS[scenario])
+    for username, shared in choices.items():
+        world.choose(username, shared)
+    door = doorway(world, viewer)
+    offered = ask(door, "overview")["whose"]["choices"]
+    for choice in offered[1:]:
+        walk(Under(door, choice))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("name", ["money in two currencies", "carried", "the sample"])
+def test_under_every_choice_every_figure_leads_to_what_makes_it_up_in_other_households(
+    tmp_path: Path, clock: FakeClock, request: pytest.FixtureRequest, name: str
+) -> None:
+    """Under every choice, in a household with money in two currencies, one carried on from
+    its own ledger, and the sample: every figure, in every currency, leads to what makes it
+    up."""
+    periods = SAMPLE_PERIODS if name == "the sample" else PERIODS
+    for door in HOUSEHOLDS[name](tmp_path / "household", clock, request):
+        for choice in ask(door, "overview")["whose"]["choices"][1:]:
+            walk(Under(door, choice), periods)  # type: ignore[arg-type]

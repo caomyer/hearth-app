@@ -412,7 +412,7 @@ def _masked(told: object) -> str:
     """What the member is told, with the ids the stand-in for Plaid and each new account made
     at random, and each household's own tokens, read as what they stand for."""
     said = json.dumps(told, sort_keys=True)
-    said = re.sub(r'"key": "[A-Z2-7]{16}"', '"key": "*"', said)
+    said = re.sub(r'"(key|chosen)": "[A-Z2-7]{16}"', r'"\1": "*"', said)
     said = re.sub(r'"(id|account)": "[A-Za-z0-9_-]{16}"', r'"\1": "*"', said)
     return re.sub(r"item-demo-[0-9a-f]+", "item", said)
 

@@ -509,6 +509,8 @@ def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
         "unplaced_spending": {"rows": 1, "moved": "23.45"},
         "unplaced_income": None,
         "not_spending": None,
+        "own_month": True,
+        "own_month_said": None,
     }
     assert bare(ready(bridge(kites, "avery").answer("overview"))["review"]) == {
         "waiting": 0,
@@ -519,6 +521,8 @@ def test_the_overview_says_how_much_waits_for_the_viewer(kites: World) -> None:
         "unplaced_spending": None,
         "unplaced_income": None,
         "not_spending": None,
+        "own_month": True,
+        "own_month_said": None,
     }
 
 

@@ -24,6 +24,7 @@ from tests.conftest import FakeClock
 from tests.firstday import FirstDay, first_day
 from tests.household import noon
 from tests.native.test_doorway import differences
+from tests.native.untold import untold
 
 FIXTURES = Path(__file__).parent / "fixtures"
 D = Decimal
@@ -198,8 +199,9 @@ def ask(fresh: FirstDay, viewer: str, **given: object) -> dict[str, Any]:
 
 
 def bare(answer: dict[str, Any]) -> dict[str, Any]:
-    """An answer without the moment its books were computed at."""
-    return {k: v for k, v in answer.items() if k != "computed_at"}
+    """An answer without the moment its books were computed at, its choices of whose money
+    told as the app draws them."""
+    return {k: v for k, v in untold(answer).items() if k != "computed_at"}
 
 
 def month_spent(month: int) -> Decimal:

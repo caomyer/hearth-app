@@ -171,7 +171,9 @@
         "moved": "41.20"
       },
       "unplaced_income": null,
-      "not_spending": "500.00"
+      "not_spending": "500.00",
+      "own_month": true,
+      "own_month_said": null
     },
     "taxed": true,
     "asks": [
@@ -247,6 +249,31 @@
         "day": "2026-10-08",
         "age": 7
       }
-    ]
+    ],
+    "whose": {
+      "chosen": "EVERYTHINGAAAAAA",
+      "choices": [
+        {
+          "key": "EVERYTHINGAAAAAA",
+          "label": "Everything I can see",
+          "kind": "all"
+        },
+        {
+          "key": "MINEAAAAAAAAAAAA",
+          "label": "Mine",
+          "kind": "yours"
+        },
+        {
+          "key": "JOINTAAAAAAAAAAA",
+          "label": "Joint",
+          "kind": "joint"
+        },
+        {
+          "key": "BLAKESAAAAAAAAAA",
+          "label": "Blake’s",
+          "kind": "member"
+        }
+      ]
+    }
   }
 }
