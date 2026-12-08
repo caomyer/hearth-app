@@ -43,10 +43,12 @@ from hearth.plaid import mapping
 from hearth.plaid.approval import ApprovalRequired, Operation
 from hearth.plaid.client import (
     ITEM_NOT_FOUND,
+    LOGIN_REQUIRED,
     BankAccount,
     Environment,
     Institution,
     LinkSession,
+    PlaidClient,
     PlaidError,
     PlaidRejectedError,
     PlaidUnreachableError,
@@ -146,6 +148,8 @@ class Refusal(StrEnum):
     BUSY = "busy"
     """A Hosted Link session of the member's of the other kind, or signing in another bank,
     waits to be finished: one session at a time, and one never resumed as another."""
+    NOT_NEEDED = "not-needed"
+    """The member's own connection that was to be signed in again does not want a sign-in."""
 
 
 class Refused(Exception):  # noqa: N818 - it names an outcome, not a fault
@@ -732,20 +736,19 @@ class Connector:
             items=items,
             days_requested=DAYS_REQUESTED,
             today=self._today(),
-            waiting=(row := self._waiting_row()) is not None and row.item_id is None,
+            waiting=(row := self._waiting_row()) is not None
+            and row.item_id is None
+            and self._can_succeed(row),
         )
 
     def signing_in(self) -> str | None:
         """The member's own Item a Hosted Link session they started from the app is signing in
-        again and hearth has not heard the end of, if one is: another ``hearth link`` finishes
-        it."""
+        again and hearth has not heard the end of, if one is and it can still succeed
+        (`_can_succeed`): another ``hearth link`` finishes it."""
         row = self._waiting_row()
-        if row is None or row.item_id is None:
+        if row is None or row.item_id is None or not self._can_succeed(row):
             return None
-        found = self._registry.item(row.item_id)
-        if found is None or not found.active or not self._policy.may_use_connection(found.member):
-            return None
-        return found.item_id
+        return row.item_id
 
     def item(self, item_id: str) -> ItemView:
         found = self._own_item(item_id)
@@ -981,6 +984,9 @@ class Connector:
         however long Plaid takes, `wait` saying whether to carry on (None once it says not); a
         claim nobody holds the lock of is one whose process died, and is taken over at once."""
         item = None if item_id is None else self._own_item(item_id)
+        if item is not None and item.state is not ItemState.LOGIN_REQUIRED:
+            # Only once it is known to be the member's own, so nothing else is told by it.
+            raise Refused(Refusal.NOT_NEEDED)
         while True:
             row = self._hosted_row()
             if row is not None and row.expires is not None:
@@ -1012,17 +1018,22 @@ class Connector:
     def _can_succeed(self, row: _Row) -> bool:
         """Whether the sealed session of `row` may yet end in a bank connected or signed in:
         before its address and a public token's life have passed, while its Plaid account is
-        still the member's, and, signing an Item in again, while that Item is still theirs."""
+        still the member's, and, signing an Item in again, while that Item is still theirs and
+        still wants a sign-in. Asked of what may be shown, so no key is ever opened for it."""
         assert row.expires is not None  # noqa: S101 - only a sealed row is asked
         if self._clock() >= row.expires + PUBLIC_TOKEN_LIFE:
             return False
-        found = self._store().get(row.scope)
+        found = CredentialStore(self._db, None).get(row.scope)
         if found is None or not self._policy.may_use_credentials(found.owner):
             return False
         if row.item_id is None:
             return True
         item = self._registry.item(row.item_id)
-        return item is not None and item.active and self._policy.may_use_connection(item.member)
+        return (
+            item is not None
+            and item.state is ItemState.LOGIN_REQUIRED
+            and self._policy.may_use_connection(item.member)
+        )
 
     @contextlib.contextmanager
     def _claiming(self) -> Iterator[bool]:
@@ -1069,8 +1080,11 @@ class Connector:
             if capacity is None or capacity.remaining < 1:
                 raise Refused(Refusal.NO_SLOT)
         else:
-            # Asked again, holding the lock: it may have been removed while this waited.
+            # Asked again, holding the lock: it may have been removed, or signed in another way,
+            # while this waited.
             item = self._own_item(item.item_id)
+            if item.state is not ItemState.LOGIN_REQUIRED:
+                raise Refused(Refusal.NOT_NEEDED)
             scope = self._own_scope(store, item.credentials)
         credentials = store.credentials(scope)
         if credentials.environment not in self._setup.environments or not self._setup.allows(
@@ -1198,13 +1212,15 @@ class Connector:
                 return self._ended(Ended.FAILED, error.error_code, error.request_id)
             except PlaidError:
                 return self._ended(Ended.FAILED)
+            if session is not None and start.item_id is not None and session.added:
+                return self._signed_in_again(start, start.item_id, session)
             if (
                 session is not None
                 and start.item_id is not None
                 and session.finished
-                and (session.added or not session.exited)
+                and not session.exited
             ):
-                return self._signed_in_again(start, start.item_id, session)
+                return self._settle_unsaid(start, start.item_id, session, client)
             if session is not None and session.added and start.item_id is None:
                 return self._take_in(start, session)
             if session is not None and session.finished:
@@ -1248,14 +1264,53 @@ class Connector:
 
     def _signed_in_again(self, start: HostedStart, item_id: str, session: LinkSession) -> Followed:
         """The member signed `item_id` in again in the session of `start`: it works from here
-        on, recorded with the session's claim in one transaction, so a process that follows the
-        session after it is forgotten is told `CONNECTED` too; then the session is forgotten. An
-        Item removed meanwhile is signed in to nothing, and the session told `CLOSED`."""
-        signed = self._registry.signed_in_again(item_id, at=self._clock(), hosted_claim=start.claim)
-        self._forget_hosted(start)
+        on, recorded with the session's claim, in the one transaction that forgets the session
+        and only while the member's row still holds its claim, so a process that follows the
+        session after another took its end changes nothing and is told how it ended
+        (`_settled`). An Item removed meanwhile is signed in to nothing, told `CLOSED`."""
+        signed = self._registry.signed_in_again(
+            item_id, at=self._clock(), hosted=(self._viewer.id, start.claim)
+        )
+        # Its seals alone: its row is gone, or another's, by now.
+        self._abandon(start.claim)
+        if signed is None:
+            return self._settled(start, Ended.CLOSED)
         if not signed:
             return self._ended(Ended.CLOSED, session=session)
         return self._ended(Ended.CONNECTED, item_id=item_id, session=session)
+
+    def _settle_unsaid(
+        self, start: HostedStart, item_id: str, session: LinkSession, client: PlaidClient
+    ) -> Followed:
+        """A session signing `item_id` in again that finished holding neither a public token nor
+        Link's exit, which says nothing of how it went: Plaid is asked how the Item itself
+        stands (``/item/get``, under `read`), and it is working again only if it carries no
+        error. Still wanting a sign-in, it is `CLOSED`, the session forgotten; any other answer,
+        or none, is `FAILED` with what Plaid said, changing nothing and keeping the session
+        sealed to be asked again while it can succeed."""
+        item = self._registry.item(item_id)
+        if item is None or not item.active:
+            self._forget_hosted(start)
+            return self._settled(start, Ended.CLOSED)
+        code: str | None
+        try:
+            details = client.item(self._vault().get(self._viewer.id, item_id))
+        except ApprovalRequired:
+            _log.warning("a Plaid call was not sent: this run is not approved for it")
+            return self._ended(Ended.FAILED, session=session)
+        except PlaidRejectedError as error:
+            code, request_id = error.error_code, error.request_id
+        except PlaidError, VaultError:
+            # Plaid out of reach or unreadable, or the Item's token not to be opened now.
+            return self._ended(Ended.FAILED, session=session)
+        else:
+            code, request_id = details.error_code, None
+            if code is None:
+                return self._signed_in_again(start, item_id, session)
+        if code == LOGIN_REQUIRED:
+            self._forget_hosted(start)
+            return self._ended(Ended.CLOSED, session=session)
+        return self._ended(Ended.FAILED, code, request_id, session=session)
 
     def _take_in(self, start: HostedStart, session: LinkSession) -> Followed:
         """Take in every bank the session connected, each through `finish_link`: the first

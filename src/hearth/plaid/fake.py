@@ -172,6 +172,9 @@ class _Item:
     """History Plaid has not sent yet, in the order it arrives: the last month, then the rest.
     Each joins the log after a sync that has caught up with what came before."""
     login_required: bool = False
+    item_error: str | None = None
+    """An error the Item itself is in, which ``/item/get`` tells in its body, as Plaid does,
+    rather than refusing (`report_item_error`)."""
     removed: bool = False
     investments: bool = False
     """Investments was added to the Item, which happens the first time its holdings are read."""
@@ -230,6 +233,11 @@ class FakePlaid:
 
     def require_login(self, item_id: str) -> None:
         self._items[item_id].login_required = True
+
+    def report_item_error(self, item_id: str, code: str | None) -> None:
+        """Have ``/item/get`` answer for the Item, as Plaid's does, with the error it is in, by
+        its code, in its ``error``, or none; what every other call answers is unchanged."""
+        self._items[item_id].item_error = code
 
     def history_ready(self, item_id: str) -> None:
         """Have the Item's whole history ready at once, as it is hours after linking."""
@@ -590,7 +598,9 @@ class FakePlaid:
         return item
 
     def _item_get(self, request: dict[str, Any]) -> tuple[int, bytes]:
-        item = self._usable(request)
+        found = self._by_token(request.get("access_token", ""), request["client_id"])
+        told = found is not None and found.client_id == request["client_id"]
+        item = found if told and found is not None and found.item_error else self._usable(request)
         if not isinstance(item, _Item):
             return item
         return _ok(
@@ -605,6 +615,13 @@ class FakePlaid:
                     "available_products": (
                         ["investments"] if _invests(item) and not item.investments else []
                     ),
+                    "error": None
+                    if item.item_error is None
+                    else {
+                        "error_type": _type_of(item.item_error),
+                        "error_code": item.item_error,
+                        "error_message": "an invented error message, free text that is never kept",
+                    },
                 }
             }
         )

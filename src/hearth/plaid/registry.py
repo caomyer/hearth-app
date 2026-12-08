@@ -341,13 +341,26 @@ class Registry:
             )
 
     def signed_in_again(
-        self, item_id: str, *, at: datetime, hosted_claim: str | None = None
-    ) -> bool:
+        self, item_id: str, *, at: datetime, hosted: tuple[MemberId, str] | None = None
+    ) -> bool | None:
         """Its member signed the Item in again: it works from here on, and is synced by the
-        next process that takes it up (``Refresher.take_up``). With `hosted_claim`, recorded as
-        the Hosted Link session of that claim's, in the same transaction, as `add` records a
-        new Item. Says whether the Item was there to sign in, not removed."""
+        next process that takes it up (``Refresher.take_up``). Says whether the Item was there
+        to sign in, not removed.
+
+        With `hosted`, the member and claim of the Hosted Link session that signed it in: only
+        while the member's `hosted_links` row still holds that claim, which this forgets in the
+        same transaction, recording the Item as that claim's as `add` records a new one. A
+        session another process already took the end of signs in nothing, however often Plaid
+        still tells it finished: None, and nothing is changed."""
         with transaction(self._db):
+            if hosted is not None:
+                member, claim = hosted
+                held = self._db.execute(
+                    "DELETE FROM hosted_links WHERE member_id = ? AND claim = ?",
+                    (member, claim),
+                )
+                if held.rowcount != 1:
+                    return None
             changed = self._db.execute(
                 "UPDATE plaid_items SET state = 'working', problem = NULL, signed_in_at = ?"
                 " WHERE item_id = ? AND state != 'removed'",
@@ -355,11 +368,11 @@ class Registry:
             )
             if changed.rowcount != 1:
                 return False
-            if hosted_claim is not None:
+            if hosted is not None:
                 self._db.execute(
                     "INSERT OR IGNORE INTO hosted_link_items (claim, member_id, item_id)"
-                    " SELECT ?, member_id, item_id FROM plaid_items WHERE item_id = ?",
-                    (hosted_claim, item_id),
+                    " VALUES (?, ?, ?)",
+                    (hosted[1], hosted[0], item_id),
                 )
         return True
 

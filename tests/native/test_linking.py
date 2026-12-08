@@ -866,6 +866,7 @@ def test_the_outcomes_are_the_wires_words() -> None:
         "no_slot",
         "no_keys",
         "busy",
+        "not_needed",
     }
 
 
@@ -1737,6 +1738,8 @@ def test_only_the_holder_may_sign_a_bank_in_again_and_anything_else_is_missing(
         again("not a token"),
         again(None),
         again(7),
+        {"id": 2, "act": "sign_in_again", "with": None},
+        {"id": 2, "act": "sign_in_again", "with": "K7QW2M4XRT5PZB3N"},
         {"id": 2, "act": "sign_in_again"},
         {"id": 2, "act": "sign_in_again", "with": {}},
         {
@@ -2139,3 +2142,347 @@ def test_the_banks_screen_names_the_viewers_own_banks_and_the_sign_in_waiting(
     for item_id in (first, second, erins):
         assert item_id not in shown
     assert bank_as_told(world, "erin", first) not in shown
+
+
+# What the attack review found (pass 88).
+
+
+def test_a_sign_in_again_given_null_never_opens_a_new_connection(world: World) -> None:
+    """Which act it is comes from the act alone: given null, ``sign_in_again`` is missing, and
+    the person choosing a bank in a window nothing opened connects nothing."""
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    needing_sign_in(world, setup, "dana")
+    before = items_of(world, "dana")
+    sent = len(relay.sent)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        {"id": 2, "act": "sign_in_again", "with": None},
+        WAIT,
+    )
+
+    assert script.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "missing"}]
+    assert len(relay.sent) == sent
+    assert items_of(world, "dana") == before
+    assert not waiting(world, "dana")
+
+
+def test_a_second_follower_of_a_sign_in_another_took_the_end_of_changes_nothing(
+    world: World,
+) -> None:
+    """Plaid keeps a finished session six hours and nothing is exchanged, so nothing would
+    refuse a second follower: the row's claim is what says whose the end was."""
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    with connector(world, setup, "dana") as first:
+        start = first.start_hosted(item_id=item_id)
+    with connector(world, setup, "dana") as second:
+        resumed = second.start_hosted(item_id=item_id)
+    assert start is not None
+    assert resumed is not None
+    assert resumed.resumed
+    waits: list[float] = []
+
+    def meanwhile(seconds: float) -> bool:
+        waits.append(seconds)
+        if len(waits) > 1:
+            return False
+        # The person signs in, the first follower hears it and marks the bank working, and a
+        # sync since is told the bank wants a sign-in again.
+        world.plaid.hosted_sign_in_again(start.link_token.reveal())
+        with connector(world, setup, "dana") as first:
+            assert first.follow_hosted(start, wait=lambda _s: False).ended is Ended.CONNECTED
+        wants_sign_in(world, item_id)
+        return True
+
+    with connector(world, setup, "dana") as second:
+        followed = second.follow_hosted(resumed, wait=meanwhile)
+
+    # Told how it ended, as a session another process finished is, and nothing changed.
+    assert followed.ended is Ended.CONNECTED
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert not waiting(world, "dana")
+
+
+def finishes_saying_nothing(world: World) -> Callable[[list[dict[str, object]]], None]:
+    """The session finishes holding neither a public token nor Link's exit, and the bank still
+    wants its member to sign in."""
+
+    def finish(told: list[dict[str, object]]) -> None:
+        token = token_of(told)
+        world.plaid.hosted_sign_in_again(token, public_token=False)
+
+    return finish
+
+
+def test_a_sign_in_that_finished_saying_nothing_is_settled_by_the_items_own_status(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    sent = len(relay.sent)
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        finishes_saying_nothing(world),
+        WAIT,
+    )
+
+    assert final(script) == {"id": 2, "outcome": "connected"}
+    paths = [path for path, _ in relay.sent[sent:]]
+    assert paths.count("/item/get") == 1
+    assert "/item/public_token/exchange" not in paths
+    assert item(world, item_id).state is ItemState.WORKING
+
+
+@pytest.mark.parametrize("told_how", ["refused", "in its body"])
+def test_a_sign_in_that_said_nothing_and_still_wants_one_is_closed(
+    world: World, told_how: str
+) -> None:
+    """Never working on the absence of evidence: Plaid's word on the Item decides, whether it
+    refuses the read for wanting a sign-in or tells it as the Item's own error."""
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+
+    def still_wants_one(told: list[dict[str, object]]) -> None:
+        world.plaid.hosted_sign_in_again(token_of(told), public_token=False)
+        if told_how == "refused":
+            world.plaid.require_login(item_id)
+        else:
+            world.plaid.report_item_error(item_id, "ITEM_LOGIN_REQUIRED")
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        still_wants_one,
+        WAIT,
+    )
+
+    assert final(script) == {"id": 2, "outcome": "closed"}
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert item(world, item_id).signed_in_at is None
+    assert not waiting(world, "dana")
+
+
+@pytest.mark.parametrize("told_how", ["refused", "in its body"])
+def test_a_sign_in_that_said_nothing_and_plaid_cannot_say_is_failed_and_kept(
+    world: World, told_how: str
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+
+    def cannot_say(told: list[dict[str, object]]) -> None:
+        world.plaid.hosted_sign_in_again(token_of(told), public_token=False)
+        if told_how == "refused":
+            world.plaid.fail_next("/item/get", "INTERNAL_SERVER_ERROR")
+        else:
+            world.plaid.report_item_error(item_id, "INSTITUTION_DOWN")
+
+    script = run(
+        world,
+        setup,
+        sign_in("dana"),
+        again(bank_as_told(world, "dana", item_id)),
+        cannot_say,
+        WAIT,
+    )
+
+    ended = final(script)
+    assert ended["outcome"] == "failed"
+    assert ended["code"] == (
+        "INTERNAL_SERVER_ERROR" if told_how == "refused" else "INSTITUTION_DOWN"
+    )
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert item(world, item_id).signed_in_at is None
+    # Kept, to be asked again by the next click while it can succeed.
+    assert waiting(world, "dana")
+
+
+def test_a_sign_in_that_said_nothing_unapproved_to_read_is_failed_and_kept(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    with connector(world, setup, "dana") as mine:
+        start = mine.start_hosted(item_id=item_id)
+    assert start is not None
+    world.plaid.hosted_sign_in_again(start.link_token.reveal(), public_token=False)
+    sent = len(relay.sent)
+
+    linking_only = replace(setup, approval=Approval.of([Operation.LINK]))
+    with connector(world, linking_only, "dana") as mine:
+        followed = mine.follow_hosted(start, wait=lambda _s: False)
+
+    assert followed.ended is Ended.FAILED
+    assert "/item/get" not in [path for path, _ in relay.sent[sent:]]
+    assert item(world, item_id).state is ItemState.LOGIN_REQUIRED
+    assert waiting(world, "dana")
+
+
+def test_a_bank_that_wants_no_sign_in_is_told_not_needed_and_nothing_is_asked(
+    world: World,
+) -> None:
+    relay, setup = production(world)
+    keyed(world, setup, "dana")
+    keyed(world, setup, "erin")
+    working = needing_sign_in(world, setup, "dana")
+    erins = needing_sign_in(world, setup, "erin", "ins_blake")
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(working, ItemState.WORKING)
+        Registry(conn).set_state(erins, ItemState.WORKING)
+    finally:
+        conn.close()
+    sent = len(relay.sent)
+
+    mine = run(world, setup, sign_in("dana"), again(bank_as_told(world, "dana", working)))
+    # Another member's bank that wants no sign-in is still missing: it is not the viewer's.
+    theirs = run(world, setup, sign_in("dana"), again(bank_as_told(world, "erin", erins)))
+
+    assert mine.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "not_needed"}]
+    assert theirs.told == [{"id": 1, "outcome": "signed_in"}, {"id": 2, "outcome": "missing"}]
+    assert len(relay.sent) == sent
+    assert item(world, working).signed_in_at is None
+    assert not waiting(world, "dana")
+    with connector(world, setup, "dana") as connector_, pytest.raises(Refused) as refused:
+        connector_.start_hosted(item_id=working)
+    assert refused.value.reason is Refusal.NOT_NEEDED
+
+
+def test_a_bank_signed_in_another_way_while_a_click_waited_on_the_lock_is_not_needed(
+    world: World,
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    stale = item(world, item_id)
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(item_id, ItemState.WORKING)
+    finally:
+        conn.close()
+
+    with connector(world, setup, "dana") as mine, pytest.raises(Refused) as refused:
+        mine._open_hosted(stale)
+
+    assert refused.value.reason is Refusal.NOT_NEEDED
+    assert not waiting(world, "dana")
+
+
+def test_a_bank_removed_while_a_click_waited_on_the_lock_is_concealed(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    stale = item(world, item_id)
+    conn = world.connect()
+    try:
+        Registry(conn).remove(item_id, at=world.clock())
+    finally:
+        conn.close()
+
+    with connector(world, setup, "dana") as mine, pytest.raises(Concealed):
+        mine._open_hosted(stale)
+    assert not waiting(world, "dana")
+
+
+def test_a_waiting_sign_in_of_a_removed_bank_is_never_resumed(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    left_open(world, setup, "dana", again(bank_as_told(world, "dana", item_id)))
+    conn = world.connect()
+    try:
+        Registry(conn).remove(item_id, at=world.clock())
+    finally:
+        conn.close()
+
+    with connector(world, setup, "dana") as mine:
+        row = mine._hosted_row()
+        assert row is not None
+        assert mine._waiting(row) is None
+    assert not waiting(world, "dana")
+
+
+@pytest.mark.parametrize("act", ["connect", "sign_in_again"])
+def test_a_waiting_session_that_can_no_longer_succeed_is_not_shown_waiting(
+    world: World, act: str
+) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    left_open(
+        world,
+        setup,
+        "dana",
+        CONNECT if act == "connect" else again(bank_as_told(world, "dana", item_id)),
+    )
+    with connector(world, setup, "dana") as mine:
+        assert (mine.overview().waiting, mine.signing_in()) == (
+            (True, None) if act == "connect" else (False, item_id)
+        )
+
+    world.clock.advance(timedelta(hours=1, seconds=1))
+
+    with connector(world, setup, "dana") as mine:
+        assert mine.overview().waiting is False
+        assert mine.signing_in() is None
+
+
+def test_a_waiting_sign_in_of_a_bank_working_again_is_not_shown_waiting(world: World) -> None:
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    item_id = needing_sign_in(world, setup, "dana")
+    left_open(world, setup, "dana", again(bank_as_told(world, "dana", item_id)))
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(item_id, ItemState.WORKING)
+    finally:
+        conn.close()
+
+    with connector(world, setup, "dana") as mine:
+        assert mine.signing_in() is None
+    # Nor does it keep a new connection waiting: it can no longer succeed.
+    script = run(world, setup, sign_in("dana"), CONNECT, connects(world, "ins_blake"), WAIT)
+    assert script.told[1]["resumed"] is False
+    assert final(script) == {"id": 2, "outcome": "connected"}
+
+
+def test_hearth_link_names_a_bank_only_among_the_viewers_own_connections(world: World) -> None:
+    """``Linker._named`` on its own, not masked by the connector's own check."""
+    _, setup = production(world)
+    keyed(world, setup, "dana")
+    keyed(world, setup, "erin")
+    danas = needing_sign_in(world, setup, "dana")
+    erins = needing_sign_in(world, setup, "erin", "ins_blake")
+    removed = needing_sign_in(world, setup, "dana", "ins_avery")
+    conn = world.connect()
+    try:
+        Registry(conn).remove(removed, at=world.clock())
+        dana = members.find(conn, "dana")
+        assert dana is not None
+        view = Disclosure.load(conn, dana, world.bookkeeper.status)
+        linker = Linker(world.settings, setup, world.clock, lambda _t: END, lambda _l: None)
+
+        def named(token: object) -> str | None:
+            return linker._named(conn, view, dana, {"bank": token})
+
+        assert named(bank_as_told(world, "dana", danas)) == danas
+        assert named(bank_as_told(world, "dana", erins)) is None
+        assert named(bank_as_told(world, "erin", erins)) is None
+        assert named(bank_as_told(world, "erin", danas)) is None
+        assert named(bank_as_told(world, "dana", removed)) is None
+    finally:
+        conn.close()

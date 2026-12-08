@@ -235,6 +235,9 @@ class ItemDetails:
     products: frozenset[str]
     """Every product the Item has or may be asked for without linking again: Plaid's
     ``products``, ``billed_products`` and ``available_products`` together."""
+    error_code: str | None = None
+    """The error the Item itself is in, by Plaid's code (its ``error``), such as
+    ``ITEM_LOGIN_REQUIRED``; None for an Item that works."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -493,6 +496,11 @@ class PlaidClient:
             ),
             created_at=created_at,
             products=products,
+            # Checked against the shape Plaid gives a code, so it may be logged; an error
+            # whose code is not one is still an error.
+            error_code=(runlog.code(error.get("error_code")) or "UNKNOWN")
+            if (error := _object(item, "error"))
+            else None,
         )
 
     def accounts(self, access_token: Secret) -> list[BankAccount]:

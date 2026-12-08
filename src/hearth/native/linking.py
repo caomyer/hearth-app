@@ -102,6 +102,7 @@ class Linked(StrEnum):
     NO_SLOT = "no_slot"
     NO_KEYS = "no_keys"
     BUSY = "busy"
+    NOT_NEEDED = "not_needed"
 
 
 CLAIM_LOCK_CODE = "HEARTH_CLAIM_LOCK"
@@ -196,12 +197,13 @@ class Linker:
                 if not self._signed_out(identity, kind, request):
                     return
             elif kind == "act" and request["act"] == CONNECT and not request.get("with"):
-                self._connect(identity, None)
+                self._connect(identity, again=False, given=None)
                 return
             elif kind == "act" and request["act"] == SIGN_IN_AGAIN:
                 # Whatever it names: one act per process, so even a name that is nobody's ends
-                # it, told as missing.
-                self._connect(identity, request.get("with", {}))
+                # it, told as missing. Which act it is comes from the act alone, never from the
+                # shape of what it was given.
+                self._connect(identity, again=True, given=request.get("with"))
                 return
             elif not self._refused(identity, kind):
                 return
@@ -241,9 +243,9 @@ class Linker:
                 self._send({"id": identity, "outcome": Acted.MISSING.value})
         return True
 
-    def _connect(self, identity: int, again: object) -> None:
-        """Connect a bank, or, given `again`, what ``sign_in_again`` was given, sign the one of
-        the member's own connections it names in again."""
+    def _connect(self, identity: int, *, again: bool, given: object) -> None:
+        """Connect a bank, or, `again`, sign in again the one of the member's own connections
+        `given`, what ``sign_in_again`` was given, names."""
         conn = db.connect(self.settings.database)
         try:
             member = self._live(conn)
@@ -254,8 +256,8 @@ class Linker:
                 conn, member, Status(books=None, failure=None, recomputing=False)
             )
             item_id: str | None = None
-            if again is not None:
-                item_id = self._named(conn, view, member, again)
+            if again:
+                item_id = self._named(conn, view, member, given)
                 if item_id is None:
                     # Before Plaid is asked anything, alike whoever's it is or whether it is.
                     self._send({"id": identity, "outcome": Acted.MISSING.value})
@@ -409,6 +411,8 @@ def _refusal(identity: int, refused: Refused) -> Answer:
             return {"id": identity, "outcome": Linked.NO_SLOT.value}
         case Refusal.BUSY:
             return {"id": identity, "outcome": Linked.BUSY.value}
+        case Refusal.NOT_NEEDED:
+            return {"id": identity, "outcome": Linked.NOT_NEEDED.value}
         case Refusal.CLAIM_LOCK:
             # A code of hearth's own, as Plaid was never asked.
             return {

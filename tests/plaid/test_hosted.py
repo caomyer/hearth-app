@@ -10,9 +10,9 @@ from hearth.plaid.approval import Approval, Operation
 from hearth.plaid.client import Credentials, Environment, Institution, PlaidClient
 from hearth.plaid.fake import DEMO_INSTITUTIONS, FakePlaid
 from hearth.plaid.feed import Feed
-from hearth.plaid.registry import History, Registry
+from hearth.plaid.registry import History, ItemState, Registry
 from hearth.plaid.setup import STAND_IN_APPROVAL
-from hearth.plaid.sync import FIRST_CHECK
+from hearth.plaid.sync import CHECKING_FOR, FIRST_CHECK, check_waits
 from hearth.refresh import Refresher
 from hearth.vault.secret import Secret
 from tests.conftest import World, link
@@ -564,3 +564,109 @@ def test_a_removed_connection_is_never_signed_in_again(world: World) -> None:
         conn.close()
     assert found is not None
     assert found.signed_in_at is None
+
+
+def test_a_connection_signed_in_again_is_taken_up_for_six_hours_and_no_longer(
+    world: World,
+) -> None:
+    item_id = link(world, "blake", "ins_casey")
+    world.plaid.history_ready(item_id)
+    syncs = reading(world)
+    syncs.start()
+    syncs.wait()
+    world.clock.advance(timedelta(days=3))
+    signed_in_again(world, item_id)
+    asked = len(world.plaid.calls)
+
+    world.clock.advance(CHECKING_FOR)
+
+    assert not syncs.take_up()
+    assert len(world.plaid.calls) == asked
+    world.clock.advance(-timedelta(seconds=1))
+    assert syncs.take_up()
+
+
+def test_a_connection_signed_in_again_that_wants_a_sign_in_once_more_is_not_taken_up(
+    world: World,
+) -> None:
+    item_id = link(world, "blake", "ins_casey")
+    world.plaid.history_ready(item_id)
+    syncs = reading(world)
+    syncs.start()
+    syncs.wait()
+    world.clock.advance(timedelta(days=3))
+    signed_in_again(world, item_id)
+    conn = world.connect()
+    try:
+        Registry(conn).set_state(item_id, ItemState.LOGIN_REQUIRED, problem="ITEM_LOGIN_REQUIRED")
+    finally:
+        conn.close()
+
+    assert not syncs.take_up()
+
+
+def test_syncs_of_a_connection_signed_in_again_that_keep_failing_are_bounded(
+    world: World,
+) -> None:
+    """Polled every minute for seven hours with Plaid out of reach: no more syncs than the
+    waits a new connection's follower keeps, then none."""
+    item_id = link(world, "blake", "ins_casey")
+    world.plaid.history_ready(item_id)
+    syncs = reading(world)
+    syncs.start()
+    syncs.wait()
+    world.clock.advance(timedelta(days=3))
+    signed_in_again(world, item_id)
+    world.plaid.unreachable = True
+    started = 0
+
+    for _minute in range(7 * 60):
+        if syncs.take_up():
+            started += 1
+            syncs.wait()
+        world.clock.advance(timedelta(minutes=1))
+
+    assert 1 <= started <= len(list(check_waits())) + 1
+
+
+def test_the_items_own_error_is_read_by_its_code_alone() -> None:
+    transport = Recorder(
+        body={
+            "item": {
+                "item_id": "item-synthetic",
+                "institution_id": "ins_1",
+                "error": {
+                    "error_type": "ITEM_ERROR",
+                    "error_code": "ITEM_LOGIN_REQUIRED",
+                    "error_message": "free text that is never read",
+                },
+            },
+            "request_id": "req1",
+        }
+    )
+    reading_only = Approval.of([Operation.READ])
+
+    details = production(transport, reading_only).item(Secret("access-production-synthetic"))
+
+    assert details.error_code == "ITEM_LOGIN_REQUIRED"
+    assert "free text" not in repr(details)
+    working = Recorder(body={"item": {"item_id": "item-synthetic", "error": None}})
+    assert production(working, reading_only).item(Secret("access-x")).error_code is None
+
+
+def test_the_stand_in_tells_an_items_own_error_in_its_body() -> None:
+    fake = FakePlaid(DEMO_INSTITUTIONS, today=lambda: date(2026, 10, 18))
+    fake.register_client(CLIENT_ID, SECRET)
+    client = stand_in_client(fake)
+    new = client.create_hosted_link(user="hearth-member-1", days_requested=730)
+    fake.hosted_connect(new.token.reveal(), "ins_lakeside")
+    public = client.link_session(new.token).public_token
+    assert public is not None
+    item = client.exchange(public)
+    assert client.item(item.access_token).error_code is None
+
+    fake.report_item_error(item.item_id, "ITEM_LOGIN_REQUIRED")
+
+    assert client.item(item.access_token).error_code == "ITEM_LOGIN_REQUIRED"
+    fake.report_item_error(item.item_id, None)
+    assert client.item(item.access_token).error_code is None
