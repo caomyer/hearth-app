@@ -78,7 +78,14 @@ struct HearthApp: App {
         return Session(
             setup: setup, defaults: DebugLaunch.firstRunDefaults ?? .standard, credentials: credentials,
             which: { setup in
-                if throwaway { return .found }
+                // The throwaway household, once founded in its folder, is signed in to again,
+                // as when its engine starts again approved for more.
+                if throwaway {
+                    let founded = DebugLaunch.firstRunDirectory.map {
+                        Setup(dataDirectory: $0.appendingPathComponent("household")).isPresent
+                    }
+                    return founded == true ? .signIn : .found
+                }
                 guard let resources else { throw Engine.Failure.stopped }
                 return try await Engine.which(
                     .which(setup: setup, in: resources, home: home, temporary: NSTemporaryDirectory()))
@@ -88,11 +95,33 @@ struct HearthApp: App {
                 return try Engine.launch(
                     .founding(
                         setup: setup, consent: consent, sample: throwaway, connected: DebugLaunch.firstRunConnected,
-                        in: resources, home: home,
+                        directory: DebugLaunch.firstRunDirectory, in: resources, home: home,
                         temporary: NSTemporaryDirectory()))
-            }
+            },
+            // One `hearth link` per click on "Connect a bank", never for the seeded sample; the
+            // first run's throwaway household's through the demo's own stand-in for Plaid.
+            link: LinkLauncher(
+                available: { $0 == .own },
+                start: { _ in
+                    guard let resources else { throw Engine.Failure.stopped }
+                    let temporary = NSTemporaryDirectory()
+                    if let directory = DebugLaunch.firstRunDirectory {
+                        return try LinkProcess.launch(
+                            .demoLink(directory: directory, in: resources, home: home, temporary: temporary))
+                    }
+                    return try LinkProcess.launch(.link(setup: setup, in: resources, home: home, temporary: temporary))
+                },
+                open: { NSWorkspace.shared.open($0) })
         ) { books, consent in
             guard let resources else { throw Engine.Failure.stopped }
+            // The first run's throwaway household, started again approved for what the person
+            // allowed since, is the one it founded, opened again.
+            if books == .own, let directory = DebugLaunch.firstRunDirectory {
+                return try Engine.launch(
+                    .founding(
+                        setup: setup, consent: consent, sample: true, directory: directory, in: resources, home: home,
+                        temporary: NSTemporaryDirectory()))
+            }
             let command = EngineCommand.bundled(
                 books, setup: setup, consent: consent, firstReview: DebugLaunch.firstReview,
                 sampleAsOf: DebugLaunch.sampleAsOf, sampleAs: DebugLaunch.sampleAs,

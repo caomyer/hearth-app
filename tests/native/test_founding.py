@@ -780,6 +780,43 @@ def test_the_sample_founded_connected_has_the_founders_banks_waiting_for_whose(
     assert plaid["own"]["registered_by"] == NAME
 
 
+def test_a_demo_started_in_a_directory_again_opens_the_household_it_founded_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``hearth demo --bridge --from-zero --dir DIR`` started again on a DIR it founded is a
+    bridge over that household, as the app starts one again once a switch changes: signed out
+    until its founder signs in, holding what it held, and founding nothing anew, its founder's
+    banks connected once alone however it is started."""
+    found = {"name": NAME, "username": USERNAME, "password": PASSWORD}
+    monkeypatch.setattr("sys.stdin", _wire({"id": 1, "found": found}, {"id": 2, "ask": "setup"}))
+    cli.main(["demo", "--bridge", "--from-zero", "--connected", "--dir", str(tmp_path)])
+    first = {r["id"]: r for r in map(json.loads, capsys.readouterr().out.splitlines())}
+    assert first[1]["outcome"] == "signed_in"
+    assert first[2]["answer"]["connections"] == 2
+
+    monkeypatch.setattr(
+        "sys.stdin",
+        _wire(
+            {"id": 1, "ask": "setup"},
+            {"id": 2, "found": found},
+            {"id": 3, "sign_in": {"username": USERNAME, "password": PASSWORD}},
+            {"id": 4, "ask": "setup"},
+        ),
+    )
+    again_with = ("--connected", "--dir", str(tmp_path), "--approve-plaid", "read")
+    cli.main(["demo", "--bridge", "--from-zero", *again_with])
+
+    again = {r["id"]: r for r in map(json.loads, capsys.readouterr().out.splitlines())}
+    assert again[1]["answer"] == SIGNED_OUT
+    assert again[2]["outcome"] == "refused"
+    assert again[2]["refused"]["why"] == "household"
+    assert again[3]["outcome"] == "signed_in"
+    setup = again[4]["answer"]
+    assert setup["you"]["username"] == USERNAME
+    assert (setup["keys"], setup["connections"]) == (True, 2)
+    assert member_count(tmp_path / demo.DEMO_HOUSEHOLD) == 1
+
+
 def test_the_founders_banks_are_connected_through_link_as_a_members_are(
     tmp_path: Path, clock: FakeClock
 ) -> None:

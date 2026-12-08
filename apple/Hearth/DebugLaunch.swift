@@ -109,7 +109,7 @@ enum DebugLaunch {
     /// keys. `-firstRun welcome`, `household`, `partner` (a partner added, seen from the
     /// household step again), `banks`, or `saved` (keys saved); with the founder's invented banks
     /// connected once founded (`--connected`), `connected` (the banks step listing them),
-    /// `whose`, `categories` and `ready`; with none, `whose:none`, `categories:none` and
+    /// `whose`, `categories`, `ready` and `books` (through it into the books); with none, `whose:none`, `categories:none` and
     /// `ready:none`; or a refusal of the engine's: `household:name`, `household:username`,
     /// `household:password`, `partner:taken`, `banks:malformed`, `whose:name` (a name too long),
     /// `whose:malformed` (a ledger name the books cannot keep) or `whose:twice` (two accounts kept
@@ -126,7 +126,7 @@ enum DebugLaunch {
     /// once it is founded (`hearth demo --bridge --from-zero --connected`).
     static var firstRunConnected: Bool {
         guard let state = firstRun else { return false }
-        return ["connected", "whose", "categories", "ready"].contains(state)
+        return ["connected", "whose", "categories", "ready", "books"].contains(state)
             || ["whose:name", "whose:malformed", "whose:twice"].contains(state)
     }
 
@@ -179,8 +179,17 @@ enum DebugLaunch {
         return fill
     }
 
-    /// The presses that reach the step asked for, from the welcome.
-    static var firstRunPresses: [FirstRunPress] {
+    /// The presses that reach the step asked for, from the welcome: once a launch, so a first
+    /// run taken up again, as its engine starts again approved for more, is not pressed on.
+    @MainActor static var firstRunPresses: [FirstRunPress] {
+        guard !pressed else { return [] }
+        pressed = true
+        return presses
+    }
+
+    @MainActor private static var pressed = false
+
+    private static var presses: [FirstRunPress] {
         let toBanks: [FirstRunPress] = [.primary, .primary]
         let saved = toBanks + [.primary]
         // With banks connected as founded, the keys are saved already: on from the banks.
@@ -194,6 +203,10 @@ enum DebugLaunch {
         case "whose:name", "whose:malformed", "whose:twice": toWhose + [.fill, .primary]
         case "categories": toWhose + [.primary]
         case "ready": toWhose + [.primary, .primary]
+        // Through the closing step into the books, on the household the first run founded.
+        case "books": toWhose + [.primary, .primary, .primary]
+        // Its keys skipped, and so no bank: on through every step into the books.
+        case "books:unkeyed": toBanks + [.primary, .primary, .primary, .primary]
         case "whose:none": saved + [.primary]
         case "categories:none": saved + [.primary, .primary]
         case "ready:none": saved + [.primary, .primary, .primary]
@@ -205,6 +218,30 @@ enum DebugLaunch {
     /// so nothing the app remembers of it is kept under a folder anyone uses.
     static let firstRunSetup: Setup? = firstRun.map { _ in
         Setup(dataDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("hearth-first-run-\(UUID().uuidString)"))
+    }
+
+    /// For a first run: the empty folder the throwaway household is founded in
+    /// (`hearth demo --bridge --from-zero --dir`), so `hearth demo --link` can connect a bank to
+    /// it and its engine can be started again; made at launch and removed as the app quits.
+    static let firstRunDirectory: URL? = firstRun.map { _ in
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "hearth-demo-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in
+            LinkProcess.endAll()
+            // Removed once the engines over it have ended, which they do only once the app has
+            // gone and closed their end: by a process of its own, which outlives the app.
+            let removing = Process()
+            removing.executableURL = URL(fileURLWithPath: "/bin/sh")
+            removing.arguments = ["-c", "sleep 10; rm -rf -- \"$0\"", directory.path]
+            removing.standardOutput = FileHandle.nullDevice
+            removing.standardError = FileHandle.nullDevice
+            try? removing.run()
+        }
+        return directory
     }
 
     /// For a first run: what the app remembers, kept apart from a real launch's and forgotten

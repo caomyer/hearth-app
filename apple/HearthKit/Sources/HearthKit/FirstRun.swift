@@ -123,6 +123,11 @@ public struct HouseholdSetup: Decodable, Sendable, Equatable {
     public let keys: Bool
     /// Working connections of the member's own.
     public let connections: Int
+    /// Whether a connection the member began in their browser waits to be finished, because
+    /// the `hearth link` that began it ended before hearing how it ended: "Connect a bank" then
+    /// finishes it rather than begins another, so no connection is spent twice. Nil from an
+    /// engine that does not say.
+    public let linkWaiting: Bool?
     /// Accounts those reach, and how many of them feed an account in the books.
     public let accounts: Int
     public let confirmed: Int
@@ -390,6 +395,9 @@ public final class FirstRun {
     public private(set) var household: HouseholdSetup?
     /// The Plaid accounts the founder may connect through, once the household is founded.
     public private(set) var plaid: PlaidAccounts?
+    /// The member's own connections, once founded, so a bank whose accounts have not arrived yet
+    /// is listed too (the engine's `banks`).
+    public private(set) var banks: Banks?
     /// The engine's sentence for the last thing refused, and the fields it is about.
     public private(set) var refusal: (fields: Set<FirstRunField>, said: String)?
     /// What the engine said of the partner just added: that nobody can sign in as them yet,
@@ -448,6 +456,7 @@ public final class FirstRun {
 
     private let engine: any Founding
     private let outcomes: Outcomes
+    private let pause: @Sendable (Duration) async throws -> Void
 
     public init(
         engine: any Founding, step: FirstRunStep = .welcome, way: FirstRunWay = .banks,
@@ -458,6 +467,7 @@ public final class FirstRun {
         self.step = step
         self.way = way
         self.outcomes = outcomes
+        self.pause = pause
         whose = ScreenModel(engine: engine, screen: "whose", pause: pause)
         starters = ScreenModel(engine: engine, screen: "starters", pause: pause)
         ready = ScreenModel(engine: engine, screen: "ready", pause: pause)
@@ -701,6 +711,23 @@ public final class FirstRun {
         }
     }
 
+    /// A bank was just connected from the Banks step: what the household holds is read again,
+    /// and its accounts asked for every second until the bridge has brought them in, for a minute
+    /// at most, as it does once it may ask the banks; until then the step says so.
+    public func newBank() async {
+        await readHousehold()
+        let before = whose.content?.accounts.count ?? 0
+        for _ in 0..<60 {
+            await whose.refresh()
+            if (whose.content?.accounts.count ?? 0) > before { return }
+            do {
+                try await pause(.seconds(1))
+            } catch {
+                return
+            }
+        }
+    }
+
     /// Reads what the household holds and the Plaid accounts it may use, as the steps after
     /// the founding show them; called when a founded household's first run is taken up again.
     public func readHousehold() async {
@@ -709,6 +736,9 @@ public final class FirstRun {
         }
         if case .ready(let accounts)? = try? await engine.ask("plaid", as: PlaidAccounts.self) {
             plaid = accounts
+        }
+        if case .ready(let connected)? = try? await engine.ask("banks", as: Banks.self) {
+            banks = connected
         }
     }
 

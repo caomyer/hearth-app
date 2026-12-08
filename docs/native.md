@@ -895,7 +895,7 @@ The owner's calls, taken as recommended: another member's part is a choice only 
 
 The owner decided on 2026-12-07 that a click on "Connect a bank" in the Mac app is the approval for that one Plaid link, for that one bank and nothing more.
 Syncing still follows the Settings switches, and removing a bank stays terminal-only.
-The engine's part is built (`hearth.native.linking`, `Connector.start_hosted` and `Connector.follow_hosted`); the app's part is not yet.
+The engine's part is `hearth.native.linking`, `Connector.start_hosted` and `Connector.follow_hosted`; the app's is `HearthKit.ConnectFlow` over `HearthKit.LinkWire` (`apple/README.md`, "Connecting a bank").
 The web pages still connect a bank as before, on `/connect/link`, under `hearth serve --approve-plaid link --approve-plaid read`.
 
 ### What it keeps
@@ -1008,6 +1008,7 @@ hearth demo --link --dir DIR                                                    
 ```
 
 `--dir` keeps the demo's vault keys in `DIR/demo-keys.json`, which marks the directory as a demo's, and the household in `DIR/household`; whoever made `DIR` removes it.
+Started again on a `DIR` it founded, the demo opens that household again rather than founding one, signed out until its founder signs in, and connects nothing for `--connected`, so the app can start its engine again approved for what the person allowed since, as it does a household's own.
 `hearth demo --link --dir DIR` refuses a directory without that file, so it never opens a real household, and refuses every other option.
 Its own stand-in makes the Item, and the bridge's stand-in takes it up when first asked with its access token, which says what it is (`FakePlaid._taken_up`).
 Without `--dir`, the demo's bridge stays in a directory of its own, and nothing can connect a bank to it from another process.

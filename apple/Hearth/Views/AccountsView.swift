@@ -52,11 +52,40 @@ struct AccountsView: View {
             Unavailable(title: "Hearth's engine stopped", detail: "Quit hearth and open it again.")
         case .ready(let accounts):
             if accounts.groups.isEmpty {
-                Unavailable(title: "No accounts yet", detail: "Accounts appear once one is in the books.")
+                NoAccountsYet()
             } else {
                 AccountList(accounts: accounts)
             }
         }
+    }
+}
+
+/// No account in the books yet: where one comes from, a bank connected or an account kept by
+/// hand, offered here as the head of the list offers them, so an empty household is no dead end.
+private struct NoAccountsYet: View {
+    @Environment(Navigator.self) private var navigator
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("No accounts yet").font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
+            Text("Accounts appear once one is in the books.").foregroundStyle(Palette.ink2)
+            HStack(spacing: 8) {
+                Button { navigator.byHand = .name } label: {
+                    Label("Add an account by hand", systemImage: "plus")
+                }
+                .buttonStyle(SmallButtonStyle())
+                .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
+                .accessibilityIdentifier("accounts.name")
+                ConnectButton(session: session, style: SmallPrimaryButtonStyle(), identifier: "accounts.connect")
+            }
+            .padding(.top, 12)
+        }
+        .multilineTextAlignment(.center)
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("unavailable")
     }
 }
 
@@ -70,7 +99,7 @@ struct AccountsView: View {
 private struct AccountList: View {
     let accounts: Accounts
     @Environment(Navigator.self) private var navigator
-    @Environment(\.openSettings) private var openSettings
+    @Environment(Session.self) private var session
     /// The row chosen, by its key (`AccountTree.key`), which Return opens.
     @State private var chosen: String?
     @State private var filter = ""
@@ -327,15 +356,7 @@ private struct AccountList: View {
                     .buttonStyle(SmallButtonStyle())
                     .help("Add an account hearth does not see, such as cash or a loan between family, to keep by hand")
                     .accessibilityIdentifier("accounts.name")
-                    Button {
-                        SettingsRoute.shared.pane = .banks
-                        openSettings()
-                    } label: {
-                        Label("Connect a bank", systemImage: "plus")
-                    }
-                    .buttonStyle(SmallPrimaryButtonStyle())
-                    .help("Connecting a bank is in Settings, Banks")
-                    .accessibilityIdentifier("accounts.connect")
+                    ConnectButton(session: session, style: SmallPrimaryButtonStyle(), identifier: "accounts.connect")
                 }
                 .padding(.top, 18)
             }
