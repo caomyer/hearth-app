@@ -186,6 +186,37 @@ def test_only_the_bridge_opens_the_native_doorway() -> None:
     assert importers_of("hearth.native.doorway") == {"hearth.native.bridge"}
 
 
+LINKING = ("start_link", "start_hosted", "follow_hosted", "finish_link")
+"""The calls that open Plaid Link or take in what it made, each of which may spend one of the
+household's connections."""
+
+
+def test_only_the_two_ways_in_link_a_bank() -> None:
+    """A bank is linked only from the web's ``/connect`` pages or the app's ``hearth link``
+    (``docs/native.md``, "Connecting a bank from the app"), each approved for that by how its
+    process started. The demo's seeding links its invented banks through the stand-in alone,
+    and the connector's own `follow_hosted` finishes through `finish_link`."""
+    callers = {
+        name
+        for name, tree in modules()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr in LINKING
+    }
+    assert callers == {
+        "hearth.native.linking",
+        "hearth.web.routes.connect",
+        "hearth.plaid.connector",
+        "hearth.demo",
+    }
+    assert {
+        name
+        for name, tree in modules()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr in {"start_hosted", "follow_hosted"}
+    } == {"hearth.native.linking"}
+    assert importers_of("hearth.native.linking") == {"hearth.cli"}
+
+
 def test_what_a_figure_leads_to_is_made_of_what_its_answer_says() -> None:
     """A lead is built from the answer's own days, categories and accounts' ids, never from
     the books: `hearth.native.leads` imports nothing of hearth but the doorway's own common

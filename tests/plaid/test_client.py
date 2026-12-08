@@ -50,6 +50,11 @@ CALLS: dict[str, tuple[Operation, Callable[[PlaidClient], object]]] = {
         Operation.LINK,
         lambda c: c.create_link_token(user="u", days_requested=730, access_token=TOKEN),
     ),
+    "hosted link token": (
+        Operation.LINK,
+        lambda c: c.create_hosted_link(user="u", days_requested=730),
+    ),
+    "link session": (Operation.LINK, lambda c: c.link_session(Secret("link-synthetic"))),
     "exchange": (Operation.LINK, lambda c: c.exchange(Secret("public-synthetic"))),
     "item": (Operation.READ, lambda c: c.institution(TOKEN)),
     "accounts": (Operation.READ, lambda c: c.accounts(TOKEN)),

@@ -1141,6 +1141,8 @@ def _open_bridge(
     )
     running.callback(bridge.sign_out)
     running.callback(refresher.daily().set)
+    # What ``hearth link`` connects is recorded there and synced here.
+    running.callback(refresher.follow_new().set)
     return bridge
 
 

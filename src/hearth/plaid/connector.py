@@ -894,7 +894,10 @@ class Connector:
         if capacity is None or capacity.remaining < 1:
             raise Refused(Refusal.NO_SLOT)
         credentials = store.credentials(scope)
-        if not self._setup.allows(credentials.environment, Operation.LINK, Operation.READ):
+        if credentials.environment not in self._setup.environments or not self._setup.allows(
+            credentials.environment, Operation.LINK, Operation.READ
+        ):
+            # The stand-in's environment is reached only where the stand-in runs.
             raise Refused(Refusal.NOT_APPROVED)
         client = self._setup.client(credentials)
         hosted = self._plaid(
@@ -947,6 +950,8 @@ class Connector:
             # Its Plaid account was forgotten: nothing can ask Plaid about it any more.
             self._forget_hosted()
             raise Refused(Refusal.NO_PLAID_ACCOUNT) from None
+        if credentials.environment not in self._setup.environments:
+            raise Refused(Refusal.NOT_APPROVED)
         client = self._setup.client(credentials)
         told = False
         while True:

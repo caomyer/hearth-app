@@ -111,13 +111,15 @@ type Read = Callable[[float | None], str | _End | None]
 none came in that time, `END` once standard input has closed."""
 
 
-def stdin_lines(lines: Iterable[str] = sys.stdin) -> Read:
-    """`Read` over `lines`, read on a thread of its own, so a wait can end when a line comes."""
+def stdin_lines(lines: Iterable[str] | None = None) -> Read:
+    """`Read` over `lines`, by default standard input, read on a thread of its own, so a wait
+    can end when a line comes."""
+    source = sys.stdin if lines is None else lines
     arrived: queue.Queue[str | _End] = queue.Queue()
 
     def pump() -> None:
         try:
-            for line in lines:
+            for line in source:
                 arrived.put(line)
         finally:
             arrived.put(END)
