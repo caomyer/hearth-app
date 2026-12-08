@@ -307,7 +307,7 @@ def build_world(
     )
     bookkeeper.recompute()
     assert bookkeeper.status.failure is None, bookkeeper.status.failure
-    fake = FakePlaid(institutions(), today=lambda: clock().astimezone().date())
+    fake = FakePlaid(institutions(), today=lambda: clock().astimezone().date(), now=clock)
     keys = MemoryKeyStore()
     waits = Waits()
     setup = PlaidSetup(stand_in=fake, keys=lambda: keys, wait=waits)

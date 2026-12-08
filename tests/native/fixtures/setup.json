@@ -16,6 +16,7 @@
     ],
     "keys": true,
     "connections": 1,
+    "link_waiting": false,
     "accounts": 2,
     "confirmed": 0,
     "named": 0,

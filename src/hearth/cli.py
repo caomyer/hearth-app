@@ -21,6 +21,7 @@ directory, with hearth's stand-in for Plaid.
 """
 
 import argparse
+import signal
 import sqlite3
 import sys
 import tempfile
@@ -59,6 +60,7 @@ from hearth.native import stdio
 from hearth.native.bridge import Bridge, Outcome
 from hearth.native.founding import Founder
 from hearth.native.importer import Importer
+from hearth.native.linking import Linker, stdin_lines
 from hearth.plaid import booking, export, feed
 from hearth.plaid import cli as plaid_cli
 from hearth.plaid.approval import DESCRIPTIONS, Approval, Operation
@@ -305,6 +307,21 @@ def main(argv: list[str] | None = None) -> None:
         help="answer the native app over standard input and output, as its first member,"
         " and open no port",
     )
+    try_it.add_argument(
+        "--link",
+        action="store_true",
+        help="with --dir, connect one invented bank for the member the native app signs in"
+        " as, as hearth link does for a real household, in the household --bridge --from-zero"
+        " --dir founded there, then exit",
+    )
+    try_it.add_argument(
+        "--dir",
+        type=Path,
+        metavar="DIRECTORY",
+        help="with --bridge --from-zero, found the household in this empty directory, which"
+        " is left for whoever made it to remove, rather than in one of the demo's own; with"
+        " --link, the directory such a demo was started with",
+    )
 
     try_it.add_argument(
         "--as",
@@ -340,6 +357,22 @@ def main(argv: list[str] | None = None) -> None:
         " refused and why (not_ours, not_empty, newer, not_household, no_key)",
     )
 
+    link = commands.add_parser(
+        "link",
+        help="connect one bank for the member the native app signs in as, through Plaid's"
+        " Hosted Link in their own browser, then exit; started by the app for one click on"
+        " Connect a bank, approved for exactly that: --approve-plaid link --approve-plaid read",
+    )
+    link.add_argument(
+        "--approve-plaid",
+        action="append",
+        default=[],
+        choices=sorted(op.value for op in LINKING),
+        metavar="OPERATION",
+        help="approve one kind of live Plaid call; both are needed: "
+        + "; ".join(f"{op.value}: {DESCRIPTIONS[op]}" for op in sorted(LINKING)),
+    )
+
     arguments = parser.parse_args(argv)
     if arguments.command == "bridge" and arguments.which:
         if arguments.found or arguments.approve_plaid:
@@ -355,19 +388,19 @@ def main(argv: list[str] | None = None) -> None:
             try:
                 _refuse_what_is_not_ours(data_dir_from_environment())
             except db.Newer:
-                if arguments.command != "bridge":
+                if arguments.command not in _APP:
                     raise
                 stdio.serve_refused(sys.stdin, _write_reply, stdio.NEWER, db.NEWER_SAID)
                 return
             except db.NotHousehold:
-                if arguments.command != "bridge":
+                if arguments.command not in _APP:
                     raise
                 stdio.serve_refused(
                     sys.stdin, _write_reply, stdio.NOT_HOUSEHOLD, db.NOT_HOUSEHOLD_SAID
                 )
                 return
             except db.KeyMissing:
-                if arguments.command != "bridge":
+                if arguments.command not in _APP:
                     raise
                 stdio.serve_refused(sys.stdin, _write_reply, stdio.NO_KEY, db.NO_KEY_SAID)
                 return
@@ -375,11 +408,16 @@ def main(argv: list[str] | None = None) -> None:
             _command(parser, arguments)
         except db.KeyMissing:
             # Found as the household's database is opened; the bridge tells the app so.
-            if arguments.command != "bridge":
+            if arguments.command not in _APP:
                 raise
             stdio.serve_refused(sys.stdin, _write_reply, stdio.NO_KEY, db.NO_KEY_SAID)
     except (db.Newer, db.NotHousehold, db.KeyMissing, datadir.NotOurs) as refused:
         sys.exit(str(refused))
+
+
+_APP = ("bridge", "link")
+"""The commands the native app starts, which tell it over their wire why a household is
+refused rather than exiting with words it never reads."""
 
 
 def _refuse_what_is_not_ours(data_dir: Path) -> None:
@@ -428,6 +466,13 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
         case "export":
             _export(arguments.member, arguments.out)
         case "demo":
+            if arguments.link:
+                if arguments.dir is None or _other_demo_options(arguments, "link", "dir"):
+                    parser.error("--link goes with --dir and nothing else")
+                _demo_link(arguments.dir)
+                return
+            if arguments.dir is not None and not (arguments.bridge and arguments.from_zero):
+                parser.error("--dir goes with --bridge --from-zero, or with --link")
             if arguments.viewer and arguments.from_zero:
                 parser.error("--as does not go with --from-zero: the household has no member yet")
             if arguments.as_of and arguments.from_zero:
@@ -442,7 +487,11 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
             if arguments.connected and not (arguments.from_zero and arguments.bridge):
                 parser.error("--connected goes with --bridge --from-zero")
             if arguments.from_zero and arguments.bridge:
-                _demo_founding(Approval.of(arguments.approve_plaid), connected=arguments.connected)
+                _demo_founding(
+                    Approval.of(arguments.approve_plaid),
+                    connected=arguments.connected,
+                    directory=arguments.dir,
+                )
             elif arguments.from_zero:
                 _demo_from_zero(arguments.host, arguments.port)
             elif arguments.bridge:
@@ -466,6 +515,33 @@ def _command(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> 
                 )
         case "bridge":
             _bridge(Approval.of(arguments.approve_plaid), found=arguments.found)
+        case "link":
+            approval = Approval.of(arguments.approve_plaid)
+            if approval.operations != LINKING:
+                parser.error("hearth link is started --approve-plaid link --approve-plaid read")
+            _link(approval)
+
+
+LINKING = frozenset({Operation.LINK, Operation.READ})
+"""What ``hearth link`` is approved for, exactly: making one Item and reading its institution."""
+
+
+def _other_demo_options(arguments: argparse.Namespace, *allowed: str) -> bool:
+    """Whether `hearth demo` was given any option but `allowed`."""
+    given = {
+        "bridge": arguments.bridge,
+        "link": arguments.link,
+        "dir": arguments.dir is not None,
+        "from_zero": arguments.from_zero,
+        "first_review": arguments.first_review,
+        "many_accounts": arguments.many_accounts,
+        "connected": arguments.connected,
+        "as_of": arguments.as_of is not None,
+        "set_aside": arguments.set_aside is not None,
+        "viewer": arguments.viewer is not None,
+        "approve_plaid": bool(arguments.approve_plaid),
+    }
+    return any(on for name, on in given.items() if name not in allowed)
 
 
 def _days_set_aside(text: str) -> int:
@@ -1065,12 +1141,18 @@ def _open_bridge(
     )
     running.callback(bridge.sign_out)
     running.callback(refresher.daily().set)
+    # What ``hearth link`` connects is recorded there and synced here.
+    running.callback(refresher.follow_new().set)
     return bridge
 
 
 def _write_reply(line: str) -> None:
-    sys.stdout.write(line)
-    sys.stdout.flush()
+    try:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The app has gone, and reads nothing more.
+        pass
 
 
 def _demo_from_zero(host: str, port: int) -> None:
@@ -1092,16 +1174,32 @@ def _demo_from_zero(host: str, port: int) -> None:
         _run(settings, establish, host, port, setup)
 
 
-def _demo_founding(approval: Approval, *, connected: bool = False) -> None:
+def _demo_founding(
+    approval: Approval, *, connected: bool = False, directory: Path | None = None
+) -> None:
     """A founding bridge over a throwaway directory where no household is yet, with hearth's
     stand-in for Plaid and only the invented banks to connect: the whole of a first run, from
     founding on, against invented data and nobody's bank (``hearth.native.founding``). With
     `connected`, the founder's invented banks are connected once it is founded, before its
-    bridge opens (``demo.connect_founder``)."""
-    with tempfile.TemporaryDirectory(prefix="hearth-demo-") as directory:
-        data_dir = Path(directory) / "household"
+    bridge opens (``demo.connect_founder``).
+
+    Given a `directory`, which must be empty, the household is founded there, with the demo's
+    vault keys kept beside it (``demo.DemoKeys``), so ``hearth demo --link --dir`` can connect
+    an invented bank to it from a process of its own, as ``hearth link`` does for a real
+    household; whoever made the directory removes it."""
+    with ExitStack() as kept:
+        if directory is None:
+            home = Path(kept.enter_context(tempfile.TemporaryDirectory(prefix="hearth-demo-")))
+            keys = demo.DemoKeys()
+        else:
+            home = directory
+            if not home.is_dir() or any(home.iterdir()):
+                sys.exit(f"hearth: {home} is not an empty directory.")
+            keys = demo.DemoKeys(home / demo.DEMO_KEYS)
+        data_dir = home / demo.DEMO_HOUSEHOLD
         setup = replace(
-            demo.plaid_from_zero(lambda: system_clock().astimezone().date()), approval=approval
+            demo.plaid_from_zero(lambda: system_clock().astimezone().date(), keys),
+            approval=approval,
         )
 
         def connect(household: Settings) -> None:
@@ -1113,3 +1211,49 @@ def _demo_founding(approval: Approval, *, connected: bool = False) -> None:
             setup,
             founded=connect if connected else None,
         )
+
+
+def _demo_link(directory: Path) -> None:
+    """``hearth link`` for the household ``hearth demo --bridge --from-zero --dir`` founded in
+    `directory`: through a stand-in for Plaid of its own, which offers the invented banks and
+    opens no browser; the demo's bridge, whose own stand-in takes up the Item it makes, syncs
+    it. A directory that is no such demo's is refused, so a real household is never opened."""
+    if not (directory / demo.DEMO_KEYS).is_file():
+        sys.exit(f"hearth: {directory} is not a directory hearth demo --dir started in.")
+    settings = Settings.in_directory(directory / demo.DEMO_HOUSEHOLD)
+    if not db.opened_with_member(settings.database):
+        sys.exit(f"hearth: no household was founded in {directory} yet.")
+    setup = demo.plaid_from_zero(
+        lambda: system_clock().astimezone().date(), demo.DemoKeys(directory / demo.DEMO_KEYS)
+    )
+    _answer_one_link(settings, setup)
+
+
+def _link(approval: Approval) -> None:
+    """The Mac app's ``hearth link`` over the household in the data directory: one sign-in,
+    one connection through Hosted Link, then gone (``hearth.native.linking``)."""
+    data_dir = data_dir_from_environment()
+    start, why = datadir.start_for(data_dir)
+    if why == "not_ours":
+        raise datadir.NotOurs(data_dir)
+    if start is not Start.SIGN_IN or not db.opened_with_member(data_dir / DATABASE_FILE):
+        sys.exit(f"hearth: there is no household in {data_dir}.")
+    _answer_one_link(Settings.from_environment(), PlaidSetup(approval=approval))
+
+
+def _answer_one_link(settings: Settings, plaid: PlaidSetup) -> None:
+    _approved(plaid)
+    db.initialise(settings.database)
+    feed.initialise(settings.feed_database)
+    runlog.configure(settings.data_dir)
+    # Quitting the app ends this process by a signal: its session is revoked all the same.
+    previous = signal.signal(signal.SIGTERM, _stop)
+    try:
+        Linker(settings, plaid, system_clock, stdin_lines(), _write_reply).run()
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        runlog.stop(settings.data_dir)
+
+
+def _stop(_signal: int, _frame: object) -> None:
+    raise SystemExit(0)

@@ -77,9 +77,10 @@ def setup_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
     who else is in the household by name, whether their next connection has a Plaid account to
     go through, their own connections and how many of the accounts those reach are in the
     books, the accounts they named, whether the household's ledger is in and, for an admin, how
-    many of its accounts nobody owns yet; then which of the first run's steps are done and
-    what is next, in the engine's words (`STEPS`). Nothing of another member's connections,
-    keys or standing."""
+    many of its accounts nobody owns yet; whether a bank they connected from the app may be
+    waiting to be taken in (`link_waiting`), which another ``hearth link`` finishes; then which
+    of the first run's steps are done and what is next, in the engine's words (`STEPS`).
+    Nothing of another member's connections, keys or standing."""
     mine = _connector(view, around).overview()
     ledger = view.ledger_desk(around.settings, around.clock).standing()
     you, *others = view.members()
@@ -101,6 +102,7 @@ def setup_screen(view: Disclosure, _asked: object, around: Around) -> Answer:
         "others": [{"name": m.display_name, "hue": m.hue} for m in others],
         "keys": keys,
         "connections": len(mine.items),
+        "link_waiting": mine.waiting,
         "accounts": mine.accounts,
         "confirmed": mine.mapped,
         "named": named,

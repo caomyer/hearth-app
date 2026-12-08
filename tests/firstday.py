@@ -218,6 +218,17 @@ def first_day(
     return FirstDay(app, settings, clock, bookkeeper, fake, setup, member_ids)
 
 
+def rewound(conn: sqlite3.Connection, index: int) -> None:
+    """Mark the database as at the schema before the migration at `index`, unmaking every
+    table that migration or a later one makes, so bringing it up to date makes them again
+    rather than failing on one that is already there. The caller lays the tables that
+    migration changes as they were before it."""
+    for migration in db.MIGRATIONS[index:]:
+        for name in re.findall(r"CREATE TABLE (\w+)", migration):
+            conn.execute(f"DROP TABLE IF EXISTS {name}")
+    conn.execute(f"PRAGMA user_version = {index}")
+
+
 def opens(entries: Iterable[Directive]) -> dict[str, Open]:
     return {e.account: e for e in entries if isinstance(e, Open)}
 

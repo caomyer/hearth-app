@@ -747,6 +747,8 @@ def test_the_command_changes_nothing_of_the_households(
     away first, and must stay away."""
     conn = sqlite3.connect(household.settings.database)
     try:
+        conn.execute("DROP TABLE hosted_link_items")
+        conn.execute("DROP TABLE hosted_links")
         conn.execute("ALTER TABLE review_ruling_rows DROP COLUMN bank")
         conn.execute("DROP TABLE carried_over")
         conn.execute("DROP TABLE named_accounts")
@@ -760,7 +762,7 @@ def test_the_command_changes_nothing_of_the_households(
         conn.execute("DROP TABLE review_leaves")
         conn.execute("DROP TABLE household_key")
         conn.execute("DROP TABLE category_acts")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 15}")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 16}")
     finally:
         conn.close()
     household.settings.books_file.unlink()

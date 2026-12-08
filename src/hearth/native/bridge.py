@@ -21,15 +21,14 @@ member's review decisions, which the doorway makes through their own desk
 (``hearth.native.review``).
 """
 
-import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import StrEnum
 
-from hearth import auth, db, members, sessions
+from hearth import db
 from hearth.books import Bookkeeper
 from hearth.config import Settings
+from hearth.native import signing
 from hearth.native.categories import ACTS as SHAPING
 from hearth.native.common import HOUSEHOLD, Settled
 from hearth.native.doorway import LEDGER_ACTIONS, Acted, Answer, Done, Doorway, Given
@@ -37,31 +36,14 @@ from hearth.native.editing import ACTS as EDITING
 from hearth.native.household import ACTS as SETTLING
 from hearth.native.importer import Importer
 from hearth.native.review import DECISIONS
+from hearth.native.signing import CLIENT, Outcome, Signed
 from hearth.native.worker import Worker
 from hearth.plaid.setup import PlaidSetup
 from hearth.refresh import NOT_SYNCING, Begun, Refresher, Syncing
 
 __all__ = ["ACTIONS", "CLIENT", "SIGNED_OUT", "Acted", "Bridge", "Done", "Outcome", "Settled"]
 
-CLIENT = "native app"
-"""What the throttle counts the app's failed sign-ins against, as a page's are counted against
-the address they came from."""
-
 SIGNED_OUT: Mapping[str, object] = {"state": "signed_out"}
-
-
-class Outcome(StrEnum):
-    """What the app is told when it signs in or out."""
-
-    SIGNED_IN = "signed_in"
-    REJECTED = "rejected"
-    """Wrong username or password. Which of the two is never said."""
-    THROTTLED = "throttled"
-    """Too many recent failures for this username, or from the app."""
-    MUST_CHANGE_PASSWORD = "must_change_password"  # noqa: S105 - an outcome, not a password
-    """The password is right, but it is a one-time password, which is changed in hearth's own
-    pages. The bridge stays signed out."""
-    SIGNED_OUT = "signed_out"
 
 
 ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING, *SHAPING, *SETTLING})
@@ -69,12 +51,6 @@ ACTIONS = frozenset({"sync", *DECISIONS, *LEDGER_ACTIONS, *EDITING, *SHAPING, *S
 decisions, bringing in and matching the household's ledger, changing, making and counting
 entries and naming an account, changing how the household's categories read, and adding a
 member and saving a Plaid account's keys."""
-
-
-@dataclass(frozen=True, slots=True)
-class _Session:
-    member_id: members.MemberId
-    token: str
 
 
 @dataclass(slots=True)
@@ -94,39 +70,19 @@ class Bridge:
     plaid: PlaidSetup = field(default_factory=PlaidSetup)
     """How this bridge reaches Plaid, the same setup its syncs ask through: which environments
     a Plaid account may be in, and the vault's master keys its keys are sealed under."""
-    _session: _Session | None = field(default=None, init=False)
+    _session: Signed | None = field(default=None, init=False)
 
     def sign_in(self, username: str, password: str) -> Outcome:
-        """Sign in as a member. Whoever was signed in before is not any more, whatever the
-        outcome."""
+        """Sign in as a member (``hearth.native.signing``). Whoever was signed in before is not
+        any more, whatever the outcome."""
         self.sign_out()
-        conn = db.connect(self.settings.database)
-        try:
-            now = self.clock()
-            match auth.sign_in(conn, username, password, client=CLIENT, now=now):
-                case auth.SignedIn(member=member, token=token):
-                    if member.must_change_password:
-                        auth.sign_out(conn, member, token, now=now)
-                        return Outcome.MUST_CHANGE_PASSWORD
-                    self._session = _Session(member.id, token)
-                    return Outcome.SIGNED_IN
-                case auth.Throttled():
-                    return Outcome.THROTTLED
-                case auth.Rejected():
-                    return Outcome.REJECTED
-        finally:
-            conn.close()
+        outcome, self._session = signing.sign_in(self.settings, self.clock, username, password)
+        return outcome
 
     def sign_out(self) -> Outcome:
         session, self._session = self._session, None
         if session is not None:
-            conn = db.connect(self.settings.database)
-            try:
-                member = members.get(conn, session.member_id)
-                if member is not None:
-                    auth.sign_out(conn, member, session.token, now=self.clock())
-            finally:
-                conn.close()
+            signing.sign_out(self.settings, self.clock, session)
         return Outcome.SIGNED_OUT
 
     def found(self, name: str, username: str, password: str) -> Settled:
@@ -186,7 +142,7 @@ class Bridge:
             return None
         conn = db.connect(self.settings.database)
         try:
-            member = _live(conn, self._session, self.clock())
+            member = signing.live(conn, self._session, self.clock())
         finally:
             conn.close()
         if member is None:
@@ -194,9 +150,3 @@ class Bridge:
             self._session = None
             return None
         return member.username
-
-
-def _live(conn: sqlite3.Connection, session: _Session, now: datetime) -> members.Member | None:
-    if sessions.resolve(conn, session.token, now=now) != session.member_id:
-        return None
-    return members.get(conn, session.member_id)

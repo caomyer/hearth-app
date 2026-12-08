@@ -35,7 +35,7 @@ from hearth.names import ROOTS, is_account, is_category, is_typed_account
 from hearth.native.common import Acted
 from hearth.native.doorway import Doorway
 from tests.conftest import FakeClock
-from tests.firstday import FirstDay
+from tests.firstday import FirstDay, rewound
 from tests.household import noon
 from tests.native.test_spending import kept_as
 from tests.native.untold import untold
@@ -530,6 +530,7 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
     try:
         (index,) = [n for n, m in enumerate(db.MIGRATIONS) if "category_acts_v2" in m]
         conn.execute("DROP TABLE category_acts")
+        rewound(conn, index)
         conn.executescript(_category_tables(index))
         rows = [*KINDS.items(), *UNREAD]
         conn.executemany(
@@ -537,7 +538,6 @@ def test_the_move_into_the_log_loses_no_kind_whatever_its_name(tmp_path: Path) -
             " VALUES (?, ?, '2026-01-02T00:00:00+00:00')",
             rows,
         )
-        conn.execute(f"PRAGMA user_version = {index}")
     finally:
         conn.close()
     # Nothing run first: the recompute itself brings the database up to date, as a household

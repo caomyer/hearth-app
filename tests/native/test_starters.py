@@ -32,7 +32,7 @@ from hearth.review.rulings import RulingStore
 from hearth.sharing import Facet
 from hearth.starters import DETAILED, DETAILED_CATEGORIES, SETS, SIMPLE
 from tests.conftest import FakeClock
-from tests.firstday import FirstDay, first_day
+from tests.firstday import FirstDay, first_day, rewound
 from tests.household import noon
 from tests.native.test_categories import SHORT_IDS, SHORT_OF_EVERYTHING, share
 
@@ -828,8 +828,8 @@ def test_a_household_of_the_schema_before_keeps_every_act_and_then_takes_the_new
     try:
         rows = [tuple(r) for r in conn.execute("SELECT * FROM category_acts ORDER BY id")]
         # The table exactly as the migration before this one made it, holding these rows.
+        rewound(conn, index)
         conn.executescript(db.MIGRATIONS[index - 1])
-        conn.execute(f"PRAGMA user_version = {index}")
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
                 "INSERT INTO category_acts (member_id, at, subject, name, action, said)"

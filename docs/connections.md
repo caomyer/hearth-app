@@ -11,8 +11,8 @@ The default approves nothing.
 
 | Operation | Plaid calls | Approved by |
 |---|---|---|
-| `link` | `/link/token/create`, `/item/public_token/exchange` | `hearth serve --approve-plaid link` |
-| `read` | `/item/get`, `/accounts/get`, `/transactions/sync` | `hearth serve --approve-plaid read`, `hearth bridge --approve-plaid read`, `hearth plaid sync --approved`, `hearth plaid adopt ... --approved` |
+| `link` | `/link/token/create`, `/link/token/get`, `/item/public_token/exchange` | `hearth serve --approve-plaid link`, `hearth link --approve-plaid link --approve-plaid read` |
+| `read` | `/item/get`, `/accounts/get`, `/transactions/sync` | `hearth serve --approve-plaid read`, `hearth bridge --approve-plaid read`, `hearth link --approve-plaid link --approve-plaid read`, `hearth plaid sync --approved`, `hearth plaid adopt ... --approved` |
 | `remove` | `/item/remove` | `hearth serve --approve-plaid remove`, `hearth plaid remove ITEM --approved` |
 | `holdings` | `/investments/holdings/get` | `hearth serve --approve-plaid holdings`, `hearth bridge --approve-plaid holdings`, `hearth plaid holdings --approved` |
 | `activity` | `/investments/transactions/get` | `hearth serve --approve-plaid activity`, `hearth bridge --approve-plaid activity`, `hearth plaid activity --approved` |
@@ -25,6 +25,8 @@ A page whose step is not approved says so, and sends nothing.
 The Mac app gives its approval the third way, by how it starts its engine, `hearth bridge` (`docs/native.md`).
 Its Settings, Banks, has one switch for each of `read`, `holdings` and `activity`, every one off until the person turns it on, and the two for brokerages say the Plaid charge they start before they are turned on.
 The engine is started with `--approve-plaid` for exactly the switches that are on, and started again when one changes; nothing on the wire can widen it, and `link` and `remove` cannot be approved for a bridge at all.
+A click on "Connect a bank" is the approval for one connection: the app starts `hearth link --approve-plaid link --approve-plaid read`, a process of its own for that one bank, which connects it through Plaid's Hosted Link in the person's own browser and exits (`docs/native.md`, "Connecting a bank from the app").
+Removing a connection stays a command run at a terminal.
 The demo and the tests run against hearth's stand-in for Plaid (`hearth.plaid.fake`), which answers only its own `demo` environment, in-process; calls to it reach no bank, so they need no approval.
 A real Plaid account entered in the demo is still refused.
 
@@ -83,7 +85,8 @@ The two link pages, `/connect/link` and `/connect/oauth`, therefore send `same-o
 **The tab taken over.**
 This needs three things, and hearth has all three when served over HTTPS.
 The Link token carries a `redirect_uri`, hearth's `/connect/oauth`; that route is where Plaid brings the member back; and Link is opened again there with `receivedRedirectUri` set to the full address the browser arrived at, with the same Link token it began with.
-Hearth keeps no Link token: the link page puts it in that tab's session storage until Link finishes either way or Plaid stops accepting it, and the page Plaid comes back to reads it from there.
+The pages keep no Link token: the link page puts it in that tab's session storage until Link finishes either way or Plaid stops accepting it, and the page Plaid comes back to reads it from there.
+The one Link token hearth keeps is the app's: `hearth link` seals a Hosted Link session's token and address in the vault until it learns how the session ended, or until nothing of it can succeed any more, so a connection made while nothing was listening is still taken in (`docs/native.md`, "Finishing a connection later").
 A token is good for one attempt only; another attempt, in that tab or any other, gets a new one.
 Coming back to a tab that no longer holds its token is said plainly, never shown as a member closing Plaid.
 Neither page needs more of the content security policy than the window of its own does: the bank's page replaces hearth's at the top of the tab, which no frame or script rule governs.
@@ -115,9 +118,9 @@ Link's own messages are free text and are neither logged nor carried to the page
 ## The runtime log
 
 Hearth writes `hearth.log` in its data directory, readable only by the user it runs as, kept to a few rotated files of 1 MB.
-`hearth serve`, `hearth bridge` and `hearth plaid` write to it.
+`hearth serve`, `hearth bridge`, `hearth link` and `hearth plaid` write to it.
 It holds every Plaid call by its path and environment, and how it ended: succeeded, refused with Plaid's error type, code and HTTP status, unreachable, or unreadable, each with the request id Plaid gave it.
-It holds each new connection by member id, institution and Item id, whether linked or adopted from outside hearth; each return from a bank's own sign-in; and each time Link closed without connecting, with Plaid's codes, the step reached, the institution and Plaid's identifiers.
+It holds each new connection by member id, institution and Item id, whether linked or adopted from outside hearth; each return from a bank's own sign-in; each time Link closed without connecting, with Plaid's codes, the step reached, the institution and Plaid's identifiers; and each Hosted Link session the app opened and how it ended, by the same codes and identifiers, never its address.
 It never holds a request or response body, an access token, a public token, a Link token, a client id or secret, a balance, an amount, an account number, an account name or a payee.
 The client logs only what it chose to read from a response, and every value that came from a browser is checked against the shape Plaid gives it before it is written (`hearth.runlog`, `tests/plaid/test_runlog.py`).
 It is owner-only (0600), rotated files included, inside the 0700 data directory.
@@ -307,7 +310,7 @@ The file holds one member's accounts, is readable only by its owner, and names t
   It is a staging store for the import, not a second store of record.
 - A brokerage's price for each holding is in the app database's `price` table with its provenance, beside every other price: a price is a fact about the market, not about the household (`docs/valuation.md`).
   What the household holds is the household's, so it stays in the feed.
-- Access tokens and Plaid keys are in the vault, sealed under the Keychain's master key.
+- Access tokens and Plaid keys are in the vault, sealed under the Keychain's master key, and so is the Link token and address of a Hosted Link session the app started and hearth has not heard the end of.
 - Uploaded statements are in `statements/` in the data directory, readable only by their owner on the machine.
 - What hearth asked of Plaid, and how it went, is in `hearth.log` in the data directory (see the runtime log, above).
 

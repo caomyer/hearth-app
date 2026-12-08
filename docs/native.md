@@ -57,7 +57,8 @@ Every request carries a number and exactly one of `sign_in`, `sign_out`, `ask`, 
 - `hearth demo --bridge` is the same bridge over the invented household, already signed in as its first member with that member's password. The app's sample runs it.
   Every connection of that household is to hearth's stand-in for Plaid (`hearth.plaid.fake`), so nothing it syncs reaches Plaid or a bank.
 - `hearth demo --bridge --from-zero` is a founding bridge over a throwaway directory where no household is yet, with the stand-in's invented banks to connect and its own `demo` environment for a Plaid account: the app's whole first run, founding included, against invented data.
-  With `--connected`, once the household is founded and before its bridge opens, the founder's invented banks are connected through the stand-in as a member connects one (`demo.connect_founder`): their own Plaid account's keys sealed, then Link for each bank (`Connector.finish_link`), whose first sync brings its history in, whose each account is left unsaid; so the steps after the banks can be tried while the app connects no bank itself.
+  With `--connected`, once the household is founded and before its bridge opens, the founder's invented banks are connected through the stand-in as a member connects one (`demo.connect_founder`): their own Plaid account's keys sealed, then Link for each bank (`Connector.finish_link`), whose first sync brings its history in, whose each account is left unsaid; so the steps after the banks can be tried without connecting one.
+  With `--dir DIR`, an empty directory, the household is founded there rather than in one of the demo's own, so `hearth demo --link --dir DIR` can connect an invented bank to it as `hearth link` does for a real household (see "Connecting a bank from the app").
 - Both write what they ask of Plaid to `hearth.log` in their data directory, as `hearth serve` does (`docs/connections.md`).
 
 ## Signing in
@@ -169,7 +170,8 @@ These two outcomes are any action's:
 - A sync is the one every sync is: `hearth.refresh.sync_then_recompute`, run by the bridge's `Refresher`, one at a time, so the books always take in what it fetched.
 - The bridge syncs on its own too, exactly as `hearth serve` does: at start-up and every morning, when it was started approved for something a sync asks.
 - What it may ask of Plaid is decided when it starts, never on the wire: `hearth bridge --approve-plaid OPERATION`, once for each of `read`, `holdings` and `activity` (`hearth.plaid.approval`), and the same for `hearth demo --bridge`.
-  `link` and `remove` cannot be approved for a bridge at all.
+  `link` and `remove` cannot be approved for a bridge at all: a bank is connected by `hearth link`, a process of its own for one click (see "Connecting a bank from the app").
+- The bridge also takes up, through the same `Refresher`, a connection another process recorded without syncing it, as `hearth link` does (`Refresher.take_up`), when it is approved to read.
   The Plaid client enforces the approval itself, as it does for every run of hearth.
 - The app starts the bridge approved for exactly the switches the person turned on in its Settings, and starts it again when one changes (`HearthKit.Consent`, `apple/README.md`).
 
@@ -889,12 +891,14 @@ The floor of a statement's days is of what it reads, so a narrowed statement may
 
 The owner's calls, taken as recommended: another member's part is a choice only where they share everything, and a part shared in total alone is never one, leaving every narrowed screen without a word of it; under a choice other than everything or Mine, Home's figures of the viewer's own month are not told, and says why; and a joint choice names its other owners only where the viewer is in more than one joint set ("Joint" in the mock's household).
 
-## Connecting a bank from the app (proposed, not built)
+## Connecting a bank from the app
 
-This section is a design, for review before any of it is built.
-Nothing in the engine does it yet; the app connects no bank, and a member connects one only in the web pages, `/connect/link`, under `hearth serve --approve-plaid link --approve-plaid read`.
+The owner decided on 2026-12-07 that a click on "Connect a bank" in the Mac app is the approval for that one Plaid link, for that one bank and nothing more.
+Syncing still follows the Settings switches, and removing a bank stays terminal-only.
+The engine's part is built (`hearth.native.linking`, `Connector.start_hosted` and `Connector.follow_hosted`); the app's part is not yet.
+The web pages still connect a bank as before, on `/connect/link`, under `hearth serve --approve-plaid link --approve-plaid read`.
 
-### What it has to keep
+### What it keeps
 
 - The bridge opens no port, and is never approved for `link` or `remove`: approval is decided by how a process starts, never on the wire (`hearth.plaid.approval`).
 - An Item enters hearth only through `Connector.finish_link` or `Connector.adopt`, sealed with `TokenVault.put` and registered with `Registry.add`.
@@ -902,49 +906,117 @@ Nothing in the engine does it yet; the app connects no bank, and a member connec
 - A bank's sign-in page never runs inside hearth's own process, so the mock's promise that hearth never sees a bank password stays true.
 - Every sync goes through `hearth.refresh.sync_then_recompute` and says whether the books now hold it.
 
-### The two ways considered
+### Plaid's Hosted Link, in the person's own browser
 
-**Plaid's Hosted Link in the person's own browser (recommended).**
-The engine asks Plaid for a Link token with `hosted_link`, which comes back with a `hosted_link_url`, and the app opens that address in the person's default browser.
-Plaid hosts Link there, OAuth banks included, on its own domain, so hearth registers no redirect address and serves no page.
-The engine learns how the session ended by asking Plaid, `/link/token/get`, every few seconds until the session ends or its address expires (30 minutes), and on success calls the very `finish_link` the web's `/connect/exchange` calls, with the public token Plaid returned.
+The engine asks Plaid for a Link token with an empty `hosted_link` object, which comes back with a `hosted_link_url`, and the app opens that address in the person's default browser.
+Plaid hosts Link there, OAuth banks included, on its own domain, so hearth sends no redirect URI, registers no address and serves no page.
+Plaid's default lifetime for the address is kept, 30 minutes, which is the Link token's too.
+The engine learns how the session ended by asking Plaid, `/link/token/get`, every three seconds (`HOSTED_POLL_SECONDS`) until the session ends or its address expires, and on success calls the very `finish_link` the web's `/connect/exchange` calls, with the public token Plaid returned in the session's `results.item_add_results`, or in the older `on_success` Plaid still sends some accounts.
 So the public token goes from Plaid to the engine, server to server, and never through the app, the wire, a browser of hearth's or a port.
 The address the app opens holds a single-use Link token that expires, which is no credential to anyone's money.
 Its cost: Plaid says Hosted Link converts worse than its SDKs, which have no macOS build; a browser tab the person comes back from; and polling.
 
-**The existing `/connect/link` page, served on this Mac for the length of one connection (the fallback).**
-The app would start `hearth serve` on `localhost` and open `/connect/link` in the browser.
-It reuses every page and the OAuth return already proven, but it opens a port for as long as it runs, the browser holds no session so the person signs in again there (handing one over in an address would put a session secret in the browser's history), and Plaid's production OAuth with a redirect needs HTTPS on `localhost`, which needs a certificate the Mac's browsers trust, an administrator's password and a change to the system's trust store, on every Mac.
-Without the redirect, Link uses a pop-up window alone, which Plaid says it prefers on a desktop anyway, so this stays the fallback if Hosted Link fails a live OAuth bank.
-
+The fallback, if Hosted Link fails a live OAuth bank, is the existing `/connect/link` page served on this Mac for the length of one connection.
+It reuses every page and the OAuth return already proven, but opens a port while it runs, the browser holds no session so the person signs in again there, and Plaid's production OAuth with a redirect needs HTTPS on `localhost`, which needs a certificate the Mac's browsers trust on every Mac.
 An embedded web view was rejected: the bank's sign-in page would run inside hearth's own process, Plaid advises against its web SDK in a web view, and some banks refuse OAuth inside one.
 
-### How the app approves `link`
+### `hearth link`
 
 The bridge stays unapprovable for `link`, word for word.
-One new, short-lived process may be: `hearth link`, started by the app once per click on "Connect a bank", with `--approve-plaid link --approve-plaid read` and no other argument, so its argument list holds no token, key or password.
+One short-lived process is: `hearth link --approve-plaid link --approve-plaid read`, started by the app once per click on "Connect a bank", with no other argument, so its argument list holds no token, key or password.
+It refuses to start approved for anything else, or for less.
+It opens the household in `HEARTH_DATA_DIR`, as `hearth bridge` does.
 
 - The person's click is the approval for that one connection: the first time, the app shows a native confirmation that says what it spends, "Connecting a bank uses one of your Plaid account's connections (6 of 10 left)", from the `plaid` screen's `remaining`; after that the button is plain.
-- `hearth link` speaks the bridge's wire on its own standard input and output.
-  It starts signed out and takes exactly one `sign_in`, through `auth.sign_in` with the member's username and password from the app's keychain, as a bridge's does, then exactly one `act: "connect"`.
-  It answers `{"outcome": "opening", "url": ...}`, then one final outcome, `connected`, `closed`, `left`, `failed`, `expired`, `no_slot` or `no_keys`, and exits, revoking its session.
-- It builds no `Doorway`, answers no ask and tells nothing of the household: it can only connect a bank for the member signed in to it.
-- Every check `start_link` makes is made first, before Plaid is asked anything: approval, which Plaid account, and a connection left (`NO_SLOT`).
-- It does not sync or recompute.
-  `finish_link` registers the Item; the serving bridge sees it through `books.standing`, and syncs it through its own `Refresher`, and so through `sync_then_recompute`, if it is approved for `read`, the person's Settings switch; if not, Banks says it is connected and its history comes once they allow Hearth to ask their banks.
-  So `finish_link` gains a way to register an Item without starting its first sync, used only here.
-- In the engine, two calls of the `link` operation, so the client refuses them unless approved: `Connector.start_hosted`, every check `start_link` makes and then the Link token with `hosted_link`; and `Connector.follow_hosted`, which polls `/link/token/get` and maps how the session ended to the outcomes `/connect/exited` already uses, logging only what `runlog` allows.
-- An architecture test holds that only `hearth.native.linking` and `hearth.web.routes.connect` call `start_link`, `start_hosted`, `follow_hosted` or `finish_link`.
-- With the stand-in, `hearth demo --bridge --from-zero`, `hearth link` opens no browser: it answers with the stand-in's invented banks, as `/connect/link` offers them today, and finishing one goes through the same `follow_hosted`, so the app's whole first run is tested against `hearth.plaid.fake`.
+- It speaks the bridge's wire (`hearth.native.stdio`) on its own standard input and output, and builds no `Doorway`, answers no ask and tells nothing of the household: it can only connect a bank for the member signed in to it.
+- Every check `start_link` makes is made first, before Plaid is asked anything: which Plaid account (`no_keys` while the member has saved none), a connection left (`no_slot`), and approval.
+- It neither syncs nor recomputes.
+  `finish_link` records the Item without starting its first sync, used only here; the serving bridge sees it through `books.standing`, which holds every connection, and syncs it through its own `Refresher`, and so through `sync_then_recompute`, if it is approved for `read`, the person's Settings switch: `Refresher.take_up` syncs a connection whose history is still arriving at once, then after each of the waits a page's follower keeps (`check_waits`), for six hours.
+  If the bridge is not approved to read, Banks says the bank is connected and its history comes once the person allows Hearth to ask their banks.
+- Quitting the app ends it by a signal, and its session is revoked all the same.
 
-Quitting while Link is open is the one moment Plaid holds what hearth does not: once a person allows access at their bank, the Item exists at Plaid and holds a connection, exchanged or not.
-`/link/token/get` keeps a session's result for six hours, so `hearth link` seals its Link token in the vault before it hands out the address and forgets it once the session is finished or expired; `setup` then says a connection may be waiting, and "Finish connecting" starts `hearth link` again to ask Plaid once and exchange it.
-That changes "hearth keeps no Link token" (`docs/connections.md`) for this path alone.
+#### The wire
 
-### What changes in `AGENTS.md` when it is built
+1. `{"id": 1, "sign_in": {"username": "avery", "password": "..."}}`, told `{"id": 1, "outcome": "signed_in"}`, or `rejected`, `throttled` or `must_change_password`, as a bridge's sign-in is (`hearth.native.signing`).
+   It takes exactly one sign-in: any outcome but `signed_in` ends the process.
+   Before it, an ask is told `{"state": "signed_out"}` and an act `signed_out`.
+2. `{"id": 2, "act": "connect"}`, exactly once, taking nothing.
+   It is told `{"id": 2, "outcome": "opening", "url": "https://hosted.plaid.com/...", "resumed": false}` once Hosted Link is ready at that address, and then, under the same number, one final outcome:
+   - `{"id": 2, "outcome": "connected"}`: the bank is connected and recorded, every bank the address connected taken in.
+   - `closed`: Link closed before the person signed in anywhere, so nothing was made and no connection used; or another `hearth link` of the member's finished the session meanwhile and recorded no bank of it.
+   - `left`: Link closed after a bank's own sign-in opened, or at a later step, so Plaid may count a connection hearth never received; it carries `code` and `request`, Plaid's error code and request id, each null where Plaid gave none.
+   - `failed`: Link, or Plaid when asked, stopped on an error, with `code` and `request` as `left` has them, for instance `{"id": 2, "outcome": "failed", "code": "INSTITUTION_DOWN", "request": "a1b2c3"}`.
+     One code is hearth's own, `HEARTH_CLAIM_LOCK`, before Plaid is asked anything: something other than a plain file of this user's is where the member's claim lock is kept, `hosted-links/` in the data directory, which hearth keeps private as it does its other folders.
+   - `expired`: the address expired before any session of it ended, or a bank it connected can no longer be taken in, its public token expired or Plaid failing to exchange it until it did.
+   - Before anything is opened instead: `no_keys`, the member has no Plaid account to connect through, or `no_slot`, it has no connection left.
+   Then the process revokes its session and exits.
+3. While Link is open, another `connect` or a second `sign_in` is told `not_allowed`, an ask `{"state": "missing"}`, any other act `missing`, and a `sign_out` ends it, told `signed_out`.
+   Plaid is asked every three seconds, and whether the member is still signed in checked as often, each to a deadline no line moves, so nothing the app sends asks Plaid more often or less, or puts off noticing a sign-out.
+   While another `hearth link` of the same member's is asking Plaid for a session, `connect` is told nothing until that one is sealed, and then `opening` with its address and `"resumed": true`.
+   If standard input closes, or the member is signed out everywhere meanwhile, it stops at once, revokes its session and exits, the session left sealed.
 
-- Plaid Link opens on `/connect/link` and `/connect/oauth`, or as Plaid's Hosted Link in the person's own browser, made and finished only by `hearth link`.
-- `hearth link` is the one process besides `hearth serve` that may be approved for `link`, for one session, started by the app per click; the bridge still cannot be.
+None of these answers carries a figure, a name or anything of the household.
+
+#### Finishing a connection later
+
+Quitting while Link is open is the one moment Plaid holds what hearth does not: once a person allows access at their bank, the Item may exist at Plaid, and may be counted against the Plaid account, before hearth exchanges its public token.
+`/link/token/get` keeps a session's result for six hours after it ends, so `Connector.start_hosted` seals the Link token and the address in the vault, beside a row of `hosted_links` naming the Plaid account and when the address expires, before the address is handed out.
+
+The row is claimed first, before Plaid is asked for a session: one row per member, taken by the table's own key while the claiming process holds the member's claim lock, an exclusive lock on a file in the data directory (`claim_lock`), from the claim until the session is sealed or given up, so two clicks at once make one session, never two.
+A `hearth link` that finds the row claimed and not yet sealed tries the lock without waiting for it: held, the claiming process lives, so it waits however long Plaid takes, which Plaid's own call timeouts bound, then follows that session as a resumed one, and Plaid is asked for no second token; free, the claiming process has ended, however it ended, as the system lets a lock go with its process, so the claim is taken over at once.
+No clock decides it, so neither a Mac asleep through a Plaid call nor a clock set back can make two sessions of one or keep a dead claim.
+The lock is opened never through a link and never left open in a child process.
+Forgetting a session takes away its seals before its row, and whoever holds the lock takes away any seal of the member's no row names, so a process killed while forgetting leaves nothing behind.
+Each session's Link token and address are sealed under its own claim, and the address is handed out only once the row is sealed as that claim's; a process that finds its claim gone before sealing takes its seals away, never tells its address, and follows the session the row holds instead.
+
+A session is forgotten no later than the moment it can no longer succeed:
+
+- once it is known to have ended without a bank, or with every bank it connected taken in;
+- once its address has expired with no session of it ended;
+- once Plaid refuses every public token it holds as one it will never exchange, `INVALID_PUBLIC_TOKEN`, expired, unknown or already exchanged, told `connected` if hearth recorded a bank of it, by a `hearth link` killed before it could forget it, else `expired`;
+- and whatever else, once its address and then a public token's thirty minutes have passed (`PUBLIC_TOKEN_LIFE`), as Plaid's last public token of it is made by the time its address expires.
+
+Until then, a session Plaid could not be asked about, or whose exchange Plaid failed for a while, stays sealed to be asked again, told `failed` meanwhile.
+A bank whose public token expired before hearth exchanged it is one hearth can never reach: if Plaid made and counts its Item, only Plaid's dashboard can remove it.
+So is one Plaid exchanged for a `hearth link` killed before it recorded the Item: hearth holds no access token for it, and the session is told `expired`, the honest answer.
+Whether a session connected a bank is read only from what it recorded itself, `hosted_link_items`, written in the very transaction that records each Item it took in, so a bank connected another way meanwhile never stands for one it lost.
+Every session of the address is read, and every bank any of them connected is taken in, each through `finish_link`: the first whatever it costs, as its connection was checked when the address was made, and each after it only while a connection is left; one there is no connection left for is not exchanged, and the runtime log says so by its code alone, `NO_SLOT`.
+The connections left are counted, not reserved, so a connection made meanwhile through a Plaid account the household shares may take the last one first; Plaid holds the real limit and refuses past it.
+While one waits, the `setup` screen says `"link_waiting": true`, and "Finish connecting" starts `hearth link` again, which signs in and sends the same one `connect`.
+`connect` finishes the waiting session rather than opening another (`Connector.start_hosted`), so a connection is never spent twice, whatever the app shows, and every process still takes exactly one act:
+
+- a session that already connected a bank is told `connected` at once, without `opening`, and exchanged;
+- one that ended without a bank is told how, and forgotten;
+- one still open is told `opening` again with the same address and `"resumed": true`, and followed as before;
+- one whose address expired is told `expired`, and forgotten.
+
+A process that follows a session another finished meanwhile is told how it ended all the same: `connected` if a bank of it is recorded, else `closed`.
+A member's waiting session is theirs alone: another member's `connect` starts their own, and nothing of another's is told.
+This path is the one exception to "hearth keeps no Link token" (`docs/connections.md`).
+
+#### The stand-in
+
+With hearth's stand-in for Plaid, `hearth link` opens no browser: `opening` carries `"banks": [{"name": "Lakeside Bank", "id": "ins_lakeside"}, ...]`, the stand-in's invented banks as `/connect/link` offers them, in place of `url`.
+The app says which the person chose with `{"id": 3, "choose": "ins_lakeside"}`, or `{"id": 3, "choose": null}` for closing Link, told `{"id": 3, "outcome": "chosen"}`, or `missing` for a bank not offered; a real Plaid account is never told a choice.
+The stand-in then reports the session as Plaid would, and its end is learned through the same `follow_hosted`.
+
+The demo founds its household in a directory the app names, so a second process can open it:
+
+```sh
+hearth demo --bridge --from-zero --dir DIR [--connected] [--approve-plaid read ...]   # DIR empty
+hearth demo --link --dir DIR                                                             # per click
+```
+
+`--dir` keeps the demo's vault keys in `DIR/demo-keys.json`, which marks the directory as a demo's, and the household in `DIR/household`; whoever made `DIR` removes it.
+`hearth demo --link --dir DIR` refuses a directory without that file, so it never opens a real household, and refuses every other option.
+Its own stand-in makes the Item, and the bridge's stand-in takes it up when first asked with its access token, which says what it is (`FakePlaid._taken_up`).
+Without `--dir`, the demo's bridge stays in a directory of its own, and nothing can connect a bank to it from another process.
+
+### Proving it
+
+- `tests/native/test_linking.py` speaks the wire line by line for every outcome, against the stand-in posing as Plaid's API and as itself: a bank connected, recorded and not synced; closed, left and failed by status, event and code; expired; `no_slot` and `no_keys` before Plaid is asked; unapproved linking refused before any call; one sign-in and one act, a second of either refused; the session revoked however the process ends, standard input closing mid-poll among them; a session finished by a second run after the first was killed; a session forgotten once it can no longer succeed, a public token expired, already exchanged, or failing until past its life; two runs at once on threads of their own sharing one session, a claim waited on while a real process holds its lock and taken over at once when that process is killed or holds none, whatever the clock reads, and a claim lost before sealing never handing out its address; a bank connected another way never standing for one a session lost; waits to a deadline whatever lines arrive; a session finished by another run meanwhile told how it ended; every bank of every session taken in while connections are left; a member connecting for themselves alone; the Link token in no answer but `opening`'s address, in no log line and nowhere plain in the database; and two households alike but for what other members hold told exactly the same.
+- `tests/plaid/test_hosted.py` holds the client's reading of `/link/token/get`, the stand-in's Hosted Link, another stand-in taking up an Item, and the bridge's `Refresher.take_up`.
+- `tests/test_architecture.py` holds that only `hearth.native.linking` and `hearth.web.routes.connect` call `start_link`, `start_hosted`, `follow_hosted` or `finish_link`, beside the connector's own `follow_hosted` and the demo's seeding through the stand-in, that only `hearth.native.linking` calls `start_hosted` and `follow_hosted`, and that only `hearth.cli` imports it.
 
 ### What needs the owner at a keyboard
 
@@ -956,6 +1028,8 @@ Each step is a live call that needs its own approval, and each spends at most on
 4. Production, one OAuth bank of the kind that takes over the page: whether Hosted Link needs no redirect address in a desktop browser; if it fails, the fallback above.
 5. Production, closing Link after allowing access at the bank, then checking the Plaid dashboard: that the resume path exchanges the Item rather than leaking a connection.
 6. Production, quitting the app while Link is open, opening it again within six hours, and "Finish connecting".
+7. Production, connecting a bank, quitting before hearth exchanges it, and coming back after its public token expired: whether Plaid made and counts an Item hearth can never reach, and whether the dashboard removes it.
+8. Sandbox: whether Plaid allows two sessions under one Hosted Link token, a bank connected in each of two tabs, and whether `/link/token/get` then lists both.
 
 ## The boundary
 

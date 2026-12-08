@@ -14,9 +14,9 @@ A process that syncs on its own, at start-up, every morning and when asked, does
 
 import logging
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from enum import StrEnum
 
 from hearth import books, db
@@ -28,8 +28,9 @@ from hearth.plaid.approval import Operation
 from hearth.plaid.client import PlaidUnreachableError
 from hearth.plaid.connector import sync_all
 from hearth.plaid.holdings import Priced, price_holdings
+from hearth.plaid.registry import History, ItemState, Registry
 from hearth.plaid.setup import PlaidSetup
-from hearth.plaid.sync import Failed, Skipped, Synced
+from hearth.plaid.sync import CHECKING_FOR, Failed, Skipped, Synced, check_waits
 from hearth.vault.errors import VaultError
 
 _log = logging.getLogger(__name__)
@@ -199,6 +200,8 @@ class Refresher:
         self._thread: threading.Thread | None = None
         self._finished_at: datetime | None = None
         self._last: Refreshed | None = None
+        self._due: dict[str, tuple[datetime, Iterator[timedelta]]] = {}
+        """When each connection still taking in its history is next synced (`take_up`)."""
 
     @property
     def asking(self) -> frozenset[Operation]:
@@ -242,6 +245,61 @@ class Refresher:
 
         threading.Thread(target=run, name="hearth-daily-sync", daemon=True).start()
         return stop
+
+    def follow_new(self, every: float = books.WATCH_EVERY) -> threading.Event:
+        """Every `every` seconds, `take_up` what another process connected: ``hearth link``
+        records an Item and syncs nothing, so this process brings it in. Starts nothing unless
+        reading was approved. Setting the event returned stops it."""
+        stop = threading.Event()
+        if Operation.READ not in self.asking:
+            return stop
+
+        def run() -> None:
+            while not stop.wait(every):
+                try:
+                    self.take_up()
+                except Exception:
+                    _log.exception("could not look for new connections")
+
+        threading.Thread(target=run, name="hearth-follow-new", daemon=True).start()
+        return stop
+
+    def take_up(self) -> bool:
+        """Sync now when a working connection linked in the last `CHECKING_FOR` still has
+        history arriving and is due: at once when this process first sees it, then after each
+        of `check_waits`, as a page's follower asks (``Connector.finish_link``). Every sync is
+        `start`, so through `sync_then_recompute`. Says whether one was started."""
+        if Operation.READ not in self.asking:
+            return False
+        now = self._clock()
+        conn = db.connect(self._settings.database)
+        try:
+            arriving = {
+                item.item_id
+                for item in Registry(conn).all_items()
+                if item.state is ItemState.WORKING
+                and item.history is not History.COMPLETE
+                and now - item.linked_at < CHECKING_FOR
+            }
+        finally:
+            conn.close()
+        with self._lock:
+            for gone in set(self._due) - arriving:
+                del self._due[gone]
+            for item_id in arriving - set(self._due):
+                self._due[item_id] = (now, check_waits())
+            due = [item_id for item_id, (at, _) in self._due.items() if at <= now]
+            for item_id in due:
+                _, waits = self._due[item_id]
+                wait = next(waits, None)
+                if wait is None:
+                    # Asked for long enough: the morning's sync collects the rest.
+                    self._due[item_id] = (datetime.max.replace(tzinfo=now.tzinfo), waits)
+                else:
+                    self._due[item_id] = (now + wait, waits)
+        if not due:
+            return False
+        return self.start() is Begun.STARTED
 
     def _run(self) -> None:
         refreshed: Refreshed | None = None

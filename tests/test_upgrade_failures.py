@@ -16,6 +16,7 @@ import pytest
 
 from hearth import books, categories, db
 from hearth.categories import Kind
+from tests import firstday
 from tests.conftest import FakeClock
 from tests.firstday import FirstDay
 from tests.household import noon
@@ -47,7 +48,7 @@ def rewound(fresh: FirstDay) -> int:
             " VALUES (?, 'tax', '2026-01-02T00:00:00+00:00')",
             (GROCERIES,),
         )
-        conn.execute(f"PRAGMA user_version = {index}")
+        firstday.rewound(conn, index)
     finally:
         conn.close()
     return index
