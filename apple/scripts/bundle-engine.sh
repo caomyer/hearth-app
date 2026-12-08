@@ -29,7 +29,10 @@ mkdir -p "$CACHE"
 
 TARBALL="$CACHE/$PY_NAME"
 if [ ! -f "$TARBALL" ]; then
-  curl --fail --location --silent --show-error --output "$TARBALL.part" "$PY_URL"
+  # Tried again, waiting longer each time, on any failure, a name that did not resolve among
+  # them: the checksum below is what decides whether what came is the Python named.
+  curl --fail --location --silent --show-error --retry 4 --retry-all-errors --retry-max-time 180 \
+    --output "$TARBALL.part" "$PY_URL"
   mv "$TARBALL.part" "$TARBALL"
 fi
 echo "$PY_SHA256  $TARBALL" | shasum -a 256 --check --status || {

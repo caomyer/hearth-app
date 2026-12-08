@@ -50,11 +50,15 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest
 
-  apple:
-    # The Mac app (apple/README.md): its Swift core, the Python engine it carries, and the app
-    # itself, in the configuration that ships as well as the one tests run in.
+  # The Mac app (apple/README.md), on Macs side by side: its Swift core, the Python engine it
+  # carries and the app in the configuration that ships on one, and its UI tests dealt among
+  # four more. `apple` passes only when all of them did. Whatever fetches over the network is
+  # tried again, a few times, waiting longer each time (apple/scripts/retry.sh); a test never is.
+
+  apple-core:
+    name: apple core
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -62,23 +66,65 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: brew install xcodegen
+      - run: apple/scripts/retry.sh brew install xcodegen
       - name: Swift core
         run: swift test --package-path apple/HearthKit
       - name: The engine stands on its own
         run: |
-          apple/scripts/bundle-engine.sh "$RUNNER_TEMP/engine"
+          apple/scripts/retry.sh apple/scripts/bundle-engine.sh "$RUNNER_TEMP/engine"
           "$RUNNER_TEMP/engine/python/bin/python3.14" -I apple/scripts/check-engine.py "$RUNNER_TEMP/engine"
+      - name: Generate the project
+        run: xcodegen generate --spec apple/project.yml
+      - name: Build what ships
+        run: >
+          xcodebuild build -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release
+          -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+
+  apple-ui:
+    # Each shard builds the app and its tests itself: that takes about as long as handing the
+    # 170 MB built from one job to the next would, and starts at once instead of after another
+    # job. Every shard enumerates the same tests and deals them the same way
+    # (apple/scripts/ui-test-shards.py), so each runs on exactly one, which `apple` checks.
+    name: apple UI (${{ matrix.shard }} of 4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: apple/scripts/retry.sh brew install xcodegen
+      - run: apple/scripts/retry.sh uv sync --locked
+      - name: The engine's Python and packages, fetched before the build bundles them from the cache
+        run: apple/scripts/retry.sh apple/scripts/bundle-engine.sh "$RUNNER_TEMP/engine"
       - name: Generate the project
         run: xcodegen generate --spec apple/project.yml
       - name: A probe of the window server that is not Hearth, for when the UI tests stall
         run: |
           swiftc -O apple/scripts/window-server-probe.swift -o "$RUNNER_TEMP/window-server-probe"
           "$RUNNER_TEMP/window-server-probe"
-      - name: Build what ships
+      - name: Build the app and its UI tests
         run: >
-          xcodebuild build -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release
-          -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+          xcodebuild build-for-testing -project apple/Hearth.xcodeproj -scheme HearthUI
+          -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+      - name: The UI tests this shard runs
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ran"
+          xcodebuild test-without-building -project apple/Hearth.xcodeproj -scheme HearthUI \
+            -derivedDataPath "$RUNNER_TEMP/derived" -enumerate-tests -test-enumeration-style flat \
+            -test-enumeration-format text -test-enumeration-output-path "$RUNNER_TEMP/ran/enumerated.txt"
+          python3 -I apple/scripts/ui-test-shards.py pick "$RUNNER_TEMP/ran/enumerated.txt" \
+            apple/scripts/ui-test-durations.txt "$SHARD" "$SHARDS" > "$RUNNER_TEMP/shard.txt"
+          cat "$RUNNER_TEMP/shard.txt"
       - name: An invented household on disk, for the app to open
         run: |
           password=$(openssl rand -hex 16)
@@ -94,23 +140,41 @@ jobs:
       - name: And one whose Review holds the rows the sample has none of
         run: echo "HEARTH_UNUSUAL_DATA_DIR=$(uv run python -m tests.native.unusual "$RUNNER_TEMP/unusual")" >> "$GITHUB_ENV"
       - name: The app shows net worth from the engine it carries, for the sample and a household
+        id: tests
         # xcodebuild hands a TEST_RUNNER_ variable to the tests without its prefix. They take
-        # about twenty-five minutes, watched (apple/scripts/ui-tests.sh): a stall of 20 seconds is
-        # sampled once, with the window server probed; three minutes without progress stops
+        # about six minutes a shard, watched (apple/scripts/ui-tests.sh): a stall of 20 seconds
+        # is sampled once, with the window server probed; three minutes without progress stops
         # them, failing as the runner's window server (re-run once on a fresh runner by
         # rerun-environmental.yml) or as an app hang (never re-run). The step's own limit is
         # only the last resort, inside the job's, so what follows still runs.
-        timeout-minutes: 35
+        timeout-minutes: 20
         env:
           TEST_RUNNER_HEARTH_FIXTURE_DATA_DIR: ${{ env.HEARTH_FIXTURE_DATA_DIR }}
           TEST_RUNNER_HEARTH_FIXTURE_PASSWORD: ${{ env.HEARTH_FIXTURE_PASSWORD }}
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER_DATA_DIR: ${{ env.HEARTH_FIXTURE_LEDGER_DATA_DIR }}
           TEST_RUNNER_HEARTH_FIXTURE_LEDGER: ${{ env.HEARTH_FIXTURE_LEDGER }}
           TEST_RUNNER_HEARTH_UNUSUAL_DATA_DIR: ${{ env.HEARTH_UNUSUAL_DATA_DIR }}
-        run: >
-          apple/scripts/ui-tests.sh "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/window-server-probe" --
-          xcodebuild test -project apple/Hearth.xcodeproj -scheme HearthUI
-          -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+        run: |
+          only=()
+          while read -r test; do only+=("-only-testing:$test"); done < "$RUNNER_TEMP/shard.txt"
+          apple/scripts/ui-tests.sh "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/window-server-probe" -- \
+            xcodebuild test-without-building -project apple/Hearth.xcodeproj -scheme HearthUI \
+            -derivedDataPath "$RUNNER_TEMP/derived" "${only[@]}"
+      - name: What this shard ran
+        if: always() && steps.tests.outcome != 'skipped'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 -I apple/scripts/ui-test-shards.py ran "$RUNNER_TEMP/evidence/ui-tests.log" > "$RUNNER_TEMP/ran/ran.txt"
+          echo "$SHARD" > "$RUNNER_TEMP/ran/shard"
+          echo "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/ran/attempt"
+      - name: Keep what this shard ran, for `apple` to check
+        if: always() && steps.tests.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-tests-ran-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ran
+          retention-days: 14
       - name: When the app stopped answering, what it was doing
         # A UI test that times out on every query and then cannot quit the app has met an app
         # that crashed or hung: its crash or hang report says where, which the test log never does.
@@ -123,7 +187,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: apple-evidence
+          name: apple-evidence-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: ignore
           retention-days: 14
@@ -132,6 +196,31 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: apple-environmental
+          name: apple-environmental-${{ matrix.shard }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/evidence/environmental
           if-no-files-found: ignore
+
+  apple:
+    # What waits on the Mac app waits on this one name: it passes only when the core and every
+    # shard of the UI tests passed, and every UI test the shards enumerated ran on exactly one.
+    needs: [apple-core, apple-ui]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: The core and every shard of the UI tests passed
+        env:
+          CORE: ${{ needs.apple-core.result }}
+          UI: ${{ needs.apple-ui.result }}
+        run: |
+          echo "apple core: $CORE; apple UI: $UI"
+          [[ $CORE == success && $UI == success ]]
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: apple/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-tests-ran-*
+          path: ${{ runner.temp }}/ran
+      - name: Every UI test ran exactly once
+        # 4: the shards apple-ui is a matrix of.
+        run: python3 -I apple/scripts/ui-test-shards.py once 4 "$RUNNER_TEMP"/ran/*
