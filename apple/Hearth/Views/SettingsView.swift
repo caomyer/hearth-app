@@ -339,8 +339,9 @@ private struct BanksPane: View {
                 PaneHeading(title: "What hearth may ask your banks")
                 switches
                 PaneNote(
-                    text: (books == .sample ? "For the sample household. Its banks are invented, and nothing reaches Plaid. " : "")
-                        + "Signing in to a bank again is done in hearth in the browser, and removing a connection with hearth plaid remove in Terminal.")
+                    text: books == .sample
+                        ? "For the sample household. Its banks are invented and nothing reaches Plaid, so no bank can be connected to it or signed in to again. Removing a connection is done with hearth plaid remove in Terminal."
+                        : "A bank that needs you to sign in again is signed in to from its row above, in your browser. Removing a connection is done with hearth plaid remove in Terminal.")
                 HStack(spacing: 8) {
                     ConnectButton(session: session, style: SmallButtonStyle(), identifier: "settings.connect")
                     if let sync = session.desk?.sync, sync.mayAsk {
@@ -384,7 +385,7 @@ private struct BanksPane: View {
                 VStack(spacing: 10) {
                     ForEach(Array(banks.banks.enumerated()), id: \.element.id) { index, bank in
                         ConnectionCard(
-                            bank: bank, index: index, asking: banks.asking,
+                            session: session, bank: bank, index: index, asking: banks.asking,
                             brokerage: isBrokerage(bank))
                     }
                 }
@@ -631,10 +632,10 @@ private struct SwitchRow: View {
 }
 
 /// One of the viewer's own connections: its bank, the accounts it feeds, when it was last
-/// updated or that it needs its member, and what hearth asks it for, as the engine was
-/// started approved to ask. A bank's sign-in is done in hearth in the browser, so none is
-/// offered here.
+/// updated or that it needs its member, with the way to sign in to it again, and what hearth
+/// asks it for, as the engine was started approved to ask.
 private struct ConnectionCard: View {
+    let session: Session
     let bank: Bank
     let index: Int
     /// What the engine was started approved to ask, by hearth's names.
@@ -697,14 +698,23 @@ private struct ConnectionCard: View {
 
     @ViewBuilder
     private var standing: some View {
-        if bank.needsSignIn || bank.trouble == .signIn {
-            HStack(spacing: 6) {
-                Circle().fill(Palette.warningLine).frame(width: 7, height: 7)
-                Text("Needs you to sign in again")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Palette.warning)
+        if bank.wantsSignIn {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Circle().fill(Palette.warningLine).frame(width: 7, height: 7)
+                    Text("Needs you to sign in again")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.warning)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings.bank.signInNeeded")
+                if let signing = SigningIn(bank) {
+                    SignInAgainButton(
+                        session: session, bank: signing, style: SmallButtonStyle(), identifier: "settings.signIn")
+                }
             }
-            .help("Sign in to it again in hearth in the browser.")
         } else {
             Text(bank.freshness())
                 .font(.system(size: 12))

@@ -125,7 +125,7 @@ final class FirstLaunchTests: XCTestCase {
         // Updated, and still saying what needs the person: the sample's bank to sign in to.
         XCTAssertEqual(status.label, "1 bank needs you", "the Banks item says \(status.label)")
         let signIn = app.descendants(matching: .any).matching(identifier: "sync.trouble").firstMatch
-        XCTAssertTrue(text(of: signIn).contains("hearth in the browser"), "a bank to sign in to was not said")
+        XCTAssertTrue(text(of: signIn).contains("sign in again from here"), "a bank to sign in to was not said")
     }
 
     /// A household whose vault key is not in this Mac's Keychain is told so in words, not shown

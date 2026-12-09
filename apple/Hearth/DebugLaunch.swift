@@ -130,6 +130,17 @@ enum DebugLaunch {
             || ["whose:name", "whose:malformed", "whose:twice"].contains(state)
     }
 
+    /// `-needsSignIn YES`: with the founder's invented banks connected as the first run's
+    /// household is founded, the last of them then wants its member to sign in again
+    /// (`hearth demo --bridge --from-zero --connected --needs-sign-in`).
+    static var firstRunNeedsSignIn: Bool {
+        #if DEBUG
+            firstRunConnected && UserDefaults.standard.bool(forKey: "needsSignIn")
+        #else
+            false
+        #endif
+    }
+
     enum FirstRunPress {
         case primary, back
         /// What the person typed on the whose step, as `firstRunFill` says it.

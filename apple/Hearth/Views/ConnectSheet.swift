@@ -30,9 +30,43 @@ struct ConnectButton<Style: ButtonStyle>: View {
     }
 }
 
-/// Where connecting a bank is drawn: the native confirmation the first time, and the sheet
-/// over the window while a connection is under way and once it has ended. Closing the window
-/// ends a connection under way; quitting ends it too (`LinkProcess`).
+/// "Sign In Again…" for one of the member's own banks that wants a sign-in, wherever the app
+/// says it does: its row in Settings' Banks, Home's Needs you, the Banks item's panel and the
+/// page of an account it feeds. The same one flow as connecting (`HearthKit.ConnectFlow`), the
+/// click the approval for that one Plaid call for that one bank. It reads "Finish Signing In"
+/// while a sign-in of it begun before waits, which it then finishes rather than begin another.
+/// Nothing is offered for a bank the engine told no token for: nothing can sign it in again.
+struct SignInAgainButton<Style: ButtonStyle>: View {
+    let session: Session
+    let bank: SigningIn
+    let style: Style
+    var identifier = "signIn.button"
+    /// Done as the click starts, such as closing the panel it is on.
+    var then: () -> Void = {}
+
+    var body: some View {
+        let flow = session.connect!
+        let waiting = flow.signInWaiting(bank)
+        Button {
+            then()
+            ConnectHost.showBooks()
+            Task { await flow.begin(.signInAgain(bank)) }
+        } label: {
+            Text(ConnectWords.signInButton(waiting: waiting))
+        }
+        .buttonStyle(style)
+        .disabled(flow.isRunning || session.isRestarting)
+        .help(
+            waiting
+                ? "Finish signing in to \(bank.institution) in your browser"
+                : "Sign in to \(bank.institution) again in your browser, through Plaid")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Where connecting a bank, or signing in to one again, is drawn: the native confirmation the
+/// first time of each, and the sheet over the window while one is under way and once it has
+/// ended. Closing the window ends one under way; quitting ends it too (`LinkProcess`).
 struct ConnectHost: ViewModifier {
     let session: Session
 
@@ -40,17 +74,26 @@ struct ConnectHost: ViewModifier {
         let flow = session.connect!
         content
             .alert(
-                "Connect a bank?",
+                Text(confirmationTitle(flow)),
                 isPresented: Binding(
                     get: { if case .confirming = flow.phase { true } else { false } },
                     set: { shown in if !shown, case .confirming = flow.phase { flow.cancel() } }),
                 presenting: confirming(flow)
-            ) { _ in
-                Button("Connect") { flow.confirm() }
-                    .keyboardShortcut(.defaultAction)
+            ) { confirming in
+                switch confirming {
+                case .connect:
+                    Button("Connect") { flow.confirm() }
+                        .keyboardShortcut(.defaultAction)
+                case .signInAgain:
+                    Button("Sign In Again") { flow.confirm() }
+                        .keyboardShortcut(.defaultAction)
+                }
                 Button("Cancel", role: .cancel) { flow.cancel() }
-            } message: { account in
-                Text(ConnectWords.confirmation(account))
+            } message: { confirming in
+                switch confirming {
+                case .connect(let account): Text(ConnectWords.confirmation(account))
+                case .signInAgain(let bank): Text(ConnectWords.confirmation(bank))
+                }
             }
             .sheet(
                 isPresented: Binding(
@@ -62,11 +105,17 @@ struct ConnectHost: ViewModifier {
             }
             .onDisappear { flow.cancel() }
             .task { await ConnectLaunch.run(session) }
+            .task { await SignInLaunch.run(session) }
             .task { await ClaimLaunch.run(session) }
     }
 
-    private func confirming(_ flow: ConnectFlow) -> PlaidAccounts.Account? {
-        if case .confirming(let account) = flow.phase { account } else { nil }
+    private func confirming(_ flow: ConnectFlow) -> ConnectFlow.Confirming? {
+        if case .confirming(let confirming) = flow.phase { confirming } else { nil }
+    }
+
+    /// By the act, which outlives the confirmation, so the title stays as the alert goes.
+    private func confirmationTitle(_ flow: ConnectFlow) -> String {
+        flow.act.signingIn.map(ConnectWords.confirmationTitle) ?? "Connect a bank?"
     }
 
     /// The window of the books, in front, where the sheet opens, as from Settings.
@@ -93,7 +142,8 @@ struct ConnectSheet: View {
             case .idle, .confirming:
                 EmptyView()
             case .starting:
-                ConnectWorking(title: "Starting a connection", detail: "Asking Plaid for your bank's sign-in.")
+                let starting = ConnectWords.starting(flow.act)
+                ConnectWorking(title: starting.title, detail: starting.detail)
                 ConnectFoot {
                     Spacer()
                     cancel
@@ -104,7 +154,7 @@ struct ConnectSheet: View {
                 InBrowser(opening: opening, flow: flow) { cancel }
             case .choosing(_, let bank):
                 ConnectWorking(
-                    title: bank == nil ? "Closing Link" : "Connecting your bank",
+                    title: ConnectWords.choosing(flow.act, closing: bank == nil),
                     detail: "Waiting for Plaid to say how it went.")
                 ConnectFoot {
                     Spacer()
@@ -114,9 +164,12 @@ struct ConnectSheet: View {
                 // Its accounts arrived, nobody's yet: whose they are follows on, in this sheet.
                 ClaimStep(claiming: claiming!, done: flow.dismiss, notNow: flow.dismiss)
             case .ended(let outcome):
-                ended(ConnectWords.ended(outcome, asks: session.consent.transactions, firstRun: session.screen == .firstRun),
-                      outcome: outcome)
-                if outcome == .connected, session.screen != .firstRun, session.consent.transactions,
+                ended(
+                    ConnectWords.ended(
+                        outcome, act: flow.act, asks: session.consent.transactions,
+                        firstRun: session.screen == .firstRun, elsewhere: flow.elsewhere),
+                    outcome: outcome)
+                if outcome == .connected, flow.act == .connect, session.screen != .firstRun, session.consent.transactions,
                     session.desk?.bringingIn == true
                 {
                     HStack(spacing: 8) {
@@ -130,11 +183,11 @@ struct ConnectSheet: View {
                     .accessibilityIdentifier("connect.arriving")
                 }
             case .notSignedIn(let outcome):
-                ended(ConnectWords.notSignedIn(outcome), outcome: nil)
+                ended(ConnectWords.notSignedIn(outcome, act: flow.act), outcome: nil)
             case .stopped:
-                ended(ConnectWords.stopped(waiting: flow.waiting), outcome: nil)
+                ended(ConnectWords.stopped(waiting: flow.actWaiting, act: flow.act), outcome: nil)
             case .sample:
-                ended(ConnectWords.sample, outcome: nil)
+                ended(ConnectWords.sample(flow.act), outcome: nil)
             }
         }
         .font(.system(size: 13))
@@ -150,7 +203,8 @@ struct ConnectSheet: View {
     /// accounts nobody has claimed yet, its own among them, once the bridge has brought them in:
     /// whose they are is asked next, in this sheet.
     private var claiming: Claiming? {
-        guard case .ended(.connected) = flow.phase, session.screen != .firstRun, session.consent.transactions,
+        guard case .ended(.connected) = flow.phase, flow.act == .connect, session.screen != .firstRun,
+            session.consent.transactions,
             let desk = session.desk, !desk.bringingIn, let claiming = desk.claiming, !claiming.unsaid.isEmpty
         else { return nil }
         return claiming
@@ -185,7 +239,7 @@ struct ConnectSheet: View {
                     .buttonStyle(SecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("connect.done")
-                Button(flow.waiting ? "Finish Connecting" : "Try Again") { Task { await flow.begin() } }
+                Button(ConnectWords.again(flow.act, waiting: flow.actWaiting)) { Task { await flow.again() } }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("connect.again")
@@ -237,7 +291,7 @@ private struct InBrowser<Cancel: View>: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 ConnectHeading(text: "Finish in your browser")
-                ConnectSaid(text: ConnectWords.browser(resumed: opening.resumed))
+                ConnectSaid(text: ConnectWords.browser(resumed: opening.resumed, act: flow.act))
             }
         }
         HStack(spacing: 8) {
@@ -266,8 +320,8 @@ private struct StandInBanks<Cancel: View>: View {
     @ViewBuilder let cancel: Cancel
 
     var body: some View {
-        ConnectHeading(text: "Choose a bank")
-        ConnectSaid(text: ConnectWords.standIn)
+        ConnectHeading(text: ConnectWords.standInTitle(flow.act))
+        ConnectSaid(text: flow.act.kind == .signInAgain ? ConnectWords.standInSignIn : ConnectWords.standIn)
         VStack(spacing: 0) {
             ForEach(Array(opening.banks.enumerated()), id: \.element.id) { index, bank in
                 Button { flow.choose(bank.id) } label: {

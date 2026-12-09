@@ -310,6 +310,31 @@ public final class Desk {
         await decided(pause: pause)
     }
 
+    /// The member just signed in to `bank` again through `hearth link`, which marks its
+    /// connection working and syncs nothing: the bridge takes it up and, where it may ask the
+    /// banks, syncs it at once. The banks are asked again every second until the bank no longer
+    /// wants a sign-in and, where the bridge may ask, its sync has ended, for a minute at most,
+    /// then every screen as after a decision, as after a bank is connected.
+    public func signedInAgain(_ bank: SigningIn) async {
+        let before = sync.banks?.bank(token: bank.token)?.syncedAt
+        for _ in 0..<60 {
+            await sync.refresh()
+            if let banks = sync.banks, !banks.running {
+                let now = banks.bank(token: bank.token)
+                // Gone from the banks altogether is as settled as it will be.
+                guard let now else { break }
+                if !now.wantsSignIn, banks.asking.isEmpty || now.syncedAt != before || now.trouble != nil { break }
+            }
+            do {
+                try await pause(.seconds(1))
+            } catch {
+                return
+            }
+        }
+        await accounts.refresh()
+        await decided(pause: pause)
+    }
+
     /// Whose some connected accounts are was just said: the banks, which list the accounts
     /// each feeds, at once, and every screen as after a decision, as the books are worked out
     /// again with the accounts in them.

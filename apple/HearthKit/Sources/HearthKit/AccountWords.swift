@@ -118,7 +118,7 @@ extension Account {
 
     /// What the viewer has to do for it, if anything: their own connection needs them.
     public var attentionText: String? {
-        attention ? "Sign in again, in the browser" : nil
+        attention ? "Its bank needs you to sign in again" : nil
     }
 
     /// When its data was last brought up to date, under a "Last updated" heading that says so

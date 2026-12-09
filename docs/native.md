@@ -1038,6 +1038,7 @@ The owner decided on 2026-12-08 that a click on "Sign in again" for a bank in th
 It is Link's update mode, which the web pages already use on `/connect/link` for a connection whose bank wants its member to sign in again (`Connector.start_reconnect`), approved there under `link` and `read`.
 So it is no operation of its own: the app starts the same `hearth link --approve-plaid link --approve-plaid read`, which takes exactly one act, either `connect` or `sign_in_again`.
 The engine's part is `hearth.native.linking`, `Connector.start_hosted(item_id=...)` and `Connector.follow_hosted`.
+The app's is the connect flow itself, `HearthKit.ConnectFlow` with the act `LinkAct.signInAgain`, offered on the bank's row in Settings, Banks and wherever else the app says the bank needs its member (`apple/README.md`, "Signing in to a bank again").
 
 ### Naming the bank
 

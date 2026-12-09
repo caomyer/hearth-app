@@ -11,6 +11,7 @@ struct LinkProcessTests {
     private static let script = """
         while IFS= read -r line; do
           case "$line" in
+            *sign_in_again*) echo '{"id":2,"outcome":"opening","resumed":false,"banks":[{"name":"Pinecone Card","id":"ins_pinecone"}]}' ;;
             *sign_in*) echo '{"id":1,"outcome":"signed_in"}' ;;
             *choose*) echo '{"id":3,"outcome":"chosen"}'; echo '{"id":2,"outcome":"connected"}' ;;
             *connect*) echo '{"id":2,"outcome":"opening","resumed":false,"banks":[{"name":"Lakeside Bank","id":"ins_lakeside"}]}' ;;
@@ -35,7 +36,7 @@ struct LinkProcessTests {
                 open: { _ in }),
             books: { .own }, asking: { nil },
             credential: { Credential(username: "avery", password: "an invented passphrase") },
-            confirmed: { true }, rememberConfirmed: {})
+            confirmed: { _ in true }, rememberConfirmed: { _ in })
     }
 
     private func gone(_ process: LinkProcess?) async -> Bool {
@@ -64,6 +65,18 @@ struct LinkProcessTests {
         await flow.begin()
         #expect(await reached(flow, opening))
         flow.choose("ins_lakeside")
+        #expect(await reached(flow) { $0 == .ended(.connected) })
+        #expect(await gone(started.process), "the process was left running once it had ended")
+    }
+
+    @Test func aSignInAgainOverAPipeSendsItsOneActAndEndsItsProcess() async {
+        let started = Started()
+        let flow = flow(started)
+        await flow.begin(.signInAgain(SigningIn(token: "pinecone-token", institution: "Pinecone Card")))
+        #expect(await reached(flow, opening))
+        guard case .opening(let opening) = flow.phase else { return }
+        #expect(opening.banks.map(\.id) == ["ins_pinecone"])
+        flow.choose("ins_pinecone")
         #expect(await reached(flow) { $0 == .ended(.connected) })
         #expect(await gone(started.process), "the process was left running once it had ended")
     }

@@ -95,7 +95,8 @@ struct HearthApp: App {
                 return try Engine.launch(
                     .founding(
                         setup: setup, consent: consent, sample: throwaway, connected: DebugLaunch.firstRunConnected,
-                        directory: DebugLaunch.firstRunDirectory, in: resources, home: home,
+                        needsSignIn: DebugLaunch.firstRunNeedsSignIn, directory: DebugLaunch.firstRunDirectory,
+                        in: resources, home: home,
                         temporary: NSTemporaryDirectory()))
             },
             // One `hearth link` per click on "Connect a bank", never for the seeded sample; the

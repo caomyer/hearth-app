@@ -112,7 +112,7 @@ enum ConnectLaunch {
     /// Where connecting is offered and has what it reads: the books' Accounts, or the first
     /// run's Banks step with keys saved.
     @MainActor
-    private static func ready(_ session: Session) -> Bool {
+    static func ready(_ session: Session) -> Bool {
         switch session.screen {
         case .open: session.desk?.accounts.content != nil && session.desk?.sync.banks != nil
         case .firstRun:
@@ -123,7 +123,7 @@ enum ConnectLaunch {
     }
 
     @MainActor
-    private static func until(_ seconds: Double, _ done: () -> Bool) async -> Bool {
+    static func until(_ seconds: Double, _ done: () -> Bool) async -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             if done() { return true }

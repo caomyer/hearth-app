@@ -117,20 +117,37 @@ public final class Session {
         self.which = which
         self.founder = founder
         self.launch = launch
-        let confirmedKey = "connect confirmed \(setup.key)"
+        // Each kind of act is confirmed once a household on this Mac, each on its own: what
+        // connecting spends is not what signing in again asks.
+        let confirmedKey: (LinkAct.Kind) -> String = { kind in
+            switch kind {
+            case .connect: "connect confirmed \(setup.key)"
+            case .signInAgain: "sign in again confirmed \(setup.key)"
+            }
+        }
         connect = ConnectFlow(
             launcher: link,
             books: { [weak self] in self.flatMap { $0.books ?? $0.running } },
             asking: { [weak self] in self?.engine },
+            banks: { [weak self] in self?.desk?.sync.banks ?? self?.firstRun?.banks },
+            refreshBanks: { [weak self] in
+                guard let desk = self?.desk else { return }
+                await desk.sync.refresh()
+            },
             credential: { [weak self] in
                 guard let self else { return nil }
                 return try? await self.credentials.read(for: self.setup.key)
             },
-            confirmed: { defaults.bool(forKey: confirmedKey) },
-            rememberConfirmed: { defaults.set(true, forKey: confirmedKey) },
-            connected: { [weak self] in
-                await self?.desk?.newBank()
-                await self?.firstRun?.newBank()
+            confirmed: { defaults.bool(forKey: confirmedKey($0)) },
+            rememberConfirmed: { defaults.set(true, forKey: confirmedKey($0)) },
+            connected: { [weak self] act in
+                switch act {
+                case .connect:
+                    await self?.desk?.newBank()
+                    await self?.firstRun?.newBank()
+                case .signInAgain(let bank):
+                    await self?.desk?.signedInAgain(bank)
+                }
             })
     }
 

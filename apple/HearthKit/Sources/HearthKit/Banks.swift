@@ -31,11 +31,17 @@ public struct Banks: Decodable, Sendable, Equatable {
 
 /// One of the viewer's own connections.
 public struct Bank: Decodable, Sendable, Equatable, Identifiable {
+    /// The viewer's own token for it (`common.bank`), the one thing `hearth link`'s
+    /// `sign_in_again` is sent to name it; nil for a connection nothing can sign in again, and
+    /// from an older engine. It reads differently to each member and is never decoded here.
+    public let token: String?
     public let institution: String
     /// When its bank was last asked and answered in full.
     public let syncedAt: Date?
-    /// Its bank wants its member to sign in again, which is done in Hearth in the browser.
+    /// Its bank wants its member to sign in again, which its "Sign In Again" does.
     public let needsSignIn: Bool
+    /// A sign-in again started from the app for it waits to be finished, and can still be.
+    public let signInWaiting: Bool
     /// How many new transactions the engine's last sync brought from it; nil when the engine
     /// has not asked it.
     public let added: Int?
@@ -44,32 +50,55 @@ public struct Bank: Decodable, Sendable, Equatable, Identifiable {
     /// The viewer's accounts it feeds, by id and name; empty from an older engine.
     public let accounts: [AccountRef]
 
-    public var id: String { institution }
+    public var id: String { token ?? institution }
 
     public init(
-        institution: String, syncedAt: Date?, needsSignIn: Bool, added: Int?, trouble: Trouble?,
-        accounts: [AccountRef] = []
+        token: String? = nil, institution: String, syncedAt: Date?, needsSignIn: Bool, signInWaiting: Bool = false,
+        added: Int?, trouble: Trouble?, accounts: [AccountRef] = []
     ) {
+        self.token = token
         self.institution = institution
         self.syncedAt = syncedAt
         self.needsSignIn = needsSignIn
+        self.signInWaiting = signInWaiting
         self.added = added
         self.trouble = trouble
         self.accounts = accounts
     }
 
+    /// Whether its bank wants its member to sign in again: as hearth's record says, or as the
+    /// engine's last sync of it was told.
+    public var wantsSignIn: Bool { needsSignIn || trouble == .signIn }
+
+    /// Whether it can be signed in to again from the app: it wants it, and the engine told a
+    /// token to name it by.
+    public var canSignInAgain: Bool { wantsSignIn && token != nil }
+
     private enum CodingKeys: String, CodingKey {
-        case institution, syncedAt, needsSignIn, added, trouble, accounts
+        case token = "id"
+        case institution, syncedAt, needsSignIn, signInWaiting, added, trouble, accounts
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        token = try container.decodeIfPresent(String.self, forKey: .token)
         institution = try container.decode(String.self, forKey: .institution)
         syncedAt = try container.decodeIfPresent(Date.self, forKey: .syncedAt)
         needsSignIn = try container.decode(Bool.self, forKey: .needsSignIn)
+        signInWaiting = try container.decodeIfPresent(Bool.self, forKey: .signInWaiting) ?? false
         added = try container.decodeIfPresent(Int.self, forKey: .added)
         trouble = try container.decodeIfPresent(Trouble.self, forKey: .trouble)
         accounts = try container.decodeIfPresent([AccountRef].self, forKey: .accounts) ?? []
+    }
+}
+
+extension Banks {
+    /// The viewer's bank of that token, if they still have it.
+    public func bank(token: String) -> Bank? { banks.first { $0.token == token } }
+
+    /// The bank that feeds that account of the viewer's, if any.
+    public func bank(feeding account: String) -> Bank? {
+        banks.first { $0.accounts.contains { $0.id == account } }
     }
 }
 

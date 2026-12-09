@@ -120,7 +120,7 @@ public enum LedgerWords {
     public static let failed =
         "Something went wrong while bringing it in, so nothing was kept. Hearth's log says what."
     public static let booksFailed =
-        "Hearth could not work out your books from it yet. Home says why. Match your accounts in Settings, Ledger, once it can."
+        "Hearth could not work out your books from it yet. Home says why. Match your accounts in Settings, Data, once it can."
 
     // Matching.
 
@@ -230,8 +230,8 @@ public enum LedgerWords {
         let stuck = matching.accounts.filter { $0.state != .matched && LedgerFlow.open($0).isEmpty }.count
         guard stuck > 0 else { return nil }
         let staying = stuck == 1
-            ? "the one with nothing to choose stays as it is. Match it later in Settings, Ledger."
-            : "those with nothing to choose stay as they are. Match them later in Settings, Ledger."
+            ? "the one with nothing to choose stays as it is. Match it later in Settings, Data."
+            : "those with nothing to choose stay as they are. Match them later in Settings, Data."
         let who = canSay ? "you say" : "an admin of your household says"
         return "An account here can be matched only to one of your ledger's accounts that is yours. Until \(who) whose your ledger's accounts are, \(staying)"
     }
@@ -250,7 +250,7 @@ public enum LedgerWords {
     /// and nothing of the ledger nobody's.
     public static func doneBody(_ matching: Matching, standing: LedgerStanding?) -> String? {
         guard matching.accounts.isEmpty, unclaimed(standing) == nil else { return nil }
-        return "Its history is in your books now. A bank you connect later, in hearth in the browser, is matched to its account in Settings, Ledger."
+        return "Its history is in your books now. A bank you connect later is matched to its account in Settings, Data."
     }
 
     public static func doneTitle(_ matching: Matching) -> String {
