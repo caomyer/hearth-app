@@ -3,8 +3,8 @@ import Testing
 
 @testable import HearthKit
 
-private let pinecone = SigningIn(token: "K7QW2M4XRT5PZB3N", institution: "Pinecone Card")
-private let lakeside = SigningIn(token: "D2LH6VJ4QN7XCE5A", institution: "Lakeside Bank")
+private let pinecone = SigningIn(token: "pinecone-token", institution: "Pinecone Card")
+private let lakeside = SigningIn(token: "lakeside-token", institution: "Lakeside Bank")
 
 /// The `banks` screen with Pinecone Card wanting a sign-in, a sign-in of it waiting or not, and
 /// Lakeside Bank's waiting or not.
@@ -28,12 +28,16 @@ struct SignInAgainTests {
             Issue.record("the banks fixture was not read")
             return
         }
-        #expect(found.banks.map(\.token) == ["K7QW2M4XRT5PZB3N", "D2LH6VJ4QN7XCE5A"])
+        // Each bank's `id` as the fixture writes it, read as plain JSON.
+        let raw = try JSONSerialization.jsonObject(with: fixture("banks")) as! [String: Any]
+        let fixtureTokens = ((raw["answer"] as! [String: Any])["banks"] as! [[String: Any]]).compactMap { $0["id"] as? String }
+        #expect(fixtureTokens.count == 2)
+        #expect(found.banks.map(\.token) == fixtureTokens)
         #expect(found.banks.map(\.signInWaiting) == [false, false])
         #expect(found.banks.map(\.canSignInAgain) == [false, true])
-        #expect(found.bank(token: "D2LH6VJ4QN7XCE5A")?.institution == "Wrenfield Brokerage")
+        #expect(found.bank(token: fixtureTokens[1])?.institution == "Wrenfield Brokerage")
         #expect(found.bank(feeding: "Wn4bYs2HuJ6oDfGi")?.institution == "Wrenfield Brokerage")
-        #expect(SigningIn(found.banks[1]) == SigningIn(token: "D2LH6VJ4QN7XCE5A", institution: "Wrenfield Brokerage"))
+        #expect(SigningIn(found.banks[1]) == SigningIn(token: fixtureTokens[1], institution: "Wrenfield Brokerage"))
 
         // A connection hearth holds no Item of has no token, and an older engine tells neither.
         let older = #"""
@@ -53,12 +57,12 @@ struct SignInAgainTests {
     }
 
     @Test func theAppWritesExactlyTheEnginesSignInAgain() throws {
-        let line = LinkWire.signInAgain("K7QW2M4XRT5PZB3N")
+        let line = LinkWire.signInAgain("pinecone-token")
         #expect(line.last == 0x0A)
         let told = try JSONSerialization.jsonObject(with: line) as! [String: Any]
         #expect(told["id"] as? Int == 2)
         #expect(told["act"] as? String == "sign_in_again")
-        #expect((told["with"] as? [String: String]) == ["bank": "K7QW2M4XRT5PZB3N"])
+        #expect((told["with"] as? [String: String]) == ["bank": "pinecone-token"])
         #expect(told.count == 3)
         #expect(LinkWire.line(for: .signInAgain(pinecone)) == line)
         #expect(LinkWire.line(for: .connect) == LinkWire.connect)

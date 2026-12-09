@@ -72,7 +72,7 @@ struct LinkProcessTests {
     @Test func aSignInAgainOverAPipeSendsItsOneActAndEndsItsProcess() async {
         let started = Started()
         let flow = flow(started)
-        await flow.begin(.signInAgain(SigningIn(token: "K7QW2M4XRT5PZB3N", institution: "Pinecone Card")))
+        await flow.begin(.signInAgain(SigningIn(token: "pinecone-token", institution: "Pinecone Card")))
         #expect(await reached(flow, opening))
         guard case .opening(let opening) = flow.phase else { return }
         #expect(opening.banks.map(\.id) == ["ins_pinecone"])
