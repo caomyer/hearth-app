@@ -977,8 +977,18 @@ private struct AccountTop: View {
 private struct AccountHead: View {
     let page: AccountPage
     @Environment(Navigator.self) private var navigator
+    @Environment(Session.self) private var session
 
     private var account: Account { page.account }
+
+    /// The bank of the member's own that feeds it and wants a sign-in, where the app can start
+    /// one: never the sample's, whose banks are invented.
+    private var signingIn: SigningIn? {
+        guard session.books == .own, let bank = navigator.desk.sync.banks?.bank(feeding: account.id),
+            bank.wantsSignIn
+        else { return nil }
+        return SigningIn(bank)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1071,7 +1081,16 @@ private struct AccountHead: View {
                 // A closed account is not behind: nothing more is coming.
                 Text("Closed").font(.system(size: 12)).foregroundStyle(Palette.ink3).padding(.top, 4)
             } else if let attention = account.attentionText {
-                Warning(text: attention, identifier: "account.attention")
+                // Its bank to sign in to again, from here, as from the bank's row in Settings.
+                HStack(alignment: .center, spacing: 10) {
+                    Warning(text: attention, identifier: "account.attention")
+                    if let bank = signingIn {
+                        SignInAgainButton(
+                            session: session, bank: bank, style: SmallButtonStyle(), identifier: "account.signIn"
+                        )
+                        .padding(.top, 4)
+                    }
+                }
             }
             if let kept = page.kept {
                 // An account kept by hand is counted and added to here.

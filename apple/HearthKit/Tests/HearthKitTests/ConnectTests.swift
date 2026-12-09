@@ -72,7 +72,13 @@ final class LinkHarness {
     var links: [ScriptedLink] = []
     var opened: [URL] = []
     var confirmed = false
+    var signInConfirmed = false
     var connections = 0
+    /// Every act a bank was connected or signed in again by.
+    var connectedBy: [LinkAct] = []
+    /// The `banks` screen as the bridge last told it, and how often it was asked again.
+    var banks: Banks?
+    var banksAsked = 0
     var books: Books? = .own
     var startFails = false
     var credential: Credential? = Credential(username: "avery", password: "an invented passphrase")
@@ -88,10 +94,20 @@ final class LinkHarness {
             open: { [weak self] in self?.opened.append($0) }),
         books: { [weak self] in self?.books },
         asking: { [weak self] in self?.standing },
+        banks: { [weak self] in self?.banks },
+        refreshBanks: { [weak self] in self?.banksAsked += 1 },
         credential: { [weak self] in self?.credential },
-        confirmed: { [weak self] in self?.confirmed ?? false },
-        rememberConfirmed: { [weak self] in self?.confirmed = true },
-        connected: { [weak self] in self?.connections += 1 })
+        confirmed: { [weak self] kind in
+            guard let self else { return false }
+            return kind == .connect ? self.confirmed : self.signInConfirmed
+        },
+        rememberConfirmed: { [weak self] kind in
+            if kind == .connect { self?.confirmed = true } else { self?.signInConfirmed = true }
+        },
+        connected: { [weak self] act in
+            self?.connections += 1
+            self?.connectedBy.append(act)
+        })
 
     var link: ScriptedLink { links.last! }
 
@@ -138,7 +154,8 @@ struct ConnectFlowTests {
             LinkWire.read(Data(#"{"id":2,"outcome":"left","code":null,"request":null}"#.utf8)) == .ended(.left(PlaidStop())))
         for (word, outcome) in [
             ("connected", LinkOutcome.connected), ("closed", .closed), ("expired", .expired),
-            ("no_keys", .noKeys), ("no_slot", .noSlot), ("signed_out", .signedOut), ("later", .unknown("later")),
+            ("no_keys", .noKeys), ("no_slot", .noSlot), ("signed_out", .signedOut), ("busy", .busy),
+            ("not_needed", .notNeeded), ("missing", .missing), ("later", .unknown("later")),
         ] {
             #expect(LinkWire.read(Data(#"{"id":2,"outcome":"\#(word)"}"#.utf8)) == .ended(outcome))
         }
@@ -226,7 +243,7 @@ struct ConnectFlowTests {
     @Test func theFirstClickSaysWhatItSpendsOnceAHousehold() async {
         let h = LinkHarness()
         await h.flow.begin()
-        guard case .confirming(let account) = h.flow.phase else {
+        guard case .confirming(.connect(let account)) = h.flow.phase else {
             Issue.record("the first click started without saying what it spends: \(h.flow.phase)")
             return
         }

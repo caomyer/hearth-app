@@ -326,6 +326,7 @@ struct BooksView: View {
     @State private var columns = NavigationSplitViewVisibility.all
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openSettings) private var openSettings
+    @Environment(Session.self) private var session
 
     init(desk: Desk, isSample: Bool) {
         self.isSample = isSample
@@ -356,7 +357,7 @@ struct BooksView: View {
             .background(Palette.surface)
             // How the banks stand, opened from the toolbar's Banks item, under the toolbar and
             // inward from the window's trailing edge, as the mock draws it.
-            .background(BanksPanelHost(navigator: navigator, isSample: isSample))
+            .background(BanksPanelHost(navigator: navigator, session: session, isSample: isSample))
             .onChange(of: navigator.place) { navigator.banksShown = false }
             .modifier(KeysRecorded())
             // The window says where the person is, as every Mac window does.

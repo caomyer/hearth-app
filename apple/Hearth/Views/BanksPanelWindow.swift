@@ -11,6 +11,7 @@ import SwiftUI
 /// anywhere else in it), with Escape, or as the window goes elsewhere (`BooksView`).
 struct BanksPanelHost: NSViewRepresentable {
     @Bindable var navigator: Navigator
+    let session: Session
     let isSample: Bool
 
     func makeNSView(context: Context) -> NSView { NSView() }
@@ -19,7 +20,7 @@ struct BanksPanelHost: NSViewRepresentable {
         let shown = navigator.banksShown
         DispatchQueue.main.async {
             if shown {
-                context.coordinator.show(over: view.window, navigator: navigator, isSample: isSample)
+                context.coordinator.show(over: view.window, navigator: navigator, session: session, isSample: isSample)
             } else {
                 context.coordinator.hide()
             }
@@ -41,13 +42,16 @@ struct BanksPanelHost: NSViewRepresentable {
         private static let gap: CGFloat = 6
         private static let inset: CGFloat = 12
 
-        func show(over parent: NSWindow?, navigator: Navigator, isSample: Bool) {
+        func show(over parent: NSWindow?, navigator: Navigator, session: Session, isSample: Bool) {
             guard let parent else { return }
             if let panel {
                 place(panel, over: parent)
                 return
             }
-            let content = BanksPanel(model: navigator.desk.sync, isSample: isSample) {
+            let content = BanksPanel(
+                model: navigator.desk.sync, isSample: isSample, session: session,
+                close: { navigator.banksShown = false }
+            ) {
                 navigator.settingsAsked += 1
             }
             .background {

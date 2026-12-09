@@ -118,10 +118,15 @@ private struct BanksPill: View {
 }
 
 /// How each of the viewer's banks stands: what needs them first, then every bank and when it
-/// was last updated, what the last sync brought, and the way to ask again.
+/// was last updated, what the last sync brought, and the way to ask again; a bank of the
+/// person's own to sign in to again is signed in to from its line, the panel closing as the
+/// sheet opens over the window.
 struct BanksPanel: View {
     let model: SyncModel
     let isSample: Bool
+    let session: Session
+    /// Closes the panel.
+    let close: () -> Void
     let openSettings: () -> Void
 
     var body: some View {
@@ -139,11 +144,14 @@ struct BanksPanel: View {
             if let banks = model.banks {
                 ForEach(banks.notes(sample: isSample), id: \.self) { note in
                     rule
-                    NoteLine(note: note)
+                    NoteLine(note: note, session: session, close: close)
                 }
                 if banks.banks.isEmpty {
                     rule
-                    Text("You have no bank connected. Connect one in hearth in the browser.")
+                    Text(
+                        isSample
+                            ? "The sample has no bank connected."
+                            : "You have no bank connected. Connect one from Accounts, or in Settings, Banks.")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.ink2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -234,9 +242,12 @@ struct BanksPanel: View {
     }
 }
 
-/// One thing the banks say: amber when it needs the person, quiet when it only tells.
+/// One thing the banks say: amber when it needs the person, quiet when it only tells; a bank of
+/// the person's own to sign in to again with the button that does it.
 private struct NoteLine: View {
     let note: Banks.Note
+    let session: Session
+    let close: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -250,10 +261,16 @@ private struct NoteLine: View {
                 .foregroundStyle(note.needsYou ? Palette.ink : Palette.ink2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("sync.trouble.text")
+            if let bank = note.signIn {
+                SignInAgainButton(
+                    session: session, bank: bank, style: SmallButtonStyle(), identifier: "sync.signIn", then: close)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
+        // With a button, its words and the button each are elements, so the button can be pressed.
+        .accessibilityElement(children: note.signIn == nil ? .combine : .contain)
         .accessibilityIdentifier("sync.trouble")
     }
 }

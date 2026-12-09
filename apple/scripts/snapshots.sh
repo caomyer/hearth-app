@@ -163,6 +163,33 @@ states=(
     connect-sample      "-startScreen accounts -connect sample"
     connect-settings    "-firstRun books -startScreen settings:banks -connect waiting"
     connect-asking      "-firstRun books -startScreen settings:banks -connect asking"
+    sign-in-row         "-firstRun books -needsSignIn YES -startScreen settings:banks"
+    sign-in-home        "-firstRun books -needsSignIn YES -startScreen home"
+    sign-in-panel       "-firstRun books -needsSignIn YES -startScreen home -showSync YES"
+    sign-in-account     "-firstRun books -needsSignIn YES -startScreen account:Pinecone_Card_Credit_card"
+    sign-in-confirm     "-firstRun books -needsSignIn YES -startScreen home -signInAgain confirm"
+    sign-in-starting    "-firstRun books -needsSignIn YES -startScreen home -signInAgain starting"
+    sign-in-browser     "-firstRun books -needsSignIn YES -startScreen home -signInAgain browser"
+    sign-in-resumed     "-firstRun books -needsSignIn YES -startScreen home -signInAgain resumed"
+    sign-in-banks       "-firstRun books -needsSignIn YES -startScreen home -signInAgain banks"
+    sign-in-choosing    "-firstRun books -needsSignIn YES -startScreen home -signInAgain choosing"
+    sign-in-connected   "-firstRun books -needsSignIn YES -startScreen home -signInAgain connected"
+    sign-in-closed      "-firstRun books -needsSignIn YES -startScreen home -signInAgain closed"
+    sign-in-left        "-firstRun books -needsSignIn YES -startScreen home -signInAgain left"
+    sign-in-failed      "-firstRun books -needsSignIn YES -startScreen home -signInAgain failed"
+    sign-in-claim-lock  "-firstRun books -needsSignIn YES -startScreen home -signInAgain claimLock"
+    sign-in-expired     "-firstRun books -needsSignIn YES -startScreen home -signInAgain expired"
+    sign-in-busy        "-firstRun books -needsSignIn YES -startScreen home -signInAgain busy"
+    sign-in-not-needed  "-firstRun books -needsSignIn YES -startScreen home -signInAgain notNeeded"
+    sign-in-missing     "-firstRun books -needsSignIn YES -startScreen home -signInAgain missing"
+    sign-in-no-keys     "-firstRun books -needsSignIn YES -startScreen home -signInAgain noKeys"
+    sign-in-signed-out  "-firstRun books -needsSignIn YES -startScreen home -signInAgain signedOut"
+    sign-in-not-signed-in "-firstRun books -needsSignIn YES -startScreen home -signInAgain notSignedIn"
+    sign-in-stopped     "-firstRun books -needsSignIn YES -startScreen home -signInAgain stopped"
+    sign-in-waiting     "-firstRun books -needsSignIn YES -startScreen settings:banks -signInAgain waiting"
+    sign-in-waiting-home "-firstRun books -needsSignIn YES -startScreen home -signInAgain waiting"
+    sign-in-done-row    "-firstRun books -needsSignIn YES -startScreen settings:banks -signInAgain connected"
+    sign-in-sample      "-startScreen settings:banks -signInAgain sample"
     accounts-none       "-firstRun books:unkeyed -startScreen accounts"
     accounts-from-zero  "-firstRun books -startScreen accounts"
     claim-sheet         "-firstRun books -startScreen accounts -claim sheet"
@@ -309,7 +336,7 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # pid); a state that fails to draw within its time is said and stopped, never
             # waited on.
             longest=12
-            if (( ${args[(Ie)-connect]} )); then longest=75; fi
+            if (( ${args[(Ie)-connect]} || ${args[(Ie)-signInAgain]} || ${args[(Ie)-needsSignIn]} )); then longest=75; fi
             # Saying whose a bank's accounts are waits on the engine started again, a bank
             # connected and its first sync, one after another.
             if (( ${args[(Ie)-claim]} || ${args[(Ie)-keys]} )); then longest=150; fi

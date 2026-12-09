@@ -246,6 +246,7 @@ private struct NeedsYou: View {
     let overview: Overview
     let isSample: Bool
     @Environment(Navigator.self) private var navigator
+    @Environment(Session.self) private var session
 
     private var desk: Desk { navigator.desk }
 
@@ -259,11 +260,7 @@ private struct NeedsYou: View {
                         action: .init("Review", identifier: "overview.review") { navigator.place = .review })
                 }
                 ForEach(banks, id: \.self) { line in
-                    NeedsYouRow(
-                        text: line, identifier: "overview.bank",
-                        action: .init("Show", identifier: "overview.bank.show", help: "How your banks stand") {
-                            navigator.banksShown = true
-                        })
+                    NeedsYouRow(text: line.text, identifier: "overview.bank", action: action(line))
                 }
                 ForEach(prices, id: \.self) { line in
                     NeedsYouRow(
@@ -281,21 +278,58 @@ private struct NeedsYou: View {
         "\(ReviewWords.transactions(overview.review.waiting)) to review"
     }
 
+    /// One line of what the banks need of the person, and the bank to sign in to again, where
+    /// the line is that and the app can start it.
+    private struct BankLine: Hashable {
+        let text: String
+        var signIn: SigningIn?
+    }
+
     /// What the banks need of the person, as the toolbar's item says it, each one line: a bank
     /// to sign in to again by its name, the sample's invented one among them.
-    private var banks: [String] {
+    private var banks: [BankLine] {
         guard let banks = desk.sync.banks else { return [] }
-        var lines: [String] = []
+        var lines: [BankLine] = []
         for bank in banks.banksToSignIn {
-            lines.append("\(bank.institution) needs you to sign in again")
+            // Beside its button, which says the rest, the line is short enough not to be cut.
+            let signIn = isSample ? nil : SigningIn(bank)
+            lines.append(
+                BankLine(
+                    text: signIn == nil
+                        ? "\(bank.institution) needs you to sign in again" : "\(bank.institution) needs a sign-in",
+                    signIn: signIn))
         }
         let signIn = Set(banks.banksToSignIn.map(\.institution))
         for note in banks.notes(sample: isSample) where note.needsYou {
             // A bank to sign in to is said above, by its name alone.
-            if signIn.contains(where: { note.text.hasPrefix("\($0) needs you to sign in") }) { continue }
-            lines.append(note.text)
+            if note.signIn != nil || signIn.contains(where: { note.text.hasPrefix("\($0) needs you to sign in") }) {
+                continue
+            }
+            lines.append(BankLine(text: note.text))
         }
         return lines
+    }
+
+    /// The one thing to do about a line: a bank of the person's own to sign in to again is
+    /// signed in to from here, in one click, as from its row in Settings; anything else, and
+    /// the sample's invented bank, opens how the banks stand.
+    private func action(_ line: BankLine) -> NeedsYouRow.Action {
+        guard let bank = line.signIn, let flow = session.connect else {
+            return .init("Show", identifier: "overview.bank.show", help: "How your banks stand") {
+                navigator.banksShown = true
+            }
+        }
+        let waiting = flow.signInWaiting(bank)
+        return .init(
+            ConnectWords.signInButton(waiting: waiting), identifier: "overview.bank.signIn",
+            help: waiting
+                ? "Finish signing in to \(bank.institution) in your browser"
+                : "Sign in to \(bank.institution) again in your browser, through Plaid",
+            disabled: flow.isRunning || session.isRestarting
+        ) {
+            ConnectHost.showBooks()
+            Task { await flow.begin(.signInAgain(bank)) }
+        }
     }
 
     /// Each holding valued at a price older than its source should lag, by its name, once the

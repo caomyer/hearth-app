@@ -430,7 +430,7 @@ struct LedgerTests {
             return
         }
         #expect(LedgerWords.cannotMatch(stuck)?.hasPrefix("An account here can be matched only to one of your ledger's accounts that is yours.") == true)
-        #expect(LedgerWords.cannotMatch(stuck)?.hasSuffix("the one with nothing to choose stays as it is. Match it later in Settings, Ledger.") == true)
+        #expect(LedgerWords.cannotMatch(stuck)?.hasSuffix("the one with nothing to choose stays as it is. Match it later in Settings, Data.") == true)
         #expect(!LedgerFlow.hasChoices(stuck))
         accounts[1]["choices"] = []
         found["accounts"] = [accounts[1], accounts[2]]
@@ -440,7 +440,7 @@ struct LedgerTests {
             Issue.record("not a ready answer")
             return
         }
-        #expect(LedgerWords.cannotMatch(both)?.hasSuffix("those with nothing to choose stay as they are. Match them later in Settings, Ledger.") == true)
+        #expect(LedgerWords.cannotMatch(both)?.hasSuffix("those with nothing to choose stay as they are. Match them later in Settings, Data.") == true)
     }
 
     @Test("what nobody sees yet is said of one as of one, and of many as of many")

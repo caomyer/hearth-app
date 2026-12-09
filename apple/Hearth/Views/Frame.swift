@@ -551,12 +551,18 @@ struct NeedsYouRow: View {
         let title: String
         let identifier: String
         let help: String?
+        /// Whether it cannot be done just now, as while another is under way.
+        let disabled: Bool
         let run: () -> Void
 
-        init(_ title: String, identifier: String, help: String? = nil, run: @escaping () -> Void) {
+        init(
+            _ title: String, identifier: String, help: String? = nil, disabled: Bool = false,
+            run: @escaping () -> Void
+        ) {
             self.title = title
             self.identifier = identifier
             self.help = help
+            self.disabled = disabled
             self.run = run
         }
     }
@@ -578,6 +584,7 @@ struct NeedsYouRow: View {
             if let action {
                 Button(action.title, action: action.run)
                     .buttonStyle(SmallButtonStyle())
+                    .disabled(action.disabled)
                     .help(action.help ?? "")
                     .accessibilityIdentifier(action.identifier)
             }

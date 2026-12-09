@@ -47,23 +47,37 @@ extension Banks {
     public struct Note: Hashable, Sendable {
         public let text: String
         public let needsYou: Bool
+        /// The bank it asks the person to sign in to again, where the app can start that; nil
+        /// for anything else, and in the sample, whose banks are invented.
+        public let signIn: SigningIn?
+
+        public init(text: String, needsYou: Bool, signIn: SigningIn? = nil) {
+            self.text = text
+            self.needsYou = needsYou
+            self.signIn = signIn
+        }
     }
 
     /// What went wrong, each said once, a bank to sign in to again first. In the sample, a bank
     /// that wants a sign-in is one of its inventions, said as what it shows, not as a warning.
     public func notes(sample: Bool = false) -> [Note] {
         var said: [Note] = []
-        func say(_ sentence: String, needsYou: Bool = true) {
+        func say(_ sentence: String, needsYou: Bool = true, signIn: SigningIn? = nil) {
             if !said.contains(where: { $0.text == sentence }) {
-                said.append(Note(text: sentence, needsYou: needsYou))
+                said.append(Note(text: sentence, needsYou: needsYou, signIn: signIn))
             }
         }
         for bank in banksToSignIn {
             if sample {
                 say(
-                    "\(bank.institution) needs you to sign in again. The sample asks nothing of anyone; with your own banks, you do that in hearth in the browser.")
+                    "\(bank.institution) needs you to sign in again. The sample asks nothing of anyone; with your own banks, you sign in again from here.")
             } else {
-                say("\(bank.institution) needs you to sign in again. Do that in hearth in the browser.")
+                // Beside the button that signs it in again, which says the rest.
+                if let signIn = SigningIn(bank) {
+                    say("\(bank.institution) needs a sign-in.", signIn: signIn)
+                } else {
+                    say("\(bank.institution) needs you to sign in again.")
+                }
             }
         }
         if let stopped {
@@ -78,7 +92,7 @@ extension Banks {
     }
 
     /// The banks that want their member to sign in again.
-    public var banksToSignIn: [Bank] { banks.filter { $0.needsSignIn || $0.trouble == .signIn } }
+    public var banksToSignIn: [Bank] { banks.filter(\.wantsSignIn) }
 
     /// What the control says in place of how fresh the banks are when something needs the
     /// person: how many banks to sign in to again, or that the last update went wrong.
@@ -110,7 +124,7 @@ extension Banks {
     private static func sentence(for trouble: Trouble, at institution: String?) -> String {
         switch trouble {
         case .signIn:
-            "\(institution ?? "A bank") needs you to sign in again. Do that in hearth in the browser."
+            "\(institution ?? "A bank") needs you to sign in again."
         case .unreachable:
             "Plaid could not be reached. Hearth tries again in the morning."
         case .keys:
