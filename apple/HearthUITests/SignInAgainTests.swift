@@ -42,7 +42,7 @@ final class SignInAgainTests: XCTestCase {
         confirm(in: app)
         let pinecone = app.buttons["connect.bank.ins_pinecone"]
         XCTAssertTrue(pinecone.waitForExistence(timeout: 60), "the stand-in's bank was not offered")
-        XCTAssertEqual(title(in: app), "Sign in to Pinecone Card")
+        waitForTitle("Sign in to Pinecone Card", in: app)
         pinecone.click()
         waitForTitle("Pinecone Card is working again", in: app)
         XCTAssertTrue(said(in: app).contains("in Settings"), "signed in with asking off said \(said(in: app))")
@@ -117,12 +117,6 @@ final class SignInAgainTests: XCTestCase {
         let heading = app.staticTexts["connect.title"]
         let said = expectation(for: NSPredicate(format: "value == %@ OR label == %@", title, title), evaluatedWith: heading)
         wait(for: [said], timeout: 60)
-    }
-
-    @MainActor
-    private func title(in app: XCUIApplication) -> String {
-        let heading = app.staticTexts["connect.title"]
-        return heading.value as? String ?? heading.label
     }
 
     @MainActor
