@@ -381,20 +381,20 @@ private struct HouseholdStep: View {
         VStack(alignment: .leading, spacing: 0) {
             Heading(title: "Your household", lede: "Who keeps money here. You can add a partner now or later.")
             if let said = run.refused(.step) {
-                Refused(said: said, identifier: "firstRun.refused.step").padding(.top, 14)
+                SetupRefused(said: said, identifier: "firstRun.refused.step").padding(.top, 14)
             }
             VStack(alignment: .leading, spacing: 12) {
                 if let you = run.household?.you {
                     Row(label: "You") { SettledField(text: "\(you.name), signed in as \(you.username)", identifier: "firstRun.founder") }
                 } else {
                     Row(label: "Your name", refused: run.refused(.name), field: "name") {
-                        TypedField(text: $name, identifier: "firstRun.name", label: "Your name", invalid: run.refused(.name) != nil)
+                        SetupField(text: $name, identifier: "firstRun.name", label: "Your name", invalid: run.refused(.name) != nil)
                     }
                     Row(label: "Username", refused: run.refused(.username), field: "username") {
-                        TypedField(text: $username, identifier: "firstRun.username", label: "Username", invalid: run.refused(.username) != nil)
+                        SetupField(text: $username, identifier: "firstRun.username", label: "Username", invalid: run.refused(.username) != nil)
                     }
                     Row(label: "Password", refused: run.refused(.password), field: "password") {
-                        TypedField(
+                        SetupField(
                             text: $password, identifier: "firstRun.password", label: "Password", secure: true,
                             invalid: run.refused(.password) != nil)
                     }
@@ -415,19 +415,19 @@ private struct HouseholdStep: View {
                     }
                 } else {
                     Row(label: "A partner") {
-                        Segmented(
+                        SetupChoice(
                             options: [("now", "Add now"), ("later", "Later")], chosen: addsPartner ? "now" : "later",
                             identifier: "firstRun.partner"
                         ) { addsPartner = $0 == "now" }
                     }
                     if addsPartner {
                         Row(label: "Their name", refused: run.refused(.partnerName), field: "partnerName") {
-                            TypedField(
+                            SetupField(
                                 text: $partnerName, identifier: "firstRun.partnerName", label: "Their name",
                                 invalid: run.refused(.partnerName) != nil)
                         }
                         Row(label: "Their username", refused: run.refused(.partnerUsername), field: "partnerUsername") {
-                            TypedField(
+                            SetupField(
                                 text: $partnerUsername, identifier: "firstRun.partnerUsername", label: "Their username",
                                 invalid: run.refused(.partnerUsername) != nil)
                         }
@@ -568,24 +568,24 @@ private struct BanksStep: View {
                     .padding(.top, 14)
             } else {
                 if let said = run.refused(.keys) {
-                    Refused(said: said, identifier: "firstRun.refused.keys")
+                    SetupRefused(said: said, identifier: "firstRun.refused.keys")
                         .frame(maxWidth: 620, alignment: .leading)
                         .padding(.top, 14)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Row(label: "Client ID") {
-                        TypedField(
+                        SetupField(
                             text: $clientID, identifier: "firstRun.clientID", label: "Client ID",
                             invalid: run.refused(.keys) != nil)
                     }
                     Row(label: "Secret") {
-                        TypedField(
+                        SetupField(
                             text: $secret, identifier: "firstRun.secret", label: "Secret", secure: true,
                             invalid: run.refused(.keys) != nil)
                     }
                     if let plaid = run.plaid, plaid.environments.count > 1 {
                         Row(label: "Environment") {
-                            Segmented(
+                            SetupChoice(
                                 options: FirstRunWords.environments(plaid), chosen: environment,
                                 identifier: "firstRun.environment"
                             ) { environment = $0 }
@@ -593,7 +593,7 @@ private struct BanksStep: View {
                     }
                     if run.plaid?.maySetHousehold == true {
                         Row(label: "Whose") {
-                            Segmented(
+                            SetupChoice(
                                 options: [("own", "Mine"), ("household", "The household's")],
                                 chosen: forHousehold ? "household" : "own", identifier: "firstRun.scope"
                             ) { forHousehold = $0 == "household" }
@@ -768,11 +768,9 @@ private struct WhoseStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading(
-                title: "Whose is each account",
-                lede: "This decides who sees it. A nickname is what hearth calls it everywhere; the ledger name is where the books keep it.")
+            Heading(title: ClaimWords.title, lede: ClaimWords.lede)
             if let said = run.refused(.step) {
-                Refused(said: said, identifier: "firstRun.refused.step")
+                SetupRefused(said: said, identifier: "firstRun.refused.step")
                     .frame(maxWidth: whoseWidth, alignment: .leading)
                     .padding(.top, 14)
             }
@@ -791,35 +789,10 @@ private struct WhoseStep: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("firstRun.whose.none")
                 } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        WhoseColumns {
-                            Text("Found at your banks")
-                        } owners: {
-                            Text("Whose")
-                        } names: {
-                            Text("Nickname and ledger name")
-                        }
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(Palette.ink3)
-                        .frame(minHeight: 26)
-                        ForEach(whose.accounts) { account in
-                            WhoseRow(run: run, account: account)
-                                .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-                        }
-                    }
-                    .frame(maxWidth: whoseWidth, alignment: .leading)
-                    .padding(.top, 18)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "lock")
-                            .foregroundStyle(Palette.privacy)
-                            .frame(width: 16)
-                            .accessibilityHidden(true)
-                        Text("Once said, whose an account is cannot be changed.")
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Palette.ink3)
-                    .padding(.top, 14)
+                    WhoseTable(claiming: run.claiming, accounts: whose.accounts, ids: "firstRun")
+                        .padding(.top, 18)
+                    WhoseFixed()
+                        .padding(.top, 14)
                 }
             } else {
                 Working().padding(.top, 22)
@@ -827,110 +800,6 @@ private struct WhoseStep: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("firstRun.whose")
-    }
-}
-
-/// The widest the whose step's columns are drawn, as the mock's.
-private let whoseWidth: CGFloat = 740
-
-/// The whose step's three columns: the account, whose it is, and its names.
-private struct WhoseColumns<Account: View, Owners: View, Names: View>: View {
-    @ViewBuilder let account: () -> Account
-    @ViewBuilder let owners: () -> Owners
-    @ViewBuilder let names: () -> Names
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            account().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            owners().frame(width: 262, alignment: .leading)
-            names().frame(width: 270, alignment: .leading)
-        }
-        .padding(.horizontal, 4)
-    }
-}
-
-/// One account found at the member's banks: whose it may be and what it is called, or, said
-/// already, whose it is and what it is called.
-private struct WhoseRow: View {
-    @Bindable var run: FirstRun
-    let account: WhoseAccounts.Account
-
-    var body: some View {
-        WhoseColumns {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.institution)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Palette.ink)
-                Text(FirstRunWords.found(account))
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Palette.ink3)
-            }
-            .lineLimit(1)
-        } owners: {
-            if account.isSet {
-                Text(account.owners ?? "")
-                    .foregroundStyle(Palette.ink2)
-                    .accessibilityIdentifier("firstRun.whose.owners.\(account.id)")
-            } else {
-                OwnerChoice(
-                    choices: account.choices, chosen: run.owner(of: account) ?? "",
-                    identifier: "firstRun.whose.owners.\(account.id)"
-                ) { run.owners[account.id] = $0 }
-            }
-        } names: {
-            if account.isSet {
-                Text(account.called ?? "")
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("firstRun.whose.called.\(account.id)")
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    TypedField(
-                        text: Binding(get: { run.called(account) }, set: { run.names[account.id] = $0 }),
-                        identifier: "firstRun.whose.called.\(account.id)", label: "Nickname",
-                        invalid: run.refused(.called(account.id)) != nil)
-                    if let said = run.refused(.called(account.id)) {
-                        RefusedLine(said: said, identifier: "firstRun.refused.called.\(account.id)")
-                    }
-                    TypedField(
-                        text: Binding(get: { run.ledger(of: account) }, set: { run.ledgers[account.id] = $0 }),
-                        identifier: "firstRun.whose.ledger.\(account.id)", label: "Ledger name", mono: true,
-                        invalid: run.refused(.ledger(account.id)) != nil)
-                    if let said = run.refused(.ledger(account.id)) {
-                        RefusedLine(said: said, identifier: "firstRun.refused.ledger.\(account.id)")
-                    }
-                }
-            }
-        }
-        .padding(.vertical, 12)
-        .frame(minHeight: 56)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("firstRun.whose.\(account.id)")
-    }
-}
-
-/// Whose an account may be, among the engine's choices, in its words: side by side as the mock
-/// draws them where they fit, else as a menu.
-private struct OwnerChoice: View {
-    let choices: [WhoseAccounts.Account.Choice]
-    let chosen: String
-    let identifier: String
-    let choose: (String) -> Void
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            Segmented(options: choices.map { ($0.key, $0.label) }, chosen: chosen, identifier: identifier, choose: choose)
-            Menu {
-                ForEach(choices) { choice in
-                    Button(choice.label) { choose(choice.key) }
-                }
-            } label: {
-                Text(choices.first { $0.key == chosen }?.label ?? "")
-            }
-            .menuStyle(.button)
-            .fixedSize()
-            .accessibilityIdentifier(identifier)
-        }
     }
 }
 
@@ -947,7 +816,7 @@ private struct CategoriesStep: View {
                 title: "How you think about spending",
                 lede: "Pick a place to start. Rename, add or remove any of it later in Categories.")
             if let said = run.refused(.step) {
-                Refused(said: said, identifier: "firstRun.refused.step")
+                SetupRefused(said: said, identifier: "firstRun.refused.step")
                     .padding(.top, 14)
             }
             if let starters = run.starters.content {
@@ -1080,20 +949,6 @@ private struct Working: View {
     }
 }
 
-/// The engine's sentence for a refusal about one field, under it.
-private struct RefusedLine: View {
-    let said: String
-    let identifier: String
-
-    var body: some View {
-        Text(said)
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.unfavourable)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier(identifier)
-    }
-}
-
 // MARK: - Fields
 
 /// A label and what goes beside it, and under it the engine's sentence when it refused it.
@@ -1124,32 +979,6 @@ private struct Row<Control: View>: View {
     }
 }
 
-private struct TypedField: View {
-    @Binding var text: String
-    let identifier: String
-    let label: String
-    var secure = false
-    /// Drawn as the books write names, as a ledger name is.
-    var mono = false
-    var invalid = false
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        Group {
-            if secure {
-                SecureField("", text: $text).textContentType(.newPassword)
-            } else {
-                TextField("", text: $text).autocorrectionDisabled()
-            }
-        }
-        .font(mono ? .system(size: 11, design: .monospaced) : .system(size: 13))
-        .focused($focused)
-        .modifier(FieldStyle(focused: focused, invalid: invalid))
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
 /// What is settled already, as a field that cannot be typed in.
 private struct SettledField: View {
     let text: String
@@ -1165,67 +994,5 @@ private struct SettledField: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(Palette.sunk))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, lineWidth: 1))
             .accessibilityIdentifier(identifier)
-    }
-}
-
-/// A few ways to answer, one chosen.
-private struct Segmented: View {
-    let options: [(value: String, title: String)]
-    let chosen: String
-    let identifier: String
-    let choose: (String) -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.value) { option in
-                let on = option.value == chosen
-                Button { choose(option.value) } label: {
-                    Text(option.title)
-                        .font(.system(size: 12.5, weight: on ? .medium : .regular))
-                        .foregroundStyle(on ? Palette.ink : Palette.ink2)
-                        .lineLimit(1)
-                        .padding(.horizontal, 10)
-                        .frame(height: 20)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(on ? Palette.surface : Color.clear)
-                                .shadow(color: .black.opacity(on ? 0.1 : 0), radius: 1, y: 1))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5).strokeBorder(on ? Palette.lineStrong : Color.clear, lineWidth: 0.5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                .accessibilityIdentifier("\(identifier).\(option.value)")
-            }
-        }
-        .padding(1)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Palette.sunk))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line, lineWidth: 1))
-        .fixedSize()
-    }
-}
-
-/// The engine's sentence for a refusal that is about no one field.
-private struct Refused: View {
-    let said: String
-    let identifier: String
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "xmark.circle").foregroundStyle(Palette.unfavourable)
-            Text(said)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 10)
-        .padding(.leading, 12)
-        .padding(.trailing, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.errorBackground)
-        .overlay(alignment: .leading) { Rectangle().fill(Palette.unfavourable).frame(width: 3) }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(identifier)
     }
 }

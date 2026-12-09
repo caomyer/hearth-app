@@ -62,6 +62,7 @@ struct ConnectHost: ViewModifier {
             }
             .onDisappear { flow.cancel() }
             .task { await ConnectLaunch.run(session) }
+            .task { await ClaimLaunch.run(session) }
     }
 
     private func confirming(_ flow: ConnectFlow) -> PlaidAccounts.Account? {
@@ -109,9 +110,25 @@ struct ConnectSheet: View {
                     Spacer()
                     cancel
                 }
+            case .ended(.connected) where claiming != nil:
+                // Its accounts arrived, nobody's yet: whose they are follows on, in this sheet.
+                ClaimStep(claiming: claiming!, done: flow.dismiss, notNow: flow.dismiss)
             case .ended(let outcome):
                 ended(ConnectWords.ended(outcome, asks: session.consent.transactions, firstRun: session.screen == .firstRun),
                       outcome: outcome)
+                if outcome == .connected, session.screen != .firstRun, session.consent.transactions,
+                    session.desk?.bringingIn == true
+                {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(ClaimWords.arriving)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink3)
+                    }
+                    .padding(.leading, 44)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("connect.arriving")
+                }
             case .notSignedIn(let outcome):
                 ended(ConnectWords.notSignedIn(outcome), outcome: nil)
             case .stopped:
@@ -123,10 +140,20 @@ struct ConnectSheet: View {
         .font(.system(size: 13))
         .foregroundStyle(Palette.ink)
         .padding(20)
-        .frame(width: 440, alignment: .leading)
+        .frame(width: claiming == nil ? 440 : ClaimStep.width, alignment: .leading)
         .background(Palette.surface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("connect.sheet")
+    }
+
+    /// Once a bank is connected after the first run and hearth may ask the banks, the member's
+    /// accounts nobody has claimed yet, its own among them, once the bridge has brought them in:
+    /// whose they are is asked next, in this sheet.
+    private var claiming: Claiming? {
+        guard case .ended(.connected) = flow.phase, session.screen != .firstRun, session.consent.transactions,
+            let desk = session.desk, !desk.bringingIn, let claiming = desk.claiming, !claiming.unsaid.isEmpty
+        else { return nil }
+        return claiming
     }
 
     private var cancel: some View {
@@ -175,6 +202,20 @@ struct ConnectSheet: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("connect.settings")
+            case .keys:
+                Button("Close") { flow.dismiss() }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("connect.done")
+                Button(KeyWords.enter(replacing: false)) {
+                    flow.dismiss()
+                    SettingsRoute.shared.pane = .banks
+                    SettingsRoute.shared.entersKeys = true
+                    openSettings()
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("connect.keys")
             }
         }
     }

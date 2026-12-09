@@ -31,7 +31,9 @@
 # (`hearth demo --bridge --from-zero`), never a folder of this Mac's. One marked `-connect`
 # presses connecting a bank to that state (`ConnectLaunch`), most on that throwaway household
 # once the first run has opened its books (`-firstRun books`), through the stand-in for Plaid;
-# it is given longer, as the first run and the connection both take their time.
+# it is given longer, as the first run and the connection both take their time. One marked
+# `-claim` or `-keys` presses saying whose a bank's accounts are, or entering a Plaid account's
+# keys, to that state (`ClaimLaunch`), on that household, and is given longer still.
 set -euo pipefail
 
 if (( $# < 2 )); then
@@ -162,6 +164,23 @@ states=(
     connect-settings    "-firstRun books -startScreen settings:banks -connect waiting"
     connect-asking      "-firstRun books -startScreen settings:banks -connect asking"
     accounts-none       "-firstRun books:unkeyed -startScreen accounts"
+    accounts-from-zero  "-firstRun books -startScreen accounts"
+    claim-sheet         "-firstRun books -startScreen accounts -claim sheet"
+    claim-refused       "-firstRun books -startScreen accounts -claim refused"
+    claim-banner        "-firstRun books -startScreen accounts -claim banner"
+    claim-found         "-firstRun books -startScreen accounts -claim found"
+    claim-claimed       "-firstRun books -startScreen accounts -claim claimed"
+    claim-empty         "-firstRun books:unkeyed -startScreen accounts -keys saved -claim banner"
+    keys-none           "-firstRun books:unkeyed -startScreen settings:banks"
+    keys-form           "-firstRun books:unkeyed -startScreen settings:banks -keys form"
+    keys-refused        "-firstRun books:unkeyed -startScreen settings:banks -keys refused"
+    keys-saved          "-firstRun books:unkeyed -startScreen settings:banks -keys saved"
+    keys-entered        "-firstRun books -startScreen settings:banks"
+    settings-scrolled   "-startScreen settings:household -settingsScrolled YES"
+    settings-banks-scrolled "-startScreen settings:banks -settingsScrolled YES"
+    settings-data-scrolled "-startScreen settings:data -settingsScrolled YES"
+    settings-appearance-scrolled "-startScreen settings:appearance -settingsScrolled YES"
+    keys-form-scrolled  "-firstRun books:unkeyed -startScreen settings:banks -keys form -settingsScrolled YES"
     transactions        "-startScreen transactions"
     transaction         "-startScreen transaction:Greenleaf_Market"
     transaction-split   "-startScreen transaction:Example_Employer"
@@ -291,6 +310,9 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             # waited on.
             longest=12
             if (( ${args[(Ie)-connect]} )); then longest=75; fi
+            # Saying whose a bank's accounts are waits on the engine started again, a bank
+            # connected and its first sync, one after another.
+            if (( ${args[(Ie)-claim]} || ${args[(Ie)-keys]} )); then longest=150; fi
             env "${env[@]}" $binary -ApplePersistenceIgnoreState YES "${books[@]}" \
                 -windowSize $size -appearance $look -snapshot $file -snapshotAfter $longest \
                 "${args[@]}" >/dev/null 2>&1 &

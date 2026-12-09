@@ -43,8 +43,12 @@ public enum AccountsWords {
 
     /// What is said in grey beside an account's name, its owners being the owner pill's: its
     /// bank and last digits, and what kind of account one hearth does not see is.
-    public static func aside(_ account: Account) -> String? {
-        let parts = [account.whereAbouts, account.unseenKind].compactMap { $0 }
+    /// Beneath a place called by its bank (`AccountTree.Row.bank`), the bank is not said again.
+    public static func aside(_ account: Account, under bank: String? = nil) -> String? {
+        let place =
+            account.institution != nil && account.institution == bank
+            ? account.mask.map { "••\u{00A0}\($0)" } : account.whereAbouts
+        let parts = [place, account.unseenKind].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

@@ -1665,7 +1665,13 @@ final class FirstLaunchTests: XCTestCase {
         XCTAssertLessThanOrEqual(window.maxX, screen.width, "the window hangs off the trailing edge: \(window)")
         XCTAssertLessThanOrEqual(window.maxY, screen.height, "the window hangs off the bottom: \(window)")
         XCTAssertTrue(sidebar.isHittable, "the sidebar cannot be clicked")
-        XCTAssertTrue(app.buttons["sync.status"].isHittable, "the toolbar's Banks item cannot be clicked")
+        // The toolbar's last item is drawn once the banks have answered, which can be a moment
+        // after the sidebar: waited for, then held to being on the screen.
+        let banks = app.buttons["sync.status"]
+        let shown = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: banks)
+        if XCTWaiter().wait(for: [shown], timeout: 30) != .completed {
+            XCTFail("the toolbar's Banks item cannot be clicked: \(banks.exists ? "\(banks.frame)" : "not there")")
+        }
     }
 
     /// The day the sample stands on for the tests that work its Review. The sample is drawn

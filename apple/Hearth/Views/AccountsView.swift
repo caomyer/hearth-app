@@ -80,6 +80,10 @@ private struct NoAccountsYet: View {
                 ConnectButton(session: session, style: SmallPrimaryButtonStyle(), identifier: "accounts.connect")
             }
             .padding(.top, 12)
+            if let claiming = navigator.desk.claiming {
+                UnclaimedLine(claiming: claiming, gap: (.top, 20))
+                    .frame(maxWidth: 620)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(40)
@@ -361,6 +365,9 @@ private struct AccountList: View {
                 .padding(.top, 18)
             }
             .padding(.bottom, 18)
+            if let claiming = navigator.desk.claiming {
+                UnclaimedLine(claiming: claiming)
+            }
             HStack(spacing: 12) {
                 FilterField(text: $filter, focused: $filtering) {
                     // Down, from the filter, into the outline, on its first account, which
@@ -660,7 +667,7 @@ private struct NameCell: View {
     /// What the line says beside the name: where it is. Whose it is is the owner pill's, and
     /// where the ledger keeps it its help, the tree being its hierarchy already.
     private func second(_ row: AccountTree.Row) -> String? {
-        row.account.flatMap(AccountsWords.aside)
+        row.account.flatMap { AccountsWords.aside($0, under: row.bank) }
     }
 }
 

@@ -275,6 +275,16 @@ enum DebugLaunch {
         #endif
     }
 
+    /// `-settingsScrolled YES`: each Settings pane, once it is drawn, scrolled to its end, so
+    /// what stops at the toolbar's foot can be looked at.
+    static var settingsScrolled: Bool {
+        #if DEBUG
+            UserDefaults.standard.bool(forKey: "settingsScrolled")
+        #else
+            false
+        #endif
+    }
+
     /// Whether the sync control opens how the banks stand once it knows, as a click on it does.
     static var showSync: Bool {
         #if DEBUG

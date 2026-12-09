@@ -87,13 +87,10 @@ public struct Settled: Decodable, Sendable, Equatable {
 /// An engine a household can be founded through: `hearth bridge --found`, or the sample's
 /// throwaway one (`hearth demo --bridge --from-zero`), which go on as a household's bridge
 /// once it is founded, and any bridge, which refuses to found where a household is.
-public protocol Founding: Bridging {
+public protocol Founding: Bridging, Keeping {
     /// Founds the household with its first member, an admin with the password they chose,
     /// and signs them in. The password is written to the engine and kept by neither side.
     func found(name: String, username: String, password: String) async throws -> Settled
-    /// Asks the engine to do `action` to the household itself: `add_member`, `plaid_keys` or
-    /// `claim_accounts`.
-    func keep(_ action: String, with given: Given) async throws -> Settled
 }
 
 /// What a household holds that its first run goes by, for the member signed in alone (the
@@ -398,31 +395,40 @@ public final class FirstRun {
     /// The member's own connections, once founded, so a bank whose accounts have not arrived yet
     /// is listed too (the engine's `banks`).
     public private(set) var banks: Banks?
-    /// The engine's sentence for the last thing refused, and the fields it is about.
+    /// The engine's sentence for the last thing refused but a claim, and the fields it is about.
     public private(set) var refusal: (fields: Set<FirstRunField>, said: String)?
     /// What the engine said of the partner just added: that nobody can sign in as them yet,
     /// and how a password reaches them. Told once, on adding, so a run taken up again has none.
     public private(set) var partnerSaid: String?
     /// True while an act is with the engine.
-    public private(set) var isBusy = false
+    public var isBusy: Bool { working || claiming.isBusy }
+    private var working = false
 
     /// The member's connected accounts, and whose each is: the banks step lists them, and the
     /// whose step says whose the ones not said yet are.
     public let whose: ScreenModel<WhoseAccounts>
+    /// Saying whose they are, as Accounts says it of a bank connected after the first run.
+    public let claiming: Claiming
     /// The ways to start the household's categories.
     public let starters: ScreenModel<Starters>
     /// What the books hold once set up.
     public let ready: ScreenModel<ReadyBooks>
 
-    /// Whose the person chose each account not said yet is, by its id: the key of one of the
-    /// choices the engine offered it. Until chosen, the first it offers, the member alone.
-    public var owners: [String: String] = [:]
-    /// What the person typed for what the household calls each account, by its id. Until typed,
-    /// the name the engine proposed.
-    public var names: [String: String] = [:]
-    /// What the person typed for where the books keep each account, by its id. Until typed, the
-    /// ledger name the engine proposed.
-    public var ledgers: [String: String] = [:]
+    /// Whose the person chose each account not said yet is (`Claiming.owners`).
+    public var owners: [String: String] {
+        get { claiming.owners }
+        set { claiming.owners = newValue }
+    }
+    /// What the person typed for what the household calls each account (`Claiming.names`).
+    public var names: [String: String] {
+        get { claiming.names }
+        set { claiming.names = newValue }
+    }
+    /// What the person typed for where the books keep each account (`Claiming.ledgers`).
+    public var ledgers: [String: String] {
+        get { claiming.ledgers }
+        set { claiming.ledgers = newValue }
+    }
     /// The way to start the categories the person picked, by its key.
     public var starter: String?
 
@@ -468,7 +474,9 @@ public final class FirstRun {
         self.way = way
         self.outcomes = outcomes
         self.pause = pause
-        whose = ScreenModel(engine: engine, screen: "whose", pause: pause)
+        let whose = ScreenModel<WhoseAccounts>(engine: engine, screen: "whose", pause: pause)
+        self.whose = whose
+        claiming = Claiming(engine: engine, whose: whose)
         starters = ScreenModel(engine: engine, screen: "starters", pause: pause)
         ready = ScreenModel(engine: engine, screen: "ready", pause: pause)
     }
@@ -502,7 +510,13 @@ public final class FirstRun {
 
     /// The refusal said beside `field`, if it is about it.
     public func refused(_ field: FirstRunField) -> String? {
-        refusal?.fields.contains(field) == true ? refusal?.said : nil
+        refusal?.fields.contains(field) == true ? refusal?.said : claiming.refused(field)
+    }
+
+    /// Says nothing more of what was refused, on whichever step.
+    private func forgetRefusals() {
+        refusal = nil
+        claiming.forgetRefusal()
     }
 
     /// Takes a founded household's first run up at `step`, as `FirstRunStep.resuming` says.
@@ -514,7 +528,7 @@ public final class FirstRun {
     /// Back one step, saying nothing of what was refused there.
     public func back() {
         guard canGoBack, let earlier = FirstRunStep(rawValue: step.rawValue - 1) else { return }
-        refusal = nil
+        forgetRefusals()
         step = earlier
     }
 
@@ -535,8 +549,8 @@ public final class FirstRun {
         name: String, username: String, password: String, partner: (name: String, username: String)?
     ) async {
         guard step == .household, !isBusy else { return }
-        isBusy = true
-        defer { isBusy = false }
+        working = true
+        defer { working = false }
         refusal = nil
         if !isFounded {
             guard await found(name: name, username: username, password: password) else { return }
@@ -551,13 +565,10 @@ public final class FirstRun {
     /// Stays on the step, with the engine's sentence, if they are refused.
     public func saveKeys(clientID: String, secret: String, environment: String, household: Bool) async {
         guard step == .banks, !isBusy else { return }
-        isBusy = true
-        defer { isBusy = false }
+        working = true
+        defer { working = false }
         refusal = nil
-        var given: Given = [
-            "client_id": .text(clientID), "secret": .text(secret), "environment": .text(environment),
-        ]
-        if household { given["scope"] = .text("household") }
+        let given = KeyEntry.given(clientID: clientID, secret: secret, environment: environment, household: household)
         do {
             let settled = try await engine.keep("plaid_keys", with: given)
             switch settled.outcome {
@@ -596,17 +607,17 @@ public final class FirstRun {
 
     /// Whose `account` is chosen to be, by the key of one of its choices.
     public func owner(of account: WhoseAccounts.Account) -> String? {
-        owners[account.id] ?? account.choices.first?.key
+        claiming.owner(of: account)
     }
 
     /// What the household is to call `account`, as typed or as proposed.
     public func called(_ account: WhoseAccounts.Account) -> String {
-        names[account.id] ?? account.called ?? ""
+        claiming.called(account)
     }
 
     /// Where the books are to keep `account`, as typed or as proposed.
     public func ledger(of account: WhoseAccounts.Account) -> String {
-        ledgers[account.id] ?? account.ledger ?? ""
+        claiming.ledger(of: account)
     }
 
     /// The way to start the categories picked: the person's, else the one a chooser starts on.
@@ -614,54 +625,20 @@ public final class FirstRun {
         starter ?? starters.content?.firstChoice
     }
 
-    /// Says whose each account not said yet is, what the household calls it and where the books
-    /// keep it, all at once: the engine claims all of them or none. A refusal about one account
-    /// is said beside its field; any other, over the step. Nothing waiting, it goes on.
+    /// Says whose each account not said yet is, all at once (`Claiming.claim`): a refusal about
+    /// one account is said beside its field, any other over the step. Claimed, or nothing
+    /// waiting, it goes on.
     private func claim() async {
-        guard let found = whose.content else { return }
-        let unsaid = found.unsaid
-        guard !unsaid.isEmpty else {
+        guard whose.content != nil else { return }
+        switch await claiming.claim() {
+        case .claimed:
+            await readHousehold()
             await go(to: .categories)
-            return
-        }
-        isBusy = true
-        defer { isBusy = false }
-        refusal = nil
-        var rows: [[String: Asked]] = []
-        for account in unsaid {
-            guard let owners = owner(of: account) else { continue }
-            let name = called(account).trimmingCharacters(in: .whitespaces)
-            // Empty is the name proposed, as the engine takes it.
-            var row: [String: Asked] = [
-                "id": .text(account.id), "owners": .text(owners),
-                "name": .text(name == account.called ? "" : name),
-            ]
-            // Only a ledger name the person changed is given: else the one proposed stands.
-            let ledger = ledger(of: account).trimmingCharacters(in: .whitespaces)
-            if ledger != account.ledger { row["ledger"] = .text(ledger) }
-            rows.append(row)
-        }
-        do {
-            let settled = try await engine.keep("claim_accounts", with: ["accounts": .objects(rows)])
-            switch settled.outcome {
-            case .claimed:
-                owners = [:]
-                names = [:]
-                ledgers = [:]
-                await readHousehold()
-                await go(to: .categories)
-            case .refused:
-                guard let refused = settled.refused else {
-                    await outcomes.stopped()
-                    return
-                }
-                refusal = (FirstRunField.claim(refused), refused.said)
-                // What changed since it was shown is shown again.
-                if refused.why == "changed" || refused.why == "set" { await whose.refresh() }
-            default:
-                await outcomes.stopped()
-            }
-        } catch {
+        case .nothing:
+            await go(to: .categories)
+        case .refused:
+            break
+        case .stopped:
             await outcomes.stopped()
         }
     }
@@ -674,8 +651,8 @@ public final class FirstRun {
             await go(to: .ready)
             return
         }
-        isBusy = true
-        defer { isBusy = false }
+        working = true
+        defer { working = false }
         refusal = nil
         do {
             let acted = try await engine.act("start_categories", with: ["start": .text(pick)])
@@ -696,7 +673,7 @@ public final class FirstRun {
 
     /// Shows `step`, with what it reads asked once, so it is there to act on.
     private func go(to step: FirstRunStep) async {
-        refusal = nil
+        forgetRefusals()
         self.step = step
         switch step {
         case .welcome, .household: break
