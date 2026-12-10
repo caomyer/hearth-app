@@ -484,9 +484,11 @@ public final class ReviewModel {
     private func decide(_ decision: Decision, on row: ReviewRow?) async {
         placing += 1
         defer { placing -= 1 }
+        // A group's decision is about the row it was made from: Undo brings that row back.
+        let from = row?.id ?? selection.flatMap(Self.id(of:))
         let result = await decisions.make(decision)
         guard let result else { return }
-        if let ruling = result.ruling { sitting.note(.ruled(ruling, row: row?.id)) }
+        if let ruling = result.ruling { sitting.note(.ruled(ruling, row: from)) }
         await sitting.refresh()
         guard let row else { return }
         switch result.outcome {

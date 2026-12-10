@@ -176,24 +176,35 @@ struct ReviewRail: View {
         for row in review.ahead {
             let group = queue.group(of: row)
             let size = group?.size ?? 1
-            let key = size > 1 ? (group?.name ?? row.group) : "\u{0}one"
-            if let last = found.last, last.id == key {
+            let lone = size <= 1
+            let kind = lone ? "\u{0}one" : (group?.name ?? row.group)
+            if let last = found.last, last.kind == kind {
                 found[found.count - 1].rows.append(row)
                 continue
             }
-            let title: String? = size > 1 ? (group?.title ?? row.groupTitle) : (found.isEmpty ? nil : "One of a kind")
-            found.append(RailSection(id: key, title: title, count: size > 1 ? size : nil, rows: [row]))
+            // A section is known by where it begins, as one group's or one kind's rows may come
+            // in more than one run: two by one name would draw the first's rows in the second's
+            // place.
+            let title: String? = lone ? (found.isEmpty ? nil : "One of a kind") : (group?.title ?? row.groupTitle)
+            found.append(
+                RailSection(id: "\(kind)/\(row.id)", kind: kind, title: title, count: lone ? nil : size, rows: [row]))
         }
         let later = review.later
         if !later.isEmpty {
-            found.append(RailSection(id: "\u{0}later", title: "Skipped for later", count: later.count, rows: later, later: true))
+            found.append(
+                RailSection(
+                    id: "\u{0}later", kind: "\u{0}later", title: "Skipped for later", count: later.count, rows: later,
+                    later: true))
         }
         return found
     }
 }
 
 private struct RailSection {
+    /// Its kind and the row it begins with: unique, however the queue's order runs.
     let id: String
+    /// The group its rows are of, or rows of a kind of their own, or those skipped for later.
+    let kind: String
     let title: String?
     let count: Int?
     var rows: [ReviewRow]
