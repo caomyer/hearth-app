@@ -44,6 +44,8 @@ struct ReviewView: View {
             content
         }
         .task { await review.watch() }
+        // A notice said before Review came in is over no row of it: gone once a row comes in.
+        .onAppear { ui.toast.said(at: review.selection, busy: review.isPlacing) }
         .task(id: ui.find) {
             // Asked once typing pauses, not at every key.
             guard ui.find != review.query.text else { return }
@@ -54,6 +56,14 @@ struct ReviewView: View {
             await review.apply(query)
         }
         .focusedSceneValue(\.reviewCommands, commands)
+        // The notice of what was just done stays over the row it brought in, and goes once the
+        // person moves to another; Undo stays on its key and in the menus (`ToastLife`).
+        .onChange(of: desk.decisions.answered) { ui.toast.said(at: review.selection, busy: review.isPlacing) }
+        .onChange(of: desk.decisions.notice) { ui.toast.said(at: review.selection, busy: review.isPlacing) }
+        .onChange(of: review.isPlacing) { _, placing in
+            if !placing { ui.toast.settled(at: review.selection) }
+        }
+        .onChange(of: review.selection) { _, now in ui.toast.moved(to: now, busy: review.isPlacing) }
     }
 
     @ViewBuilder
@@ -191,7 +201,7 @@ final class ReviewUI {
         case split
         /// The row's payee and description, in the editor Transactions opens (E).
         case edit
-        /// Every row a group's accept would settle, before it does.
+        /// Every row a group's accept, or its one answer, would settle, before it does.
         case sheet
         case help
     }
@@ -202,9 +212,18 @@ final class ReviewUI {
         case accounts
         /// Where a row "Where did it go?" asks went: one of the viewer's accounts, or spending.
         case elsewhere(accounts: Bool)
+        /// Where all of a group "Where did it go?" asks went, given once for every row of it:
+        /// one of the viewer's accounts, or, where the question allows it, a category. What is
+        /// chosen opens the sheet of the rows it will answer (`groupAnswer`), never decides.
+        case group
     }
 
     var open: Open?
+    /// The answer chosen for every row of a group "Where did it go?" asks, which the sheet of
+    /// its rows applies once confirmed; gone as the sheet closes.
+    var groupAnswer: Destination?
+    /// How long the notice of what was just done stays over the row (`ToastLife`).
+    var toast = ToastLife()
     /// What the search is narrowed to, and the option the person moved to in it, if any; what
     /// is chosen while they have not is `Chooser.chosen`'s.
     var typed = ""
@@ -242,6 +261,7 @@ final class ReviewUI {
 
     func close() {
         open = nil
+        groupAnswer = nil
         typed = ""
         highlighted = nil
         note = ""

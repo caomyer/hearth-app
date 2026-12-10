@@ -16,7 +16,10 @@ ledger, its card claimed by Avery and Blake together, and in Avery's Review wait
 - and none of the joint card's row Blake decided: a debug build books it from a screen shown
   before Blake did, so the engine answers that it changed (`-reviewState changed:<payee>`);
 - a payment from checking to a store card nobody connected, which Avery answered twice before as
-  the store card Avery named, so "Where did it go?" offers that answer (``where.learned``).
+  the store card Avery named, so "Where did it go?" offers that answer (``where.learned``);
+- and five pay days the bank calls transfers in, one merchant's words alike, which nothing pairs
+  and nothing suggests: one group "Where did it go?" asks of, with no answer to begin with, as
+  Plaid's Sandbox sends a payroll's deposits (``WREN``).
 """
 
 import sys
@@ -53,6 +56,12 @@ HOME = "Expenses:Zq:Home"
 GATE = "Zq Hardware Ibis"
 HARDWARE = "HOME_IMPROVEMENT_HARDWARE"
 
+WREN = "ACH Electronic CreditZQ WREN PAY 004411"
+"""What the bank calls each pay day's deposit: a transfer in, from an account it does not name."""
+WREN_PAID = Decimal("1200.00")
+WREN_DAYS = tuple(date(2026, 9, 4) + timedelta(weeks=week) for week in range(5))
+TRANSFER_IN = "TRANSFER_IN_ACCOUNT_TRANSFER"
+
 PAID = (date(2026, 9, 8), date(2026, 9, 22))
 """The store card's payments Avery answered before; another comes after."""
 LATER = date(2026, 10, 9)
@@ -61,6 +70,8 @@ LATER = date(2026, 10, 9)
 def _bank() -> FakeInstitution:
     """The carried household's bank, its checking account also paying the store card."""
     payments = tuple(FakeTransaction(STORE_CARD, Decimal("45.00"), day, PAYMENT) for day in PAID)
+    # Plaid's amounts are what left the account: a deposit is negative.
+    payments += tuple(FakeTransaction(WREN, -WREN_PAID, day, TRANSFER_IN) for day in WREN_DAYS)
     found = []
     for account in BANK.accounts:
         if account.key == "chk":
@@ -169,9 +180,11 @@ def build_unusual(root: Path) -> Settings:
         FakeTransaction(STORE_CARD, Decimal("45.00"), LATER, PAYMENT),
         "chk",
     )
-    # What it holds is every row it sent, the store card's three payments among them, 8.00 short.
+    # What it holds is every row it sent, the store card's three payments and the pay days
+    # among them, 8.00 short.
     paid = Decimal("45.00") * (len(PAID) + 1)
-    fresh.plaid.report(household.item, "chk", CHECKING_HELD - paid - Decimal("8.00"))
+    wages = WREN_PAID * len(WREN_DAYS)
+    fresh.plaid.report(household.item, "chk", CHECKING_HELD - paid + wages - Decimal("8.00"))
     # And on the joint card, a second row for Blake to change the words of.
     fresh.plaid.change(
         household.item, "added", FakeTransaction(GATE, Decimal("20.00"), LATER, HARDWARE), "card"

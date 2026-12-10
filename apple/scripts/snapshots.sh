@@ -22,7 +22,9 @@
 # as HEARTH_SNAPSHOT_FIXTURE with the same password, a fresh copy of it for every launch, as a
 # state may change it, such as one that starts its categories from a set. One marked `-unusual` is drawn on the
 # household `tests.native.unusual` writes, whose Review holds the rows the sample has none of,
-# given as HEARTH_SNAPSHOT_UNUSUAL, signed in as Avery with the password that module names.
+# given as HEARTH_SNAPSHOT_UNUSUAL, signed in as Avery with the password that module names, a
+# fresh copy of it for every launch too, as a state may decide something, such as answering a
+# group.
 # Without them those states are skipped, and said so. One marked `-refused newer` or `-refused not_household` is drawn on a folder made here
 # whose database a newer hearth wrote, that is no database at all, or, `-refused no_key`, whose
 # household's key was taken out; `-refused not_empty` on one holding hearth's database, unused,
@@ -113,6 +115,12 @@ states=(
     review-left-for     "-unusual -startScreen review:row:Zq_Hardware_Ibis"
     review-changed      "-unusual -startScreen review -reviewState changed:Zq_Hardware_Heron"
     review-learned      "-unusual -startScreen review:row:Payment_to_Zq_Pipit"
+    review-pay-days     "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411"
+    review-pay-days-ask "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411 -reviewState answer"
+    review-pay-days-book "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411 -reviewState answer:Home"
+    review-pay-days-move "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411 -reviewState answer:Zq_Cash_jar"
+    review-pay-days-done "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411 -reviewState answer:Home,group"
+    review-pay-days-undo "-unusual -startScreen review:row:ACH_Electronic_CreditZQ_WREN_PAY_004411 -reviewState answer:Home,group,undo"
     refused-newer       "-refused newer"
     refused-folder      "-refused not_household"
     refused-key         "-refused no_key"
@@ -304,6 +312,10 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
         # The invented password `tests.conftest.password_of` gives Avery.
         env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_UNUSUAL HEARTH_SIGN_IN_PASSWORD=avery-invented-passphrase)
+        # A fresh copy for every launch, as a state may decide, as `group` does.
+        fresh=1
+        origin=$HEARTH_SNAPSHOT_UNUSUAL
+        password=avery-invented-passphrase
     elif (( ${args[(Ie)-fixture]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_FIXTURE:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_FIXTURE and HEARTH_SNAPSHOT_PASSWORD are not set"
@@ -313,6 +325,8 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
         books=(-openBooks own -signInAs avery -askAboutLedger NO)
         env=(HEARTH_DATA_DIR=$HEARTH_SNAPSHOT_FIXTURE HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
         fresh=1
+        origin=$HEARTH_SNAPSHOT_FIXTURE
+        password=$HEARTH_SNAPSHOT_PASSWORD
     elif (( ${args[(Ie)-household]} )); then
         if [[ -z ${HEARTH_SNAPSHOT_HOUSEHOLD:-} || -z ${HEARTH_SNAPSHOT_PASSWORD:-} ]]; then
             print -u2 "$name: skipped, as HEARTH_SNAPSHOT_HOUSEHOLD and HEARTH_SNAPSHOT_PASSWORD are not set"
@@ -329,8 +343,8 @@ for (( i = 1; i <= ${#states}; i += 2 )); do
             copy=
             if (( fresh )); then
                 copy=$(mktemp -d)
-                cp -R $HEARTH_SNAPSHOT_FIXTURE $copy/household
-                env=(HEARTH_DATA_DIR=$copy/household HEARTH_SIGN_IN_PASSWORD=$HEARTH_SNAPSHOT_PASSWORD)
+                cp -R $origin $copy/household
+                env=(HEARTH_DATA_DIR=$copy/household HEARTH_SIGN_IN_PASSWORD=$password)
             fi
             # Its own process, in the background (`env` becomes the executable, keeping its
             # pid); a state that fails to draw within its time is said and stopped, never

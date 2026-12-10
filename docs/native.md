@@ -243,6 +243,7 @@ What a decision says:
 | `undone` | Taken back; its rows are as they were before it, waiting again unless an earlier decision still holds. |
 | `changed` | Some of what was shown changed since, and was left waiting; the rest, if any, was decided. |
 | `not_one_decision` | The group is not one kind of transaction, so it is not accepted all at once. |
+| `unanswered` | A row of the group has nothing suggested, or waits to be told where its money went, so an accept would apply no answer: nothing is saved (`desk.Unanswered`). Such a group is answered once, its answer given (`move_group`), never accepted. |
 | `not_an_account` | The name given is not a full account name. |
 | `not_yours` | A row goes only to a category or one of the viewer's own accounts; which rule an account broke is never said. |
 | `banks_account` | That account's balance is its bank's, so only the bank's rows go in it. |
@@ -251,6 +252,7 @@ What a decision says:
 | `left` | The row is left for its other owners, waiting for them all; `leave` is the leave, which `undo_leave` takes back. |
 | `not_shared` | Nobody else reviews the row, so there is nobody to leave it for (`desk.NotShared`). |
 
+Every answer also says how many rows the decision decided (`rows`) and how many of those shown it left waiting (`changed`); for a decision of several, `checked` counts, of those left waiting, the ones a balance check of the household's ledger held back, told only when there are any, so every row shown is answered or counted as left, with why, never silently.
 The app reads an outcome it does not know as `unknown`, says it cannot tell what became of the decision, and asks for Review afresh.
 
 A row, group or ruling that is not on the viewer's desk is `missing`, exactly like one that does not exist, and changes nothing.

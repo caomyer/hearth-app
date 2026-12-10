@@ -26,7 +26,7 @@ struct ReviewFocusPane: View {
             .padding(.bottom, compact ? 4 : 6)
             stage
             // Room for what was just done, while it is said, so it never covers a row's text.
-            if ReviewToast.shows(desk.decisions.notice, review: review) {
+            if ReviewToast.shows(desk.decisions.notice, review: review, ui: ui) {
                 Color.clear
                     .frame(height: ReviewLayout.toastRoom)
                     .accessibilityHidden(true)
@@ -34,7 +34,7 @@ struct ReviewFocusPane: View {
             ReviewLegend(review: review, ui: ui)
                 .frame(height: ReviewLayout.legendHeight)
         }
-        .animation(.easeOut(duration: 0.18), value: ReviewToast.shows(desk.decisions.notice, review: review))
+        .animation(.easeOut(duration: 0.18), value: ReviewToast.shows(desk.decisions.notice, review: review, ui: ui))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
         .focusable()
@@ -47,7 +47,7 @@ struct ReviewFocusPane: View {
         }
         .onExitCommand { ReviewActions(desk: desk, ui: ui).run(.escape) }
         .overlay(alignment: .bottom) {
-            ReviewToast(decisions: desk.decisions, review: review)
+            ReviewToast(decisions: desk.decisions, review: review, ui: ui)
                 .padding(.bottom, ReviewLayout.legendHeight + ReviewLayout.toastGap)
         }
         .overlay { overlays }
@@ -102,11 +102,11 @@ struct ReviewFocusPane: View {
     private var overlays: some View {
         switch ui.open {
         case .sheet:
-            if let group = review.offer {
+            if let group = review.offer, let act = ui.act(for: group) {
                 ZStack(alignment: .top) {
                     Color.black.opacity(0.18).ignoresSafeArea()
                         .onTapGesture { ui.close() }
-                    GroupSheet(review: review, ui: ui, group: group)
+                    GroupSheet(review: review, ui: ui, group: group, act: act)
                         .frame(width: 560)
                 }
             }
@@ -221,7 +221,11 @@ struct ReviewLegend: View {
             return [(["\u{2318}\u{21A9}"], "Save and review"), (["Tab"], "Next field"), (["esc"], "Cancel")]
         case .search:
             // As the list's own hint says it: with nothing chosen, Return books nothing.
-            let returnSays = ui.searchChosen ? "Book it and go on" : ReviewUI.chooseFirst
+            var chosenSays = "Book it and go on"
+            if ui.open == .search(.group), let size = review.offer?.rows.count {
+                chosenSays = "See all \(size.formatted()) first"
+            }
+            let returnSays = ui.searchChosen ? chosenSays : ReviewUI.chooseFirst
             return [(["\u{2191}", "\u{2193}"], "Choose"), (["\u{21A9}"], returnSays), (["esc"], "Back")]
         case .note:
             return [(["\u{21A9}"], "Save"), (["esc"], "Cancel")]
@@ -285,19 +289,21 @@ enum ReviewSays {
 struct ReviewToast: View {
     let decisions: Decisions
     let review: ReviewModel
+    let ui: ReviewUI
     @State private var shown: Notice?
 
     /// Whether a notice comes up here: what the desk refused, or a row decided under the
-    /// person, is said on the row instead.
-    static func shows(_ notice: Notice?, review: ReviewModel) -> Bool {
-        guard let notice else { return false }
+    /// person, is said on the row instead; and none once the person has moved on from the row
+    /// it was said over (`ToastLife`).
+    static func shows(_ notice: Notice?, review: ReviewModel, ui: ReviewUI) -> Bool {
+        guard let notice, !ui.toast.gone else { return false }
         return !(notice.tone == .problem && (review.refusal != nil || review.changedUnder != nil))
     }
 
     var body: some View {
         Group {
             // What the desk refused, or a row decided under the person, is said on the row.
-            if let notice = shown, Self.shows(notice, review: review) {
+            if let notice = shown, Self.shows(notice, review: review, ui: ui) {
                 HStack(spacing: 10) {
                     Image(systemName: notice.tone == .done ? "checkmark" : "exclamationmark.triangle")
                         .font(.system(size: 12, weight: .bold))
@@ -343,7 +349,7 @@ struct ReviewToast: View {
         .frame(height: ReviewLayout.toastRoom - 2 * ReviewLayout.toastGap)
         .onChange(of: decisions.notice, initial: true) { _, notice in
             // A refusal is said in place, on the row; only what was done comes up here, and
-            // stays until the person moves on or decides again.
+            // stays until the person moves on from the row it is over, or decides again.
             if let notice, notice.tone == .problem, review.refusal != nil {
                 shown = nil
                 return

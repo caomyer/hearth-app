@@ -101,6 +101,11 @@ public final class ReviewModel {
     /// again for the row it shows.
     public private(set) var revision = 0
     public let decisions: Decisions
+    /// How many decisions and Undos are under way here, the row they bring in front included:
+    /// a row put in front while any is, is theirs, never the person moving on.
+    public private(set) var placing = 0
+    /// Whether a decision or an Undo is under way, here or anywhere the decisions are made.
+    public var isPlacing: Bool { placing > 0 || decisions.isDeciding }
     /// This sitting: what the viewer decided in Review since the app started, which Undo steps
     /// back through.
     public let sitting: Sitting
@@ -397,7 +402,11 @@ public final class ReviewModel {
     /// It is decided on the desk of the choice of whose money the queue was shown under, the
     /// one its answer says, as a group may be one decision on one part's rows alone.
     public func accept(_ group: ReviewGroup) async {
-        guard group.oneDecision else { return }
+        guard case .accept = GroupAct.of(group, answer: nil) else {
+            // Nothing to accept it as: never sent, and never silent either.
+            refusal = ReviewWords.unanswered
+            return
+        }
         await decide(.acceptGroup(name: group.name, rows: rows(of: group), whose: queue?.whose?.chosen), on: nil)
     }
 
@@ -406,6 +415,16 @@ public final class ReviewModel {
         guard let asks = group.where else { return }
         let rows = rows(of: group)
         await decide(.moveGroup(asks.whereGroup(rows: rows), to: destination), on: nil)
+    }
+
+    /// Settles every row `group` shows as `act` says: accepts them as their one suggestion, or
+    /// answers them all with the place the person gave once. One decision, which one Undo takes
+    /// back.
+    public func settle(_ group: ReviewGroup, as act: GroupAct) async {
+        switch act {
+        case .accept: await accept(group)
+        case .answer(let destination): await answer(group, to: destination)
+        }
     }
 
     /// Settles one row against a place: accepts it where that is its suggestion; for a row
@@ -447,6 +466,8 @@ public final class ReviewModel {
     public func undo() async {
         // After the decision under way, so the step it takes back is the newest there is.
         await decisions.settled()
+        placing += 1
+        defer { placing -= 1 }
         KeyRecord.shared.note("review: undo asked, \(queue?.remaining.rows ?? -1) waiting")
         guard let taken = await sitting.undo() else { return }
         KeyRecord.shared.note("review: took back \(taken)")
@@ -461,6 +482,8 @@ public final class ReviewModel {
     }
 
     private func decide(_ decision: Decision, on row: ReviewRow?) async {
+        placing += 1
+        defer { placing -= 1 }
         let result = await decisions.make(decision)
         guard let result else { return }
         if let ruling = result.ruling { sitting.note(.ruled(ruling, row: row?.id)) }

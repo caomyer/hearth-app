@@ -118,20 +118,23 @@ public enum ReviewWords {
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
         case .booked:
             let text: String
-            if case .moveGroup = decision, result.rows > 1 {
-                text = "Saved \(result.rows.formatted()) under \(label)."
-            } else if let row = decision.row {
+            if let row = decision.row {
                 text = "Booked \(row.title) as \(label)."
             } else {
-                text = "Saved under \(label)."
+                text = "\(done(decision, result.rows))."
             }
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
         case .moved:
             let them = result.rows == 1 ? "It moved" : "They moved"
-            let moved = decision.row.map { "Moved \($0.title) to \(label)." } ?? "Moved to \(label)."
+            let moved = decision.row.map { "Moved \($0.title) to \(label)." } ?? "\(done(decision, result.rows))."
             let text =
                 "\(moved) \(them) between your accounts, so \(result.rows == 1 ? "it is" : "they are") neither spending nor income."
             return Notice(text: text, tone: .done, ruling: result.ruling, rows: result.rows)
+        case .checked where decision.row == nil:
+            // A decision of several: what it decided, and how many it left waiting, and why.
+            return Notice(text: left(result, of: decision), tone: .problem, ruling: result.ruling, rows: result.rows)
+        case .unanswered:
+            return Notice(text: unanswered, tone: .problem)
         case .excluded:
             return Notice(
                 text: "Marked as not a transaction. It books nothing.", tone: .done, ruling: result.ruling,
@@ -227,12 +230,49 @@ public enum ReviewWords {
                 ? "That transaction changed since hearth showed it, so it was left waiting. Here it is as it is now."
                 : "Those changed since hearth showed them, so they were left waiting. Here they are as they are now."
         }
-        let done = "\(result.rows.formatted()) decided."
-        let waiting =
-            left == 1
-            ? "1 changed since hearth showed it, so it was left waiting."
-            : "\(left.formatted()) changed since hearth showed them, so they were left waiting."
-        return "\(done) \(waiting)"
+        return Self.left(result, of: decision)
+    }
+
+    /// A group's accept refused, as it has no answer to apply: nothing is saved.
+    public static let unanswered =
+        "Nothing was saved: a transaction of that group has nothing suggested, so there is no answer to accept. Say what it is, or where its money went, first."
+
+    /// What a decision of several did, and each row it left waiting, counted by why: changed
+    /// since hearth showed it, or held back by a balance check of the household's ledger.
+    static func left(_ result: ActResult, of decision: Decision) -> String {
+        let checked = min(result.checked, result.changed)
+        let changed = result.changed - checked
+        let decided = result.rows > 0 ? "\(done(decision, result.rows)). " : "Nothing was saved. "
+        var why: [String] = []
+        if changed > 0 {
+            why.append("\(changed.formatted()) changed since hearth showed \(changed == 1 ? "it" : "them")")
+        }
+        if checked > 0 {
+            why.append("\(checked.formatted()) would change an account whose balance your ledger checks")
+        }
+        let waiting = result.changed
+        switch why.count {
+        case 0:
+            return decided.trimmingCharacters(in: .whitespaces)
+        case 1 where changed > 0:
+            return decided + "\(why[0].prefix(1).uppercased() + why[0].dropFirst()), so \(changed == 1 ? "it was" : "they were") left waiting."
+        case 1:
+            return decided + "\(checked == 1 ? "1 was" : "\(checked.formatted()) were") left waiting, as \(checked == 1 ? "it" : "they") would change an account whose balance your ledger checks."
+        default:
+            return decided + "\(waiting.formatted()) were left waiting: \(why.joined(separator: ", and "))."
+        }
+    }
+
+    /// What a decision of several did to `rows` of them, as a notice begins: "Accepted 3 as
+    /// Groceries", "Booked 25 as Wages", "Moved 25 to Savings".
+    static func done(_ decision: Decision, _ rows: Int) -> String {
+        let count = rows.formatted()
+        switch decision {
+        case .moveGroup(_, .account(let account)): return "Moved \(count) to \(account.name)"
+        case .moveGroup(_, let to): return "Booked \(count) as \(to.label)"
+        case .acceptGroup: return "Accepted \(count) as \(destination(of: decision))"
+        default: return "\(count) decided"
+        }
     }
 
     /// The row a decision of one row is about, as a notice names it, with its space; nothing

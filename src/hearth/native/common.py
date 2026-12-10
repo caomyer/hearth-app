@@ -145,6 +145,10 @@ class Acted(StrEnum):
     decided."""
     NOT_ONE_DECISION = "not_one_decision"
     """The group is not one kind of transaction, so it cannot be accepted all at once."""
+    UNANSWERED = "unanswered"
+    """A row of the group has nothing suggested, or waits to be told where its money went, so
+    an accept would apply no answer: nothing is saved. Such a group is answered once, its
+    answer given (`move_group`), never accepted (``desk.Unanswered``)."""
     NOT_AN_ACCOUNT = "not_an_account"
     """The name given is not a full account name."""
     NOT_YOURS = "not_yours"
@@ -212,6 +216,10 @@ class Decided:
     back (``hearth.told``)."""
     group: str | None = None
     """The id of a group an act made."""
+    checked: int = 0
+    """Of `changed`, the rows of a decision of several left waiting because deciding them
+    would break a balance check the household's ledger holds (``desk.Checked``); told only
+    when there are any."""
 
     def wire(self) -> Answer:
         told: Answer = {
@@ -220,6 +228,8 @@ class Decided:
             "rows": self.rows,
             "changed": self.changed,
         }
+        if self.checked:
+            told["checked"] = self.checked
         if self.entry is not None:
             told["entry"] = self.entry
         if self.account is not None:

@@ -180,7 +180,7 @@ private struct ReviewMenu: Commands {
                     .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: [])
                     .disabled(!row || (review?.answers ?? 0) < number)
             }
-            Button("Accept the Group\u{2026}") { review?.run(.group) }
+            Button(review?.groupTitle ?? "Accept the Group\u{2026}") { review?.run(.group) }
                 .keyboardShortcut("a", modifiers: [])
                 .disabled(!row || review?.canGroup != true)
             Button("Split into Parts\u{2026}") { review?.run(.split) }

@@ -12,7 +12,17 @@ from hearth.disclosure import may_learn, rulings_in
 from hearth.native.common import Acted, Decided
 from hearth.native.doorway import Doorway
 from tests.conftest import FakeClock
-from tests.native.unusual import GATE, HOME, LEFT_NOTE, STORE, STORE_CARD, ask, build_unusual
+from tests.native.unusual import (
+    GATE,
+    HOME,
+    LEFT_NOTE,
+    STORE,
+    STORE_CARD,
+    WREN,
+    WREN_DAYS,
+    ask,
+    build_unusual,
+)
 from tests.test_carrying import NOW
 
 
@@ -89,3 +99,88 @@ def test_how_the_store_card_was_paid_before_reads_from_the_rows_own_side(made: S
 
     assert paid["amount"] == "-45.00"
     assert [(r["booked"], r["amount"]) for r in before] == [(STORE, "-45.00"), (STORE, "-45.00")]
+
+
+def _wren(avery: Doorway) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The pay days' group, as the one queue holds it, and its rows."""
+    found = ask(avery, "review", {"elsewhere": True})
+    paid = [r for r in found["rows"] if WREN in (r["narration"], r["payee"])]
+    groups = [g for g in found["groups"] if paid and paid[0]["id"] in g["rows"]]
+    return (groups[0] if groups else {}), paid
+
+
+def _income(group: dict[str, Any]) -> str:
+    """The first category the group may be answered with, income first where there is one."""
+    return str(group["where"]["categories"][0]["name"])
+
+
+def test_the_pay_days_wait_as_one_group_with_no_answer_to_begin_with(made: Settings) -> None:
+    group, paid = _wren(door(made))
+
+    assert len(paid) == len(WREN_DAYS)
+    assert all(r["elsewhere"] and r["suggested"] is None for r in paid)
+    assert set(group["rows"]) == {r["id"] for r in paid}
+    asks = group["where"]
+    assert (asks["question"], asks["learned"], asks["by_account"]) == ("came", None, False)
+    # Named by the bank's words as given, and never one decision to accept.
+    assert group["title"] == WREN
+    assert group["one_decision"] is False
+
+
+@pytest.mark.parametrize("named", ["queue", "import"])
+def test_a_group_with_no_answer_is_refused_never_accepted(made: Settings, named: str) -> None:
+    """Accepting rows nothing is suggested for would apply nothing: refused, saying so, and
+    nothing recorded, by the name the queue gives the group or the one the import gave it."""
+    avery = door(made)
+    group, paid = _wren(avery)
+    shown = {r["id"]: "Equity:Review:Unresolved" for r in paid}
+    imported = ask(avery, "review_row", {"id": paid[0]["id"]})["row"]["group"]
+    assert imported == "Transfer in: account transfer"
+    before = [(r["id"], r["says"]) for r in paid]
+
+    done = avery.act(
+        "accept_group", {"group": imported if named == "import" else group["name"], "rows": shown}
+    )
+
+    # The group the queue shows is answered, never accepted: no such group to accept.
+    assert done == (Decided(Acted.UNANSWERED) if named == "import" else Acted.MISSING)
+    assert [(r["id"], r["says"]) for r in _wren(door(made))[1]] == before
+
+
+def test_the_pay_days_answered_once_are_all_five_and_one_undo_takes_them_back(
+    made: Settings,
+) -> None:
+    avery = door(made)
+    group, paid = _wren(avery)
+    rows = {r["id"]: r["says"] for r in paid}
+
+    done = avery.act(
+        "move_group", {"title": group["title"], "rows": rows, "category": _income(group)}
+    )
+
+    assert isinstance(done, Decided)
+    assert (done.outcome, done.rows, done.changed, done.checked) == (Acted.BOOKED, 5, 0, 0)
+    assert _wren(door(made))[1] == []
+    assert done.ruling is not None
+    assert avery.act("undo", {"ruling": done.ruling}) == Decided(Acted.UNDONE, rows=5)
+    assert len(_wren(door(made))[1]) == len(WREN_DAYS)
+
+
+def test_rows_an_answer_cannot_stand_for_are_left_waiting_and_counted(made: Settings) -> None:
+    """Two of the five changed since they were shown: three are answered, two left waiting, and
+    the answer says how many of each, and why."""
+    avery = door(made)
+    group, paid = _wren(avery)
+    rows = {r["id"]: r["says"] for r in paid}
+    for review_id in list(rows)[:2]:
+        rows[review_id] = "as-shown-before"
+
+    done = avery.act(
+        "move_group", {"title": group["title"], "rows": rows, "category": _income(group)}
+    )
+
+    assert isinstance(done, Decided)
+    assert (done.outcome, done.rows, done.changed, done.checked) == (Acted.CHANGED, 3, 2, 0)
+    assert done.ruling is not None
+    assert avery.act("undo", {"ruling": done.ruling}) == Decided(Acted.UNDONE, rows=3)
+    assert len(_wren(door(made))[1]) == len(WREN_DAYS)

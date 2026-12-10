@@ -61,6 +61,9 @@ public struct ActResult: Decodable, Sendable, Equatable {
     public let rows: Int
     /// How many of the rows shown it left waiting, because they changed since.
     public let changed: Int
+    /// Of `changed`, the rows of a decision of several a balance check of the household's
+    /// ledger held back; 0 from an engine that does not tell it.
+    public var checked: Int = 0
     /// The entry an act made or changed, by its id.
     public let entry: String?
     /// The account an act named, by its id.
@@ -100,12 +103,14 @@ public struct ActResult: Decodable, Sendable, Equatable {
 
     public init(
         outcome: ActOutcome, ruling: String? = nil, rows: Int = 0, changed: Int = 0,
-        entry: String? = nil, account: String? = nil, leave: String? = nil, refused: Refusal? = nil
+        entry: String? = nil, account: String? = nil, leave: String? = nil, refused: Refusal? = nil,
+        checked: Int = 0
     ) {
         self.outcome = outcome
         self.ruling = ruling
         self.rows = rows
         self.changed = changed
+        self.checked = checked
         self.entry = entry
         self.account = account
         self.leave = leave
@@ -113,7 +118,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case outcome, ruling, rows, changed, entry, account, leave, refused, act, group
+        case outcome, ruling, rows, changed, checked, entry, account, leave, refused, act, group
     }
 
     public init(from decoder: any Decoder) throws {
@@ -122,6 +127,7 @@ public struct ActResult: Decodable, Sendable, Equatable {
         ruling = try container.decodeIfPresent(String.self, forKey: .ruling)
         rows = try container.decodeIfPresent(Int.self, forKey: .rows) ?? 0
         changed = try container.decodeIfPresent(Int.self, forKey: .changed) ?? 0
+        checked = try container.decodeIfPresent(Int.self, forKey: .checked) ?? 0
         entry = try container.decodeIfPresent(String.self, forKey: .entry)
         account = try container.decodeIfPresent(String.self, forKey: .account)
         leave = try container.decodeIfPresent(String.self, forKey: .leave)

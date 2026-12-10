@@ -639,7 +639,10 @@ enum StartScreen {
     /// `end` (every row skipped, so the end shows what was left), `hidden` (the queue folded
     /// away), or `transactions:<payee>` (Transactions opened on that row in its editor, as a
     /// person goes on to it, so a row decided in the steps before shows its history in one
-    /// launch); and `-reviewNotice <words>` says a notice as a decision would.
+    /// launch); `answer` (A on a row "Where did it go?" asks: the search of the one answer for
+    /// all its group), `answer:<label>` (that answer chosen, so the sheet shows the rows it will
+    /// answer), `group` (the group settled as its sheet would) and `undo` (Undo, as U); and
+    /// `-reviewNotice <words>` says a notice as a decision would.
     static var reviewState: String? {
         #if DEBUG
             UserDefaults.standard.string(forKey: "reviewState")
@@ -862,7 +865,29 @@ enum StartScreen {
                 await review.accept(row)
             }
         case "group":
-            if let group = review.offer { await review.accept(group) }
+            // The group settled as its sheet would: as suggested, or with the answer chosen.
+            if let group = review.offer, let act = ui.act(for: group) {
+                ui.close()
+                await review.settle(group, as: act)
+            }
+        case "answer":
+            // A, as a person presses it: a group "Where did it go?" asks opens the search of
+            // its one answer; with `answer:<label>`, that answer chosen, as a click on it
+            // would, so the sheet shows every row it will answer.
+            ReviewActions(desk: desk, ui: ui).run(.group, isARepeat: false)
+            ui.typed = words ?? ""
+            if let words, let group = review.offer, let asks = group.where {
+                let accounts = asks.accounts.map(Destination.account) + (asks.learned.map { [.account($0.account)] } ?? [])
+                let categories = asks.categories.map(Destination.category)
+                    + (ui.front(review.selectedRow?.id ?? "", desk: desk).detail.content?.categories.map { .category($0.ref) } ?? [])
+                if let chosen = (accounts + categories).first(where: { $0.label == words }) {
+                    ui.close()
+                    ui.groupAnswer = chosen
+                    ui.open = .sheet
+                }
+            }
+        case "undo":
+            await review.undo()
         case "leave":
             if let row = review.selectedRow {
                 let names = ui.front(row.id, desk: desk).editor.draft?.entry.account?.sharedWith ?? []

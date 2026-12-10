@@ -443,7 +443,9 @@ struct ReviewList: View {
                 List(selection: selection) {
                     ForEach(groupsInOrder, id: \.name) { group in
                         ListGroupHeading(review: review, group: group, queue: queue, current: current?.name == group.name) {
-                            ui.open = .sheet
+                            // As A does: a group "Where did it go?" asks is answered once, on
+                            // its row, before the sheet of its rows.
+                            ReviewActions(desk: desk, ui: ui).run(.group, isARepeat: false)
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                         .listRowSeparator(.hidden)
@@ -497,15 +499,15 @@ struct ReviewList: View {
             ReviewLegend(review: review, ui: ui)
                 .frame(height: ReviewLayout.legendHeight)
         }
-        .overlay { if ui.open == .sheet, let group = review.offer { sheet(group) } }
+        .overlay { if ui.open == .sheet, let group = review.offer, let act = ui.act(for: group) { sheet(group, act) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.listing")
     }
 
-    private func sheet(_ group: ReviewGroup) -> some View {
+    private func sheet(_ group: ReviewGroup, _ act: GroupAct) -> some View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.18).onTapGesture { ui.close() }
-            GroupSheet(review: review, ui: ui, group: group).frame(width: 560)
+            GroupSheet(review: review, ui: ui, group: group, act: act).frame(width: 560)
         }
     }
 
@@ -545,11 +547,11 @@ private struct ListGroupHeading: View {
                 .foregroundStyle(Palette.ink3)
                 .monospacedDigit()
             Spacer(minLength: 8)
-            if group.oneDecision, group.size > 1 {
+            if case .accept(let suggested) = GroupAct.of(group, answer: nil), group.size > 1 {
                 if current {
-                    ActButton(title: "Accept \(group.rows.count.formatted()) as \(group.suggested.first?.label ?? "suggested")", key: "A", action: accept)
+                    ActButton(title: "Accept \(group.rows.count.formatted()) as \(suggested.label)", key: "A", action: accept)
                 } else {
-                    Button("Accept \(group.rows.count.formatted()) as \(group.suggested.first?.label ?? "suggested")") {
+                    Button("Accept \(group.rows.count.formatted()) as \(suggested.label)") {
                         if let first = group.rows.first { review.selection = .row(first) }
                         accept()
                     }
