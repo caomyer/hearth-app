@@ -104,14 +104,33 @@ struct CategorySearch: View {
     private var prompt: String {
         if case .search(.accounts) = ui.open { return "Type one of your accounts" }
         if case .search(.elsewhere(accounts: true)) = ui.open { return "Type one of your accounts" }
+        if ui.open == .search(.group) {
+            return answersByCategory ? "Type one of your accounts, or a category" : "Type one of your accounts"
+        }
         return "Type a category or a ledger path"
+    }
+
+    /// The group "Where did it go?" asks of the row, all of which the group search answers.
+    private var asks: WhereAsk? { review.queue?.group(of: row)?.where }
+
+    /// Whether the group's question may be answered by a category: not a card's payment.
+    private var answersByCategory: Bool {
+        guard let question = asks?.question else { return true }
+        return question != .paidTo && question != .paidFrom
+    }
+
+    /// What Return does with a line chosen: books it, or for a group, shows every row the
+    /// answer would settle first.
+    private var returnSays: String {
+        guard ui.open == .search(.group), let size = review.offer?.rows.count else { return "book it and go on" }
+        return "see all \(size.formatted()) first"
     }
 
     private func results(_ found: [SearchOption]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if found.isEmpty {
-                    Text("Nothing matches. Categories come from your ledger.")
+                    Text(nothingFound)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Palette.ink3)
                         .padding(.horizontal, 12)
@@ -146,7 +165,7 @@ struct CategorySearch: View {
                 HStack(spacing: 4) {
                     Keycap("Return")
                     // With nothing chosen, Return books nothing: the person types or chooses.
-                    Text(chosen(found) == nil ? ReviewUI.chooseFirst.lowercasedFirst : "book it and go on")
+                    Text(chosen(found) == nil ? "type or choose one first" : returnSays)
                 }
                 HStack(spacing: 4) {
                     Keycap("esc")
@@ -170,6 +189,17 @@ struct CategorySearch: View {
         .accessibilityIdentifier("review.results")
     }
 
+    /// What the list says with nothing in it: for one of the viewer's accounts hearth does not
+    /// see, that none is named yet, where nothing was typed.
+    private var nothingFound: String {
+        let accountsOnly = ui.open == .search(.elsewhere(accounts: true)) || (ui.open == .search(.group) && !answersByCategory)
+        guard accountsOnly else { return "Nothing matches. Categories come from your ledger." }
+        if (asks?.accounts ?? []).isEmpty {
+            return "No account of yours that hearth does not see is named yet. Add one by hand in Accounts."
+        }
+        return "None of your accounts that hearth does not see matches."
+    }
+
     /// The line chosen: where the person moved, else as `Chooser` says, never a most used
     /// category nobody chose.
     private func chosen(_ found: [SearchOption]) -> Int? {
@@ -186,6 +216,14 @@ struct CategorySearch: View {
         guard let destination = option.destination else {
             review.say(refusal: ReviewWords.closedCategory(option.label, on: Figures.day(row.date, asOf: review.queue?.asOf)))
             ui.close()
+            return
+        }
+        if ui.open == .search(.group) {
+            // The answer for every row of the group: nothing is decided until the sheet of the
+            // rows it will answer is confirmed.
+            ui.close()
+            ui.groupAnswer = destination
+            ui.open = .sheet
             return
         }
         ui.close()
@@ -205,6 +243,8 @@ struct CategorySearch: View {
                 found = accounts(words)
             case .elsewhere(let mine):
                 found = mine ? elsewhereAccounts(words) : elsewhereCategories(words)
+            case .group:
+                found = groupAnswers(words)
             }
         }
         // With nothing typed, the row's own suggestion first, under its own heading, and chosen.
@@ -219,9 +259,11 @@ struct CategorySearch: View {
                     closed: first.closed, section: Self.suggested)
             }
         }
-        if words.contains(":"), !found.contains(where: { $0.path.lowercased() == words }),
-            ui.open == .search(.categories)
-        {
+        // A full ledger name typed that no line holds, wherever a category may answer.
+        let takesTyped =
+            ui.open == .search(.categories) || ui.open == .search(.elsewhere(accounts: false))
+            || (ui.open == .search(.group) && answersByCategory)
+        if words.contains(":"), !found.contains(where: { $0.path.lowercased() == words }), takesTyped {
             let name = ui.typed.trimmingCharacters(in: .whitespaces)
             found.append(
                 SearchOption(
@@ -280,23 +322,49 @@ struct CategorySearch: View {
     }
 
     private func elsewhereAccounts(_ words: String) -> [SearchOption] {
-        let asks = review.queue?.group(of: row)?.where
-        return (asks?.accounts ?? []).filter { matches($0.name, "", words) }.map { account in
+        (asks?.accounts ?? []).filter { matches($0.name, "", words) }.map { account in
             SearchOption(
                 kind: .account(account), label: account.name, path: "", hint: "Hearth does not see it",
                 closed: false, section: "My accounts")
         }
     }
 
-    private func elsewhereCategories(_ words: String) -> [SearchOption] {
-        let asks = review.queue?.group(of: row)?.where
-        let section = words.isEmpty ? "Most used" : "Categories"
-        return ranked(
-            (asks?.categories ?? []).filter { matches($0.label, $0.name, words) }.map { category in
+    /// The categories "Someone else" offers: those rows like it were booked to, then every
+    /// other the row may be booked to, so income is never answered from spending alone.
+    private func elsewhereCategories(_ words: String, section named: String? = nil) -> [SearchOption] {
+        let section = named ?? (words.isEmpty ? "Most used" : "Categories")
+        let first = (asks?.categories ?? []).map { category in
+            SearchOption(
+                kind: .category(category), label: category.label, path: category.name, hint: "",
+                closed: false, section: section)
+        }
+        let listed = Set(first.map(\.path))
+        let rest = (detail?.categories ?? []).filter { !listed.contains($0.name) }.map { category in
+            SearchOption(
+                kind: .category(category.ref), label: category.label, path: category.name, hint: hint(category),
+                closed: !category.open, section: section)
+        }
+        return ranked((first + rest).filter { matches($0.label, $0.path, words) }, words)
+    }
+
+    /// Where all of a group went, given once: what rows like it went to before, chosen to begin
+    /// with, the viewer's other accounts hearth does not see, then, where the question allows
+    /// it, the categories "Someone else" offers.
+    private func groupAnswers(_ words: String) -> [SearchOption] {
+        let learned = asks?.learned
+        var found: [SearchOption] = []
+        if let learned, matches(learned.account.name, "", words) {
+            let like = "Like \(learned.like.formatted()) past \(learned.like == 1 ? "decision" : "decisions")"
+            found.append(
                 SearchOption(
-                    kind: .category(category), label: category.label, path: category.name, hint: "",
-                    closed: false, section: section)
-            }, words)
+                    kind: .account(learned.account), label: learned.account.name, path: "", hint: like, closed: false,
+                    section: Self.suggested))
+        }
+        found += elsewhereAccounts(words).filter { option in learned.map { option.kind != .account($0.account) } ?? true }
+        if answersByCategory {
+            found += elsewhereCategories(words, section: asks.map { ReviewWords.other($0.question) } ?? "Someone else")
+        }
+        return found
     }
 }
 
@@ -526,23 +594,25 @@ enum DraftDisplay {
 
 // MARK: A group's accept
 
-/// Every row a group's accept would settle, before it does: Return accepts exactly those;
-/// Escape goes back to the one row. Never a surprise bulk act, and never offered for a group
-/// of guesses.
+/// Every row a group's accept, or the answer given once for all of it, would settle, before it
+/// does: Return settles exactly those; Escape goes back to the one row. Never a surprise bulk
+/// act, never offered for a group of guesses, and never opened with nothing to apply: what it
+/// says it will do (`act`) is what it does.
 struct GroupSheet: View {
     let review: ReviewModel
     let ui: ReviewUI
     let group: ReviewGroup
+    let act: GroupAct
     @FocusState private var focused: Bool
 
     var body: some View {
         let rows = review.rows(of: group)
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(heading(rows))
+                Text(GroupWords.heading(act, count: rows.count))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                Text(explained)
+                Text(GroupWords.explained(act, asks: group.where))
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.ink2)
                     .lineSpacing(2)
@@ -591,7 +661,7 @@ struct GroupSheet: View {
                     .foregroundStyle(Palette.ink2)
                 Spacer()
                 ActButton(title: "Cancel", key: "esc") { ui.close() }
-                PrimaryKeyButton(title: group.where != nil ? "Answer \(rows.count.formatted())" : "Accept \(rows.count.formatted())", key: "\u{21A9}") {
+                PrimaryKeyButton(title: GroupWords.confirm(act, count: rows.count), key: "\u{21A9}") {
                     accept()
                 }
                 .accessibilityIdentifier("review.sheet.accept")
@@ -620,27 +690,18 @@ struct GroupSheet: View {
         .accessibilityIdentifier("review.sheet")
     }
 
-    private func heading(_ rows: [ReviewRow]) -> String {
-        if let asks = group.where {
-            return "Answer all \(rows.count.formatted()) of \(asks.title.lowercasedFirst) the same way?"
-        }
-        return "Accept all \(rows.count.formatted()) as \(group.suggested.first?.label ?? "suggested")?"
-    }
-
-    private var explained: String {
-        let as_ = group.suggested.first?.label ?? "suggested"
-        return "Each is suggested as \(as_). These are the ones waiting now; one that arrives later waits to be seen. One Undo takes all of them back."
-    }
-
     private func accept() {
         ui.close()
-        if group.where != nil, let row = review.selectedRow,
-            case .account(let account, _) = ReviewAnswers.elsewhere(row, review: review).first
-        {
-            Task { await review.answer(group, to: .account(account)) }
-            return
-        }
-        Task { await review.accept(group) }
+        Task { await review.settle(group, as: act) }
+    }
+}
+
+extension ReviewUI {
+    /// What the sheet over `group` would settle it as: its one suggestion, or the answer given
+    /// for all of it; nil, and no sheet, when there is nothing to apply.
+    @MainActor
+    func act(for group: ReviewGroup?) -> GroupAct? {
+        group.flatMap { GroupAct.of($0, answer: groupAnswer) }
     }
 }
 
@@ -738,7 +799,7 @@ enum ReviewKeyMap {
                 Key(keys: ["\u{21A9}"], short: "Accept, or what the row\u{2019}s Return says", long: "Accept as suggested, or do what the row\u{2019}s Return says (Confirm, the matching account)"),
                 Key(keys: ["C"], short: "Type a category, Return books it", long: "Type a category; Return books it and moves on"),
                 Key(keys: ["1", "2", "3"], short: "One of the row\u{2019}s own answers", long: "Pick one of the row\u{2019}s own answers (ways it was booked before, where it went)"),
-                Key(keys: ["A"], short: "Accept the group, after seeing it", long: "Accept the group, after seeing its rows"),
+                Key(keys: ["A"], short: "Accept or answer the group, after seeing it", long: "Accept the group, or answer all of it once, after seeing its rows"),
                 Key(keys: ["\u{21E7}S"], short: "Split into parts", long: "Split into parts"),
                 Key(keys: ["T"], short: "Between my own accounts", long: "Between my own accounts"),
                 Key(keys: ["X"], short: "Not a transaction, where allowed", long: "Not a transaction, where its bank allows it"),

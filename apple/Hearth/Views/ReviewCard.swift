@@ -248,10 +248,12 @@ struct ReviewCard: View {
             let size = group.rows.count
             HStack(spacing: 12) {
                 Group {
+                    // The group's name is never bent to fit a sentence: the row's own title
+                    // already says it, as the bank or the books wrote it.
                     if row.elsewhere {
-                        Text("\((size - 1).formatted()) more \(group.title.lowercasedFirst) wait. \(Text("Answer all \(size.formatted()) the same way.").foregroundStyle(Palette.ink2))")
+                        Text("\(GroupWords.more(group, count: size)) \(Text("Answer all \(size.formatted()) the same way.").foregroundStyle(Palette.ink2))")
                     } else {
-                        Text("\((size - 1).formatted()) more wait as \(group.suggested.first?.label ?? "suggested"). \(Text("Look them over and accept all \(size.formatted()) at once.").foregroundStyle(Palette.ink2))")
+                        Text("\(GroupWords.more(group, count: size)) \(Text("Look them over and accept all \(size.formatted()) at once.").foregroundStyle(Palette.ink2))")
                     }
                 }
                 .foregroundStyle(Palette.ink)
@@ -421,7 +423,9 @@ struct ReviewDecisionBox: View {
 
     @ViewBuilder
     private var elsewhere: some View {
-        Text("Where did it go?")
+        // As its group asks it, money in asked where it came from; answering the whole group,
+        // the question is asked of all of it.
+        Text(groupAsked ?? asks.map { ReviewWords.question($0.question) } ?? "Where did it go?")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.ink2)
         VStack(spacing: 6) {
@@ -439,6 +443,12 @@ struct ReviewDecisionBox: View {
     }
 
     private var asks: WhereAsk? { review.queue?.group(of: row)?.where }
+
+    /// The question of every row of the group, while its one answer is being chosen.
+    private var groupAsked: String? {
+        guard ui.open == .search(.group), let asks, let size = review.offer?.rows.count else { return nil }
+        return GroupWords.question(asks.question, count: size)
+    }
 
     private func isAccount(_ answer: ReviewAnswers.Elsewhere) -> Bool {
         if case .account = answer { return true }
@@ -541,8 +551,10 @@ private struct ElsewhereOption: View {
             let kind = asks.map(ReviewWords.unseenAccount) ?? "an account of yours hearth does not see"
             guard let like else { return kind.prefix(1).uppercased() + kind.dropFirst() }
             return "Like \(like.formatted()) past \(like == 1 ? "decision" : "decisions") · \(kind)"
-        case .another: return "One hearth sees, or one you named before"
-        case .someoneElse: return "It was spending; choose a category"
+        // Only one hearth does not see may answer: one it sees takes its bank's rows alone.
+        case .another: return "One you named that hearth does not see"
+        case .someoneElse:
+            return asks?.question == .came ? "It was income; choose a category" : "It was spending; choose a category"
         }
     }
 }
@@ -914,13 +926,5 @@ extension View {
                     RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1)
                 }
             }
-    }
-}
-
-extension String {
-    /// With its first letter lower case, as a group's title is read inside a sentence.
-    var lowercasedFirst: String {
-        guard let first else { return self }
-        return first.lowercased() + dropFirst()
     }
 }

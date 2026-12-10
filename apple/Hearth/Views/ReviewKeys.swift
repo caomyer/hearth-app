@@ -84,6 +84,8 @@ struct ReviewCommands {
     let canScope: Bool
     let answers: Int
     let acceptTitle: String
+    /// The Review menu's A: a group is accepted, or a group "Where did it go?" asks answered.
+    let groupTitle: String
     let order: ReviewOrder
     let listing: Bool
     let railShown: Bool
@@ -108,6 +110,7 @@ struct ReviewCommands {
         canScope = (row?.may?.scope ?? false) || review.query.merchantOf != nil
         answers = row.map { ReviewAnswers.count(for: $0, review: review, ui: ui) } ?? 0
         acceptTitle = row.map { ReviewSays.returnSays(for: $0, review: review) } ?? "Accept"
+        groupTitle = row?.elsewhere ?? false ? "Answer the Group\u{2026}" : "Accept the Group\u{2026}"
         order = review.query.order
         listing = ui.listing
         railShown = ui.railShown
@@ -257,7 +260,14 @@ struct ReviewActions {
             answer(number, row)
         case .group:
             guard review.offer != nil else { return }
-            ui.open = .sheet
+            if row?.elsewhere ?? false {
+                // Nothing to apply yet: the answer is given once, on the row, then the sheet
+                // shows every row it will answer before anything is decided.
+                ui.listing = false
+                ui.openSearch(.group)
+            } else {
+                ui.open = .sheet
+            }
         case .split:
             guard let row, !ReviewKind.isDifference(row), !row.elsewhere else { return }
             ui.open = .split

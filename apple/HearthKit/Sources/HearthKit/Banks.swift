@@ -141,6 +141,10 @@ public enum ActOutcome: String, Sendable, CaseIterable {
     case changed
     /// The group is not one kind of transaction, so it is not accepted all at once.
     case notOneDecision = "not_one_decision"
+    /// A row of the group has nothing suggested, or waits to be told where its money went, so
+    /// an accept would apply no answer: nothing was saved. Such a group is answered, never
+    /// accepted.
+    case unanswered
     /// The name typed is not a full account name.
     case notAnAccount = "not_an_account"
     /// A row goes only to a category or one of the viewer's own accounts.

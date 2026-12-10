@@ -26,7 +26,7 @@ private func queue(_ groups: [(name: String, rows: [String], one: Bool)], rows: 
         let ids = group.rows.map { "\"\($0)\"" }.joined(separator: ",")
         return #"""
             {"name":"\#(group.name)","title":"\#(group.name)","size":\#(group.rows.count),"total":"-10.00","moved":"10.00",
-             "suggested":[],"one_decision":\#(group.one),"least_sure":"Suggested by a rule","rows":[\#(ids)]}
+             "suggested":\#(group.one ? #"[{"name":"Expenses:\#(group.name)","label":"\#(group.name)"}]"# : "[]"),"one_decision":\#(group.one),"least_sure":"Suggested by a rule","rows":[\#(ids)]}
             """#
     }
     let count = groups.reduce(0) { $0 + $1.rows.count }
@@ -1004,4 +1004,182 @@ private final class Flag: @unchecked Sendable {
     var raised: Bool { lock.withLock { value } }
 
     func raise() { lock.withLock { value = true } }
+}
+
+/// Pay days a bank calls transfers in, one merchant's words alike, which nothing pairs and
+/// nothing suggests: one group "Where did it go?" asks, with no answer to begin with, as Plaid's
+/// Sandbox sends a payroll's deposits (`tests.native.unusual`, `WREN`).
+private let payDays: String = {
+    let ids = ["p1", "p2", "p3"]
+    let rows = ids.map { id in
+        #"{"id":"\#(id)","kind":"transaction","group":"g-pay","group_title":"ACH Electronic CreditZQ WREN PAY 004411","date":"2026-10-01","payee":"ACH Electronic CreditZQ WREN PAY 004411","narration":"ACH Electronic CreditZQ WREN PAY 004411","account":{"id":"chk","name":"Checking"},"amount":"1200.00","currency":"USD","suggested":null,"reason":"Nothing suggested","excludable":false,"says":"says-\#(id)","elsewhere":true,"left":null,"may":{"leave":false,"scope":true}}"#
+    }
+    let asks = #"{"key":"g-pay","title":"ACH Electronic CreditZQ WREN PAY 004411","question":"came","total":"3600.00","moved":"3600.00","since":"2026-09-04","mask":null,"described_once":true,"learned":null,"accounts":[{"id":"jar","name":"Zq Cash jar"}],"categories":[{"name":"Income:Zq:Wages","label":"Wages"}],"chosen":"new","by_account":false}"#
+    return #"""
+        {"state":"ready","computed_at":"2026-10-15T12:00:00Z","as_of":"2026-10-15","currency":"USD",
+         "recomputing":false,"order":"size","remaining":{"rows":3,"moved":"3600.00"},
+         "shown":{"rows":3,"moved":"3600.00"},"filtered":false,"reviewed":0,"total":3,
+         "groups_waiting":1,"oldest":null,"changed":0,"revised":0,"kept":0,
+         "elsewhere":{"rows":0,"moved":"0"},"accounts":[],"categories":[],
+         "groups":[{"name":"g-pay","title":"ACH Electronic CreditZQ WREN PAY 004411","size":3,"total":"3600.00","moved":"3600.00",
+          "suggested":[],"one_decision":false,"least_sure":"Nothing suggested","rows":["p1","p2","p3"],"where":\#(asks)}],
+         "rows":[\#(rows.joined(separator: ","))]}
+        """#
+}()
+
+@Suite("Answering a whole group once")
+@MainActor
+struct AnswerGroupTests {
+    private let wages = CategoryRef(name: "Income:Zq:Wages", label: "Wages")
+    private let jar = AccountRef(id: "jar", name: "Zq Cash jar")
+
+    private func model(_ engine: ScriptedReview) -> (ReviewModel, Desk) {
+        let desk = Desk(engine: engine, pause: { _ in })
+        return (desk.review, desk)
+    }
+
+    private func group(_ json: String) throws -> ReviewGroup {
+        let found: Answer<ReviewQueue> = try decode(json)
+        guard case .ready(let queue) = found else { throw Engine.Failure.stopped }
+        return queue.groups[0]
+    }
+
+    @Test("a group with no answer yet offers nothing to settle it with until one is given")
+    func nothingToApplyUntilAnswered() throws {
+        let pay = try group(payDays)
+        #expect(GroupAct.of(pay, answer: nil) == nil)
+        #expect(GroupAct.of(pay, answer: .category(wages)) == .answer(.category(wages)))
+        // A group of one suggestion is accepted as it; a group of none has nothing to accept.
+        let kites = try group(queue([("Kites", ["k1"], true)], rows: [row("k1", group: "Kites")]))
+        #expect(GroupAct.of(kites, answer: nil) == .accept(CategoryRef(name: "Expenses:Kites", label: "Kites")))
+        let mixed = try group(queue([("Unsure", ["u1"], false)], rows: [unsure]))
+        #expect(GroupAct.of(mixed, answer: .category(wages)) == nil)
+    }
+
+    @Test("the sheet says what each row becomes, never 'as suggested', its question asked of all")
+    func sheetWords() throws {
+        let pay = try group(payDays)
+        let moved = GroupAct.answer(.account(jar))
+        #expect(GroupWords.heading(moved, count: 25) == "Move all 25 to Zq Cash jar?")
+        #expect(
+            GroupWords.explained(moved, asks: pay.where).hasPrefix(
+                "Each becomes a transfer from Zq Cash jar, an account of yours hearth does not see, so none of it is spending or income."))
+        #expect(GroupWords.confirm(moved, count: 25) == "Move 25")
+        let booked = GroupAct.answer(.category(wages))
+        #expect(GroupWords.heading(booked, count: 25) == "Book all 25 as Wages?")
+        #expect(GroupWords.explained(booked, asks: pay.where).hasPrefix("Each goes to Wages. These are the ones waiting now"))
+        #expect(GroupWords.confirm(booked, count: 25) == "Book 25")
+        let accepted = GroupAct.accept(CategoryRef(name: "Expenses:Groceries", label: "Groceries"))
+        #expect(GroupWords.heading(accepted, count: 2) == "Accept all 2 as Groceries?")
+        for act in [moved, booked, accepted] {
+            #expect(!GroupWords.explained(act, asks: pay.where).contains("as suggested"))
+        }
+        #expect(GroupWords.question(.came, count: 25) == "Where did all 25 come from?")
+        #expect(GroupWords.question(.went, count: 25) == "Where did all 25 go?")
+    }
+
+    @Test("a merchant's name is never bent into the card's sentence")
+    func namesAsGiven() throws {
+        let said = GroupWords.more(try group(payDays), count: 25)
+        #expect(said == "24 more like it wait.")
+        #expect(!said.contains("aCH"))
+    }
+
+    @Test("a group with nothing to accept it as is never sent, and says so")
+    func neverSentEmpty() async throws {
+        let engine = ScriptedReview(["review": [payDays], "overview": []])
+        let (review, _) = model(engine)
+        await review.reload()
+        let offer = try #require(review.offer)
+
+        await review.accept(offer)
+
+        #expect(await engine.acted.isEmpty)
+        #expect(review.refusal == ReviewWords.unanswered)
+    }
+
+    @Test("the answer given once goes to every row shown, one decision, said with its count")
+    func answeredOnce() async throws {
+        let engine = ScriptedReview(
+            ["review": [payDays], "overview": []],
+            results: [ActResult(outcome: .booked, ruling: "R1", rows: 3)])
+        let (review, desk) = model(engine)
+        await review.reload()
+        let offer = try #require(review.offer)
+        let act = try #require(GroupAct.of(offer, answer: .category(wages)))
+
+        await review.settle(offer, as: act)
+
+        let acted = await engine.acted
+        #expect(acted.map(\.0) == ["move_group"])
+        #expect(acted[0].1["rows"] == .table(["p1": "says-p1", "p2": "says-p2", "p3": "says-p3"]))
+        #expect(acted[0].1["category"] == .text("Income:Zq:Wages"))
+        #expect(desk.decisions.notice?.text == "Booked 3 as Wages.")
+        #expect(desk.decisions.notice?.ruling == "R1")
+    }
+
+    @Test("rows an answer could not stand for are counted, and why, never silently")
+    func leftWaitingSaysWhy() throws {
+        let pay = try #require(try group(payDays).where)
+        let booked = Decision.moveGroup(pay.whereGroup(rows: []), to: .category(wages))
+        let moved = Decision.moveGroup(pay.whereGroup(rows: []), to: .account(jar))
+        let changed = ReviewWords.notice(for: booked, ActResult(outcome: .changed, ruling: "R1", rows: 3, changed: 2))
+        #expect(changed?.text == "Booked 3 as Wages. 2 changed since hearth showed them, so they were left waiting.")
+        let checked = ReviewWords.notice(
+            for: moved, ActResult(outcome: .checked, ruling: "R1", rows: 3, changed: 2, checked: 2))
+        #expect(
+            checked?.text
+                == "Moved 3 to Zq Cash jar. 2 were left waiting, as they would change an account whose balance your ledger checks.")
+        let both = ReviewWords.notice(
+            for: moved, ActResult(outcome: .checked, ruling: "R1", rows: 1, changed: 3, checked: 1))
+        #expect(
+            both?.text
+                == "Moved 1 to Zq Cash jar. 3 were left waiting: 2 changed since hearth showed them, and 1 would change an account whose balance your ledger checks.")
+        let none = ReviewWords.notice(for: moved, ActResult(outcome: .checked, changed: 3, checked: 3))
+        #expect(
+            none?.text
+                == "Nothing was saved. 3 were left waiting, as they would change an account whose balance your ledger checks.")
+        let refused = ReviewWords.notice(for: booked, ActResult(outcome: .unanswered))
+        #expect(refused == Notice(text: ReviewWords.unanswered, tone: .problem))
+    }
+
+    @Test("how many a balance check held back is read from the engine, and none from an older one")
+    func decodesChecked() throws {
+        let told = try replyDecoder().decode(
+            ActResult.self, from: Data(#"{"outcome":"checked","ruling":"R","rows":3,"changed":2,"checked":1}"#.utf8))
+        #expect(told.rows == 3 && told.changed == 2 && told.checked == 1)
+        let older = try replyDecoder().decode(ActResult.self, from: Data(#"{"outcome":"changed","rows":1,"changed":1}"#.utf8))
+        #expect(older.checked == 0)
+    }
+}
+
+@Suite("How long the notice of a decision stays")
+struct ToastLifeTests {
+    @Test("it stays over the row the decision brought in, and goes once the person moves on")
+    func goesWhenThePersonMoves() {
+        var life = ToastLife()
+        // Said while the decision is under way, which then brings in the next row.
+        life.said(at: .row("a"), busy: true)
+        life.moved(to: .row("b"), busy: true)
+        life.settled(at: .row("b"))
+        #expect(!life.gone)
+        life.moved(to: .row("b"), busy: false)
+        #expect(!life.gone)
+        life.moved(to: .row("c"), busy: false)
+        #expect(life.gone)
+        // The next decision says its own.
+        life.said(at: .row("c"), busy: true)
+        #expect(!life.gone)
+    }
+
+    @Test("a notice said with nothing under way is over the row in front")
+    func saidOutright() {
+        var life = ToastLife()
+        life.said(at: .row("a"), busy: false)
+        life.settled(at: .row("z"))
+        life.moved(to: .row("a"), busy: false)
+        #expect(!life.gone)
+        life.moved(to: nil, busy: false)
+        #expect(life.gone)
+    }
 }

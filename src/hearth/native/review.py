@@ -70,6 +70,7 @@ from hearth.review.desk import (
     NotTheirs,
     ReviewDesk,
     State,
+    Unanswered,
 )
 from hearth.review.leaves import LONGEST_NOTE
 from hearth.review.queue import (
@@ -695,10 +696,14 @@ def _read_accept_group(given: Given) -> AcceptGroup:
 
 def _accept_group(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     """Accept the rows of a group the app showed, each as the account it was shown with, when
-    the group is one decision (``desk.one_decision``)."""
+    the group is one decision (``desk.one_decision``); a group a row of which has nothing
+    suggested is refused as having no answer to apply (``desk.Unanswered``), never accepted as
+    nothing."""
     assert isinstance(asked, AcceptGroup)  # noqa: S101 - read by `_read_accept_group`
     try:
         return _accepted(desk.accept_group(asked.group, asked.shown), viewer)
+    except Unanswered:
+        return Decided(Acted.UNANSWERED)
     except NotOneDecision:
         return Decided(Acted.NOT_ONE_DECISION)
 
@@ -712,7 +717,9 @@ def _accepted(acceptance: Acceptance, viewer: Viewer) -> Decided:
         if acceptance.changed
         else Acted.ACCEPTED
     )
-    return Decided(outcome, ruling, acceptance.accepted, acceptance.changed)
+    return Decided(
+        outcome, ruling, acceptance.accepted, acceptance.changed, checked=acceptance.checked
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -882,8 +889,10 @@ def _move_group(desk: ReviewDesk, asked: object, viewer: Viewer) -> Decided:
     except ValueError:
         return Decided(Acted.NOT_YOURS)
     ruling = _told(moved.ruling, viewer)
+    # Every row shown is answered or counted as left waiting, and why: changed since it was
+    # shown, or held back by a balance check (`checked`, of `changed`), never silently.
     if moved.checked:
-        return Decided(Acted.CHECKED, ruling, moved.accepted, moved.changed)
+        return Decided(Acted.CHECKED, ruling, moved.accepted, moved.changed, checked=moved.checked)
     if moved.changed:
         return Decided(Acted.CHANGED, ruling, moved.accepted, moved.changed)
     booked = target.split(":")[0] in FREE

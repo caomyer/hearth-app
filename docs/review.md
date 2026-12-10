@@ -455,6 +455,8 @@ Everything above holds there as it does here: binding, one decision per group, U
 - A category the books hold that is not open on a row's day, or not in its currency, is refused there too (`desk.NotOpen`), for booking a row, answering one alone and answering a group of "Where did it go?", in the page's words.
 - The Overview's review banner says what the member's own page says of this month's totals: what rests on unreviewed rows, what nobody has placed yet, and what was booked as not spending.
 - Naming an account hearth does not see stays on these pages; the app answers "Where did it go?" with an account already named, or a category.
+- A group "Where did it go?" asks is answered all at once only with an answer given once: A on its row asks where all of it went, offering what rows like it went to first, then the member's other accounts hearth does not see, then the categories; the answer chosen opens the sheet of the rows it will answer, which says what each becomes ("Each becomes a transfer from Savings", "Each goes to Wages"), and only its confirm decides, as one ruling one Undo takes back.
+  A group's accept asked of rows nothing suggests is refused as unanswered (`desk.Unanswered`), never recorded as an accept of nothing, and the app never asks one; what a group's answer could not stand for is counted and said, changed since it was shown or held back by a balance check, never silently.
 - `hearth demo --first-review` is the app's sample too, with `-firstReview YES` in a debug build (`apple/README.md`).
 
 ## Totals that lean on unreviewed rows

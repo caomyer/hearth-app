@@ -35,6 +35,56 @@ final class UnusualRowsTests: XCTestCase {
         try decideAndTakeBack(app) { app.typeKey(.return, modifierFlags: []) }
     }
 
+    /// Five pay days the bank calls transfers in, which nothing pairs and nothing suggests, are
+    /// one group with no answer to begin with. A asks where all of them came from; the answer
+    /// chosen once opens the sheet of the five it will answer, which says what each becomes;
+    /// confirmed, all five are booked as one decision, and one Undo takes all five back. The
+    /// bank's words are written as given wherever they are said.
+    @MainActor
+    func testAGroupWithNoAnswerIsAnsweredOnceAndTakenBackAtOnce() throws {
+        let app = try household(on: "review:row:\(Self.payDay)")
+        waitFor(app.staticTexts["review.payee"], toSay: Self.payDay)
+        let offer = app.descendants(matching: .any)["review.offer"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 30), "the pay day offers nothing of its group")
+        let said = offer.staticTexts.allElementsBoundByIndex.map { text(of: $0) }.joined(separator: " ")
+        XCTAssertTrue(said.contains("4 more like it wait."), "\(said) does not say how many wait like it")
+        XCTAssertFalse(said.contains("aCH"), "\(said) bends the bank's words")
+        let progress = app.descendants(matching: .any)["review.progress"].firstMatch
+        let waiting = try XCTUnwrap(count(in: progress.label))
+
+        // A, from the keyboard: where all five came from is asked on the row, nothing decided.
+        app.typeKey("a", modifierFlags: [])
+        let search = app.textFields["review.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "A did not ask where all of the group went")
+        XCTAssertTrue(app.staticTexts["Where did all 5 come from?"].exists, "the question is not asked of all five")
+        XCTAssertFalse(app.buttons["review.sheet.accept"].exists, "a sheet opened with nothing to apply")
+        app.typeText("Home")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["review.option.Home"].firstMatch.waitForExistence(timeout: 10),
+            "a category is not offered for all five")
+        app.typeKey(.return, modifierFlags: [])
+
+        // The sheet says what each will become, and lists the five, before anything is decided.
+        let confirm = app.buttons["review.sheet.accept"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the answer did not show the rows it answers")
+        XCTAssertTrue(app.staticTexts["Book all 5 as Home?"].exists, "the sheet does not say what it does")
+        let sheet = app.descendants(matching: .any)["review.sheet"].firstMatch
+        let words = sheet.staticTexts.allElementsBoundByIndex.map { text(of: $0) }.joined(separator: " ")
+        XCTAssertTrue(words.contains("Each goes to Home."), "\(words) does not say what each becomes")
+        XCTAssertFalse(words.contains("as suggested"), "\(words) says the rows are suggested")
+        XCTAssertEqual(count(in: progress.label), waiting, "choosing the answer decided something")
+        confirm.click()
+
+        waitFor(progress, toBegin: "\(waiting - 5) waiting")
+        waitFor(app.staticTexts["review.notice"], toSay: "Booked 5 as Home.")
+        app.typeKey("z", modifierFlags: .command)
+        waitFor(progress, toBegin: "\(waiting) waiting")
+        waitFor(app.staticTexts["review.notice"], toSay: "Taken back. 5 transactions are waiting for review again.")
+    }
+
+    /// What the invented bank calls each pay day's deposit (`tests.native.unusual.WREN`).
+    private static let payDay = "ACH Electronic CreditZQ WREN PAY 004411"
+
     /// A joint row the other owner left says so, with their note, and is still decided here.
     @MainActor
     func testARowLeftByTheOtherOwnerSaysSoAndIsDecidedHere() throws {

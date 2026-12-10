@@ -176,24 +176,35 @@ struct ReviewRail: View {
         for row in review.ahead {
             let group = queue.group(of: row)
             let size = group?.size ?? 1
-            let key = size > 1 ? (group?.name ?? row.group) : "\u{0}one"
-            if let last = found.last, last.id == key {
+            let lone = size <= 1
+            let kind = lone ? "\u{0}one" : (group?.name ?? row.group)
+            if let last = found.last, last.kind == kind {
                 found[found.count - 1].rows.append(row)
                 continue
             }
-            let title: String? = size > 1 ? (group?.title ?? row.groupTitle) : (found.isEmpty ? nil : "One of a kind")
-            found.append(RailSection(id: key, title: title, count: size > 1 ? size : nil, rows: [row]))
+            // A section is known by where it begins, as one group's or one kind's rows may come
+            // in more than one run: two by one name would draw the first's rows in the second's
+            // place.
+            let title: String? = lone ? (found.isEmpty ? nil : "One of a kind") : (group?.title ?? row.groupTitle)
+            found.append(
+                RailSection(id: "\(kind)/\(row.id)", kind: kind, title: title, count: lone ? nil : size, rows: [row]))
         }
         let later = review.later
         if !later.isEmpty {
-            found.append(RailSection(id: "\u{0}later", title: "Skipped for later", count: later.count, rows: later, later: true))
+            found.append(
+                RailSection(
+                    id: "\u{0}later", kind: "\u{0}later", title: "Skipped for later", count: later.count, rows: later,
+                    later: true))
         }
         return found
     }
 }
 
 private struct RailSection {
+    /// Its kind and the row it begins with: unique, however the queue's order runs.
     let id: String
+    /// The group its rows are of, or rows of a kind of their own, or those skipped for later.
+    let kind: String
     let title: String?
     let count: Int?
     var rows: [ReviewRow]
@@ -443,7 +454,9 @@ struct ReviewList: View {
                 List(selection: selection) {
                     ForEach(groupsInOrder, id: \.name) { group in
                         ListGroupHeading(review: review, group: group, queue: queue, current: current?.name == group.name) {
-                            ui.open = .sheet
+                            // As A does: a group "Where did it go?" asks is answered once, on
+                            // its row, before the sheet of its rows.
+                            ReviewActions(desk: desk, ui: ui).run(.group, isARepeat: false)
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                         .listRowSeparator(.hidden)
@@ -497,15 +510,15 @@ struct ReviewList: View {
             ReviewLegend(review: review, ui: ui)
                 .frame(height: ReviewLayout.legendHeight)
         }
-        .overlay { if ui.open == .sheet, let group = review.offer { sheet(group) } }
+        .overlay { if ui.open == .sheet, let group = review.offer, let act = ui.act(for: group) { sheet(group, act) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("review.listing")
     }
 
-    private func sheet(_ group: ReviewGroup) -> some View {
+    private func sheet(_ group: ReviewGroup, _ act: GroupAct) -> some View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.18).onTapGesture { ui.close() }
-            GroupSheet(review: review, ui: ui, group: group).frame(width: 560)
+            GroupSheet(review: review, ui: ui, group: group, act: act).frame(width: 560)
         }
     }
 
@@ -545,11 +558,11 @@ private struct ListGroupHeading: View {
                 .foregroundStyle(Palette.ink3)
                 .monospacedDigit()
             Spacer(minLength: 8)
-            if group.oneDecision, group.size > 1 {
+            if case .accept(let suggested) = GroupAct.of(group, answer: nil), group.size > 1 {
                 if current {
-                    ActButton(title: "Accept \(group.rows.count.formatted()) as \(group.suggested.first?.label ?? "suggested")", key: "A", action: accept)
+                    ActButton(title: "Accept \(group.rows.count.formatted()) as \(suggested.label)", key: "A", action: accept)
                 } else {
-                    Button("Accept \(group.rows.count.formatted()) as \(group.suggested.first?.label ?? "suggested")") {
+                    Button("Accept \(group.rows.count.formatted()) as \(suggested.label)") {
                         if let first = group.rows.first { review.selection = .row(first) }
                         accept()
                     }

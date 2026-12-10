@@ -654,13 +654,23 @@ def test_a_group_accept_that_names_a_changed_row_decides_the_rest_and_says_so(
     assert done.ruling == kites.told("casey", Numbered.RULING, newest(kites))
 
 
-def test_a_group_that_is_not_one_decision_cannot_be_accepted_at_once(kites: World) -> None:
+def test_a_decision_of_several_says_how_many_a_balance_check_held_back() -> None:
+    """Of the rows a decision of several left waiting, those a balance check held back are told
+    apart from those that changed, so the app can say why each was left; never when none was."""
+    held = Decided(Acted.CHECKED, "token", rows=3, changed=2, checked=1).wire()
+    assert (held["rows"], held["changed"], held["checked"]) == (3, 2, 1)
+    assert "checked" not in Decided(Acted.CHANGED, "token", rows=3, changed=2).wire()
+
+
+def test_a_group_with_no_answer_is_refused_never_accepted_as_nothing(kites: World) -> None:
+    """Casey's row in "Unsure" has nothing suggested: an accept would apply no answer to it,
+    so it is refused as unanswered, whatever it is said to be shown as, and nothing is saved."""
     casey = bridge(kites, "casey")
     before = newest(kites)
 
     done = casey.act("accept_group", {"group": "Unsure", "rows": {"casey-row-1": KITES}})
 
-    assert done == Decided(Acted.NOT_ONE_DECISION)
+    assert done == Decided(Acted.UNANSWERED)
     assert newest(kites) == before
 
 

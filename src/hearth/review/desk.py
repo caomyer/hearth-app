@@ -119,6 +119,7 @@ __all__ = [
     "ReviewDesk",
     "State",
     "Step",
+    "Unanswered",
     "one_decision",
     "resolve",
 ]
@@ -468,6 +469,21 @@ class NotOneDecision(ValueError):  # noqa: N818 - it names a refusal, as Conceal
 
     def __init__(self, group: str) -> None:
         super().__init__(f"{group!r} is not one kind of transaction; review it row by row")
+
+
+class Unanswered(NotOneDecision):
+    """A group a row of which has nothing proposed, or waits to be told where its money went:
+    an accept would apply no answer to it, so it is refused rather than settle nothing. Such a
+    group is answered, the answer given once (``ReviewDesk.move_group``), never accepted."""
+
+    def __init__(self, group: str) -> None:
+        super().__init__(group)
+        self.args = (f"{group!r} has no answer to accept; say what it is first",)
+
+
+def unanswered(waiting: Collection[PileItem]) -> bool:
+    """Whether a row waiting in a group has nothing proposed, so no accept may settle it."""
+    return any(item.proposed is None for item in waiting)
 
 
 def one_decision(group: str, waiting: Collection[PileItem]) -> bool:
@@ -863,12 +879,16 @@ class ReviewDesk:
         """Accept every row of `group` in `shown`, each bound to the account it was shown with.
 
         Rows of the group that were not shown are left alone, and so is a row that is no longer
-        waiting or now proposes something else: it is counted as changed and stays as it is.
+        waiting or now proposes something else: it is counted as changed and stays as it is. A
+        group a waiting row of which has nothing proposed is refused (`Unanswered`): an accept
+        would apply no answer to it, so it never succeeds at nothing.
         """
         rows = [item for item in self._mine.values() if item.group == group]
         if not rows:
             raise Concealed
         waiting = [view.item for view in self._views(rows) if view.unreviewed]
+        if unanswered(waiting):
+            raise Unanswered(group)
         if not one_decision(group, waiting):
             raise NotOneDecision(group)
         return self._accept(Scope.GROUP, group, rows, shown, note)
